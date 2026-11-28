@@ -30,8 +30,9 @@ resource server 'Microsoft.Sql/servers@2023-08-01-preview' = {
   }
 }
 
-// App Service and GitHub runners reach the server from Azure addresses.
-// Access still requires a valid Entra identity.
+// The App Service reaches the server from Azure addresses. Access still requires a valid
+// Entra identity. GitHub-hosted runners are not covered by this rule; the deployment
+// workflow opens the firewall for its own address and closes it again.
 resource allowAzureServices 'Microsoft.Sql/servers/firewallRules@2023-08-01-preview' = {
   parent: server
   name: 'AllowAllWindowsAzureIps'
