@@ -10,13 +10,17 @@ Stand 28.11.2026 · abgestimmt, Umsetzung begonnen.
 | S0-2 PR-Build | erledigt | Erster Lauf auf GitHub grün (Backend mit SQL-Server-Container, Oberfläche, Sperre gegen private Dateien). Der Nachweis, dass ein absichtlicher Fehler den Lauf rot macht, steht noch aus |
 | S0-3 Infrastruktur | erledigt | App Service (.NET 11), Azure SQL Basic mit reiner Entra-Anmeldung, Speicher, Protokollierung und E-Mail-Dienst sind über Bicep ausgerollt. Die Anwendung läuft unter `humer-buchhaltung.azurewebsites.net` und erreicht ihre Datenbank per Managed Identity. Jeder Merge auf `main` rollt automatisch aus |
 | S0-4 Datenbank | erledigt | EF-Core-Migrationen, `DbMigrator`, Zustandsabfrage meldet die Datenbank; Tests gegen LocalDB und SQL-Server-Container; Migration und Berechtigung der Anwendung laufen im Deployment |
-| S0-5 bis S0-10 | offen | |
+| S0-5 Anmeldung | Teil 1 von 4 erledigt | **Teil 1 (erledigt):** Benutzer und Sitzung, Anmelden und Abmelden, Sperre nach fünf Fehlversuchen, Begrenzung der Anfragen, Passwort über Link festlegen, erster Admin wird beim Start angelegt, Anmeldeseiten in der Oberfläche. **Offen:** Teil 2 E-Mail-Versand über Azure Communication Services (bis dahin kommt in Azure kein Link an, also auch kein Zugang); Teil 3 zweiter Faktor als Pflicht (Authenticator-App); Teil 4 Passkeys sowie Benutzerverwaltung und Einladung durch den Admin |
+| S0-6 bis S0-10 | offen | |
 
 Erkenntnisse aus S0-1:
 - LocalDB lässt sich aus einem ARM64-Prozess nur über die Named Pipe der Instanz ansprechen; `LocalDbConnection.Resolve` erledigt das.
 - Aus Excel gelesene Beträge tragen einen Gleitkomma-Rest und werden immer auf Cent gerundet.
 - Am Entwicklungsrechner ist zusätzlich eine DevExpress-Paketquelle eingerichtet; `nuget.config` beschränkt dieses Repository auf nuget.org.
 - Microsoft.Data.SqlClient 7 enthält die Entra-Anmeldung nicht mehr; ohne das Zusatzpaket `Microsoft.Data.SqlClient.Extensions.Azure` wäre die Anmeldung per Managed Identity erst in Azure gescheitert. Ein Test sichert das ab.
+- Identity legt die Passkey-Tabelle nur an, wenn die Schema-Version 3 den Datenbankkontext erreicht. Außerhalb der Webanwendung (Migrator, EF-Werkzeuge, Tests) geschieht das nur über `StandaloneAppDbContext.Create`; Tests sichern ab, dass Anwendung und Migrator dasselbe Modell bauen.
+- `dotnet ef migrations remove --no-build` arbeitet mit dem zuletzt gebauten Stand und kann so die falsche Migration entfernen. Vorher immer bauen.
+- Entscheidungen zur Anmeldung (28.11.2026): zweiter Faktor ist Pflicht für alle; Sitzung 12 Stunden, mit „Angemeldet bleiben“ 30 Tage; kein Selbstregistrieren, Zugänge legt der Admin an.
 - Die Laufzeitkennung des App Service lautet ab .NET 11 `dotnet|11` (bis .NET 10 `DOTNETCORE|10.0`).
 - GitHub schickt bei OIDC ein Subject mit festen Kennungen für Konto und Repository (`repo:<konto>@<id>/<repo>@<id>:environment:<name>`). Das Vertrauen an der Deployer-Identität muss genau dieses Subject tragen.
 - GitHub-Runner fallen nicht unter die SQL-Firewallregel für Azure-Dienste. Der Workflow öffnet die Firewall für seine eigene Adresse und schließt sie danach wieder.

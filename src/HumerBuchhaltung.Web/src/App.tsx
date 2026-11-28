@@ -1,83 +1,43 @@
-import { useEffect, useState } from 'react'
-import { getHealth, type Health } from './api/health.ts'
-
-type LoadState =
-  | { kind: 'loading' }
-  | { kind: 'ready'; health: Health }
-  | { kind: 'error'; message: string }
-
-const databaseLabels: Record<Health['database'], string> = {
-  NotConfigured: 'Nicht eingerichtet',
-  Reachable: 'Erreichbar',
-  Unreachable: 'Nicht erreichbar',
-}
+import { useSession } from './auth/session.tsx'
+import { AuthCard } from './components/AuthCard.tsx'
+import { ForgotPasswordPage } from './pages/ForgotPasswordPage.tsx'
+import { HomePage } from './pages/HomePage.tsx'
+import { LoginPage } from './pages/LoginPage.tsx'
+import { SetPasswordPage } from './pages/SetPasswordPage.tsx'
+import { paths, usePath } from './routing.ts'
 
 export function App() {
-  const [state, setState] = useState<LoadState>({ kind: 'loading' })
+  const path = usePath()
+  const { session, retry } = useSession()
 
-  useEffect(() => {
-    const abort = new AbortController()
-    getHealth(abort.signal)
-      .then((health) => setState({ kind: 'ready', health }))
-      .catch((error: unknown) => {
-        if (abort.signal.aborted) return
-        setState({
-          kind: 'error',
-          message: error instanceof Error ? error.message : 'Unbekannter Fehler.',
-        })
-      })
-    return () => abort.abort()
-  }, [])
+  // Reachable in every state: the link from the e-mail must work whether or not someone is signed in.
+  if (path === paths.setPassword) {
+    return <SetPasswordPage />
+  }
 
-  return (
-    <main className="stage">
-      <section className="card" aria-labelledby="title">
-        <p className="eyebrow">Familie Humer</p>
-        <h1 id="title">Humer Buchhaltung</h1>
-        <p className="lead">
-          Das Grundgerüst steht. Anmeldung, Mandanten und Erfassung folgen mit den nächsten
-          Arbeitspaketen.
-        </p>
-        <StatusPanel state={state} />
-      </section>
-    </main>
-  )
-}
-
-function StatusPanel({ state }: { state: LoadState }) {
-  switch (state.kind) {
+  switch (session.status) {
     case 'loading':
       return (
-        <p className="status" role="status">
-          Verbindung zur Anwendung wird geprüft …
-        </p>
+        <main className="stage" aria-busy="true">
+          <p className="status" role="status">
+            Einen Moment …
+          </p>
+        </main>
       )
-    case 'error':
+    case 'unavailable':
       return (
-        <p className="status status-error" role="alert">
-          Die Anwendung ist nicht erreichbar. {state.message} Läuft die API auf Port 5280?
-        </p>
+        <AuthCard title="Nicht erreichbar">
+          <p className="notice notice-error" role="alert">
+            {session.message}
+          </p>
+          <button type="button" className="primary" onClick={retry}>
+            Erneut versuchen
+          </button>
+        </AuthCard>
       )
-    case 'ready':
-      return (
-        <dl className="status status-ok">
-          <div>
-            <dt>Zustand</dt>
-            <dd>{state.health.status === 'ok' ? 'Läuft' : state.health.status}</dd>
-          </div>
-          <div>
-            <dt>Betriebsmodus</dt>
-            <dd>{state.health.mode === 'Demo' ? 'Demo (fiktive Daten)' : 'Normal'}</dd>
-          </div>
-          <div>
-            <dt>Datenbank</dt>
-            <dd>{databaseLabels[state.health.database]}</dd>
-          </div>
-          <div>
-            <dt>Version</dt>
-            <dd>{state.health.version}</dd>
-          </div>
-        </dl>
-      )
+    case 'signedOut':
+      return path === paths.forgotPassword ? <ForgotPasswordPage /> : <LoginPage />
+    case 'signedIn':
+      return <HomePage user={session.user} />
   }
 }

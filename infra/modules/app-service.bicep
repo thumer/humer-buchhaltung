@@ -19,6 +19,9 @@ param blobEndpoint string
 param emailEndpoint string
 param emailSender string
 
+@description('E-mail address of the first administrator; the account is created at startup if missing.')
+param initialAdminEmail string
+
 var databaseConnectionString = 'Server=tcp:${sqlServerFqdn},1433;Database=${databaseName};Authentication=Active Directory Managed Identity;User Id=${identityClientId};Encrypt=True;TrustServerCertificate=False;Connection Timeout=60;'
 
 resource app 'Microsoft.Web/sites@2023-12-01' = {
@@ -54,8 +57,23 @@ resource app 'Microsoft.Web/sites@2023-12-01' = {
           value: identityClientId
         }
         {
+          // The App Service front end terminates TLS; this makes the application see the
+          // original scheme and client address (secure cookies, rate limiting per address).
+          name: 'ASPNETCORE_FORWARDEDHEADERS_ENABLED'
+          value: 'true'
+        }
+        {
           name: 'App__Mode'
           value: 'Normal'
+        }
+        {
+          // Used in links sent by e-mail; never derived from request headers in production.
+          name: 'App__PublicUrl'
+          value: 'https://${name}.azurewebsites.net'
+        }
+        {
+          name: 'App__InitialAdminEmail'
+          value: initialAdminEmail
         }
         {
           name: 'ConnectionStrings__Database'

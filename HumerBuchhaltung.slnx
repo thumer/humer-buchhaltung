@@ -10,6 +10,7 @@
     <Project Path="tests/HumerBuchhaltung.Api.Tests/HumerBuchhaltung.Api.Tests.csproj" />
     <Project Path="tests/HumerBuchhaltung.Domain.Tests/HumerBuchhaltung.Domain.Tests.csproj" />
     <Project Path="tests/HumerBuchhaltung.Infrastructure.Tests/HumerBuchhaltung.Infrastructure.Tests.csproj" />
+    <Project Path="tests/HumerBuchhaltung.Testing/HumerBuchhaltung.Testing.csproj" />
   </Folder>
   <Folder Name="/Solution Items/">
     <File Path=".editorconfig" />

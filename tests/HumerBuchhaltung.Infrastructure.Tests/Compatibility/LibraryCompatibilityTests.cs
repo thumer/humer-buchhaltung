@@ -1,7 +1,7 @@
 using ClosedXML.Excel;
 using HumerBuchhaltung.Domain.Money;
 using HumerBuchhaltung.Infrastructure.Persistence;
-using Microsoft.EntityFrameworkCore;
+using HumerBuchhaltung.Testing;
 using QuestPDF.Fluent;
 using QuestPDF.Infrastructure;
 
@@ -55,11 +55,7 @@ public sealed class LibraryCompatibilityTests
     [TestMethod]
     public async Task Database_CanBeCreatedAndReached()
     {
-        var options = new DbContextOptionsBuilder<AppDbContext>()
-            .UseSqlServer(TestDatabase.NewConnectionString())
-            .Options;
-
-        await using var context = new AppDbContext(options);
+        await using var context = StandaloneAppDbContext.Create(TestDatabase.NewConnectionString());
         try
         {
             await context.Database.EnsureCreatedAsync();

@@ -1,0 +1,74 @@
+/** An error answer from the API, or a failed connection. `message` is German and shown to the user. */
+export class ApiError extends Error {
+  readonly status: number
+  readonly fieldErrors: Readonly<Record<string, readonly string[]>>
+
+  constructor(status: number, message: string, fieldErrors: Record<string, string[]> = {}) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.fieldErrors = fieldErrors
+  }
+}
+
+interface ProblemDetails {
+  title?: string
+  detail?: string
+  errors?: Record<string, string[]>
+}
+
+const fallbackMessages: Record<number, string> = {
+  401: 'Bitte neu anmelden.',
+  403: 'Dafür fehlt die Berechtigung.',
+  404: 'Das wurde nicht gefunden.',
+  429: 'Zu viele Versuche in kurzer Zeit. Bitte eine Minute warten.',
+}
+
+/**
+ * Calls the API on the same origin. Every request carries the client header the server
+ * requires for changing requests, and the session cookie travels automatically.
+ */
+export async function api<T = void>(
+  path: string,
+  options: { method?: string; body?: unknown; signal?: AbortSignal } = {},
+): Promise<T> {
+  let response: Response
+  try {
+    response = await fetch(`/api${path}`, {
+      method: options.method ?? (options.body === undefined ? 'GET' : 'POST'),
+      headers: {
+        Accept: 'application/json',
+        'X-HB-Client': 'web',
+        ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      },
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      credentials: 'same-origin',
+      signal: options.signal,
+    })
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
+    throw new ApiError(0, 'Die Anwendung ist nicht erreichbar. Bitte die Verbindung prüfen.')
+  }
+
+  if (response.ok) {
+    return (response.status === 204 ? undefined : await response.json()) as T
+  }
+
+  const problem = await readProblem(response)
+  const message =
+    problem?.detail ??
+    problem?.title ??
+    fallbackMessages[response.status] ??
+    `Unerwarteter Fehler (Status ${response.status}).`
+  throw new ApiError(response.status, message, problem?.errors)
+}
+
+async function readProblem(response: Response): Promise<ProblemDetails | undefined> {
+  const type = response.headers.get('Content-Type') ?? ''
+  if (!type.includes('json')) return undefined
+  try {
+    return (await response.json()) as ProblemDetails
+  } catch {
+    return undefined
+  }
+}

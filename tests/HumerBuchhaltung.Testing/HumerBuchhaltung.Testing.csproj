@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Helpers shared by the test projects. Contains no tests itself. -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\HumerBuchhaltung.Infrastructure\HumerBuchhaltung.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

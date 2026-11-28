@@ -123,6 +123,7 @@ jobs:
       RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
       DEPLOYER_PRINCIPAL_ID: ${{ vars.DEPLOYER_PRINCIPAL_ID }}
       DEPLOYER_NAME: ${{ vars.DEPLOYER_NAME }}
+      INITIAL_ADMIN_EMAIL: ${{ vars.INITIAL_ADMIN_EMAIL }}
     steps:
       - uses: actions/checkout@v5
 
@@ -240,16 +241,16 @@ jobs:
           package: publish/api
 
       # The version carries the commit, so this proves the new build is the one answering.
-      - name: Check that the new version answers and reaches its database
+      - name: Check that the new version answers and its database works
         run: |
           url="${{ steps.infra.outputs.appUrl }}/api/health"
           for attempt in $(seq 1 30); do
             body=$(curl --silent --fail --max-time 20 "$url" || true)
             echo "Attempt $attempt: $body"
-            if echo "$body" | grep -q '"database":"Reachable"' && echo "$body" | grep -q "$GITHUB_SHA"; then
+            if echo "$body" | grep -q '"status":"ok"' && echo "$body" | grep -q "$GITHUB_SHA"; then
               exit 0
             fi
             sleep 10
           done
-          echo "The application did not report the new version with a reachable database."
+          echo "The application did not report the new version in a healthy state."
           exit 1
