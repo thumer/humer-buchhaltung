@@ -189,6 +189,13 @@ internal sealed partial class UserAdministration(
         await SaveAsync(users.SetTwoFactorEnabledAsync(user, false));
         await SaveAsync(users.ResetAuthenticatorKeyAsync(user));
         await users.GenerateNewTwoFactorRecoveryCodesAsync(user, 0);
+
+        // A passkey signs in without password and code. A lost phone may carry one, so they go too.
+        foreach (var passkey in await users.GetPasskeysAsync(user))
+        {
+            await SaveAsync(users.RemovePasskeyAsync(user, passkey.CredentialId));
+        }
+
         LogSecondFactorReset(logger, user.Id, actingUserId);
 
         var sent = await TrySendAsync(user.Id, () => mailer.SendSecondFactorResetNoticeAsync(user, cancellationToken));

@@ -406,6 +406,7 @@ code {
 
 .shell-nav a {
   display: inline-block;
+  white-space: nowrap;
   padding: 10px 12px;
   border-radius: 8px;
   color: var(--text-muted);
@@ -582,6 +583,34 @@ button.user-row:focus-visible {
   background: var(--surface);
 }
 
+/* ----- Own account ----- */
+
+.panel {
+  margin-top: 32px;
+}
+
+.passkey-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 24px;
+  padding: 12px 16px;
+}
+
+/* Sign-in page: the alternative below the password form. */
+.alternative {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: 12px;
+}
+
+.alternative > button {
+  width: 100%;
+}
+
 /* ----- Dialog ----- */
 
 dialog {
@@ -673,7 +702,16 @@ button.dialog-close {
   }
 
   .shell-header {
+    flex-wrap: wrap;
     padding: 8px 16px;
+    row-gap: 0;
+  }
+
+  /* On a phone the navigation gets its own row below brand and sign-out. */
+  .shell-nav {
+    order: 3;
+    flex-basis: 100%;
+    margin: 4px -12px 0;
   }
 
   /* On a phone the name gives way to the brand; it is still available as a tooltip on larger screens. */

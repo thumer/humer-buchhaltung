@@ -71,13 +71,32 @@ public sealed class AccountMailer(UserManager<AppUser> users, IEmailSender email
 
              der zweite Faktor für diesen Zugang zur {AppName} wurde von einem Administrator zurückgesetzt.
              Bei der nächsten Anmeldung wird die Authenticator-App neu eingerichtet; die bisherigen
-             Wiederherstellungscodes gelten nicht mehr.
+             Wiederherstellungscodes und Passkeys gelten nicht mehr.
 
              Wer das nicht veranlasst hat, meldet sich bitte umgehend beim Administrator.
              """;
 
         return email.SendAsync(
             new EmailMessage(user.Email!, $"Zweiter Faktor für die {AppName} zurückgesetzt", body),
+            cancellationToken);
+    }
+
+    /// <summary>A new way to sign in was added; the owner of the account should know about it.</summary>
+    public Task SendPasskeyAddedNoticeAsync(AppUser user, string passkeyName, CancellationToken cancellationToken)
+    {
+        var body =
+            $"""
+             Guten Tag {user.DisplayName},
+
+             für diesen Zugang zur {AppName} wurde ein Passkey hinzugefügt: {passkeyName}
+             Damit ist die Anmeldung ohne Passwort und Code möglich.
+
+             Wer das nicht selbst war, entfernt den Passkey bitte unter „Mein Zugang“, legt ein neues
+             Passwort fest und meldet sich beim Administrator.
+             """;
+
+        return email.SendAsync(
+            new EmailMessage(user.Email!, $"Passkey für die {AppName} hinzugefügt", body),
             cancellationToken);
     }
 

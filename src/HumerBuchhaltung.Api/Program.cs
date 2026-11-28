@@ -9,6 +9,7 @@ using HumerBuchhaltung.Application.Identity;
 using HumerBuchhaltung.Infrastructure;
 using HumerBuchhaltung.Infrastructure.Identity;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -41,6 +42,13 @@ else if (!hasDatabase)
 {
     throw new InvalidOperationException(
         "No database is configured. Set ConnectionStrings:Database, or start with the 'demo' launch profile.");
+}
+
+// A passkey is bound to the domain it was created for. In production that domain comes from
+// the configured address, never from request headers; locally the request's host is used.
+if (Uri.TryCreate(appOptions.PublicUrl, UriKind.Absolute, out var publicUrl))
+{
+    builder.Services.Configure<IdentityPasskeyOptions>(options => options.ServerDomain = publicUrl.Host);
 }
 
 // Data is only served to sessions that presented a second factor. That is the fallback for
@@ -111,6 +119,11 @@ api.MapSessionEndpoints();
 if (!isDemo)
 {
     api.MapAccountEndpoints();
+    api.MapPasskeyEndpoints();
+}
+else
+{
+    api.MapDemoPasskeyEndpoints(app.Services.GetRequiredService<TimeProvider>());
 }
 
 api.MapUserEndpoints();

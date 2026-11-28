@@ -343,16 +343,16 @@ internal static class AuthEndpoints
         return TypedResults.NoContent();
     }
 
-    private static async Task RecordSignInAsync(UserManager<AppUser> users, AppUser user, TimeProvider time)
+    public static async Task RecordSignInAsync(UserManager<AppUser> users, AppUser user, TimeProvider time)
     {
         user.LastSignInAt = time.GetUtcNow();
         await users.UpdateAsync(user);
     }
 
-    private static CurrentUser ToCurrentUser(AppUser user) =>
+    public static CurrentUser ToCurrentUser(AppUser user) =>
         new(user.Id, user.Email ?? string.Empty, user.DisplayName, user.IsAdmin);
 
-    private static Claim MultiFactorClaim() =>
+    public static Claim MultiFactorClaim() =>
         new(IdentitySetup.AuthenticationMethodClaim, IdentitySetup.MultiFactor);
 
     /// <summary>Groups the key in blocks of four so that it can be typed by hand.</summary>
@@ -397,6 +397,9 @@ internal static partial class AuthLog
 {
     [LoggerMessage(Level = LogLevel.Error, Message = "The e-mail with the password link could not be sent.")]
     public static partial void EmailFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The notice about a new passkey could not be sent to user {UserId}.")]
+    public static partial void NoticeFailed(ILogger logger, Guid userId, Exception exception);
 }
 
 internal static class AuthPolicies

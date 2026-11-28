@@ -1,5 +1,6 @@
 import { useId, useState, type FormEvent } from 'react'
 import { login, sendLoginCode } from '../api/auth.ts'
+import { loginWithPasskey, PasskeyError, passkeysSupported } from '../api/passkeys.ts'
 import { useSession } from '../auth/session.tsx'
 import { AppLink, AuthCard } from '../components/AuthCard.tsx'
 import { PasswordField } from '../components/PasswordField.tsx'
@@ -14,6 +15,25 @@ export function LoginPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [codeStep, setCodeStep] = useState(false)
+  const [passkeyBusy, setPasskeyBusy] = useState(false)
+
+  async function signInWithPasskey() {
+    setPasskeyBusy(true)
+    setError(null)
+    try {
+      const result = await loginWithPasskey(rememberMe)
+      if (result.session) {
+        established(result.session)
+        return
+      }
+    } catch (failure) {
+      // Closing the browser's dialog is a decision, not an error worth a red box.
+      if (!(failure instanceof PasskeyError && failure.cancelled)) {
+        setError(failure instanceof Error ? failure.message : 'Die Anmeldung mit Passkey ist fehlgeschlagen.')
+      }
+    }
+    setPasskeyBusy(false)
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -80,10 +100,22 @@ export function LoginPage() {
           </p>
         ) : null}
 
-        <button type="submit" className="primary" disabled={busy || !email || !password}>
+        <button type="submit" className="primary" disabled={busy || passkeyBusy || !email || !password}>
           {busy ? 'Anmeldung läuft …' : 'Weiter'}
         </button>
       </form>
+
+      {passkeysSupported() ? (
+        <div className="alternative">
+          <button type="button" className="quiet" disabled={busy || passkeyBusy} onClick={() => void signInWithPasskey()}>
+            {passkeyBusy ? 'Auf das Gerät warten …' : 'Mit Passkey anmelden'}
+          </button>
+          <p className="field-hint">
+            Ohne Passwort und Code, mit Fingerabdruck, Gesicht oder Geräte-PIN. Ein Passkey wird nach der ersten
+            Anmeldung unter „Mein Zugang“ eingerichtet.
+          </p>
+        </div>
+      ) : null}
 
       <p className="below-form">
         <AppLink to={paths.forgotPassword}>Passwort vergessen oder noch keines festgelegt?</AppLink>
