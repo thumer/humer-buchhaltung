@@ -60,9 +60,9 @@ internal sealed class ApiFactory(params (string Key, string Value)[] settings) :
     }
 
     /// <summary>Creates a user whose second factor is already set up. Returns the key and the recovery codes.</summary>
-    public async Task<(string Key, IReadOnlyList<string> RecoveryCodes)> CreateUserWithSecondFactorAsync(string email)
+    public async Task<(string Key, IReadOnlyList<string> RecoveryCodes)> CreateUserWithSecondFactorAsync(string email, bool isAdmin = false)
     {
-        var created = await CreateUserAsync(email, GoodPassword);
+        var created = await CreateUserAsync(email, GoodPassword, isAdmin);
         await using var scope = Services.CreateAsyncScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
         var user = (await users.FindByIdAsync(created.Id.ToString()))!;
@@ -71,6 +71,18 @@ internal sealed class ApiFactory(params (string Key, string Value)[] settings) :
         await users.SetTwoFactorEnabledAsync(user, true);
         var codes = await users.GenerateNewTwoFactorRecoveryCodesAsync(user, IdentitySetup.RecoveryCodeCount);
         return (key, [.. codes!]);
+    }
+
+    /// <summary>Creates a user with a second factor and returns a client that is signed in completely.</summary>
+    public async Task<(HttpClient Client, AppUser User)> SignInNewUserAsync(bool isAdmin = false)
+    {
+        var email = NewEmail();
+        var (key, _) = await CreateUserWithSecondFactorAsync(email, isAdmin);
+        var client = CreateWebClient();
+        using var login = await LoginAsync(client, email, GoodPassword);
+        using var code = await SendCodeAsync(client, Totp.Compute(key));
+        Assert.IsTrue(code.IsSuccessStatusCode, "The test user could not sign in.");
+        return (client, (await FindUserAsync(email))!);
     }
 
     public async Task<AppUser?> FindUserAsync(string email)
@@ -119,8 +131,17 @@ internal sealed class RecordingEmailSender : IEmailSender
 
     public IReadOnlyCollection<EmailMessage> Messages => _messages;
 
+    /// <summary>Lets the next message fail, like an e-mail service that is down.</summary>
+    public bool FailNext { get; set; }
+
     public Task SendAsync(EmailMessage message, CancellationToken cancellationToken)
     {
+        if (FailNext)
+        {
+            FailNext = false;
+            throw new InvalidOperationException("The e-mail service is not available (simulated).");
+        }
+
         _messages.Enqueue(message);
         return Task.CompletedTask;
     }

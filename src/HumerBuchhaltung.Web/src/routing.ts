@@ -7,6 +7,7 @@ export const paths = {
   home: '/',
   forgotPassword: '/passwort-vergessen',
   setPassword: '/passwort-setzen',
+  users: '/benutzer',
 } as const
 
 function subscribe(onChange: () => void) {

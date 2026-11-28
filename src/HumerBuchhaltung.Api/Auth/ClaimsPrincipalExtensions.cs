@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using HumerBuchhaltung.Application;
 using HumerBuchhaltung.Application.Identity;
 using HumerBuchhaltung.Infrastructure.Identity;
 
@@ -27,4 +28,17 @@ internal static class ClaimsPrincipalExtensions
 
     public static SessionInfo ToSessionInfo(this ClaimsPrincipal principal) =>
         new(principal.ToCurrentUser(), principal.HasPresentedSecondFactor());
+}
+
+internal static class HttpContextExtensions
+{
+    /// <summary>
+    /// The address under which users reach the application, for links sent by e-mail. In
+    /// production it is configured; the address of the current request is only a fallback for
+    /// local development, because request headers can be forged.
+    /// </summary>
+    public static Uri PublicBaseUrl(this HttpContext context, AppOptions options) =>
+        new(string.IsNullOrWhiteSpace(options.PublicUrl)
+            ? $"{context.Request.Scheme}://{context.Request.Host}"
+            : options.PublicUrl);
 }

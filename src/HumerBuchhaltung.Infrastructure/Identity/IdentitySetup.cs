@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using HumerBuchhaltung.Application.Identity;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -21,6 +22,9 @@ public static class IdentitySetup
 
     /// <summary>How long a link for setting a password stays valid.</summary>
     public static readonly TimeSpan PasswordLinkLifetime = TimeSpan.FromHours(24);
+
+    /// <summary>How long a session may go on before it is checked against the database again.</summary>
+    public static readonly TimeSpan SessionRecheckInterval = TimeSpan.FromMinutes(5);
 
     public const int MinimumPasswordLength = 12;
     public const int MaxFailedSignInAttempts = 5;
@@ -46,9 +50,15 @@ public static class IdentitySetup
         services.Configure<DataProtectionTokenProviderOptions>(options =>
             options.TokenLifespan = PasswordLinkLifetime);
 
-        // The session is rebuilt from the database every 30 minutes (deactivation, changed rights).
-        // That rebuild must not forget that a second factor was presented.
+        services.AddScoped<AccountMailer>();
+        services.AddScoped<IUserAdministration, UserAdministration>();
+
+        // The session is rebuilt from the database at this interval, so that a deactivated
+        // account or a changed right takes effect soon. That rebuild must not forget that a
+        // second factor was presented.
         services.Configure<SecurityStampValidatorOptions>(options =>
+        {
+            options.ValidationInterval = SessionRecheckInterval;
             options.OnRefreshingPrincipal = context =>
             {
                 var identity = context.NewPrincipal?.Identities.FirstOrDefault();
@@ -62,7 +72,8 @@ public static class IdentitySetup
                 }
 
                 return Task.CompletedTask;
-            });
+            };
+        });
 
         services
             .AddAuthentication(IdentityConstants.ApplicationScheme)
