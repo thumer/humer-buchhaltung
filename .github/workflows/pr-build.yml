@@ -1,9 +1,8 @@
 name: PR build
 
+# Checks every pull request. After the merge, "Deploy application" builds and tests main again.
 on:
   pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:

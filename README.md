@@ -78,12 +78,13 @@ dotnet ef migrations add <Name> --project src/HumerBuchhaltung.Infrastructure --
 
 ## Azure
 
-Die gesamte Infrastruktur steht in `infra/main.bicep`. Ausgerollt wird nur über GitHub Actions:
+Die Anwendung läuft unter <https://humer-buchhaltung.azurewebsites.net>. Die gesamte Infrastruktur steht in `infra/main.bicep`.
 
-1. **Deploy infrastructure** legt App Service, SQL-Datenbank, Speicher, Protokollierung und E-Mail-Dienst an.
-2. **Deploy application** baut, testet, bringt die Datenbank auf Stand und veröffentlicht die Anwendung.
+**Jeder Merge auf `main` rollt automatisch aus** (Workflow *Deploy application*): bauen und testen, bei Änderungen unter `infra/` zuerst die Infrastruktur, dann Datenbankmigration, Veröffentlichung und eine Prüfung, dass die neue Version antwortet und ihre Datenbank erreicht. Reine Dokumentationsänderungen lösen kein Ausrollen aus.
 
-Beide melden sich per OIDC mit einer Deployer-Identität an. Es gibt keine gespeicherten Kennwörter oder Schlüssel; Abonnement, Mandant und Identität stehen als Variablen im GitHub-Repository.
+*Deploy infrastructure* gibt es zusätzlich von Hand, etwa für ein What-if.
+
+Die Workflows melden sich per OIDC mit einer Deployer-Identität an. Es gibt keine gespeicherten Kennwörter oder Schlüssel; Abonnement, Mandant und Identität stehen als Variablen im GitHub-Repository. Die Anwendung selbst greift mit ihrer Managed Identity auf Datenbank, Speicher und E-Mail-Dienst zu.
 
 ## Demo-Modus
 
