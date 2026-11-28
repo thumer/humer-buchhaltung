@@ -1,8 +1,8 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
-// Im Entwicklungsbetrieb läuft die API getrennt (dotnet run, Port 5280).
-// Anfragen an /api werden dorthin weitergereicht, damit Cookies am selben Ursprung bleiben.
+// During development the API runs separately (dotnet run, port 5280).
+// Requests to /api are proxied there so that cookies stay on the same origin.
 export default defineConfig({
   plugins: [react()],
   server: {

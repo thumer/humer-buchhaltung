@@ -1,0 +1,57 @@
+name: Deploy infrastructure
+
+# Rolls out infra/main.bicep into the application's resource group.
+# Sign-in uses OIDC with the deployer managed identity; there are no stored secrets.
+
+on:
+  workflow_dispatch:
+    inputs:
+      whatIfOnly:
+        description: Only show what would change, do not deploy
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy Bicep
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      DEPLOYER_PRINCIPAL_ID: ${{ vars.DEPLOYER_PRINCIPAL_ID }}
+      DEPLOYER_NAME: ${{ vars.DEPLOYER_NAME }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Sign in to Azure
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Show changes (what-if)
+        run: |
+          az deployment group what-if \
+            --resource-group "$RESOURCE_GROUP" \
+            --template-file infra/main.bicep \
+            --parameters infra/main.bicepparam
+
+      - name: Deploy
+        if: ${{ !inputs.whatIfOnly }}
+        run: |
+          az deployment group create \
+            --name main \
+            --resource-group "$RESOURCE_GROUP" \
+            --template-file infra/main.bicep \
+            --parameters infra/main.bicepparam \
+            --query "properties.outputs.appUrl.value" \
+            --output tsv

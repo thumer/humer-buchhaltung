@@ -16,9 +16,11 @@ Humer Buchhaltung ist eine österreichische Finanz- und Steuersoftware für drei
 
 ## Sprache
 
-- Oberfläche, Fehlermeldungen, Dokumentation und Kommentare: Deutsch (Österreich) mit echten Umlauten.
-- Fachbegriffe im Code auf Deutsch (`Mandant`, `Buchung`, `Beleg`, `Meldezeitraum`), technische Begriffe wie üblich englisch (`Controller`, `Options`, `Async`).
-- **Bezeichner ohne Umlaute und ß:** `ae`, `oe`, `ue`, `ss` (`Oberflaeche`, `Aufloesen`). In Texten und Kommentaren dagegen immer echte Umlaute.
+- **Code ist englisch:** Bezeichner, Kommentare, Dateinamen, Testnamen, Bicep, Workflows, Protokollmeldungen und technische Fehlermeldungen.
+- **Österreichische Fachbegriffe bleiben deutsch**, auch mitten im englischen Code, weil sie sich nicht sauber übersetzen lassen: `Mandant`, `Buchung`, `Beleg`, `Kennzahl`, `Umsatzsteuer`, `Vorsteuer`, `Meldezeitraum`, `Anlage`, `Abschreibung`, `Eigenverbrauch`, Formularnamen wie `U30` oder `E6a`. Beispiel: `BuchungService.GetByMandantAsync`, `MoneyRounding.Umsatzsteuer`.
+- Fachbegriffe in Bezeichnern ohne Umlaute und ß (`ae`, `oe`, `ue`, `ss`).
+- **Deutsch (Österreich) mit echten Umlauten** sind: alles, was Benutzer sehen (Oberfläche, Meldungen an Benutzer, E-Mails, Exporte), sowie README, diese Datei, der Umsetzungsplan und Commit-Texte.
+- API-Pfade: technische englisch (`/api/health`), fachliche mit dem deutschen Fachbegriff (`/api/mandanten`).
 
 ## Schichten
 
@@ -31,7 +33,7 @@ Humer Buchhaltung ist eine österreichische Finanz- und Steuersoftware für drei
 ## Geld und Rundung
 
 - Beträge sind `decimal` mit zwei Nachkommastellen (`decimal(18,2)` in der Datenbank). Kein `double` für Geld.
-- Gerundet wird je Position kaufmännisch auf Cent über `Rundung.AufCent`; Summen entstehen aus gerundeten Positionen.
+- Gerundet wird je Position kaufmännisch auf Cent über `MoneyRounding.ToCents`; Summen entstehen aus gerundeten Positionen.
 - Die Umsatzsteuer laut Beleg ist maßgeblich. Die rechnerische Umsatzsteuer dient als Vorschlag und Prüfung.
 - Aus Excel gelesene Beträge immer auf Cent runden.
 - Regeln, Sätze und Kennzahlen hängen am Veranlagungsjahr.
@@ -57,13 +59,26 @@ Warnungen sind Fehler (`TreatWarningsAsErrors`). Paketversionen stehen zentral i
 
 ## Umgebung am Entwicklungsrechner
 
-- Windows auf ARM64. LocalDB wird über `LocalDbVerbindung.Aufloesen` angesprochen.
+- Windows auf ARM64. LocalDB wird über `LocalDbConnection.Resolve` angesprochen; alle SQL-Zugriffe laufen über `UseAppSqlServer`.
 - Tests gegen die Datenbank nutzen LocalDB oder die Verbindung aus der Umgebungsvariable `HB_TEST_SQL` (GitHub Actions).
 - Browser- und Oberflächentests laufen im Demo-Modus.
 
+## Datenbank
+
+- Schemaänderungen ausschließlich über EF-Core-Migrationen:
+  `dotnet ef migrations add <Name> --project src/HumerBuchhaltung.Infrastructure --startup-project src/HumerBuchhaltung.DbMigrator --output-dir Persistence/Migrations`
+- Angewendet werden sie vom `DbMigrator` (lokal von Hand, in Azure durch den Workflow), nie beim Start der Anwendung.
+- Die Anwendung hat in Azure nur Lese- und Schreibrechte auf Daten, keine Schemarechte.
+
+## Azure
+
+- Infrastruktur steht vollständig in `infra/` (Bicep) und wird nur über den Workflow „Deploy infrastructure“ ausgerollt, nie von Hand im Portal.
+- Keine Kennwörter, Schlüssel oder Verbindungsgeheimnisse: Anwendung und Workflows melden sich über Managed Identities an.
+- Abonnement, Mandant und Deployer-Identität stehen als GitHub-Variablen im Repository, nicht in Dateien.
+
 ## Tests
 
-- MSTest. Datei `*Tests.cs`, Methode `Gegenstand_Erwartung`, Aufbau Vorbereiten – Ausführen – Prüfen.
+- MSTest. Datei `*Tests.cs`, Methode `Subject_Expectation`, Aufbau Arrange – Act – Assert.
 - Rechenregeln werden gegen fiktive, aber realistisch aufgebaute Fälle getestet.
 - Jede Berechtigungsregel hat einen Test, der den verbotenen Zugriff versucht.
 

@@ -7,13 +7,18 @@ Stand 28.11.2026 · abgestimmt, Umsetzung begonnen.
 | Paket | Stand | Anmerkung |
 |---|---|---|
 | S0-1 Grundgerüst | erledigt | Solution, vier Projekte, React-Oberfläche, Demo-Profil, Arbeitsregeln. Bibliotheken auf .NET 11 und Windows ARM64 durch Tests belegt (EF Core mit SQL Server, ClosedXML, QuestPDF) |
-| S0-2 PR-Build | angelegt, noch nicht gelaufen | Workflow `pr-build.yml` liegt vor; er läuft erst nach dem ersten Push |
-| S0-3 bis S0-10 | offen | |
+| S0-2 PR-Build | erledigt | Erster Lauf auf GitHub grün (Backend mit SQL-Server-Container, Oberfläche, Sperre gegen private Dateien). Der Nachweis, dass ein absichtlicher Fehler den Lauf rot macht, steht noch aus |
+| S0-3 Infrastruktur | vorbereitet, noch nicht ausgerollt | Ressourcengruppe `rg-humer-buchhaltung` und Deployer-Identität `humer-buchhaltung-deployer` bestehen (Mitwirkender und Rollenverwaltung auf der eigenen Gruppe, Beitrittsrecht am gemeinsamen App-Service-Plan). GitHub-Environment `production` lässt nur `main` zu; Abonnement, Mandant und Identität stehen als Repository-Variablen. What-if gegen Azure zeigt 16 neue Ressourcen ohne Fehler. Die Workflows `deploy-infra.yml` und `deploy-app.yml` sind noch nie gelaufen; insbesondere die Berechtigung der Anwendung in der Datenbank ist erst nach dem ersten Lauf belegt |
+| S0-4 Datenbank | erledigt (lokal) | EF-Core-Migrationen, `DbMigrator`, Zustandsabfrage meldet die Datenbank; Tests gegen LocalDB und SQL-Server-Container |
+| S0-5 bis S0-10 | offen | |
 
 Erkenntnisse aus S0-1:
-- LocalDB lässt sich aus einem ARM64-Prozess nur über die Named Pipe der Instanz ansprechen; `LocalDbVerbindung.Aufloesen` erledigt das.
+- LocalDB lässt sich aus einem ARM64-Prozess nur über die Named Pipe der Instanz ansprechen; `LocalDbConnection.Resolve` erledigt das.
 - Aus Excel gelesene Beträge tragen einen Gleitkomma-Rest und werden immer auf Cent gerundet.
 - Am Entwicklungsrechner ist zusätzlich eine DevExpress-Paketquelle eingerichtet; `nuget.config` beschränkt dieses Repository auf nuget.org.
+- Microsoft.Data.SqlClient 7 enthält die Entra-Anmeldung nicht mehr; ohne das Zusatzpaket `Microsoft.Data.SqlClient.Extensions.Azure` wäre die Anmeldung per Managed Identity erst in Azure gescheitert. Ein Test sichert das ab.
+- Die Laufzeitkennung des App Service lautet ab .NET 11 `dotnet|11` (bis .NET 10 `DOTNETCORE|10.0`).
+- Code ist englisch, österreichische Fachbegriffe bleiben deutsch (Entscheidung vom 28.11.2026); Dokumentation und Commits bleiben deutsch.
 - Die rechnerische Umsatzsteuer weicht in Einzelfällen um einen Cent vom Beleg ab. Maßgeblich ist der Betrag laut Beleg; die Rechnung dient als Vorschlag und Prüfung.
 
 Dieser Plan enthält keine echten Personen- oder Steuerdaten und darf ins Repository. Die Anforderungen mit den Kürzeln (A-01, C-14, N-05 …), die Abnahmebeispiele (T1 …) und die offenen Fragen (F-13 …) stehen in der privaten Datei `ANFORDERUNGEN.privat.md`. „M1“ ist die PV-Firma, „M2“ die Vermittlung, „M3“ die Arbeitnehmerveranlagung.

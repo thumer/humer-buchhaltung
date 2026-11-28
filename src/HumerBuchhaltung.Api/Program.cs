@@ -1,14 +1,20 @@
 using System.Reflection;
+using System.Text.Json.Serialization;
 using HumerBuchhaltung.Application;
+using HumerBuchhaltung.Application.Diagnostics;
+using HumerBuchhaltung.Infrastructure;
 using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
+builder.Services.ConfigureHttpJsonOptions(options =>
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services
-    .AddOptions<AnwendungsOptionen>()
-    .Bind(builder.Configuration.GetSection(AnwendungsOptionen.Abschnitt));
+    .AddOptions<AppOptions>()
+    .Bind(builder.Configuration.GetSection(AppOptions.SectionName));
+builder.Services.AddInfrastructure(builder.Configuration);
 
 var app = builder.Build();
 
@@ -22,35 +28,38 @@ else
     app.UseHttpsRedirection();
 }
 
-// Die gebaute React-Oberfläche liegt nach dem Veröffentlichen in wwwroot.
+// After publishing, the built React app lives in wwwroot.
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
 var api = app.MapGroup("/api");
 
-api.MapGet("/zustand", (IOptions<AnwendungsOptionen> optionen) =>
-        new Zustand("ok", Programmversion.Aktuell, optionen.Value.Modus.ToString()))
-    .WithName("ZustandLesen")
-    .WithSummary("Meldet, ob die Anwendung läuft, in welcher Version und in welchem Betriebsmodus.");
+api.MapGet("/health", async (IOptions<AppOptions> options, IDatabaseStatus database, CancellationToken cancellationToken) =>
+        new HealthResponse(
+            "ok",
+            AppVersion.Current,
+            options.Value.Mode,
+            await database.CheckAsync(cancellationToken)))
+    .WithName("GetHealth")
+    .WithSummary("Reports that the application is running, its version, operating mode and database state.");
 
-// Unbekannte API-Pfade liefern 404 und nicht die Oberfläche.
+// Unknown API paths return 404 instead of the web app.
 api.MapFallback(() => Results.Problem(statusCode: StatusCodes.Status404NotFound));
 
-// Alle anderen Pfade gehören der Oberfläche (Routing im Browser).
+// Every other path belongs to the web app (client-side routing).
 app.MapFallbackToFile("index.html");
 
 app.Run();
 
-/// <summary>Antwort der Zustandsabfrage.</summary>
-internal sealed record Zustand(string Status, string Version, string Modus);
+internal sealed record HealthResponse(string Status, string Version, OperatingMode Mode, DatabaseState Database);
 
-internal static class Programmversion
+internal static class AppVersion
 {
-    public static string Aktuell { get; } =
-        typeof(Programmversion).Assembly
+    public static string Current { get; } =
+        typeof(AppVersion).Assembly
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-        ?? "unbekannt";
+        ?? "unknown";
 }
 
-/// <summary>Einstiegspunkt, sichtbar für die Integrationstests.</summary>
+/// <summary>Entry point, visible to the integration tests.</summary>
 public partial class Program;

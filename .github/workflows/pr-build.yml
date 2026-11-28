@@ -1,4 +1,4 @@
-name: PR-Build
+name: PR build
 
 on:
   pull_request:
@@ -15,30 +15,30 @@ concurrency:
 
 jobs:
   backend:
-    name: Backend bauen und testen
+    name: Build and test backend
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
 
-      - name: .NET einrichten
+      - name: Set up .NET
         uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json
 
-      # Wegwerf-Datenbank nur für diesen Lauf; das Passwort wird je Lauf neu erzeugt.
-      - name: SQL Server starten
+      # Throwaway database for this run only; the password is generated per run.
+      - name: Start SQL Server
         run: |
-          KENNWORT="Hb1!$(openssl rand -hex 16)"
-          echo "::add-mask::$KENNWORT"
+          PASSWORD="Hb1!$(openssl rand -hex 16)"
+          echo "::add-mask::$PASSWORD"
           docker run -d --name sql \
             -e ACCEPT_EULA=Y \
-            -e MSSQL_SA_PASSWORD="$KENNWORT" \
+            -e MSSQL_SA_PASSWORD="$PASSWORD" \
             -p 1433:1433 \
             mcr.microsoft.com/mssql/server:2022-latest
-          echo "HB_TEST_SQL=Server=localhost,1433;User Id=sa;Password=$KENNWORT;TrustServerCertificate=true" >> "$GITHUB_ENV"
-          for versuch in $(seq 1 60); do
-            if docker exec sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$KENNWORT" -Q "SELECT 1" > /dev/null 2>&1; then
-              echo "SQL Server ist bereit."
+          echo "HB_TEST_SQL=Server=localhost,1433;User Id=sa;Password=$PASSWORD;TrustServerCertificate=true" >> "$GITHUB_ENV"
+          for attempt in $(seq 1 60); do
+            if docker exec sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$PASSWORD" -Q "SELECT 1" > /dev/null 2>&1; then
+              echo "SQL Server is ready."
               exit 0
             fi
             sleep 2
@@ -46,17 +46,20 @@ jobs:
           docker logs sql
           exit 1
 
-      - name: Wiederherstellen
+      - name: Restore
         run: dotnet restore HumerBuchhaltung.slnx
 
-      - name: Bauen
+      - name: Check formatting
+        run: dotnet format HumerBuchhaltung.slnx --verify-no-changes --no-restore
+
+      - name: Build
         run: dotnet build HumerBuchhaltung.slnx --configuration Release --no-restore
 
-      - name: Testen
+      - name: Test
         run: dotnet test HumerBuchhaltung.slnx --configuration Release --no-build
 
   web:
-    name: Oberfläche prüfen und bauen
+    name: Check and build web app
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -64,36 +67,45 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Node.js einrichten
+      - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 26
           cache: npm
           cache-dependency-path: src/HumerBuchhaltung.Web/package-lock.json
 
-      - name: Abhängigkeiten installieren
+      - name: Install dependencies
         run: npm ci
 
       - name: Lint
         run: npm run lint
 
-      - name: Typprüfung
+      - name: Type check
         run: npm run typecheck
 
-      - name: Bauen
+      - name: Build
         run: npm run build
 
-  keine-privaten-dateien:
-    name: Keine privaten Dateien im Repository
+  infrastructure:
+    name: Validate Bicep
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
 
-      - name: Gesperrte Pfade prüfen
+      - name: Build Bicep
+        run: az bicep build --file infra/main.bicep --stdout > /dev/null
+
+  no-private-files:
+    name: No private files in the repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check blocked paths
         run: |
-          treffer=$(git ls-files | grep -Ei '(\.privat\.|^privat/|^dokumente/|(^|/)seed[^/]*\.json$)' | grep -v 'seed.demo.json' || true)
-          if [ -n "$treffer" ]; then
-            echo "Diese Dateien dürfen nicht im Repository liegen:"
-            echo "$treffer"
+          matches=$(git ls-files | grep -Ei '(\.privat\.|^privat/|^dokumente/|(^|/)seed[^/]*\.json$)' | grep -v 'seed.demo.json' || true)
+          if [ -n "$matches" ]; then
+            echo "These files must not be in the repository:"
+            echo "$matches"
             exit 1
           fi

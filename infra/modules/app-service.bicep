@@ -1,0 +1,104 @@
+// App Service (Linux) in the existing plan. Serves API and web app.
+
+param name string
+param location string
+param tags object
+param linuxFxVersion string
+param appServicePlanId string
+
+@description('Resource ID of the application\'s user-assigned identity.')
+param identityId string
+
+@description('Client ID of that identity; the application uses it to sign in to database, storage and e-mail.')
+param identityClientId string
+
+param appInsightsConnectionString string
+param sqlServerFqdn string
+param databaseName string
+param blobEndpoint string
+param emailEndpoint string
+param emailSender string
+
+var databaseConnectionString = 'Server=tcp:${sqlServerFqdn},1433;Database=${databaseName};Authentication=Active Directory Managed Identity;User Id=${identityClientId};Encrypt=True;TrustServerCertificate=False;Connection Timeout=60;'
+
+resource app 'Microsoft.Web/sites@2023-12-01' = {
+  name: name
+  location: location
+  tags: tags
+  kind: 'app,linux'
+  identity: {
+    type: 'UserAssigned'
+    userAssignedIdentities: {
+      '${identityId}': {}
+    }
+  }
+  properties: {
+    serverFarmId: appServicePlanId
+    httpsOnly: true
+    clientAffinityEnabled: false
+    siteConfig: {
+      linuxFxVersion: linuxFxVersion
+      alwaysOn: true
+      http20Enabled: true
+      minTlsVersion: '1.2'
+      ftpsState: 'Disabled'
+      healthCheckPath: '/api/health'
+      appSettings: [
+        {
+          name: 'APPLICATIONINSIGHTS_CONNECTION_STRING'
+          value: appInsightsConnectionString
+        }
+        {
+          // Lets DefaultAzureCredential pick the right identity.
+          name: 'AZURE_CLIENT_ID'
+          value: identityClientId
+        }
+        {
+          name: 'App__Mode'
+          value: 'Normal'
+        }
+        {
+          name: 'ConnectionStrings__Database'
+          value: databaseConnectionString
+        }
+        {
+          name: 'Storage__BlobEndpoint'
+          value: blobEndpoint
+        }
+        {
+          name: 'Email__Endpoint'
+          value: emailEndpoint
+        }
+        {
+          name: 'Email__Sender'
+          value: emailSender
+        }
+        {
+          name: 'TZ'
+          value: 'Europe/Vienna'
+        }
+      ]
+    }
+  }
+}
+
+// Publishing happens only through the workflow's Entra sign-in,
+// never with user name and password.
+resource noFtpCredentials 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@2023-12-01' = {
+  parent: app
+  name: 'ftp'
+  properties: {
+    allow: false
+  }
+}
+
+resource noScmCredentials 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@2023-12-01' = {
+  parent: app
+  name: 'scm'
+  properties: {
+    allow: false
+  }
+}
+
+output name string = app.name
+output url string = 'https://${app.properties.defaultHostName}'

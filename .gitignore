@@ -1,4 +1,4 @@
-# --- Private Unterlagen: echte Personen-, Steuer- und Bankdaten gehören nie ins Repository ---
+# --- Private material: real personal, tax and bank data never goes into the repository ---
 *.privat.*
 /privat/
 /dokumente/
@@ -26,7 +26,7 @@ npm-debug.log*
 /src/HumerBuchhaltung.Web/playwright-report/
 /src/HumerBuchhaltung.Web/test-results/
 
-# --- Geheimnisse und lokale Einstellungen ---
+# --- Secrets and local settings ---
 .env
 .env.*
 !.env.example
@@ -35,7 +35,7 @@ appsettings.*.local.json
 *.pem
 .claude/settings.local.json
 
-# --- Betriebssystem / Editoren ---
+# --- Operating system / editors ---
 Thumbs.db
 .DS_Store
 .idea/
