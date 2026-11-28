@@ -1,0 +1,205 @@
+# Humer Buchhaltung – Umsetzungsplan Stufe 0 und 1
+
+Stand 28.11.2026 · abgestimmt, Umsetzung begonnen.
+
+## Stand der Umsetzung
+
+| Paket | Stand | Anmerkung |
+|---|---|---|
+| S0-1 Grundgerüst | erledigt | Solution, vier Projekte, React-Oberfläche, Demo-Profil, Arbeitsregeln. Bibliotheken auf .NET 11 und Windows ARM64 durch Tests belegt (EF Core mit SQL Server, ClosedXML, QuestPDF) |
+| S0-2 PR-Build | angelegt, noch nicht gelaufen | Workflow `pr-build.yml` liegt vor; er läuft erst nach dem ersten Push |
+| S0-3 bis S0-10 | offen | |
+
+Erkenntnisse aus S0-1:
+- LocalDB lässt sich aus einem ARM64-Prozess nur über die Named Pipe der Instanz ansprechen; `LocalDbVerbindung.Aufloesen` erledigt das.
+- Aus Excel gelesene Beträge tragen einen Gleitkomma-Rest und werden immer auf Cent gerundet.
+- Am Entwicklungsrechner ist zusätzlich eine DevExpress-Paketquelle eingerichtet; `nuget.config` beschränkt dieses Repository auf nuget.org.
+- Die rechnerische Umsatzsteuer weicht in Einzelfällen um einen Cent vom Beleg ab. Maßgeblich ist der Betrag laut Beleg; die Rechnung dient als Vorschlag und Prüfung.
+
+Dieser Plan enthält keine echten Personen- oder Steuerdaten und darf ins Repository. Die Anforderungen mit den Kürzeln (A-01, C-14, N-05 …), die Abnahmebeispiele (T1 …) und die offenen Fragen (F-13 …) stehen in der privaten Datei `ANFORDERUNGEN.privat.md`. „M1“ ist die PV-Firma, „M2“ die Vermittlung, „M3“ die Arbeitnehmerveranlagung.
+
+## 1. Umfang
+
+| Abschnitt | Inhalt | Ergebnis |
+|---|---|---|
+| **Stufe 0 – Fundament** | Repository, Azure-Infrastruktur, Deployment, Anmeldung mit zweitem Faktor, Mandanten und Stammdaten, Rechte, Änderungsprotokoll, Design-Grundlage, Sicherung auf die NAS | Man kann sich an der Azure-Adresse anmelden, die drei Mandanten sind angelegt, und eine Sicherung lässt sich nachweislich wiederherstellen |
+| **Prototyp** | Klickbare Kernbildschirme mit fiktiven Daten in der echten Oberfläche | Abläufe und Aussehen sind mit der Hauptbenutzerin von M1 abgestimmt |
+| **Stufe 1 – PV-Firma** | Erfassung, Belege, Anlagen und Abschreibung, Einnahmen-Ausgaben-Rechnung, UVA-Ausfüllhilfe, Eigenverbrauch (Grundform), Export, Übernahme 2026 | Ein Quartal von M1 lässt sich vollständig im System führen und stimmt mit der Excel-Mappe überein |
+
+**Nicht in diesen Stufen:** Belegerkennung, Bank- und Postfachimport, Chat und Prüflauf (Stufe 3), Rechnungen und M2 (Stufe 2), M3 (Stufe 4), Jahreserklärungen und Bescheid-Abgleich (Stufe 5), MCP (Stufe 6). Die Architektur sieht sie vor, gebaut wird nichts auf Vorrat.
+
+Von den 84 Muss-Anforderungen decken Stufe 0 und 1 49 ab. Die übrigen 35 sind späteren Stufen zugeordnet:
+
+| Stufe | Muss-Anforderungen |
+|---|---|
+| 2 – Rechnungen und M2 | H-01 bis H-03, H-05 bis H-07, H-10 bis H-14, D-11 |
+| 3 – Erkennung, Import, Assistent | D-01 bis D-03, D-10, E-01, E-02, E-04, I-01 bis I-07 |
+| 4 – M3 | G-07, G-17 |
+| 5 – Jahreserklärungen, Eigenverbrauchs-Assistent | G-03, G-05, G-18, N-04, N-08 |
+| 6 – MCP und Kommandozeile | L-05 |
+
+Es gibt keinen fixen Termin. Excel läuft parallel, bis das System ein Quartal fehlerfrei mitgeführt hat.
+
+## 2. Voraussetzungen
+
+| Was | Stand | Zu tun |
+|---|---|---|
+| .NET SDK 11 | installiert (11.0.100) | – |
+| SQL Server LocalDB | vorhanden | für lokale Entwicklung nutzen; auf ARM64 über die Named Pipe |
+| Node.js | installiert (v26, ARM64) | – |
+| GitHub CLI, Azure CLI | fehlen | empfohlen für Repository und erstes Deployment, nicht zwingend |
+| Docker | fehlt | lokal nicht nötig; das Sicherungs-Image baut GitHub Actions |
+| GitHub | – | privates Repository `humer-buchhaltung` anlegen; Anmeldung der Workflows an Azure über OIDC wie im stockmanager |
+| Azure | Plan `ASP-P0V3-default` in `rg-shared` besteht | neue Ressourcengruppe; Zugriff der Deployment-Identität auf Plan und Key Vault |
+
+Der Entwicklungsrechner ist Windows auf ARM64. Alle gewählten Werkzeuge laufen dort; das wird in Arbeitspaket S0-1 als Erstes bestätigt.
+
+Fachliche Angaben, die Stufe 1 braucht: welche Kostenarten nicht ansetzbar sind (F-35), die Darstellung der Feststellungserklärung (F-44, erst für Stufe 5), Zählpunktnummern (F-13), ein Beispielexport der Bank (F-15, erst für Stufe 3).
+
+## 3. Architektur
+
+### 3.1 Aufbau
+
+```
+src/
+  HumerBuchhaltung.Domain          Fachkern: Regeln, Berechnungen, Jahresregelwerke. Keine Abhängigkeiten.
+  HumerBuchhaltung.Application     Anwendungsfälle, Berechtigungsprüfung, Schnittstellen nach außen
+  HumerBuchhaltung.Infrastructure  EF Core, Blob-Ablage, E-Mail, Export (später KI, Postfach)
+  HumerBuchhaltung.Api             ASP.NET-Core-Host: API, Anmeldung, liefert die Oberfläche aus
+  HumerBuchhaltung.Web             React + TypeScript (Vite)
+tests/
+  HumerBuchhaltung.Domain.Tests        Rechenregeln gegen Prüfwerte
+  HumerBuchhaltung.Api.Tests           API gegen echte Datenbank, Rechte, Mandantentrennung
+  e2e/                                 Playwright-Abläufe im Browser
+infra/                             Bicep, nach Modulen wie im stockmanager
+tools/backup/                      Sicherungs-Container für die NAS
+.github/workflows/                 pr-build, deploy-infra, deploy-app, build-backup-image
+```
+
+### 3.2 Festlegungen
+
+| Thema | Entscheidung | Grund |
+|---|---|---|
+| API | Minimal APIs je Fachbereich, OpenAPI-Beschreibung aus dem Code; daraus wird der TypeScript-Client beim Build erzeugt | L-01: Website, später MCP und Kommandozeile nutzen dieselbe Schnittstelle; Tippfehler zwischen Backend und Oberfläche fallen beim Build auf |
+| Anmeldung | ASP.NET Core Identity mit Cookie am selben Host; TOTP und Passkeys; Sperre nach Fehlversuchen; Reset-Mail über Azure Communication Services | keine Token im Browser, bewährte Bausteine |
+| Mandantentrennung | Jede Fachtabelle trägt die Mandanten-ID; ein globaler EF-Filter und eine Berechtigungsprüfung je Anfrage; ein Test beweist, dass fremde Daten unerreichbar sind | A-03, A-04, T8 |
+| Geldbeträge | `decimal` mit zwei Nachkommastellen, kaufmännische Rundung an festgelegten Stellen (je Position, nicht je Summe) | Summen müssen auf den Cent zu den Excel-Mappen passen |
+| Jahresregeln | Regelwerk je Veranlagungsjahr als Code mit Tests (Kennzahlen, Sätze, Grenzen) | Leitprinzip 3; Änderungen sind nachvollziehbar und geprüft |
+| Belege | Original unverändert im Blob-Speicher, benannt nach Prüfsumme; Metadaten in der Datenbank; Abruf nur über die API mit Rechteprüfung; Versionierung und Soft Delete am Speicher | C-03, C-06, J-04 |
+| Änderungsprotokoll | Nur anfügbare Tabelle, automatisch bei jedem Speichern befüllt (wer, wann, was, vorher/nachher) | A-06 |
+| Status | Buchung: Vorschlag → geprüft → gemeldet → festgeschrieben. Zeitraum: offen → gemeldet (gesperrt) | C-05, C-18, G-02 |
+| Oberfläche | React 19, TypeScript, Vite, TanStack Router und Query, React Hook Form mit Zod, Tailwind mit Radix-Bausteinen als eigenes kleines Design-System, pdf.js für die Beleganzeige | Abschnitt 5.7 der Anforderungen: ruhig und klar, tastaturbedienbar |
+| Export | Excel über ClosedXML, PDF über QuestPDF | Lizenz von QuestPDF für private Nutzung in S0-1 prüfen |
+| Datenbank lokal und im Test | LocalDB am Entwicklungsrechner, SQL-Server-Container in GitHub Actions | gleiche Datenbank wie in Azure, keine Abweichungen durch Ersatzdatenbanken |
+| Demo-Modus | Startprofil mit fiktiven Mandanten, automatischer Anmeldung und abgeschalteten Außendiensten | Grundlage für Prototyp, Browser-Tests und Vorführung, ohne echte Daten |
+| Echte Stammdaten | Kommen aus einer privaten Seed-Datei, die der Admin einmalig hochlädt; sie liegt nie im Repository | B-08 |
+| Hintergrundarbeit | In Stufe 0 und 1 nicht nötig; die Warteschlange kommt mit Stufe 3 | nichts auf Vorrat bauen |
+
+### 3.3 Datenmodell für Stufe 0 und 1
+
+| Bereich | Objekte |
+|---|---|
+| Zugang | Benutzer, Mandantenzuordnung, Änderungsprotokoll |
+| Mandant | Mandant, Person, Beteiligung (Anteil, gültig ab), Steuerprofil (USt-Status, Meldezeitraum, Gewinnermittlung, gültig ab), Bankkonto, nicht ansetzbare Kostenart |
+| Stammdaten | Geschäftspartner, Standort, technische Anlage, Zählpunkt, Kategorie (mit Zuordnung zu Auswertungszeilen und Kennzahlen je Jahr), Steuerschlüssel (mit UVA-Kennzahlen je Jahr) |
+| Belege und Buchungen | Beleg (Datei, Prüfsumme), Buchung (Art, Partner, Beleg-, Leistungs- und Zahlungsdatum, Zahlungsweg, Status, Begründung, Standort/Anlage), Buchungsposition (Kategorie, Netto, Steuerschlüssel, Umsatzsteuer, Privatanteil), Vorlage für wiederkehrende Buchungen |
+| Anlagen | Wirtschaftsgut (Anschaffung, Inbetriebnahme, Kosten, Nutzungsdauer, Anfangsbestand), Abschreibung je Jahr |
+| Meldungen | Meldezeitraum (Status, gemeldet am, festgehaltene Werte), Erklärung (Art, Jahr, Status, festgehaltene Werte) |
+| Nebenrechnungen | Fahrt (Strecke, Zweck, Fahrer, Mitfahrer), Eigenverbrauch je Jahr (Mengen mit Quelle, Preisermittlung, Ergebnis) |
+
+## 4. Stufe 0 – Fundament
+
+Größe: K = klein, M = mittel, G = groß (relativ zueinander).
+
+| Nr. | Arbeitspaket | Inhalt | Anforderungen | Fertig, wenn | Größe |
+|---|---|---|---|---|---|
+| S0-1 | Grundgerüst | Solution, Web-Projekt, Formatierung und Lint, `global.json`, README, Arbeitsregeln für KI-Werkzeuge (`CLAUDE.md`/`AGENTS.md`), Demo-Modus-Profil; Prüfung, dass alle Bibliotheken .NET 11 und ARM64 unterstützen | 5.1, 5.3 | `dotnet build`, `dotnet test` und der Web-Build laufen lokal durch; leere Seite erscheint | K |
+| S0-2 | PR-Build | Workflow: Backend bauen und testen (SQL-Server-Container), Oberfläche bauen, Typprüfung, Lint | 5.1 | Ein Pull Request mit absichtlichem Fehler wird rot | K |
+| S0-3 | Infrastruktur | Bicep: App Service im bestehenden Plan, SQL-Server und Datenbank Basic, Storage mit Containern (Versionierung, Soft Delete), Application Insights, E-Mail-Dienst, Key-Vault-Verweise, Managed Identity mit Rollen; Datenbankzugriff über Entra-Identität statt Passwort; Workflows `deploy-infra` und `deploy-app` mit OIDC | 5.1, 5.3, F-31 | Infrastruktur entsteht per Workflow aus dem Nichts; App läuft unter der Azure-Adresse | M |
+| S0-4 | Datenbank | EF Core, Migrationen, Ausführung beim Deployment, Geldtyp und Rundung | 5.3 | Migration läuft im Workflow; Rollback einer fehlerhaften Migration ist dokumentiert | K |
+| S0-5 | Anmeldung | Login, TOTP einrichten, Passkey hinzufügen, Passwort-Reset per E-Mail, Sperre, Abmelden; Admin legt Benutzer an und lädt sie per E-Mail ein | A-01, A-02 | Anmeldung mit zweitem Faktor funktioniert auf PC und Handy; Reset-Mail kommt an | M |
+| S0-6 | Rechte und Protokoll | Mandantenzuordnung, Prüfung je Anfrage, globaler Filter, Admin ohne fachliche Rechte, Änderungsprotokoll | A-03, A-04, A-06, A-09 | T8 besteht als automatischer Test | M |
+| S0-7 | Mandanten und Stammdaten | Mandant, Personen, Beteiligungen, Steuerprofil mit Gültigkeit, Bankkonten, Geschäftspartner, Standorte, Anlagen, Zählpunkte, Kategorien; Hochladen der privaten Seed-Datei | B-01 bis B-06, B-08 | Die drei Mandanten stehen mit allen Stammdaten aus Abschnitt 2 der Anforderungen im System | M |
+| S0-8 | Design-Grundlage | Farben, Schrift, Abstände, Tabellen-, Formular- und Dialogbausteine, hell und dunkel; Rahmen mit Mandanten- und Jahresumschalter; Handy-Layout | 5.7, A-05 | Bausteinseite zeigt alle Elemente; Rahmen funktioniert auf PC und Handy | M |
+| S0-9 | Sicherung | Container für die NAS: holt Datenbankexport und Belege, legt datierte Stände mit Prüfsummenliste ab, verschlüsselt, Staffelung 30 Tage / 12 Monate / Jahresstände; Statusmeldung an die Anwendung; schriftliche Wiederherstellungsanleitung | 5.6 | T10: Stand von der NAS in leere Umgebung eingespielt, Beleg öffnet sich, Prüfsumme stimmt | G |
+| S0-10 | Betrieb | Protokollierung ohne Beleginhalte und Steuerkennungen, Zustandsprüfung, Fehlerseiten, Sicherheitskopfzeilen, Begrenzung von Anmeldeversuchen, Prüfung hochgeladener Dateien | 5.3 | Checkliste abgehakt; Application Insights zeigt Anfragen ohne personenbezogene Inhalte | K |
+
+**Abnahme Stufe 0:** Anmeldung mit zweitem Faktor an der Azure-Adresse, T8 und T10 bestanden, Infrastruktur und App vollständig per Workflow ausrollbar.
+
+## 5. Prototyp
+
+Der Prototyp entsteht in der echten Oberfläche auf Basis von S0-8 und läuft im Demo-Modus mit fiktiven Daten. Was gefällt, bleibt als Code erhalten.
+
+| Bildschirm | Was gezeigt wird |
+|---|---|
+| Start | „Was ist zu tun?“: offene Vorgänge, nächste Frist, Stand des laufenden Quartals |
+| Eingang | Liste vorbereiteter Vorgänge, Bestätigen mit einer Taste, mehrere auf einmal |
+| Buchung erfassen | Formular mit Partner, Daten, Positionen, optional Begründung und Privatanteil; Hinweis bei nicht ansetzbarer Kostenart |
+| Buchungsliste | Listenform wie gewohnt, Filter, Summen, Klick auf Summe zeigt Einzelposten |
+| Belegprüfung | Original links, Felder rechts, weiter zum nächsten |
+| Anlagen | Verzeichnis und Abschreibungsplan über die Jahre |
+| UVA | Kennzahlen in FinanzOnline-Reihenfolge, Ergebnis als Guthaben oder Zahllast, Belegliste |
+| Handy | Beleg fotografieren und abschicken, Status sehen |
+
+**Abnahme:** Durchgang mit der Hauptbenutzerin von M1 an drei Aufgaben (Gutschrift bestätigen, Ausgabe mit Beleg erfassen, UVA-Werte ablesen). Beobachtete Stolperstellen werden behoben, bevor Stufe 1 die Fachlogik dahinter baut.
+
+## 6. Stufe 1 – PV-Firma
+
+| Nr. | Arbeitspaket | Inhalt | Anforderungen | Fertig, wenn | Größe |
+|---|---|---|---|---|---|
+| S1-1 | Regelwerk | Jahresregelwerk 2026 und 2025: Steuerschlüssel (20 %, 10 %, 0 %, Übergang der Steuerschuld bei Strom), Zuordnung zu UVA-Kennzahlen, Kategorien mit Auswertungszeilen, Kilometergeld | Leitprinzip 3, B-06 | Tests belegen jede Zuordnung; Regelwerk 2025 liefert die Werte der Umsatzsteuererklärung 2025 | M |
+| S1-2 | Buchungen | Einnahme und Ausgabe erfassen, mehrere Positionen, Leistungs-/Beleg-/Zahlungsdatum, Zahlungsweg (Bank, bar, privat ausgelegt), optionale Begründung, optionaler Privatanteil, Storno mit Bezug, Hinweis bei nicht ansetzbarer Kostenart; Liste mit Filtern und Summen; durchgehend per Tastatur | C-01, C-02, C-05, C-08, C-14 bis C-18 | T15 besteht; eine Ausgabe mit zwei Steuersätzen ist in unter einer Minute erfasst | G |
+| S1-3 | Belege | Hochladen (PDF, Foto, mehrere Dateien), Ablage, Anzeige neben der Buchung, Verknüpfen, Dubletten über Prüfsumme und über Partner + Belegnummer, Foto-Upload am Handy | C-03, C-04, C-06, M-01 | Derselbe Beleg zweimal hochgeladen wird erkannt; Buchung ohne Beleg erscheint als offen | M |
+| S1-4 | Vorlagen | Wiederkehrende Vorgänge als Vorlage mit Erwartung je Monat oder Quartal; „fehlt noch“-Liste | C-07 | Fehlende Monatsabrechnung wird angezeigt; Buchung aus Vorlage braucht nur Betrag und Datum | K |
+| S1-5 | Anlagen und Abschreibung | Verzeichnis, Anfangsbestand zum 01.01.2026, lineare Abschreibung mit Halbjahresregel, Plan über alle Jahre, Zugang aus einer Eingangsrechnung, Abgang mit Restbuchwert | F-01 bis F-05 | T2: alle Buchwerte stimmen mit dem bisherigen Verzeichnis überein | M |
+| S1-6 | Einnahmen-Ausgaben-Rechnung | Zufluss-Abfluss-Logik nach Zahlungsdatum, Gliederung nach Anlage und Kategorie, Abschreibung, Ergebnis je Beteiligtem | G-04 | Rechenprobe mit den Zahlen 2025 ergibt das bekannte Ergebnis auf den Cent | M |
+| S1-7 | UVA | Meldezeitraum, Kennzahlen mit Herleitung, Ergebnis als Guthaben oder Zahllast, Ausfüllhilfe in FinanzOnline-Reihenfolge, „gemeldet“ sperrt den Zeitraum, Nachtrag als Berichtigung mit Differenzanzeige, Fälligkeit | G-01, G-02, G-11, G-12 | T1, T5 und T18 bestehen | G |
+| S1-8 | Fahrtenliste | Gespeicherte Strecken, Zweck, Fahrer, Mitfahrer, Jahressatz; Jahressumme wird als Ausgabe übernommen | C-09 | Die Liste 2025 lässt sich nachbilden und ergibt denselben Betrag | K |
+| S1-9 | Eigenverbrauch (Grundform) | Mengen mit Quelle, Durchschnittspreis aus von Hand eingegebenen Rechnungssummen, Plausibilitätsprüfung, Buchung in der E/A, Anhang als PDF | N-01, N-02, N-05 (a), N-06, N-09, N-13, N-14 | T13 besteht | M |
+| S1-10 | Export | Excel im vertrauten Aufbau (E/A, UVA je Quartal, Anlagenverzeichnis), PDF, Jahresmappe als ZIP mit Belegen | J-01, J-02 | Export neben die bisherige Mappe gelegt: gleiche Gliederung, gleiche Summen | M |
+| S1-11 | Übernahme 2026 | Einmaliges, lokal ausgeführtes Werkzeug liest die Quartalsmappen 2026 ein; Vergleich Quartal für Quartal | J-05 | T1: die übernommenen Quartale stimmen mit den Mappen überein; Abweichungen sind einzeln erklärt | M |
+| S1-12 | Startseite | Offene Belege, fehlende erwartete Buchungen, nächste Frist, Stand des Quartals | K-01 | Jede Zahl auf der Startseite führt per Klick zur Liste dahinter | K |
+
+**Abnahme Stufe 1:** T1, T2, T5, T13, T15, T18 bestanden. Danach Parallelbetrieb: Ein Quartal wird in Excel und im System geführt; stimmen UVA-Werte und Listen überein, wird das System führend.
+
+## 7. Reihenfolge
+
+```
+S0-1 → S0-2 → S0-4 ─┬→ S0-5 → S0-6 → S0-7 ─┐
+        S0-3 ───────┘                       ├→ Prototyp → S1-1 → S1-2 → S1-3 → S1-4
+        S0-8 ───────────────────────────────┘                     │
+        S0-9, S0-10 (parallel, vor echten Daten fertig)           ├→ S1-5 → S1-6 → S1-9
+                                                                  ├→ S1-7 → S1-10
+                                                                  ├→ S1-8
+                                                                  └→ S1-11 → S1-12
+```
+
+Zwei feste Regeln: Die Sicherung (S0-9) ist erprobt, bevor echte Daten ins System kommen. Die Fachlogik eines Bildschirms wird erst gebaut, wenn sein Prototyp abgenommen ist.
+
+## 8. Qualität
+
+- **Rechenregeln** werden gegen bekannte Werte getestet: Abschreibungsplan, UVA 2025 und Q3/2026, E/A 2025, Eigenverbrauch 2025, Fahrtenliste 2025. Die Prüfwerte liegen als private Testdaten außerhalb des Repositorys; im Repository stehen gleich aufgebaute fiktive Fälle.
+- **Rechte** haben eigene Tests: fremder Mandant, Admin ohne Zuordnung, abgemeldeter Zugriff, direkter Belegabruf.
+- **Browser-Tests** decken die drei Abnahme-Aufgaben des Prototyps und den UVA-Ablauf ab und laufen im Demo-Modus.
+- **Erledigt** heißt je Arbeitspaket: Tests grün, im Demo-Modus vorführbar, auf Azure ausgerollt, im Handy-Format geprüft, keine echten Daten im Repository.
+
+## 9. Risiken und offene Punkte
+
+| Punkt | Auswirkung | Umgang |
+|---|---|---|
+| Node.js fehlt lokal | Oberfläche lässt sich nicht bauen | vor S0-1 installieren |
+| .NET 11 ist neu | Einzelne Bibliotheken unterstützen es eventuell noch nicht; App-Service-Laufzeit muss verfügbar sein | in S0-1 und S0-3 prüfen; notfalls eigenständige Veröffentlichung |
+| Gemeinsamer App-Service-Plan | Last des stockmanager kann die Antwortzeit beeinflussen | Plan bleibt Parameter; bei Bedarf eigener Plan |
+| SQL Basic | wenig Leistung bei großen Auswertungen | Datenmenge ist klein; Auswertungen in der Anwendung rechnen und messen |
+| Prozessortyp der NAS unbekannt | Sicherungs-Image passt eventuell nicht | Image für x86 und ARM bauen; Modell erfragen (F-54) |
+| Verschlüsselung der Sicherung | Ohne Schlüssel ist sie wertlos | Schlüssel zusätzlich außerhalb der NAS hinterlegen; Wiederherstellung mit Schlüssel proben |
+| Fachliche Antworten fehlen (F-35, F-13) | Liste nicht ansetzbarer Kostenarten und Zählpunkte bleiben vorläufig | als pflegbare Stammdaten gebaut, später befüllbar |
+| Excel-Mappen sind uneinheitlich | Übernahme 2026 braucht Handarbeit | Werkzeug zeigt jede nicht zuordenbare Zeile zur Entscheidung |
+
+## 10. Nächste Schritte
+
+1. Plan abstimmen und Node.js installieren.
+2. GitHub-Repository anlegen, OIDC-Zugang und Ressourcengruppe einrichten.
+3. S0-1 bis S0-4 umsetzen, bis eine leere Anwendung per Workflow auf Azure läuft.
+4. S0-5 bis S0-8, parallel S0-9.
+5. Prototyp bauen und mit der Hauptbenutzerin durchgehen.

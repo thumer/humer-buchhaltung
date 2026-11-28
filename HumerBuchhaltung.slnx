@@ -1,0 +1,23 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/HumerBuchhaltung.Api/HumerBuchhaltung.Api.csproj" />
+    <Project Path="src/HumerBuchhaltung.Application/HumerBuchhaltung.Application.csproj" />
+    <Project Path="src/HumerBuchhaltung.Domain/HumerBuchhaltung.Domain.csproj" />
+    <Project Path="src/HumerBuchhaltung.Infrastructure/HumerBuchhaltung.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/HumerBuchhaltung.Api.Tests/HumerBuchhaltung.Api.Tests.csproj" />
+    <Project Path="tests/HumerBuchhaltung.Domain.Tests/HumerBuchhaltung.Domain.Tests.csproj" />
+    <Project Path="tests/HumerBuchhaltung.Infrastructure.Tests/HumerBuchhaltung.Infrastructure.Tests.csproj" />
+  </Folder>
+  <Folder Name="/Projektdateien/">
+    <File Path=".editorconfig" />
+    <File Path=".gitignore" />
+    <File Path="AGENTS.md" />
+    <File Path="CLAUDE.md" />
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+    <File Path="global.json" />
+    <File Path="README.md" />
+  </Folder>
+</Solution>

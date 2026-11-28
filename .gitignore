@@ -1,0 +1,41 @@
+# --- Private Unterlagen: echte Personen-, Steuer- und Bankdaten gehören nie ins Repository ---
+*.privat.*
+/privat/
+/dokumente/
+seed*.json
+!seed.demo.json
+
+# --- .NET ---
+bin/
+obj/
+*.user
+*.suo
+.vs/
+TestResults/
+*.trx
+coverage*/
+publish/
+/src/HumerBuchhaltung.Api/wwwroot/
+
+# --- Node / Vite ---
+node_modules/
+dist/
+*.tsbuildinfo
+.vite/
+npm-debug.log*
+/src/HumerBuchhaltung.Web/playwright-report/
+/src/HumerBuchhaltung.Web/test-results/
+
+# --- Geheimnisse und lokale Einstellungen ---
+.env
+.env.*
+!.env.example
+appsettings.*.local.json
+*.pfx
+*.pem
+.claude/settings.local.json
+
+# --- Betriebssystem / Editoren ---
+Thumbs.db
+.DS_Store
+.idea/

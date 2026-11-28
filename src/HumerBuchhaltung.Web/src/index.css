@@ -1,0 +1,110 @@
+/*
+  Vorläufige Gestaltung für das Grundgerüst. Das Design-System (Farben, Schrift, Abstände,
+  Bausteine) entsteht in Arbeitspaket S0-8 und ersetzt diese Datei.
+*/
+:root {
+  --flaeche: #f6f7f9;
+  --karte: #ffffff;
+  --text: #16202b;
+  --text-leise: #5b6775;
+  --linie: #e2e6eb;
+  --akzent: #1f6f5c;
+  --fehler: #a4332b;
+
+  color-scheme: light dark;
+  font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--flaeche);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --flaeche: #11161c;
+    --karte: #1a2129;
+    --text: #e9edf1;
+    --text-leise: #9aa6b2;
+    --linie: #2a333d;
+    --akzent: #5fc2a8;
+    --fehler: #f0857c;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+}
+
+.buehne {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+}
+
+.karte {
+  width: min(100%, 34rem);
+  background: var(--karte);
+  border: 1px solid var(--linie);
+  border-radius: 16px;
+  padding: 32px;
+}
+
+.vorzeile {
+  margin: 0 0 4px;
+  font-size: 0.8125rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--akzent);
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.75rem;
+  line-height: 1.2;
+  font-weight: 600;
+}
+
+.hinweis {
+  margin: 12px 0 24px;
+  color: var(--text-leise);
+}
+
+.status {
+  margin: 0;
+  padding-top: 20px;
+  border-top: 1px solid var(--linie);
+  color: var(--text-leise);
+}
+
+.status-fehler {
+  color: var(--fehler);
+}
+
+.status-ok {
+  display: grid;
+  gap: 8px;
+}
+
+.status-ok div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.status-ok dt {
+  color: var(--text-leise);
+}
+
+.status-ok dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
