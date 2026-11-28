@@ -7,6 +7,9 @@ param tags object
 @description('Principal ID of the application identity; may send e-mail.')
 param appPrincipalId string
 
+@description('Resource ID of the Log Analytics workspace that receives the send and delivery logs.')
+param logWorkspaceId string
+
 var dataLocation = 'Europe'
 var communicationAndEmailServiceOwner = '09976791-48a7-449e-bb21-39d1a415f350'
 
@@ -49,6 +52,27 @@ resource appMaySend 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
     principalId: appPrincipalId
     principalType: 'ServicePrincipal'
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', communicationAndEmailServiceOwner)
+  }
+}
+
+// Without these logs nobody can tell whether a message was delivered, bounced or suppressed:
+// the service accepts a message first and reports the outcome only here.
+// The logs contain recipient addresses, never message bodies.
+resource deliveryLogs 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
+  scope: communication
+  name: 'email-to-log-analytics'
+  properties: {
+    workspaceId: logWorkspaceId
+    logs: [
+      {
+        category: 'EmailSendMailOperational'
+        enabled: true
+      }
+      {
+        category: 'EmailStatusUpdateOperational'
+        enabled: true
+      }
+    ]
   }
 }
 

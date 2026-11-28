@@ -100,6 +100,22 @@ resource app 'Microsoft.Web/sites@2023-12-01' = {
   }
 }
 
+// Keeps the application's console output (its log) on the App Service file system.
+// Without it only startup messages survive and a failure at run time leaves no trace.
+resource containerLogs 'Microsoft.Web/sites/config@2023-12-01' = {
+  parent: app
+  name: 'logs'
+  properties: {
+    httpLogs: {
+      fileSystem: {
+        enabled: true
+        retentionInDays: 7
+        retentionInMb: 100
+      }
+    }
+  }
+}
+
 // Publishing happens only through the workflow's Entra sign-in,
 // never with user name and password.
 resource noFtpCredentials 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@2023-12-01' = {
