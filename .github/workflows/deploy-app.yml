@@ -1,15 +1,27 @@
 name: Deploy application
 
-# Builds and tests the application, brings the database to the current schema
-# and publishes API plus web app to the App Service.
+# Runs on every merge to main and on demand. Builds and tests the application,
+# applies infrastructure changes when infra/ changed, brings the database to the
+# current schema and publishes API plus web app to the App Service.
 
 on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
   workflow_dispatch:
+    inputs:
+      deployInfrastructure:
+        description: Also deploy infra/main.bicep
+        type: boolean
+        default: false
 
 permissions:
   id-token: write
   contents: read
 
+# Shared with "Deploy infrastructure": only one deployment touches production at a time.
 concurrency:
   group: deploy-production
   cancel-in-progress: false
@@ -18,8 +30,32 @@ jobs:
   build:
     name: Build and test
     runs-on: ubuntu-latest
+    outputs:
+      infraChanged: ${{ steps.changes.outputs.infraChanged }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Detect infrastructure changes
+        id: changes
+        env:
+          BEFORE: ${{ github.event.before }}
+          REQUESTED: ${{ inputs.deployInfrastructure }}
+        run: |
+          changed=false
+          if [ "$REQUESTED" = "true" ]; then
+            changed=true
+          elif [ "${{ github.event_name }}" = "push" ]; then
+            # An unknown or all-zero "before" means there is nothing to compare with; deploy to be safe.
+            if ! git cat-file -e "$BEFORE^{commit}" 2> /dev/null; then
+              changed=true
+            elif ! git diff --quiet "$BEFORE" "$GITHUB_SHA" -- infra/; then
+              changed=true
+            fi
+          fi
+          echo "infraChanged=$changed" >> "$GITHUB_OUTPUT"
+          echo "Infrastructure changed: $changed"
 
       - name: Set up .NET
         uses: actions/setup-dotnet@v5
@@ -57,6 +93,13 @@ jobs:
       - name: Test
         run: dotnet test HumerBuchhaltung.slnx --configuration Release
 
+      - name: Check web app
+        working-directory: src/HumerBuchhaltung.Web
+        run: |
+          npm ci
+          npm run lint
+          npm run typecheck
+
       - name: Publish application
         run: dotnet publish src/HumerBuchhaltung.Api --configuration Release --output publish/api
 
@@ -70,9 +113,47 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  infrastructure:
+    name: Deploy infrastructure changes
+    needs: build
+    if: ${{ needs.build.outputs.infraChanged == 'true' }}
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      DEPLOYER_PRINCIPAL_ID: ${{ vars.DEPLOYER_PRINCIPAL_ID }}
+      DEPLOYER_NAME: ${{ vars.DEPLOYER_NAME }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Sign in to Azure
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Show changes (what-if)
+        run: |
+          az deployment group what-if \
+            --resource-group "$RESOURCE_GROUP" \
+            --template-file infra/main.bicep \
+            --parameters infra/main.bicepparam
+
+      - name: Deploy
+        run: |
+          az deployment group create \
+            --name main \
+            --resource-group "$RESOURCE_GROUP" \
+            --template-file infra/main.bicep \
+            --parameters infra/main.bicepparam \
+            --output none
+
   deploy:
     name: Migrate and deploy
-    needs: build
+    needs: [build, infrastructure]
+    # Runs when the build succeeded and the infrastructure job succeeded or was not needed.
+    if: ${{ always() && needs.build.result == 'success' && (needs.infrastructure.result == 'success' || needs.infrastructure.result == 'skipped') }}
     runs-on: ubuntu-latest
     environment: production
     env:
@@ -158,16 +239,17 @@ jobs:
           app-name: ${{ steps.infra.outputs.appName }}
           package: publish/api
 
-      - name: Check that the application answers and reaches its database
+      # The version carries the commit, so this proves the new build is the one answering.
+      - name: Check that the new version answers and reaches its database
         run: |
           url="${{ steps.infra.outputs.appUrl }}/api/health"
           for attempt in $(seq 1 30); do
             body=$(curl --silent --fail --max-time 20 "$url" || true)
             echo "Attempt $attempt: $body"
-            if echo "$body" | grep -q '"database":"Reachable"'; then
+            if echo "$body" | grep -q '"database":"Reachable"' && echo "$body" | grep -q "$GITHUB_SHA"; then
               exit 0
             fi
             sleep 10
           done
-          echo "The application did not report a reachable database."
+          echo "The application did not report the new version with a reachable database."
           exit 1

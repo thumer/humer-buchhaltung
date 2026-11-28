@@ -8,8 +8,8 @@ Stand 28.11.2026 · abgestimmt, Umsetzung begonnen.
 |---|---|---|
 | S0-1 Grundgerüst | erledigt | Solution, vier Projekte, React-Oberfläche, Demo-Profil, Arbeitsregeln. Bibliotheken auf .NET 11 und Windows ARM64 durch Tests belegt (EF Core mit SQL Server, ClosedXML, QuestPDF) |
 | S0-2 PR-Build | erledigt | Erster Lauf auf GitHub grün (Backend mit SQL-Server-Container, Oberfläche, Sperre gegen private Dateien). Der Nachweis, dass ein absichtlicher Fehler den Lauf rot macht, steht noch aus |
-| S0-3 Infrastruktur | vorbereitet, noch nicht ausgerollt | Ressourcengruppe `rg-humer-buchhaltung` und Deployer-Identität `humer-buchhaltung-deployer` bestehen (Mitwirkender und Rollenverwaltung auf der eigenen Gruppe, Beitrittsrecht am gemeinsamen App-Service-Plan). GitHub-Environment `production` lässt nur `main` zu; Abonnement, Mandant und Identität stehen als Repository-Variablen. What-if gegen Azure zeigt 16 neue Ressourcen ohne Fehler. Die Workflows `deploy-infra.yml` und `deploy-app.yml` sind noch nie gelaufen; insbesondere die Berechtigung der Anwendung in der Datenbank ist erst nach dem ersten Lauf belegt |
-| S0-4 Datenbank | erledigt (lokal) | EF-Core-Migrationen, `DbMigrator`, Zustandsabfrage meldet die Datenbank; Tests gegen LocalDB und SQL-Server-Container |
+| S0-3 Infrastruktur | erledigt | App Service (.NET 11), Azure SQL Basic mit reiner Entra-Anmeldung, Speicher, Protokollierung und E-Mail-Dienst sind über Bicep ausgerollt. Die Anwendung läuft unter `humer-buchhaltung.azurewebsites.net` und erreicht ihre Datenbank per Managed Identity. Jeder Merge auf `main` rollt automatisch aus |
+| S0-4 Datenbank | erledigt | EF-Core-Migrationen, `DbMigrator`, Zustandsabfrage meldet die Datenbank; Tests gegen LocalDB und SQL-Server-Container; Migration und Berechtigung der Anwendung laufen im Deployment |
 | S0-5 bis S0-10 | offen | |
 
 Erkenntnisse aus S0-1:

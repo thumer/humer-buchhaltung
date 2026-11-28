@@ -72,7 +72,10 @@ Warnungen sind Fehler (`TreatWarningsAsErrors`). Paketversionen stehen zentral i
 
 ## Azure
 
-- Infrastruktur steht vollständig in `infra/` (Bicep) und wird nur über den Workflow „Deploy infrastructure“ ausgerollt, nie von Hand im Portal.
+- **Jeder Merge auf `main` rollt automatisch aus** (Workflow „Deploy application“): bauen, testen, bei Änderungen unter `infra/` zuerst die Infrastruktur, dann Datenbankmigration und Veröffentlichung. Reine Dokumentationsänderungen (`docs/`, `*.md`) lösen kein Ausrollen aus.
+- Auf `main` kommt deshalb nur, was ausgerollt werden darf. Änderungen laufen über Pull Requests mit grünem PR-Build.
+- Migrationen müssen zur laufenden Version passen: zuerst erweitern, erst in einem späteren Schritt entfernen.
+- Infrastruktur steht vollständig in `infra/` (Bicep) und wird nur über Workflows ausgerollt, nie von Hand im Portal. „Deploy infrastructure“ gibt es zusätzlich für ein What-if oder ein gezieltes Ausrollen von Hand.
 - Keine Kennwörter, Schlüssel oder Verbindungsgeheimnisse: Anwendung und Workflows melden sich über Managed Identities an.
 - Abonnement, Mandant und Deployer-Identität stehen als GitHub-Variablen im Repository, nicht in Dateien.
 
