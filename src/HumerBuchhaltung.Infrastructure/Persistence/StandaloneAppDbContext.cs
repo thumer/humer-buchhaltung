@@ -1,3 +1,4 @@
+using HumerBuchhaltung.Application.Mandanten;
 using HumerBuchhaltung.Infrastructure.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -8,7 +9,8 @@ namespace HumerBuchhaltung.Infrastructure.Persistence;
 /// <summary>
 /// Creates an <see cref="AppDbContext"/> outside the web application: for the migrator,
 /// the EF Core command line tools and tests. It supplies the same Identity options as the
-/// application, so that every one of them builds the identical model.
+/// application, so that every one of them builds the identical model. Such a context sees
+/// the data of all Mandanten and writes no change log; never use it to serve a request.
 /// </summary>
 public static class StandaloneAppDbContext
 {
@@ -22,6 +24,6 @@ public static class StandaloneAppDbContext
         var options = new DbContextOptionsBuilder<AppDbContext>();
         options.UseAppSqlServer(connectionString);
         options.UseApplicationServiceProvider(ModelServices.Value);
-        return new AppDbContext(options.Options);
+        return new AppDbContext(options.Options, MandantScope.Unrestricted);
     }
 }
