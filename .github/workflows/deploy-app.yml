@@ -1,0 +1,141 @@
+name: Deploy application
+
+# Builds and tests the application, brings the database to the current schema
+# and publishes API plus web app to the App Service.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: src/HumerBuchhaltung.Web/package-lock.json
+
+      # Throwaway database for this run only; the password is generated per run.
+      - name: Start SQL Server
+        run: |
+          PASSWORD="Hb1!$(openssl rand -hex 16)"
+          echo "::add-mask::$PASSWORD"
+          docker run -d --name sql \
+            -e ACCEPT_EULA=Y \
+            -e MSSQL_SA_PASSWORD="$PASSWORD" \
+            -p 1433:1433 \
+            mcr.microsoft.com/mssql/server:2022-latest
+          echo "HB_TEST_SQL=Server=localhost,1433;User Id=sa;Password=$PASSWORD;TrustServerCertificate=true" >> "$GITHUB_ENV"
+          for attempt in $(seq 1 60); do
+            if docker exec sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$PASSWORD" -Q "SELECT 1" > /dev/null 2>&1; then
+              echo "SQL Server is ready."
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs sql
+          exit 1
+
+      - name: Test
+        run: dotnet test HumerBuchhaltung.slnx --configuration Release
+
+      - name: Publish application
+        run: dotnet publish src/HumerBuchhaltung.Api --configuration Release --output publish/api
+
+      - name: Publish migrator
+        run: dotnet publish src/HumerBuchhaltung.DbMigrator --configuration Release --output publish/migrator
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: publish
+          retention-days: 7
+          if-no-files-found: error
+
+  deploy:
+    name: Migrate and deploy
+    needs: build
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: publish
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Sign in to Azure
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Read infrastructure outputs
+        id: infra
+        run: |
+          read_output() {
+            az deployment group show --resource-group "$RESOURCE_GROUP" --name main \
+              --query "properties.outputs.$1.value" --output tsv
+          }
+          {
+            echo "appName=$(read_output appName)"
+            echo "appUrl=$(read_output appUrl)"
+            echo "sqlServerFqdn=$(read_output sqlServerFqdn)"
+            echo "databaseName=$(read_output databaseName)"
+            echo "appIdentityName=$(read_output appIdentityName)"
+            echo "appIdentityClientId=$(read_output appIdentityClientId)"
+          } >> "$GITHUB_OUTPUT"
+
+      # The deployer is Entra administrator of the SQL server; the sign-in above is reused.
+      - name: Migrate database and grant application access
+        env:
+          HB_MIGRATE_SQL: Server=tcp:${{ steps.infra.outputs.sqlServerFqdn }},1433;Database=${{ steps.infra.outputs.databaseName }};Authentication=Active Directory Default;Encrypt=True;TrustServerCertificate=False;Connection Timeout=60;
+        run: |
+          dotnet publish/migrator/HumerBuchhaltung.DbMigrator.dll \
+            --app-identity-name "${{ steps.infra.outputs.appIdentityName }}" \
+            --app-identity-client-id "${{ steps.infra.outputs.appIdentityClientId }}"
+
+      - name: Deploy to App Service
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ steps.infra.outputs.appName }}
+          package: publish/api
+
+      - name: Check that the application answers and reaches its database
+        run: |
+          url="${{ steps.infra.outputs.appUrl }}/api/health"
+          for attempt in $(seq 1 30); do
+            body=$(curl --silent --fail --max-time 20 "$url" || true)
+            echo "Attempt $attempt: $body"
+            if echo "$body" | grep -q '"database":"Reachable"'; then
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "The application did not report a reachable database."
+          exit 1

@@ -10,12 +10,14 @@ Der Stand der Umsetzung und die Arbeitspakete stehen in [docs/UMSETZUNGSPLAN.md]
 |---|---|
 | `src/HumerBuchhaltung.Domain` | Fachkern: Regeln und Berechnungen, ohne Abhängigkeiten |
 | `src/HumerBuchhaltung.Application` | Anwendungsfälle, Berechtigungen, Schnittstellen nach außen |
-| `src/HumerBuchhaltung.Infrastructure` | Datenbank (EF Core), Export (Excel, PDF), später Blob-Ablage und E-Mail |
+| `src/HumerBuchhaltung.Infrastructure` | Datenbank (EF Core) samt Migrationen, Export (Excel, PDF), später Blob-Ablage und E-Mail |
+| `src/HumerBuchhaltung.DbMigrator` | Bringt eine Datenbank auf den aktuellen Stand und berechtigt die Anwendung |
 | `src/HumerBuchhaltung.Api` | ASP.NET-Core-Host: API unter `/api`, liefert die Oberfläche aus |
 | `src/HumerBuchhaltung.Web` | Oberfläche: React, TypeScript, Vite |
 | `tests/` | Tests je Schicht |
+| `infra/` | Azure-Infrastruktur als Bicep |
 | `docs/` | Umsetzungsplan |
-| `.github/workflows/` | Build und später Deployment |
+| `.github/workflows/` | PR-Build, Infrastruktur ausrollen, Anwendung ausrollen |
 
 ## Voraussetzungen
 
@@ -57,9 +59,35 @@ Veröffentlichen baut die Oberfläche mit und legt sie in `wwwroot` ab:
 dotnet publish src/HumerBuchhaltung.Api -c Release -o publish/api
 ```
 
+## Datenbank
+
+Lokal läuft die Anwendung ohne Datenbank, solange keine Verbindung eingestellt ist. Mit Datenbank:
+
+```powershell
+# Schema anlegen bzw. aktualisieren
+dotnet run --project src/HumerBuchhaltung.DbMigrator -- --connection "Server=(localdb)\MSSQLLocalDB;Database=HumerBuchhaltung_Dev;Integrated Security=true;TrustServerCertificate=true"
+
+# Verbindung für die API als User-Secret oder Umgebungsvariable ConnectionStrings__Database setzen
+```
+
+Neue Migration nach einer Modelländerung:
+
+```powershell
+dotnet ef migrations add <Name> --project src/HumerBuchhaltung.Infrastructure --startup-project src/HumerBuchhaltung.DbMigrator --output-dir Persistence/Migrations
+```
+
+## Azure
+
+Die gesamte Infrastruktur steht in `infra/main.bicep`. Ausgerollt wird nur über GitHub Actions:
+
+1. **Deploy infrastructure** legt App Service, SQL-Datenbank, Speicher, Protokollierung und E-Mail-Dienst an.
+2. **Deploy application** baut, testet, bringt die Datenbank auf Stand und veröffentlicht die Anwendung.
+
+Beide melden sich per OIDC mit einer Deployer-Identität an. Es gibt keine gespeicherten Kennwörter oder Schlüssel; Abonnement, Mandant und Identität stehen als Variablen im GitHub-Repository.
+
 ## Demo-Modus
 
-Mit `Anwendung__Modus=Demo` (Startprofil `demo`) läuft die Anwendung für Vorführung und Browser-Tests: fiktive Daten, keine Außendienste. Der Modus ist nie mit echten Daten zu verwenden.
+Mit `App__Mode=Demo` (Startprofil `demo`) läuft die Anwendung für Vorführung und Browser-Tests: fiktive Daten, keine Außendienste. Der Modus ist nie mit echten Daten zu verwenden.
 
 ## Echte Daten gehören nicht ins Repository
 
@@ -68,5 +96,6 @@ Namen, Steuernummern, UID, Bankverbindungen, Belege und Bescheide stehen ausschl
 ## Hinweise zu Bibliotheken
 
 - **QuestPDF** wird unter der Community-Lizenz verwendet (private Nutzung).
-- **LocalDB auf Windows ARM64:** Ein ARM64-Prozess kann `(localdb)\…` nicht direkt öffnen. `LocalDbVerbindung.Aufloesen` ersetzt die Serverangabe automatisch durch die Named Pipe der Instanz.
+- **SQL-Client und Entra:** Seit Microsoft.Data.SqlClient 7 braucht die Entra-Anmeldung das Zusatzpaket `Microsoft.Data.SqlClient.Extensions.Azure`; ein Test prüft, dass es vorhanden ist.
+- **LocalDB auf Windows ARM64:** Ein ARM64-Prozess kann `(localdb)\…` nicht direkt öffnen. `LocalDbConnection.Resolve` ersetzt die Serverangabe automatisch durch die Named Pipe der Instanz.
 - **Excel:** Aus Excel gelesene Beträge werden immer auf Cent gerundet, weil Excel Zahlen als Gleitkommawert speichert.

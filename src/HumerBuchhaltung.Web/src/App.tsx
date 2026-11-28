@@ -1,71 +1,81 @@
 import { useEffect, useState } from 'react'
-import { type Zustand, zustandLesen } from './api/zustand.ts'
+import { getHealth, type Health } from './api/health.ts'
 
-type Ladezustand =
-  | { art: 'laedt' }
-  | { art: 'bereit'; zustand: Zustand }
-  | { art: 'fehler'; meldung: string }
+type LoadState =
+  | { kind: 'loading' }
+  | { kind: 'ready'; health: Health }
+  | { kind: 'error'; message: string }
+
+const databaseLabels: Record<Health['database'], string> = {
+  NotConfigured: 'Nicht eingerichtet',
+  Reachable: 'Erreichbar',
+  Unreachable: 'Nicht erreichbar',
+}
 
 export function App() {
-  const [lage, setLage] = useState<Ladezustand>({ art: 'laedt' })
+  const [state, setState] = useState<LoadState>({ kind: 'loading' })
 
   useEffect(() => {
-    const abbruch = new AbortController()
-    zustandLesen(abbruch.signal)
-      .then((zustand) => setLage({ art: 'bereit', zustand }))
-      .catch((fehler: unknown) => {
-        if (abbruch.signal.aborted) return
-        setLage({
-          art: 'fehler',
-          meldung: fehler instanceof Error ? fehler.message : 'Unbekannter Fehler.',
+    const abort = new AbortController()
+    getHealth(abort.signal)
+      .then((health) => setState({ kind: 'ready', health }))
+      .catch((error: unknown) => {
+        if (abort.signal.aborted) return
+        setState({
+          kind: 'error',
+          message: error instanceof Error ? error.message : 'Unbekannter Fehler.',
         })
       })
-    return () => abbruch.abort()
+    return () => abort.abort()
   }, [])
 
   return (
-    <main className="buehne">
-      <section className="karte" aria-labelledby="titel">
-        <p className="vorzeile">Familie Humer</p>
-        <h1 id="titel">Humer Buchhaltung</h1>
-        <p className="hinweis">
+    <main className="stage">
+      <section className="card" aria-labelledby="title">
+        <p className="eyebrow">Familie Humer</p>
+        <h1 id="title">Humer Buchhaltung</h1>
+        <p className="lead">
           Das Grundgerüst steht. Anmeldung, Mandanten und Erfassung folgen mit den nächsten
           Arbeitspaketen.
         </p>
-        <Statuszeile lage={lage} />
+        <StatusPanel state={state} />
       </section>
     </main>
   )
 }
 
-function Statuszeile({ lage }: { lage: Ladezustand }) {
-  switch (lage.art) {
-    case 'laedt':
+function StatusPanel({ state }: { state: LoadState }) {
+  switch (state.kind) {
+    case 'loading':
       return (
         <p className="status" role="status">
           Verbindung zur Anwendung wird geprüft …
         </p>
       )
-    case 'fehler':
+    case 'error':
       return (
-        <p className="status status-fehler" role="alert">
-          Die Anwendung ist nicht erreichbar. {lage.meldung} Läuft die API auf Port 5280?
+        <p className="status status-error" role="alert">
+          Die Anwendung ist nicht erreichbar. {state.message} Läuft die API auf Port 5280?
         </p>
       )
-    case 'bereit':
+    case 'ready':
       return (
         <dl className="status status-ok">
           <div>
             <dt>Zustand</dt>
-            <dd>{lage.zustand.status === 'ok' ? 'Läuft' : lage.zustand.status}</dd>
+            <dd>{state.health.status === 'ok' ? 'Läuft' : state.health.status}</dd>
           </div>
           <div>
             <dt>Betriebsmodus</dt>
-            <dd>{lage.zustand.modus === 'Demo' ? 'Demo (fiktive Daten)' : 'Normal'}</dd>
+            <dd>{state.health.mode === 'Demo' ? 'Demo (fiktive Daten)' : 'Normal'}</dd>
+          </div>
+          <div>
+            <dt>Datenbank</dt>
+            <dd>{databaseLabels[state.health.database]}</dd>
           </div>
           <div>
             <dt>Version</dt>
-            <dd>{lage.zustand.version}</dd>
+            <dd>{state.health.version}</dd>
           </div>
         </dl>
       )

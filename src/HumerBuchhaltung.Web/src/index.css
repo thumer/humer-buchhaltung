@@ -1,33 +1,33 @@
 /*
-  Vorläufige Gestaltung für das Grundgerüst. Das Design-System (Farben, Schrift, Abstände,
-  Bausteine) entsteht in Arbeitspaket S0-8 und ersetzt diese Datei.
+  Provisional styling for the skeleton. The design system (colours, type, spacing,
+  components) is created in work package S0-8 and replaces this file.
 */
 :root {
-  --flaeche: #f6f7f9;
-  --karte: #ffffff;
+  --surface: #f6f7f9;
+  --card: #ffffff;
   --text: #16202b;
-  --text-leise: #5b6775;
-  --linie: #e2e6eb;
-  --akzent: #1f6f5c;
-  --fehler: #a4332b;
+  --text-muted: #5b6775;
+  --border: #e2e6eb;
+  --accent: #1f6f5c;
+  --danger: #a4332b;
 
   color-scheme: light dark;
   font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   font-size: 16px;
   line-height: 1.5;
   color: var(--text);
-  background: var(--flaeche);
+  background: var(--surface);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --flaeche: #11161c;
-    --karte: #1a2129;
+    --surface: #11161c;
+    --card: #1a2129;
     --text: #e9edf1;
-    --text-leise: #9aa6b2;
-    --linie: #2a333d;
-    --akzent: #5fc2a8;
-    --fehler: #f0857c;
+    --text-muted: #9aa6b2;
+    --border: #2a333d;
+    --accent: #5fc2a8;
+    --danger: #f0857c;
   }
 }
 
@@ -40,27 +40,27 @@ body {
   min-height: 100dvh;
 }
 
-.buehne {
+.stage {
   min-height: 100dvh;
   display: grid;
   place-items: center;
   padding: 24px 16px;
 }
 
-.karte {
+.card {
   width: min(100%, 34rem);
-  background: var(--karte);
-  border: 1px solid var(--linie);
+  background: var(--card);
+  border: 1px solid var(--border);
   border-radius: 16px;
   padding: 32px;
 }
 
-.vorzeile {
+.eyebrow {
   margin: 0 0 4px;
   font-size: 0.8125rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--akzent);
+  color: var(--accent);
 }
 
 h1 {
@@ -70,20 +70,20 @@ h1 {
   font-weight: 600;
 }
 
-.hinweis {
+.lead {
   margin: 12px 0 24px;
-  color: var(--text-leise);
+  color: var(--text-muted);
 }
 
 .status {
   margin: 0;
   padding-top: 20px;
-  border-top: 1px solid var(--linie);
-  color: var(--text-leise);
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
 }
 
-.status-fehler {
-  color: var(--fehler);
+.status-error {
+  color: var(--danger);
 }
 
 .status-ok {
@@ -98,7 +98,7 @@ h1 {
 }
 
 .status-ok dt {
-  color: var(--text-leise);
+  color: var(--text-muted);
 }
 
 .status-ok dd {

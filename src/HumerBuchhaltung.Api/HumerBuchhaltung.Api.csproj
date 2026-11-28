@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
-    <WebVerzeichnis>..\HumerBuchhaltung.Web\</WebVerzeichnis>
+    <WebAppDirectory>..\HumerBuchhaltung.Web\</WebAppDirectory>
   </PropertyGroup>
 
   <ItemGroup>
@@ -18,15 +18,15 @@
   </ItemGroup>
 
   <!--
-    Beim Veröffentlichen wird die React-Oberfläche gebaut und nach wwwroot übernommen.
-    Abschalten mit /p:OhneWeb=true (z. B. wenn nur das Backend geprüft wird).
+    Publishing builds the React app and copies it into wwwroot.
+    Skip with /p:SkipWebApp=true (for example when only the backend is being checked).
   -->
-  <Target Name="WebOberflaecheBauen" BeforeTargets="ComputeFilesToPublish" Condition="'$(OhneWeb)' != 'true'">
-    <Exec WorkingDirectory="$(WebVerzeichnis)" Command="npm ci" />
-    <Exec WorkingDirectory="$(WebVerzeichnis)" Command="npm run build" />
+  <Target Name="BuildWebApp" BeforeTargets="ComputeFilesToPublish" Condition="'$(SkipWebApp)' != 'true'">
+    <Exec WorkingDirectory="$(WebAppDirectory)" Command="npm ci" />
+    <Exec WorkingDirectory="$(WebAppDirectory)" Command="npm run build" />
     <ItemGroup>
-      <WebDateien Include="$(WebVerzeichnis)dist\**" />
-      <ResolvedFileToPublish Include="@(WebDateien->'%(FullPath)')" Exclude="@(ResolvedFileToPublish)">
+      <WebAppFiles Include="$(WebAppDirectory)dist\**" />
+      <ResolvedFileToPublish Include="@(WebAppFiles->'%(FullPath)')" Exclude="@(ResolvedFileToPublish)">
         <RelativePath>wwwroot\%(RecursiveDir)%(FileName)%(Extension)</RelativePath>
         <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
         <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
