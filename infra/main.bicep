@@ -34,6 +34,9 @@ param storageSku string = 'Standard_ZRS'
 @description('Provision the e-mail service used for password reset and reminders.')
 param deployEmail bool = true
 
+@description('E-mail address of the first administrator. Personal data: supplied by the workflow from a repository variable, never written into this repository.')
+param initialAdminEmail string = ''
+
 var compactName = replace(environmentName, '-', '')
 var tags = {
   application: 'humer-buchhaltung'
@@ -105,6 +108,7 @@ module app 'modules/app-service.bicep' = {
     blobEndpoint: storage.outputs.blobEndpoint
     emailEndpoint: deployEmail ? email!.outputs.endpoint : ''
     emailSender: deployEmail ? email!.outputs.sender : ''
+    initialAdminEmail: initialAdminEmail
   }
 }
 

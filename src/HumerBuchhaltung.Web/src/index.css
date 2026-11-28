@@ -1,15 +1,21 @@
 /*
-  Provisional styling for the skeleton. The design system (colours, type, spacing,
-  components) is created in work package S0-8 and replaces this file.
+  Provisional styling for sign-in and the application frame. The design system (colours, type,
+  spacing, components) is created in work package S0-8 and replaces this file.
 */
 :root {
   --surface: #f6f7f9;
   --card: #ffffff;
   --text: #16202b;
   --text-muted: #5b6775;
-  --border: #e2e6eb;
+  --border: #d9dee5;
+  --border-strong: #aab3bf;
   --accent: #1f6f5c;
+  --accent-strong: #185748;
+  --on-accent: #ffffff;
   --danger: #a4332b;
+  --danger-surface: #fbeeed;
+  --success-surface: #eaf5f1;
+  --focus: #2b7de9;
 
   color-scheme: light dark;
   font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
@@ -25,9 +31,15 @@
     --card: #1a2129;
     --text: #e9edf1;
     --text-muted: #9aa6b2;
-    --border: #2a333d;
+    --border: #2f3944;
+    --border-strong: #4a5766;
     --accent: #5fc2a8;
+    --accent-strong: #7bd3bb;
+    --on-accent: #0c1f1a;
     --danger: #f0857c;
+    --danger-surface: #33201f;
+    --success-surface: #172a25;
+    --focus: #7db4ff;
   }
 }
 
@@ -40,6 +52,29 @@ body {
   min-height: 100dvh;
 }
 
+h1 {
+  margin: 0;
+  font-size: 1.75rem;
+  line-height: 1.2;
+  font-weight: 600;
+}
+
+a {
+  color: var(--accent);
+  text-underline-offset: 3px;
+}
+
+a:hover {
+  color: var(--accent-strong);
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ----- Centered card (sign-in pages) ----- */
+
 .stage {
   min-height: 100dvh;
   display: grid;
@@ -48,7 +83,7 @@ body {
 }
 
 .card {
-  width: min(100%, 34rem);
+  width: min(100%, 26rem);
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 16px;
@@ -63,48 +98,216 @@ body {
   color: var(--accent);
 }
 
-h1 {
-  margin: 0;
-  font-size: 1.75rem;
-  line-height: 1.2;
-  font-weight: 600;
-}
-
 .lead {
-  margin: 12px 0 24px;
+  margin: 12px 0 0;
   color: var(--text-muted);
 }
 
 .status {
   margin: 0;
-  padding-top: 20px;
-  border-top: 1px solid var(--border);
   color: var(--text-muted);
 }
 
-.status-error {
-  color: var(--danger);
+/* ----- Forms ----- */
+
+form {
+  display: grid;
+  gap: 18px;
+  margin-top: 24px;
 }
 
-.status-ok {
+.field {
   display: grid;
+  gap: 6px;
+}
+
+.field label {
+  font-weight: 600;
+  font-size: 0.9375rem;
+}
+
+input[type='email'],
+input[type='text'],
+input[type='password'] {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  font: inherit;
+  color: inherit;
+  background: var(--card);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+}
+
+input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.field-with-action {
+  display: grid;
+  grid-template-columns: 1fr auto;
   gap: 8px;
 }
 
-.status-ok div {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
+.field-hint,
+.field-error {
+  margin: 0;
+  font-size: 0.875rem;
 }
 
-.status-ok dt {
+.field-hint {
   color: var(--text-muted);
 }
 
-.status-ok dd {
-  margin: 0;
-  font-variant-numeric: tabular-nums;
+.field-error {
+  color: var(--danger);
+}
+
+.check {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  align-items: start;
+  cursor: pointer;
+}
+
+.check input {
+  width: 20px;
+  height: 20px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+
+.check small {
+  display: block;
+  font-size: 0.875rem;
+  color: var(--text-muted);
+}
+
+button {
+  min-height: 44px;
+  padding: 10px 16px;
+  font: inherit;
+  font-weight: 600;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+button.primary {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+
+button.primary:hover:not(:disabled) {
+  background: var(--accent-strong);
+}
+
+button.quiet {
   color: var(--text);
-  text-align: right;
+  background: transparent;
+  border-color: var(--border-strong);
+  font-weight: 500;
+}
+
+button.quiet:hover:not(:disabled) {
+  background: var(--surface);
+}
+
+.notice {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 10px;
   overflow-wrap: anywhere;
+}
+
+.notice-error {
+  color: var(--danger);
+  background: var(--danger-surface);
+}
+
+.notice-success {
+  background: var(--success-surface);
+  margin-top: 20px;
+}
+
+.card > .notice-error {
+  margin-top: 20px;
+}
+
+.card > button.primary {
+  margin-top: 20px;
+  width: 100%;
+}
+
+.below-form {
+  margin: 20px 0 0;
+  font-size: 0.9375rem;
+}
+
+/* ----- Signed-in frame ----- */
+
+.shell {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-rows: auto 1fr;
+}
+
+.shell-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 20px;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+}
+
+.shell-brand {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.shell-user {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.shell-user-name {
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell-main {
+  width: min(100%, 60rem);
+  margin: 0 auto;
+  padding: 32px 20px;
+}
+
+@media (max-width: 30rem) {
+  .card {
+    padding: 24px 20px;
+  }
+
+  .shell-header {
+    padding: 8px 16px;
+  }
+
+  /* On a phone the name gives way to the brand; it is still available as a tooltip on larger screens. */
+  .shell-user-name {
+    display: none;
+  }
+
+  .shell-main {
+    padding: 24px 16px;
+  }
 }

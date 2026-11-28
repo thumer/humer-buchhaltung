@@ -1,11 +1,20 @@
 using System.Reflection;
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
+using HumerBuchhaltung.Api.Auth;
 using HumerBuchhaltung.Application;
 using HumerBuchhaltung.Application.Diagnostics;
 using HumerBuchhaltung.Infrastructure;
 using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
+
+var appOptions = builder.Configuration.GetSection(AppOptions.SectionName).Get<AppOptions>() ?? new AppOptions();
+var isDemo = appOptions.Mode == OperatingMode.Demo;
+if (isDemo && builder.Environment.IsProduction())
+{
+    throw new InvalidOperationException("The demo mode signs everyone in automatically and must not run in the Production environment.");
+}
 
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
@@ -14,7 +23,36 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 builder.Services
     .AddOptions<AppOptions>()
     .Bind(builder.Configuration.GetSection(AppOptions.SectionName));
-builder.Services.AddInfrastructure(builder.Configuration);
+
+var hasDatabase = builder.Services.AddInfrastructure(
+    builder.Configuration,
+    requireSecureCookies: !builder.Environment.IsDevelopment());
+
+if (isDemo)
+{
+    builder.Services.AddDemoAuthentication();
+}
+else if (!hasDatabase)
+{
+    throw new InvalidOperationException(
+        "No database is configured. Set ConnectionStrings:Database, or start with the 'demo' launch profile.");
+}
+
+builder.Services.AddAuthorization();
+
+// Slows down guessing of passwords and flooding of the mailbox with reset links.
+builder.Services.AddRateLimiter(limiter =>
+{
+    limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    limiter.AddPolicy(AuthEndpoints.RateLimitPolicy, context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = appOptions.AuthRequestsPerMinute,
+                Window = TimeSpan.FromMinutes(1),
+            }));
+});
 
 var app = builder.Build();
 
@@ -32,26 +70,43 @@ else
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
-var api = app.MapGroup("/api");
+app.UseRateLimiter();
+app.UseAuthentication();
+app.UseAuthorization();
 
+// Everything under /api needs a session unless an endpoint says otherwise.
+var api = app.MapGroup("/api")
+    .AddEndpointFilter<WebClientHeaderFilter>()
+    .RequireAuthorization();
+
+// Public on purpose: used by the App Service health check and the deployment workflow.
+// It reveals only whether the application works and which build is running.
 api.MapGet("/health", async (IOptions<AppOptions> options, IDatabaseStatus database, CancellationToken cancellationToken) =>
-        new HealthResponse(
-            "ok",
-            AppVersion.Current,
-            options.Value.Mode,
-            await database.CheckAsync(cancellationToken)))
+    {
+        var state = await database.CheckAsync(cancellationToken);
+        var healthy = state == DatabaseState.Reachable
+            || (state == DatabaseState.NotConfigured && options.Value.Mode == OperatingMode.Demo);
+        return new HealthResponse(healthy ? "ok" : "degraded", AppVersion.Current);
+    })
+    .AllowAnonymous()
     .WithName("GetHealth")
-    .WithSummary("Reports that the application is running, its version, operating mode and database state.");
+    .WithSummary("Reports whether the application and its database work, and which version is running.");
+
+api.MapSessionEndpoints();
+if (!isDemo)
+{
+    api.MapPasswordEndpoints();
+}
 
 // Unknown API paths return 404 instead of the web app.
-api.MapFallback(() => Results.Problem(statusCode: StatusCodes.Status404NotFound));
+api.MapFallback(() => Results.Problem(statusCode: StatusCodes.Status404NotFound)).AllowAnonymous();
 
 // Every other path belongs to the web app (client-side routing).
-app.MapFallbackToFile("index.html");
+app.MapFallbackToFile("index.html").AllowAnonymous();
 
 app.Run();
 
-internal sealed record HealthResponse(string Status, string Version, OperatingMode Mode, DatabaseState Database);
+internal sealed record HealthResponse(string Status, string Version);
 
 internal static class AppVersion
 {

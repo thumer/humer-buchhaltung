@@ -1,27 +1,40 @@
 using HumerBuchhaltung.Application.Diagnostics;
+using HumerBuchhaltung.Application.Email;
+using HumerBuchhaltung.Infrastructure.Email;
+using HumerBuchhaltung.Infrastructure.Identity;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace HumerBuchhaltung.Infrastructure;
 
 public static class DependencyInjection
 {
     /// <summary>
-    /// Registers everything that talks to the outside world. The database is optional so that
-    /// the application can start without one (tests, first start of the demo mode).
+    /// Registers everything that talks to the outside world. Returns whether a database is
+    /// configured; sign-in needs one, the demo mode can run without.
     /// </summary>
-    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
+    public static bool AddInfrastructure(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        bool requireSecureCookies)
     {
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddScoped<IDatabaseStatus, DatabaseStatus>();
+        services.AddSingleton<IEmailSender, LoggingEmailSender>();
+
         var connectionString = configuration.GetConnectionString(AppDbContext.ConnectionStringName);
-        if (!string.IsNullOrWhiteSpace(connectionString))
+        if (string.IsNullOrWhiteSpace(connectionString))
         {
-            services.AddDbContext<AppDbContext>(options => options.UseAppSqlServer(connectionString));
+            return false;
         }
 
-        services.AddScoped<IDatabaseStatus, DatabaseStatus>();
-        return services;
+        services.AddDbContext<AppDbContext>(options => options.UseAppSqlServer(connectionString));
+        services.AddAppIdentity(requireSecureCookies);
+        services.AddHostedService<InitialAdminSeeder>();
+        return true;
     }
 
     /// <summary>

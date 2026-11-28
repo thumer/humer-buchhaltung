@@ -1,4 +1,3 @@
-using HumerBuchhaltung.Infrastructure;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -29,9 +28,7 @@ if (string.IsNullOrWhiteSpace(identityName) != string.IsNullOrWhiteSpace(identit
     return 2;
 }
 
-var options = new DbContextOptionsBuilder<AppDbContext>();
-options.UseAppSqlServer(connectionString);
-await using var context = new AppDbContext((DbContextOptions<AppDbContext>)options.Options);
+await using var context = StandaloneAppDbContext.Create(connectionString);
 
 var pending = (await context.Database.GetPendingMigrationsAsync()).ToList();
 Console.WriteLine(pending.Count == 0

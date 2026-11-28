@@ -1,4 +1,3 @@
-using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 
 namespace HumerBuchhaltung.Infrastructure.Persistence;
@@ -12,11 +11,6 @@ internal sealed class AppDbContextFactory : IDesignTimeDbContextFactory<AppDbCon
     private const string LocalDefault =
         @"Server=(localdb)\MSSQLLocalDB;Database=HumerBuchhaltung_Dev;Integrated Security=true;TrustServerCertificate=true";
 
-    public AppDbContext CreateDbContext(string[] args)
-    {
-        var connectionString = Environment.GetEnvironmentVariable("HB_DESIGN_SQL") ?? LocalDefault;
-        var options = new DbContextOptionsBuilder<AppDbContext>();
-        options.UseAppSqlServer(connectionString);
-        return new AppDbContext((DbContextOptions<AppDbContext>)options.Options);
-    }
+    public AppDbContext CreateDbContext(string[] args) =>
+        StandaloneAppDbContext.Create(Environment.GetEnvironmentVariable("HB_DESIGN_SQL") ?? LocalDefault);
 }

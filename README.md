@@ -45,7 +45,9 @@ npm run build
 Entwicklungsbetrieb in zwei Fenstern:
 
 ```powershell
-# Fenster 1: API im Demo-Modus auf http://localhost:5280
+# Fenster 1: API auf http://localhost:5280
+#   Profil demo:  ohne Datenbank, automatisch als fiktive Person angemeldet
+#   Profil local: mit LocalDB und echter Anmeldung (vorher den DbMigrator laufen lassen, siehe unten)
 dotnet run --project src/HumerBuchhaltung.Api --launch-profile demo
 
 # Fenster 2: Oberfläche auf http://localhost:5173 (leitet /api an die API weiter)
@@ -67,8 +69,11 @@ Lokal läuft die Anwendung ohne Datenbank, solange keine Verbindung eingestellt 
 # Schema anlegen bzw. aktualisieren
 dotnet run --project src/HumerBuchhaltung.DbMigrator -- --connection "Server=(localdb)\MSSQLLocalDB;Database=HumerBuchhaltung_Dev;Integrated Security=true;TrustServerCertificate=true"
 
-# Verbindung für die API als User-Secret oder Umgebungsvariable ConnectionStrings__Database setzen
+# API mit dieser Datenbank und echter Anmeldung starten
+dotnet run --project src/HumerBuchhaltung.Api --launch-profile local
 ```
+
+Im Profil `local` gibt es den fiktiven Admin `admin@example.invalid`. Ein Passwort legt man über „Passwort vergessen“ fest; die E-Mail wird lokal nicht verschickt, sondern samt Link ins Protokoll der API geschrieben.
 
 Neue Migration nach einer Modelländerung:
 

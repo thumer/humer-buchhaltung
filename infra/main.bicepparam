@@ -9,3 +9,4 @@ param appServicePlanResourceGroup = 'rg-shared'
 
 param deployerPrincipalId = readEnvironmentVariable('DEPLOYER_PRINCIPAL_ID', '')
 param deployerName = readEnvironmentVariable('DEPLOYER_NAME', '')
+param initialAdminEmail = readEnvironmentVariable('INITIAL_ADMIN_EMAIL', '')

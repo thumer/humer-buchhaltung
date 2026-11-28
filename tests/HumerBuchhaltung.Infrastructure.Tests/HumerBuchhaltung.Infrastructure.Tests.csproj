@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\HumerBuchhaltung.Infrastructure\HumerBuchhaltung.Infrastructure.csproj" />
+    <ProjectReference Include="..\HumerBuchhaltung.Testing\HumerBuchhaltung.Testing.csproj" />
   </ItemGroup>
 
 </Project>
