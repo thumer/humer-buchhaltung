@@ -5,6 +5,8 @@ using HumerBuchhaltung.Api.Auth;
 using HumerBuchhaltung.Application;
 using HumerBuchhaltung.Application.Diagnostics;
 using HumerBuchhaltung.Infrastructure;
+using HumerBuchhaltung.Infrastructure.Identity;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -38,7 +40,16 @@ else if (!hasDatabase)
         "No database is configured. Set ConnectionStrings:Database, or start with the 'demo' launch profile.");
 }
 
-builder.Services.AddAuthorization();
+// Data is only served to sessions that presented a second factor. That is the fallback for
+// every endpoint; the few exceptions (health, sign-in, setting up the second factor) say so explicitly.
+var fullSession = new AuthorizationPolicyBuilder()
+    .RequireAuthenticatedUser()
+    .RequireClaim(IdentitySetup.AuthenticationMethodClaim, IdentitySetup.MultiFactor)
+    .Build();
+builder.Services.AddAuthorizationBuilder()
+    .SetDefaultPolicy(fullSession)
+    .SetFallbackPolicy(fullSession)
+    .AddPolicy(AuthPolicies.AnySession, policy => policy.RequireAuthenticatedUser());
 
 // Slows down guessing of passwords and flooding of the mailbox with reset links.
 builder.Services.AddRateLimiter(limiter =>
@@ -58,7 +69,7 @@ var app = builder.Build();
 
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi();
+    app.MapOpenApi().AllowAnonymous();
 }
 else
 {
@@ -74,10 +85,7 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
-// Everything under /api needs a session unless an endpoint says otherwise.
-var api = app.MapGroup("/api")
-    .AddEndpointFilter<WebClientHeaderFilter>()
-    .RequireAuthorization();
+var api = app.MapGroup("/api").AddEndpointFilter<WebClientHeaderFilter>();
 
 // Public on purpose: used by the App Service health check and the deployment workflow.
 // It reveals only whether the application works and which build is running.
@@ -95,7 +103,7 @@ api.MapGet("/health", async (IOptions<AppOptions> options, IDatabaseStatus datab
 api.MapSessionEndpoints();
 if (!isDemo)
 {
-    api.MapPasswordEndpoints();
+    api.MapAccountEndpoints();
 }
 
 // Unknown API paths return 404 instead of the web app.

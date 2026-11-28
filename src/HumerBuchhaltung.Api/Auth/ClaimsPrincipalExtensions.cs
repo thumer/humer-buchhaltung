@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using HumerBuchhaltung.Application.Identity;
+using HumerBuchhaltung.Infrastructure.Identity;
 
 namespace HumerBuchhaltung.Api.Auth;
 
@@ -20,4 +21,10 @@ internal static class ClaimsPrincipalExtensions
             principal.FindFirstValue(AppClaimTypes.DisplayName) ?? string.Empty,
             principal.HasClaim(AppClaimTypes.IsAdmin, "true"));
     }
+
+    public static bool HasPresentedSecondFactor(this ClaimsPrincipal principal) =>
+        principal.HasClaim(IdentitySetup.AuthenticationMethodClaim, IdentitySetup.MultiFactor);
+
+    public static SessionInfo ToSessionInfo(this ClaimsPrincipal principal) =>
+        new(principal.ToCurrentUser(), principal.HasPresentedSecondFactor());
 }

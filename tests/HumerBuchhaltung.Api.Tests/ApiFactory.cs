@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Net.Http.Json;
 using HumerBuchhaltung.Application.Email;
 using HumerBuchhaltung.Infrastructure.Identity;
 using HumerBuchhaltung.Testing;
@@ -17,12 +18,18 @@ namespace HumerBuchhaltung.Api.Tests;
 internal sealed class ApiFactory(params (string Key, string Value)[] settings) : WebApplicationFactory<Program>
 {
     public const string ClientHeader = "X-HB-Client";
+    public const string GoodPassword = "ein langes sicheres Passwort";
 
     private readonly string _connectionString = TestDatabase.NewConnectionString();
 
     public RecordingEmailSender Emails { get; } = new();
 
+    /// <summary>Extra service registrations for a single test class.</summary>
+    public Action<IServiceCollection>? ConfigureTestServices { get; init; }
+
     public Task InitializeAsync() => TestDatabase.MigrateAsync(_connectionString);
+
+    public static string NewEmail() => $"person-{Guid.NewGuid():N}@example.invalid";
 
     /// <summary>A client that behaves like the web app: keeps cookies and sends the client header.</summary>
     public HttpClient CreateWebClient()
@@ -52,11 +59,35 @@ internal sealed class ApiFactory(params (string Key, string Value)[] settings) :
         return user;
     }
 
+    /// <summary>Creates a user whose second factor is already set up. Returns the key and the recovery codes.</summary>
+    public async Task<(string Key, IReadOnlyList<string> RecoveryCodes)> CreateUserWithSecondFactorAsync(string email)
+    {
+        var created = await CreateUserAsync(email, GoodPassword);
+        await using var scope = Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        var user = (await users.FindByIdAsync(created.Id.ToString()))!;
+        await users.ResetAuthenticatorKeyAsync(user);
+        var key = (await users.GetAuthenticatorKeyAsync(user))!;
+        await users.SetTwoFactorEnabledAsync(user, true);
+        var codes = await users.GenerateNewTwoFactorRecoveryCodesAsync(user, IdentitySetup.RecoveryCodeCount);
+        return (key, [.. codes!]);
+    }
+
     public async Task<AppUser?> FindUserAsync(string email)
     {
         await using var scope = Services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>().FindByEmailAsync(email);
     }
+
+    public static Task<HttpResponseMessage> LoginAsync(HttpClient client, string email, string password, bool rememberMe = false) =>
+        client.PostAsJsonAsync("/api/auth/login", new { email, password, rememberMe });
+
+    public static Task<HttpResponseMessage> SendCodeAsync(
+        HttpClient client,
+        string code,
+        bool useRecoveryCode = false,
+        bool rememberDevice = false) =>
+        client.PostAsJsonAsync("/api/auth/login/code", new { code, useRecoveryCode, rememberMe = false, rememberDevice });
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -71,6 +102,7 @@ internal sealed class ApiFactory(params (string Key, string Value)[] settings) :
         {
             services.RemoveAll<IEmailSender>();
             services.AddSingleton<IEmailSender>(Emails);
+            ConfigureTestServices?.Invoke(services);
         });
     }
 
@@ -95,3 +127,10 @@ internal sealed class RecordingEmailSender : IEmailSender
 
     public EmailMessage SingleTo(string address) => _messages.Single(message => message.To == address);
 }
+
+/// <summary>Shapes of the JSON answers the tests read.</summary>
+internal sealed record UserBody(Guid Id, string Email, string DisplayName, bool IsAdmin);
+
+internal sealed record SessionBody(UserBody User, bool SecondFactorVerified);
+
+internal sealed record LoginBody(string Next, SessionBody? Session);

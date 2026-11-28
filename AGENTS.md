@@ -14,6 +14,13 @@ Humer Buchhaltung ist eine österreichische Finanz- und Steuersoftware für drei
 4. **Gemeldetes bleibt stehen.** Nach einer Meldung wird nichts stillschweigend geändert; Korrekturen sind eigene Vorgänge.
 5. **Mandantentrennung** gilt in jeder Abfrage und hat eigene Tests.
 
+## Zugriff
+
+- **Jeder Endpunkt verlangt eine Sitzung mit zweitem Faktor**, ohne dass man etwas dazuschreiben muss (Fallback-Regel in `Program.cs`). Ausnahmen werden am Endpunkt ausdrücklich gesetzt und begründet: `AllowAnonymous` nur für Zustand, Anmeldung und Passwort-Link; `AuthPolicies.AnySession` nur für das Einrichten des zweiten Faktors.
+- Ändernde Anfragen brauchen den Kopf `X-HB-Client`; die Oberfläche setzt ihn in `api/client.ts`.
+- Antworten auf Anmelde- und Passwortanfragen dürfen nicht verraten, ob es eine Adresse gibt.
+- Kennwörter, Codes, Tokens und Links mit Tokens kommen nie in Protokolle.
+
 ## Sprache
 
 - **Code ist englisch:** Bezeichner, Kommentare, Dateinamen, Testnamen, Bicep, Workflows, Protokollmeldungen und technische Fehlermeldungen.

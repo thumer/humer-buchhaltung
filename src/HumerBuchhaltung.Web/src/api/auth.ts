@@ -7,10 +7,36 @@ export interface CurrentUser {
   isAdmin: boolean
 }
 
-export const getCurrentUser = (signal?: AbortSignal) => api<CurrentUser>('/auth/me', { signal })
+/** The session as the server sees it. Data is only served once the second factor was presented. */
+export interface SessionInfo {
+  user: CurrentUser
+  secondFactorVerified: boolean
+}
+
+/** What has to happen after a sign-in step. */
+export interface LoginResult {
+  next: 'Done' | 'Code' | 'Setup'
+  session: SessionInfo | null
+}
+
+export interface SecondFactorSetup {
+  /** Key for typing by hand, grouped in blocks of four. */
+  sharedKey: string
+  /** otpauth:// address for the QR code. */
+  authenticatorUri: string
+}
+
+export const getSession = (signal?: AbortSignal) => api<SessionInfo>('/auth/me', { signal })
 
 export const login = (email: string, password: string, rememberMe: boolean) =>
-  api<CurrentUser>('/auth/login', { body: { email, password, rememberMe } })
+  api<LoginResult>('/auth/login', { body: { email, password, rememberMe } })
+
+export const sendLoginCode = (options: {
+  code: string
+  useRecoveryCode: boolean
+  rememberMe: boolean
+  rememberDevice: boolean
+}) => api<LoginResult>('/auth/login/code', { body: options })
 
 export const logout = () => api('/auth/logout', { method: 'POST' })
 
@@ -19,3 +45,9 @@ export const requestPasswordLink = (email: string) =>
 
 export const setPassword = (email: string, token: string, newPassword: string) =>
   api('/auth/password/set', { body: { email, token, newPassword } })
+
+export const getSecondFactorSetup = (signal?: AbortSignal) =>
+  api<SecondFactorSetup>('/auth/second-factor/setup', { signal })
+
+export const enableSecondFactor = (code: string) =>
+  api<{ codes: string[] }>('/auth/second-factor/enable', { body: { code } })

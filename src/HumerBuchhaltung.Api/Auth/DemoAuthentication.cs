@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using HumerBuchhaltung.Application.Identity;
+using HumerBuchhaltung.Infrastructure.Identity;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Options;
 
@@ -29,6 +30,7 @@ internal sealed class DemoAuthenticationHandler(
                 new Claim(ClaimTypes.Email, "demo@example.invalid"),
                 new Claim(AppClaimTypes.DisplayName, "Demo-Benutzerin"),
                 new Claim(AppClaimTypes.IsAdmin, "true"),
+                new Claim(IdentitySetup.AuthenticationMethodClaim, IdentitySetup.MultiFactor),
             ],
             SchemeName);
         var ticket = new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName);
