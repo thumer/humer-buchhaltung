@@ -10,8 +10,6 @@ public sealed class HealthTests
 {
     private sealed record HealthBody(string Status, string Version);
 
-    private sealed record UserBody(Guid Id, string Email, string DisplayName, bool IsAdmin);
-
     private static WebApplicationFactory<Program> DemoWithoutDatabase() =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(host => host.UseSetting("App:Mode", "Demo"));
 
@@ -59,9 +57,10 @@ public sealed class HealthTests
         await using var factory = DemoWithoutDatabase();
         using var client = factory.CreateClient();
 
-        var user = await client.GetFromJsonAsync<UserBody>("/api/auth/me");
+        var session = await client.GetFromJsonAsync<SessionBody>("/api/auth/me");
 
-        Assert.AreEqual("demo@example.invalid", user?.Email);
+        Assert.AreEqual("demo@example.invalid", session?.User.Email);
+        Assert.IsTrue(session!.SecondFactorVerified);
     }
 
     [TestMethod]

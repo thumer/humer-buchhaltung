@@ -1,29 +1,48 @@
 import { useId, useState, type FormEvent } from 'react'
-import { login } from '../api/auth.ts'
+import { login, sendLoginCode } from '../api/auth.ts'
 import { useSession } from '../auth/session.tsx'
 import { AppLink, AuthCard } from '../components/AuthCard.tsx'
 import { PasswordField } from '../components/PasswordField.tsx'
 import { paths } from '../routing.ts'
 
 export function LoginPage() {
-  const { signedIn } = useSession()
+  const { established } = useSession()
   const emailId = useId()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [rememberMe, setRememberMe] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [codeStep, setCodeStep] = useState(false)
 
   async function submit(event: FormEvent) {
     event.preventDefault()
     setBusy(true)
     setError(null)
     try {
-      signedIn(await login(email, password, rememberMe))
+      const result = await login(email, password, rememberMe)
+      if (result.next === 'Code' || !result.session) {
+        setCodeStep(true)
+        setBusy(false)
+      } else {
+        established(result.session)
+      }
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Die Anmeldung ist fehlgeschlagen.')
       setBusy(false)
     }
+  }
+
+  if (codeStep) {
+    return (
+      <CodeStep
+        rememberMe={rememberMe}
+        onBack={() => {
+          setCodeStep(false)
+          setPassword('')
+        }}
+      />
+    )
   }
 
   return (
@@ -62,12 +81,115 @@ export function LoginPage() {
         ) : null}
 
         <button type="submit" className="primary" disabled={busy || !email || !password}>
-          {busy ? 'Anmeldung läuft …' : 'Anmelden'}
+          {busy ? 'Anmeldung läuft …' : 'Weiter'}
         </button>
       </form>
 
       <p className="below-form">
         <AppLink to={paths.forgotPassword}>Passwort vergessen oder noch keines festgelegt?</AppLink>
+      </p>
+    </AuthCard>
+  )
+}
+
+/** Second sign-in step: the code of the authenticator app, or a recovery code when the phone is not at hand. */
+function CodeStep({ rememberMe, onBack }: { rememberMe: boolean; onBack: () => void }) {
+  const { established } = useSession()
+  const codeId = useId()
+  const [code, setCode] = useState('')
+  const [useRecoveryCode, setUseRecoveryCode] = useState(false)
+  const [rememberDevice, setRememberDevice] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    setBusy(true)
+    setError(null)
+    try {
+      const result = await sendLoginCode({ code, useRecoveryCode, rememberMe, rememberDevice })
+      if (result.session) {
+        established(result.session)
+      }
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Der Code konnte nicht geprüft werden.')
+      setCode('')
+      setBusy(false)
+    }
+  }
+
+  const complete = useRecoveryCode ? code.trim().length >= 8 : code.replace(/\s/g, '').length === 6
+
+  return (
+    <AuthCard
+      title={useRecoveryCode ? 'Wiederherstellungscode' : 'Code eingeben'}
+      lead={
+        useRecoveryCode
+          ? 'Einen der Codes eingeben, die beim Einrichten angezeigt wurden. Jeder Code gilt nur einmal.'
+          : 'Den sechsstelligen Code aus der Authenticator-App eingeben.'
+      }
+    >
+      <form onSubmit={submit} noValidate>
+        <div className="field">
+          <label htmlFor={codeId}>{useRecoveryCode ? 'Wiederherstellungscode' : 'Code'}</label>
+          <input
+            // Remount when switching the kind of code, so that autofocus and attributes apply freshly.
+            key={useRecoveryCode ? 'recovery' : 'app'}
+            id={codeId}
+            className={useRecoveryCode ? undefined : 'code-input'}
+            type="text"
+            value={code}
+            onChange={(event) => setCode(event.target.value)}
+            autoComplete={useRecoveryCode ? 'off' : 'one-time-code'}
+            inputMode={useRecoveryCode ? 'text' : 'numeric'}
+            maxLength={useRecoveryCode ? 24 : 7}
+            autoCapitalize="characters"
+            spellCheck={false}
+            autoFocus
+            required
+          />
+        </div>
+
+        {useRecoveryCode ? null : (
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={rememberDevice}
+              onChange={(event) => setRememberDevice(event.target.checked)}
+            />
+            <span>
+              Diesem Gerät vertrauen
+              <small>30 Tage lang wird hier nicht mehr nach dem Code gefragt.</small>
+            </span>
+          </label>
+        )}
+
+        {error ? (
+          <p className="notice notice-error" role="alert">
+            {error}
+          </p>
+        ) : null}
+
+        <button type="submit" className="primary" disabled={busy || !complete}>
+          {busy ? 'Wird geprüft …' : 'Anmelden'}
+        </button>
+      </form>
+
+      <p className="below-form link-row">
+        <button
+          type="button"
+          className="link"
+          onClick={() => {
+            setUseRecoveryCode((current) => !current)
+            setCode('')
+            setError(null)
+          }}
+        >
+          {useRecoveryCode ? 'Code aus der App verwenden' : 'Handy nicht zur Hand? Wiederherstellungscode verwenden'}
+        </button>
+        <button type="button" className="link" onClick={onBack}>
+          Zurück
+        </button>
       </p>
     </AuthCard>
   )

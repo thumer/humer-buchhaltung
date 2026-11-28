@@ -12,12 +12,10 @@ namespace HumerBuchhaltung.Api.Tests;
 [TestClass]
 public sealed class AuthTests
 {
-    private const string GoodPassword = "ein langes sicheres Passwort";
+    private const string GoodPassword = ApiFactory.GoodPassword;
     private const string AdminEmail = "erste.admin@example.invalid";
 
     private static ApiFactory s_factory = null!;
-
-    private sealed record UserBody(Guid Id, string Email, string DisplayName, bool IsAdmin);
 
     [ClassInitialize]
     public static async Task StartAsync(TestContext context)
@@ -29,10 +27,10 @@ public sealed class AuthTests
     [ClassCleanup]
     public static async Task StopAsync() => await s_factory.DisposeAsync();
 
-    private static string NewEmail() => $"person-{Guid.NewGuid():N}@example.invalid";
+    private static string NewEmail() => ApiFactory.NewEmail();
 
     private static Task<HttpResponseMessage> LoginAsync(HttpClient client, string email, string password, bool rememberMe = false) =>
-        client.PostAsJsonAsync("/api/auth/login", new { email, password, rememberMe });
+        ApiFactory.LoginAsync(client, email, password, rememberMe);
 
     [TestMethod]
     public async Task Me_WithoutSession_Returns401()
@@ -52,12 +50,15 @@ public sealed class AuthTests
         using var client = s_factory.CreateWebClient();
 
         using var login = await LoginAsync(client, email, GoodPassword);
-        var me = await client.GetFromJsonAsync<UserBody>("/api/auth/me");
+        var body = await login.Content.ReadFromJsonAsync<LoginBody>();
+        var me = await client.GetFromJsonAsync<SessionBody>("/api/auth/me");
 
         Assert.AreEqual(HttpStatusCode.OK, login.StatusCode);
-        Assert.AreEqual(email, me?.Email);
-        Assert.AreEqual("Testperson", me?.DisplayName);
-        Assert.IsFalse(me!.IsAdmin);
+        Assert.AreEqual("Setup", body?.Next, "A user without a second factor must be sent to the setup.");
+        Assert.AreEqual(email, me?.User.Email);
+        Assert.AreEqual("Testperson", me?.User.DisplayName);
+        Assert.IsFalse(me!.User.IsAdmin);
+        Assert.IsFalse(me.SecondFactorVerified);
         Assert.IsNotNull((await s_factory.FindUserAsync(email))!.LastSignInAt);
     }
 

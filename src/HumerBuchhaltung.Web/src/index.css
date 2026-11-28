@@ -15,6 +15,7 @@
   --danger: #a4332b;
   --danger-surface: #fbeeed;
   --success-surface: #eaf5f1;
+  --warning-surface: #fdf3dc;
   --focus: #2b7de9;
 
   color-scheme: light dark;
@@ -39,6 +40,7 @@
     --danger: #f0857c;
     --danger-surface: #33201f;
     --success-surface: #172a25;
+    --warning-surface: #33291a;
     --focus: #7db4ff;
   }
 }
@@ -248,6 +250,124 @@ button.quiet:hover:not(:disabled) {
 .below-form {
   margin: 20px 0 0;
   font-size: 0.9375rem;
+}
+
+.link-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+/* A button that reads like a link, for actions that do not navigate. */
+button.link {
+  min-height: 0;
+  padding: 0;
+  font-weight: 400;
+  font-size: 0.9375rem;
+  text-align: left;
+  color: var(--accent);
+  background: none;
+  border: none;
+  border-radius: 4px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+button.link:hover {
+  color: var(--accent-strong);
+}
+
+/* One-time codes: large, evenly spaced digits. */
+input.code-input {
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.3em;
+  text-align: center;
+}
+
+.notice-warning {
+  margin-top: 20px;
+  background: var(--warning-surface);
+}
+
+.card > .check {
+  margin-top: 20px;
+}
+
+/* ----- Setting up the second factor ----- */
+
+.steps {
+  margin: 20px 0 0;
+  padding-left: 1.25rem;
+  display: grid;
+  gap: 12px;
+}
+
+.qr {
+  margin: 12px 0 8px;
+  display: grid;
+  place-items: center;
+  min-height: 220px;
+}
+
+.qr img {
+  display: block;
+  border-radius: 8px;
+  /* A QR code must stay dark on light to be scannable, also in dark mode. */
+  background: #ffffff;
+  padding: 8px;
+}
+
+.manual-key {
+  margin: 0;
+  font-size: 0.9375rem;
+}
+
+code {
+  font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace;
+  font-size: 0.9375em;
+  overflow-wrap: anywhere;
+}
+
+.recovery-codes {
+  list-style: none;
+  margin: 20px 0 0;
+  padding: 16px;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  text-align: center;
+}
+
+.button-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+@media print {
+  body {
+    background: #ffffff;
+  }
+
+  .stage {
+    display: block;
+    min-height: 0;
+  }
+
+  .card {
+    border: none;
+  }
+
+  .button-row,
+  .check,
+  .card > button {
+    display: none;
+  }
 }
 
 /* ----- Signed-in frame ----- */

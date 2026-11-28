@@ -23,7 +23,16 @@ public static class DependencyInjection
     {
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IDatabaseStatus, DatabaseStatus>();
-        services.AddSingleton<IEmailSender, LoggingEmailSender>();
+        var emailSection = configuration.GetSection(EmailOptions.SectionName);
+        services.Configure<EmailOptions>(emailSection);
+        if (emailSection.Get<EmailOptions>() is { IsConfigured: true })
+        {
+            services.AddSingleton<IEmailSender, AcsEmailSender>();
+        }
+        else
+        {
+            services.AddSingleton<IEmailSender, LoggingEmailSender>();
+        }
 
         var connectionString = configuration.GetConnectionString(AppDbContext.ConnectionStringName);
         if (string.IsNullOrWhiteSpace(connectionString))

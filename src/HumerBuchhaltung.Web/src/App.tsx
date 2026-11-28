@@ -3,6 +3,7 @@ import { AuthCard } from './components/AuthCard.tsx'
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage.tsx'
 import { HomePage } from './pages/HomePage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
+import { SecondFactorSetupPage } from './pages/SecondFactorSetupPage.tsx'
 import { SetPasswordPage } from './pages/SetPasswordPage.tsx'
 import { paths, usePath } from './routing.ts'
 
@@ -37,6 +38,8 @@ export function App() {
       )
     case 'signedOut':
       return path === paths.forgotPassword ? <ForgotPasswordPage /> : <LoginPage />
+    case 'setupRequired':
+      return <SecondFactorSetupPage user={session.user} />
     case 'signedIn':
       return <HomePage user={session.user} />
   }

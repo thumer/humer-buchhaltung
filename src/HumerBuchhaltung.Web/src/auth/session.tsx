@@ -1,22 +1,30 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { getCurrentUser, logout as logoutRequest, type CurrentUser } from '../api/auth.ts'
+import { getSession, logout as logoutRequest, type CurrentUser, type SessionInfo } from '../api/auth.ts'
 import { ApiError } from '../api/client.ts'
 
 export type Session =
   | { status: 'loading' }
   | { status: 'signedOut' }
+  /** Password accepted, but the second factor still has to be set up. No data is available yet. */
+  | { status: 'setupRequired'; user: CurrentUser }
   | { status: 'signedIn'; user: CurrentUser }
   | { status: 'unavailable'; message: string }
 
 interface SessionContextValue {
   session: Session
-  /** Call after a successful sign-in. */
-  signedIn: (user: CurrentUser) => void
+  /** Call with what the server returned after a sign-in step or after setting up the second factor. */
+  established: (info: SessionInfo) => void
   signOut: () => Promise<void>
   retry: () => void
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null)
+
+function toSession(info: SessionInfo): Session {
+  return info.secondFactorVerified
+    ? { status: 'signedIn', user: info.user }
+    : { status: 'setupRequired', user: info.user }
+}
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session>({ status: 'loading' })
@@ -24,8 +32,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const abort = new AbortController()
-    getCurrentUser(abort.signal)
-      .then((user) => setSession({ status: 'signedIn', user }))
+    getSession(abort.signal)
+      .then((info) => setSession(toSession(info)))
       .catch((error: unknown) => {
         if (abort.signal.aborted) return
         if (error instanceof ApiError && error.status === 401) {
@@ -40,7 +48,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => abort.abort()
   }, [attempt])
 
-  const signedIn = useCallback((user: CurrentUser) => setSession({ status: 'signedIn', user }), [])
+  const established = useCallback((info: SessionInfo) => setSession(toSession(info)), [])
 
   const signOut = useCallback(async () => {
     try {
@@ -56,7 +64,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setAttempt((value) => value + 1)
   }, [])
 
-  const value = useMemo(() => ({ session, signedIn, signOut, retry }), [session, signedIn, signOut, retry])
+  const value = useMemo(() => ({ session, established, signOut, retry }), [session, established, signOut, retry])
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>
 }
 
