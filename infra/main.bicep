@@ -89,10 +89,11 @@ module email 'modules/email.bicep' = if (deployEmail) {
     environmentName: environmentName
     tags: tags
     appPrincipalId: appIdentity.properties.principalId
+    logWorkspaceId: monitoring.outputs.workspaceId
   }
 }
 
-module app 'modules/app-service.bicep' = {
+module app'modules/app-service.bicep' = {
   name: 'app-service'
   params: {
     name: environmentName

@@ -4,6 +4,7 @@ using Azure;
 using Azure.Communication.Email;
 using Azure.Identity;
 using HumerBuchhaltung.Application.Email;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using EmailMessage = HumerBuchhaltung.Application.Email.EmailMessage;
 
@@ -30,9 +31,11 @@ internal sealed partial class AcsEmailSender : IEmailSender
 {
     private readonly EmailClient _client;
     private readonly string _sender;
+    private readonly ILogger<AcsEmailSender> _logger;
 
-    public AcsEmailSender(IOptions<EmailOptions> options)
+    public AcsEmailSender(IOptions<EmailOptions> options, ILogger<AcsEmailSender> logger)
     {
+        _logger = logger;
         var settings = options.Value;
         if (!settings.IsConfigured)
         {
@@ -46,7 +49,7 @@ internal sealed partial class AcsEmailSender : IEmailSender
     public async Task SendAsync(EmailMessage message, CancellationToken cancellationToken)
     {
         // "Started" returns once the service has accepted the message; delivery continues in the background.
-        await _client.SendAsync(
+        var operation = await _client.SendAsync(
             WaitUntil.Started,
             _sender,
             message.To,
@@ -54,7 +57,14 @@ internal sealed partial class AcsEmailSender : IEmailSender
             ToHtml(message.Body),
             message.Body,
             cancellationToken);
+
+        // Neither recipient nor content: the operation ID is enough to find the delivery
+        // result in the e-mail service's logs.
+        LogAccepted(_logger, operation.Id);
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "E-mail accepted by the e-mail service, operation {OperationId}.")]
+    private static partial void LogAccepted(ILogger logger, string operationId);
 
     /// <summary>Minimal HTML version of a plain-text body: same text, links clickable.</summary>
     internal static string ToHtml(string plainText)
