@@ -370,7 +370,7 @@ function UserDialog({
       <Dialog title={isReset ? 'Zweiten Faktor zurücksetzen?' : 'Zugang deaktivieren?'} onClose={onClose}>
         <p className="lead">
           {isReset
-            ? `Authenticator-App und Wiederherstellungscodes von ${user.displayName} werden entfernt, laufende Anmeldungen enden. Bei der nächsten Anmeldung genügt das Passwort, um einen neuen zweiten Faktor einzurichten. Nur zurücksetzen, wenn sicher ist, dass ${user.displayName} selbst darum bittet.`
+            ? `Authenticator-App, Wiederherstellungscodes und Passkeys von ${user.displayName} werden entfernt, laufende Anmeldungen enden. Bei der nächsten Anmeldung genügt das Passwort, um einen neuen zweiten Faktor einzurichten. Nur zurücksetzen, wenn sicher ist, dass ${user.displayName} selbst darum bittet.`
             : `${user.displayName} kann sich nicht mehr anmelden, laufende Anmeldungen enden innerhalb weniger Minuten. Der Zugang und alles, was damit erfasst wurde, bleiben erhalten und er lässt sich jederzeit wieder aktivieren.`}
         </p>
         <div className="dialog-actions">

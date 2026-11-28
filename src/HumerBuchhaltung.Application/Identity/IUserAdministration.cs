@@ -82,7 +82,7 @@ public interface IUserAdministration
     Task<UserAdminResult> SendPasswordLinkAsync(Guid id, Uri baseUrl, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Removes authenticator app and recovery codes after a lost phone. The user sets up a new
+    /// Removes authenticator app, recovery codes and passkeys after a lost phone. The user sets up a new
     /// second factor at the next sign-in and is told about the reset by e-mail.
     /// </summary>
     Task<UserAdminResult> ResetSecondFactorAsync(Guid id, Guid actingUserId, CancellationToken cancellationToken);

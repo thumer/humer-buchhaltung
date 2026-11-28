@@ -17,13 +17,16 @@ export function Shell({ user, children }: { user: CurrentUser; children: ReactNo
           <AppLink to={paths.home}>Humer Buchhaltung</AppLink>
         </span>
 
-        {user.isAdmin ? (
-          <nav className="shell-nav" aria-label="Verwaltung">
+        <nav className="shell-nav" aria-label="Bereiche">
+          {user.isAdmin ? (
             <span aria-current={path === paths.users ? 'page' : undefined}>
               <AppLink to={paths.users}>Benutzer</AppLink>
             </span>
-          </nav>
-        ) : null}
+          ) : null}
+          <span aria-current={path === paths.account ? 'page' : undefined}>
+            <AppLink to={paths.account}>Mein Zugang</AppLink>
+          </span>
+        </nav>
 
         <div className="shell-user">
           <span className="shell-user-name" title={user.email}>

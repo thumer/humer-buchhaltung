@@ -20,6 +20,9 @@ internal sealed class ApiFactory(params (string Key, string Value)[] settings) :
     public const string ClientHeader = "X-HB-Client";
     public const string GoodPassword = "ein langes sicheres Passwort";
 
+    /// <summary>The address the test clients appear to come from; passkeys are bound to it.</summary>
+    public const string Origin = "http://localhost";
+
     private readonly string _connectionString = TestDatabase.NewConnectionString();
 
     public RecordingEmailSender Emails { get; } = new();
@@ -36,6 +39,7 @@ internal sealed class ApiFactory(params (string Key, string Value)[] settings) :
     {
         var client = CreateClient();
         client.DefaultRequestHeaders.Add(ClientHeader, "web");
+        client.DefaultRequestHeaders.Add("Origin", Origin);
         return client;
     }
 
