@@ -18,6 +18,8 @@ Erkenntnisse aus S0-1:
 - Am Entwicklungsrechner ist zusätzlich eine DevExpress-Paketquelle eingerichtet; `nuget.config` beschränkt dieses Repository auf nuget.org.
 - Microsoft.Data.SqlClient 7 enthält die Entra-Anmeldung nicht mehr; ohne das Zusatzpaket `Microsoft.Data.SqlClient.Extensions.Azure` wäre die Anmeldung per Managed Identity erst in Azure gescheitert. Ein Test sichert das ab.
 - Die Laufzeitkennung des App Service lautet ab .NET 11 `dotnet|11` (bis .NET 10 `DOTNETCORE|10.0`).
+- GitHub schickt bei OIDC ein Subject mit festen Kennungen für Konto und Repository (`repo:<konto>@<id>/<repo>@<id>:environment:<name>`). Das Vertrauen an der Deployer-Identität muss genau dieses Subject tragen.
+- GitHub-Runner fallen nicht unter die SQL-Firewallregel für Azure-Dienste. Der Workflow öffnet die Firewall für seine eigene Adresse und schließt sie danach wieder.
 - Code ist englisch, österreichische Fachbegriffe bleiben deutsch (Entscheidung vom 28.11.2026); Dokumentation und Commits bleiben deutsch.
 - Die rechnerische Umsatzsteuer weicht in Einzelfällen um einen Cent vom Beleg ab. Maßgeblich ist der Betrag laut Beleg; die Rechnung dient als Vorschlag und Prüfung.
 
