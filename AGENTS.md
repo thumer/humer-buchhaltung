@@ -17,6 +17,8 @@ Humer Buchhaltung ist eine österreichische Finanz- und Steuersoftware für drei
 ## Zugriff
 
 - **Jeder Endpunkt verlangt eine Sitzung mit zweitem Faktor**, ohne dass man etwas dazuschreiben muss (Fallback-Regel in `Program.cs`). Ausnahmen werden am Endpunkt ausdrücklich gesetzt und begründet: `AllowAnonymous` nur für Zustand, Anmeldung und Passwort-Link; `AuthPolicies.AnySession` nur für das Einrichten des zweiten Faktors.
+- Die Benutzerverwaltung (`/api/users`) verlangt `AuthPolicies.Admin` und prüft das Administratorrecht zusätzlich bei jeder Anfrage gegen die Datenbank (`ActiveAdminFilter`), weil die Sitzung einige Minuten alt sein kann. Das Administratorrecht gibt keinen Zugriff auf Daten eines Mandanten.
+- Zugänge werden nie gelöscht, nur deaktiviert. Am eigenen Zugang kann ein Administrator weder das Administratorrecht entziehen noch deaktivieren noch den zweiten Faktor zurücksetzen.
 - Ändernde Anfragen brauchen den Kopf `X-HB-Client`; die Oberfläche setzt ihn in `api/client.ts`.
 - Antworten auf Anmelde- und Passwortanfragen dürfen nicht verraten, ob es eine Adresse gibt.
 - Kennwörter, Codes, Tokens und Links mit Tokens kommen nie in Protokolle.

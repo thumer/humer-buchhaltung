@@ -393,6 +393,35 @@ code {
   white-space: nowrap;
 }
 
+.shell-brand a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.shell-nav {
+  display: flex;
+  gap: 4px;
+  margin-right: auto;
+}
+
+.shell-nav a {
+  display: inline-block;
+  padding: 10px 12px;
+  border-radius: 8px;
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+.shell-nav a:hover {
+  color: var(--text);
+  background: var(--surface);
+}
+
+.shell-nav [aria-current='page'] a {
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .shell-user {
   display: flex;
   align-items: center;
@@ -413,9 +442,234 @@ code {
   padding: 32px 20px;
 }
 
+/* ----- Pages inside the frame ----- */
+
+h2 {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.3;
+  font-weight: 600;
+}
+
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.page-notice {
+  margin-top: 20px;
+}
+
+.page-notice > button {
+  margin-top: 12px;
+}
+
+button.danger {
+  background: var(--danger);
+  color: var(--card);
+}
+
+button.primary.danger:hover:not(:disabled) {
+  background: var(--danger);
+  filter: brightness(0.92);
+}
+
+/* ----- User administration ----- */
+
+.user-list {
+  list-style: none;
+  margin: 24px 0 0;
+  padding: 0;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.user-list li + li {
+  border-top: 1px solid var(--border);
+}
+
+button.user-row {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 24px;
+  padding: 14px 16px;
+  font-weight: 400;
+  text-align: left;
+  color: inherit;
+  background: none;
+  border: none;
+  border-radius: 0;
+}
+
+button.user-row:hover {
+  background: var(--surface);
+}
+
+button.user-row:focus-visible {
+  outline-offset: -2px;
+}
+
+.user-main,
+.user-meta {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.user-meta {
+  justify-items: end;
+  gap: 6px;
+}
+
+.user-name {
+  font-weight: 600;
+}
+
+.user-self {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.user-email,
+.user-last {
+  font-size: 0.875rem;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.badge {
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid var(--border);
+}
+
+.badge-accent {
+  color: var(--accent);
+  background: var(--success-surface);
+  border-color: transparent;
+}
+
+.badge-warning {
+  background: var(--warning-surface);
+  border-color: transparent;
+}
+
+.badge-danger {
+  color: var(--danger);
+  background: var(--danger-surface);
+  border-color: transparent;
+}
+
+.badge-muted {
+  color: var(--text-muted);
+  background: var(--surface);
+}
+
+/* ----- Dialog ----- */
+
+dialog {
+  width: min(100% - 32px, 30rem);
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  color: var(--text);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+
+.dialog-body {
+  padding: 24px;
+}
+
+.dialog-header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.dialog-header h2 {
+  overflow-wrap: anywhere;
+  padding-top: 6px;
+}
+
+button.dialog-close {
+  min-width: 44px;
+  padding: 0;
+  border-color: transparent;
+}
+
+.dialog-sub {
+  margin: 2px 0 10px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.dialog-body > .dialog-actions {
+  margin-top: 24px;
+}
+
+.more-actions {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: 16px;
+}
+
+.action {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+
 @media (max-width: 30rem) {
   .card {
     padding: 24px 20px;
+  }
+
+  .user-meta {
+    justify-items: start;
+  }
+
+  .page-header > button {
+    width: 100%;
+  }
+
+  .dialog-body {
+    padding: 20px 16px;
+  }
+
+  .dialog-actions > button {
+    flex: 1 1 auto;
   }
 
   .shell-header {

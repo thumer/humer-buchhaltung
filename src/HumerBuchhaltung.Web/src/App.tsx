@@ -5,6 +5,7 @@ import { HomePage } from './pages/HomePage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
 import { SecondFactorSetupPage } from './pages/SecondFactorSetupPage.tsx'
 import { SetPasswordPage } from './pages/SetPasswordPage.tsx'
+import { UsersPage } from './pages/UsersPage.tsx'
 import { paths, usePath } from './routing.ts'
 
 export function App() {
@@ -41,6 +42,11 @@ export function App() {
     case 'setupRequired':
       return <SecondFactorSetupPage user={session.user} />
     case 'signedIn':
-      return <HomePage user={session.user} />
+      // The server refuses these requests for everyone else anyway; this only avoids an empty page.
+      return path === paths.users && session.user.isAdmin ? (
+        <UsersPage user={session.user} />
+      ) : (
+        <HomePage user={session.user} />
+      )
   }
 }

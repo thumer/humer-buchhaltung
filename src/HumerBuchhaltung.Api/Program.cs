@@ -2,8 +2,10 @@ using System.Reflection;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using HumerBuchhaltung.Api.Auth;
+using HumerBuchhaltung.Api.Users;
 using HumerBuchhaltung.Application;
 using HumerBuchhaltung.Application.Diagnostics;
+using HumerBuchhaltung.Application.Identity;
 using HumerBuchhaltung.Infrastructure;
 using HumerBuchhaltung.Infrastructure.Identity;
 using Microsoft.AspNetCore.Authorization;
@@ -33,6 +35,7 @@ var hasDatabase = builder.Services.AddInfrastructure(
 if (isDemo)
 {
     builder.Services.AddDemoAuthentication();
+    builder.Services.AddDemoUserAdministration();
 }
 else if (!hasDatabase)
 {
@@ -49,7 +52,11 @@ var fullSession = new AuthorizationPolicyBuilder()
 builder.Services.AddAuthorizationBuilder()
     .SetDefaultPolicy(fullSession)
     .SetFallbackPolicy(fullSession)
-    .AddPolicy(AuthPolicies.AnySession, policy => policy.RequireAuthenticatedUser());
+    .AddPolicy(AuthPolicies.AnySession, policy => policy.RequireAuthenticatedUser())
+    .AddPolicy(AuthPolicies.Admin, policy => policy
+        .RequireAuthenticatedUser()
+        .RequireClaim(IdentitySetup.AuthenticationMethodClaim, IdentitySetup.MultiFactor)
+        .RequireClaim(AppClaimTypes.IsAdmin, "true"));
 
 // Slows down guessing of passwords and flooding of the mailbox with reset links.
 builder.Services.AddRateLimiter(limiter =>
@@ -105,6 +112,8 @@ if (!isDemo)
 {
     api.MapAccountEndpoints();
 }
+
+api.MapUserEndpoints();
 
 // Unknown API paths return 404 instead of the web app.
 api.MapFallback(() => Results.Problem(statusCode: StatusCodes.Status404NotFound)).AllowAnonymous();

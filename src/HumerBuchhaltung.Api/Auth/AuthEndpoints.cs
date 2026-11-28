@@ -1,6 +1,5 @@
 using System.Security.Claims;
 using HumerBuchhaltung.Application;
-using HumerBuchhaltung.Application.Email;
 using HumerBuchhaltung.Application.Identity;
 using HumerBuchhaltung.Infrastructure.Identity;
 using Microsoft.AspNetCore.Authentication;
@@ -48,13 +47,7 @@ internal static class AuthEndpoints
 {
     public const string RateLimitPolicy = "auth";
 
-    /// <summary>Path of the page in the web app where a password is set; the token travels in the URL fragment.</summary>
-    public const string SetPasswordPath = "/passwort-setzen";
-
     private const string Issuer = "Humer Buchhaltung";
-
-    // Accounts locked further ahead than this were deactivated on purpose, not by failed attempts.
-    private static readonly TimeSpan DeactivatedThreshold = TimeSpan.FromDays(365);
 
     /// <summary>Endpoints that work with the session alone and therefore also in demo mode.</summary>
     public static RouteGroupBuilder MapSessionEndpoints(this RouteGroupBuilder api)
@@ -286,7 +279,7 @@ internal static class AuthEndpoints
         ForgotPasswordRequest request,
         HttpContext context,
         UserManager<AppUser> users,
-        IEmailSender email,
+        AccountMailer mailer,
         IOptions<AppOptions> options,
         TimeProvider time,
         ILoggerFactory loggerFactory,
@@ -296,36 +289,14 @@ internal static class AuthEndpoints
         var user = string.IsNullOrWhiteSpace(request.Email)
             ? null
             : await users.FindByEmailAsync(request.Email.Trim());
-        if (user?.Email is null || IsDeactivated(user, time))
+        if (user?.Email is null || user.IsDeactivatedAt(time.GetUtcNow()))
         {
             return TypedResults.NoContent();
         }
 
-        var token = await users.GeneratePasswordResetTokenAsync(user);
-        var baseUrl = options.Value.PublicUrl?.TrimEnd('/')
-            ?? $"{context.Request.Scheme}://{context.Request.Host}";
-
-        // The token is placed in the fragment so that it never reaches server or proxy logs.
-        var link = $"{baseUrl}{SetPasswordPath}#email={Uri.EscapeDataString(user.Email)}&token={Uri.EscapeDataString(token)}";
-        var hours = (int)IdentitySetup.PasswordLinkLifetime.TotalHours;
-        var body =
-            $"""
-             Guten Tag,
-
-             für diese Adresse wurde angefordert, ein Passwort für die Humer Buchhaltung festzulegen.
-             Über diesen Link kann das Passwort gesetzt werden:
-
-             {link}
-
-             Der Link gilt {hours} Stunden und nur einmal.
-             Wer das nicht angefordert hat, kann diese Nachricht ignorieren; es ändert sich nichts.
-             """;
-
         try
         {
-            await email.SendAsync(
-                new EmailMessage(user.Email, "Passwort für die Humer Buchhaltung festlegen", body),
-                cancellationToken);
+            await mailer.SendPasswordLinkAsync(user, context.PublicBaseUrl(options.Value), cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -344,7 +315,7 @@ internal static class AuthEndpoints
         var user = string.IsNullOrWhiteSpace(request.Email)
             ? null
             : await users.FindByEmailAsync(request.Email.Trim());
-        if (user is null || string.IsNullOrEmpty(request.Token) || IsDeactivated(user, time))
+        if (user is null || string.IsNullOrEmpty(request.Token) || user.IsDeactivatedAt(time.GetUtcNow()))
         {
             return InvalidLink();
         }
@@ -387,9 +358,6 @@ internal static class AuthEndpoints
     /// <summary>Groups the key in blocks of four so that it can be typed by hand.</summary>
     private static string FormatKey(string key) =>
         string.Join(' ', key.ToLowerInvariant().Chunk(4).Select(block => new string(block)));
-
-    private static bool IsDeactivated(AppUser user, TimeProvider time) =>
-        user.LockoutEnd is { } end && end > time.GetUtcNow().Add(DeactivatedThreshold);
 
     private static ProblemHttpResult SignInFailed() =>
         TypedResults.Problem(
@@ -435,4 +403,7 @@ internal static class AuthPolicies
 {
     /// <summary>Any signed-in session, even one that has not presented a second factor yet.</summary>
     public const string AnySession = "AnySession";
+
+    /// <summary>A complete session of an administrator: manages users, grants no access to data of a Mandant.</summary>
+    public const string Admin = "Admin";
 }

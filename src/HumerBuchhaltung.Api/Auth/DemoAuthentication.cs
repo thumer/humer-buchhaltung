@@ -20,15 +20,13 @@ internal sealed class DemoAuthenticationHandler(
 {
     public const string SchemeName = "Demo";
 
-    private static readonly Guid DemoUserId = new("00000000-0000-7000-8000-00000000d3a0");
-
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
     {
         var identity = new ClaimsIdentity(
             [
-                new Claim(ClaimTypes.NameIdentifier, DemoUserId.ToString()),
-                new Claim(ClaimTypes.Email, "demo@example.invalid"),
-                new Claim(AppClaimTypes.DisplayName, "Demo-Benutzerin"),
+                new Claim(ClaimTypes.NameIdentifier, DemoUser.Id.ToString()),
+                new Claim(ClaimTypes.Email, DemoUser.Email),
+                new Claim(AppClaimTypes.DisplayName, DemoUser.DisplayName),
                 new Claim(AppClaimTypes.IsAdmin, "true"),
                 new Claim(IdentitySetup.AuthenticationMethodClaim, IdentitySetup.MultiFactor),
             ],

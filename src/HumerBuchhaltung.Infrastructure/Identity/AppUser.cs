@@ -1,3 +1,4 @@
+using HumerBuchhaltung.Application.Identity;
 using Microsoft.AspNetCore.Identity;
 
 namespace HumerBuchhaltung.Infrastructure.Identity;
@@ -9,7 +10,10 @@ namespace HumerBuchhaltung.Infrastructure.Identity;
 /// </summary>
 public sealed class AppUser : IdentityUser<Guid>
 {
-    public const int DisplayNameMaxLength = 100;
+    public const int DisplayNameMaxLength = UserRules.DisplayNameMaxLength;
+
+    // Accounts locked further ahead than this were deactivated on purpose, not by failed attempts.
+    private static readonly TimeSpan DeactivatedThreshold = TimeSpan.FromDays(365);
 
     public string DisplayName { get; set; } = string.Empty;
 
@@ -18,4 +22,7 @@ public sealed class AppUser : IdentityUser<Guid>
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset? LastSignInAt { get; set; }
+
+    public bool IsDeactivatedAt(DateTimeOffset now) =>
+        LockoutEnd is { } end && end > now.Add(DeactivatedThreshold);
 }
