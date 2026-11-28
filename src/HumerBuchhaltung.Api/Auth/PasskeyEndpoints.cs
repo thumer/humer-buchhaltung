@@ -30,7 +30,8 @@ internal static class PasskeyEndpoints
 
     private const string DefaultName = "Passkey";
 
-    public static RouteGroupBuilder MapPasskeyEndpoints(this RouteGroupBuilder api)
+    /// <summary>Signing in with a passkey.</summary>
+    public static RouteGroupBuilder MapPasskeyLoginEndpoints(this RouteGroupBuilder api)
     {
         var open = api.MapGroup("/auth/passkey").AllowAnonymous().RequireRateLimiting(AuthEndpoints.RateLimitPolicy);
 
@@ -43,6 +44,12 @@ internal static class PasskeyEndpoints
             .WithName("PasskeyLogin")
             .WithSummary("Completes a sign-in with a passkey.");
 
+        return api;
+    }
+
+    /// <summary>The signed-in user's own passkeys.</summary>
+    public static RouteGroupBuilder MapOwnPasskeyEndpoints(this RouteGroupBuilder api)
+    {
         // No explicit policy: managing passkeys needs a complete session like all data.
         var own = api.MapGroup("/account/passkeys");
 
@@ -70,27 +77,6 @@ internal static class PasskeyEndpoints
             .WithSummary("Removes one passkey of the signed-in user.");
 
         return api;
-    }
-
-    /// <summary>Demo mode has no accounts: the page shows fictitious passkeys and changes nothing.</summary>
-    public static RouteGroupBuilder MapDemoPasskeyEndpoints(this RouteGroupBuilder api, TimeProvider time)
-    {
-        var own = api.MapGroup("/account/passkeys");
-
-        own.MapGet("/", () => TypedResults.Ok(new[]
-        {
-            new PasskeySummary("ZGVtby0x", "Handy", time.GetUtcNow().AddDays(-30)),
-            new PasskeySummary("ZGVtby0y", "Laptop im Büro", time.GetUtcNow().AddDays(-3)),
-        }));
-        own.MapPost("/options", NotInDemo);
-        own.MapPost("/", NotInDemo);
-        own.MapDelete("/{id}", NotInDemo);
-        return api;
-
-        static ProblemHttpResult NotInDemo() => TypedResults.Problem(
-            statusCode: StatusCodes.Status409Conflict,
-            title: "Im Demo-Modus nicht möglich",
-            detail: "Im Demo-Modus gibt es keine echten Zugänge; Passkeys lassen sich hier nur ansehen.");
     }
 
     private static async Task<Results<Ok<LoginResponse>, ProblemHttpResult>> LoginAsync(

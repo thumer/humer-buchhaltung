@@ -33,15 +33,18 @@ var hasDatabase = builder.Services.AddInfrastructure(
     builder.Configuration,
     requireSecureCookies: !builder.Environment.IsDevelopment());
 
-if (isDemo)
-{
-    builder.Services.AddDemoAuthentication();
-    builder.Services.AddDemoUserAdministration();
-}
-else if (!hasDatabase)
+if (!hasDatabase)
 {
     throw new InvalidOperationException(
-        "No database is configured. Set ConnectionStrings:Database, or start with the 'demo' launch profile.");
+        "No database is configured. Set ConnectionStrings:Database; the launch profiles 'local' and 'demo' do.");
+}
+
+if (isDemo)
+{
+    // Same services as in real operation, on a database of fictitious data;
+    // only the sign-in is replaced by an automatic one.
+    builder.Services.AddDemoAuthentication();
+    builder.Services.AddDemoData();
 }
 
 // A passkey is bound to the domain it was created for. In production that domain comes from
@@ -104,11 +107,9 @@ var api = app.MapGroup("/api").AddEndpointFilter<WebClientHeaderFilter>();
 
 // Public on purpose: used by the App Service health check and the deployment workflow.
 // It reveals only whether the application works and which build is running.
-api.MapGet("/health", async (IOptions<AppOptions> options, IDatabaseStatus database, CancellationToken cancellationToken) =>
+api.MapGet("/health", async (IDatabaseStatus database, CancellationToken cancellationToken) =>
     {
-        var state = await database.CheckAsync(cancellationToken);
-        var healthy = state == DatabaseState.Reachable
-            || (state == DatabaseState.NotConfigured && options.Value.Mode == OperatingMode.Demo);
+        var healthy = await database.CheckAsync(cancellationToken) == DatabaseState.Reachable;
         return new HealthResponse(healthy ? "ok" : "degraded", AppVersion.Current);
     })
     .AllowAnonymous()
@@ -118,13 +119,12 @@ api.MapGet("/health", async (IOptions<AppOptions> options, IDatabaseStatus datab
 api.MapSessionEndpoints();
 if (!isDemo)
 {
+    // Demo mode signs everyone in automatically and therefore offers no way to sign in.
     api.MapAccountEndpoints();
-    api.MapPasskeyEndpoints();
+    api.MapPasskeyLoginEndpoints();
 }
-else
-{
-    api.MapDemoPasskeyEndpoints(app.Services.GetRequiredService<TimeProvider>());
-}
+
+api.MapOwnPasskeyEndpoints();
 
 api.MapUserEndpoints();
 

@@ -19,6 +19,7 @@
       "applicationUrl": "http://localhost:5280",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development",
+        "ConnectionStrings__Database": "Server=(localdb)\\MSSQLLocalDB;Database=HumerBuchhaltung_Demo;Integrated Security=true;TrustServerCertificate=true",
         "App__Mode": "Demo"
       }
     }

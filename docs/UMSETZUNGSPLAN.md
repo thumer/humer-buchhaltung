@@ -29,6 +29,7 @@ Erkenntnisse aus S0-1:
 - Bis zum Änderungsprotokoll (S0-6) stehen Verwaltungsaktionen nur im Anwendungsprotokoll, mit Kennungen statt Namen und Adressen.
 - Entscheidungen zu Passkeys (29.11.2026): Ein Passkey ersetzt Passwort und Code, weil das Gerät die Person prüfen muss; ohne diese Prüfung wird er abgelehnt. Hinzufügen verlangt das Passwort, damit niemand an einem offenen Rechner einen eigenen Passkey hinterlegt. Die Sperre nach falschen Passwörtern gilt für Passkeys nicht, ein deaktivierter Zugang bleibt gesperrt. Das Zurücksetzen des zweiten Faktors entfernt auch die Passkeys.
 - Ein Passkey ist an die Domain gebunden, unter der er angelegt wurde (derzeit `humer-buchhaltung.azurewebsites.net`). Bei einem Umzug auf eine eigene Domain müssen alle Passkeys neu angelegt werden; Passwort und Authenticator-App funktionieren weiter.
+- Der Demo-Modus lief zuerst ohne Datenbank; jede Funktion hätte dafür eine zweite Umsetzung im Speicher gebraucht. Seit 29.11.2026 nutzt er die echten Dienste auf einer eigenen Datenbank mit erfundenen Daten, nur die Anmeldung ist ersetzt.
 - Die Laufzeitkennung des App Service lautet ab .NET 11 `dotnet|11` (bis .NET 10 `DOTNETCORE|10.0`).
 - GitHub schickt bei OIDC ein Subject mit festen Kennungen für Konto und Repository (`repo:<konto>@<id>/<repo>@<id>:environment:<name>`). Das Vertrauen an der Deployer-Identität muss genau dieses Subject tragen.
 - GitHub-Runner fallen nicht unter die SQL-Firewallregel für Azure-Dienste. Der Workflow öffnet die Firewall für seine eigene Adresse und schließt sie danach wieder.

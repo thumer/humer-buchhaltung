@@ -1,7 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
+using HumerBuchhaltung.Infrastructure.Identity;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace HumerBuchhaltung.Api.Tests;
 
@@ -10,14 +15,22 @@ public sealed class HealthTests
 {
     private sealed record HealthBody(string Status, string Version);
 
-    private static WebApplicationFactory<Program> DemoWithoutDatabase() =>
-        new WebApplicationFactory<Program>().WithWebHostBuilder(host => host.UseSetting("App:Mode", "Demo"));
+    private static ApiFactory s_demo = null!;
+
+    [ClassInitialize]
+    public static async Task StartAsync(TestContext context)
+    {
+        s_demo = ApiFactory.Demo();
+        await s_demo.InitializeAsync();
+    }
+
+    [ClassCleanup]
+    public static async Task StopAsync() => await s_demo.DisposeAsync();
 
     [TestMethod]
-    public async Task Health_IsPublic_AndReportsOkInDemoModeWithoutDatabase()
+    public async Task Health_IsPublic_AndReportsOk()
     {
-        await using var factory = DemoWithoutDatabase();
-        using var client = factory.CreateClient();
+        using var client = s_demo.CreateClient();
 
         var body = await client.GetFromJsonAsync<HealthBody>("/api/health");
 
@@ -42,9 +55,11 @@ public sealed class HealthTests
     }
 
     [TestMethod]
-    public void Startup_Fails_InNormalModeWithoutDatabase()
+    [DataRow("Normal")]
+    [DataRow("Demo")]
+    public void Startup_Fails_WithoutDatabase(string mode)
     {
-        using var factory = new WebApplicationFactory<Program>();
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host => host.UseSetting("App:Mode", mode));
 
         var exception = Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
 
@@ -52,10 +67,20 @@ public sealed class HealthTests
     }
 
     [TestMethod]
+    public async Task DemoMode_RefusesToStart_WhenItsDatabaseWasNotMigrated()
+    {
+        // Not initialized: the database of this factory does not exist yet.
+        await using var factory = ApiFactory.Demo();
+
+        var exception = Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
+
+        StringAssert.Contains(exception.Message, "DbMigrator", "The schema is never created at application start.");
+    }
+
+    [TestMethod]
     public async Task DemoMode_SignsEveryoneInAsTheDemoUser()
     {
-        await using var factory = DemoWithoutDatabase();
-        using var client = factory.CreateClient();
+        using var client = s_demo.CreateClient();
 
         var session = await client.GetFromJsonAsync<SessionBody>("/api/auth/me");
 
@@ -64,22 +89,54 @@ public sealed class HealthTests
     }
 
     [TestMethod]
-    public async Task DemoMode_HasNoPasswordEndpoints()
+    public async Task DemoMode_OffersNoWayToSignIn()
     {
-        await using var factory = DemoWithoutDatabase();
-        using var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Add(ApiFactory.ClientHeader, "web");
+        using var client = s_demo.CreateWebClient();
 
-        using var response = await client.PostAsJsonAsync("/api/auth/login", new { email = "a@example.invalid", password = "x" });
+        using var password = await client.PostAsJsonAsync("/api/auth/login", new { email = "a@example.invalid", password = "x" });
+        using var passkey = await client.PostAsync("/api/auth/passkey/options", null);
 
-        Assert.AreEqual(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.AreEqual(HttpStatusCode.NotFound, password.StatusCode);
+        Assert.AreEqual(HttpStatusCode.NotFound, passkey.StatusCode);
+    }
+
+    [TestMethod]
+    public async Task DemoMode_UsesTheRealServices_OnFictitiousData()
+    {
+        using var client = s_demo.CreateWebClient();
+
+        using var users = await client.GetAsync("/api/users");
+        var text = await users.Content.ReadAsStringAsync();
+        using var passkeys = await client.GetAsync("/api/account/passkeys");
+
+        Assert.AreEqual(HttpStatusCode.OK, users.StatusCode);
+        Assert.Contains("anna.muster@example.invalid", text);
+        Assert.Contains("\"Invited\"", text);
+        Assert.Contains("\"Deactivated\"", text);
+        Assert.AreEqual(HttpStatusCode.OK, passkeys.StatusCode);
+    }
+
+    [TestMethod]
+    public async Task DemoMode_SeedsOnlyOnce()
+    {
+        await using var scope = s_demo.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        var before = await users.Users.CountAsync();
+
+        // A restart runs the same start-up work again.
+        foreach (var service in s_demo.Services.GetServices<IHostedService>())
+        {
+            await service.StartAsync(CancellationToken.None);
+        }
+
+        Assert.AreEqual(5, before);
+        Assert.AreEqual(before, await users.Users.CountAsync());
     }
 
     [TestMethod]
     public async Task UnknownApiPath_Returns404_NotTheWebApp()
     {
-        await using var factory = DemoWithoutDatabase();
-        using var client = factory.CreateClient();
+        using var client = s_demo.CreateClient();
 
         using var response = await client.GetAsync("/api/does-not-exist");
 
