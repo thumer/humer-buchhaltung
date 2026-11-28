@@ -71,7 +71,8 @@ Warnungen sind Fehler (`TreatWarningsAsErrors`). Paketversionen stehen zentral i
 
 - Windows auf ARM64. LocalDB wird über `LocalDbConnection.Resolve` angesprochen; alle SQL-Zugriffe laufen über `UseAppSqlServer`.
 - Tests gegen die Datenbank nutzen LocalDB oder die Verbindung aus der Umgebungsvariable `HB_TEST_SQL` (GitHub Actions).
-- Browser- und Oberflächentests laufen im Demo-Modus.
+- Browser- und Oberflächentests laufen im Demo-Modus. Er nutzt dieselben Dienste wie der echte Betrieb auf der Datenbank `HumerBuchhaltung_Demo` mit erfundenen Daten (`DemoDataSeeder`); es gibt keine zweite Umsetzung „für die Demo“. Neue Funktionen bekommen dort erfundene Beispieldaten.
+- Nach einer neuen Migration den DbMigrator für `HumerBuchhaltung_Dev` und `HumerBuchhaltung_Demo` laufen lassen (Befehle im README).
 
 ## Datenbank
 

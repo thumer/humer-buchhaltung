@@ -30,7 +30,17 @@ internal sealed class ApiFactory(params (string Key, string Value)[] settings) :
     /// <summary>Extra service registrations for a single test class.</summary>
     public Action<IServiceCollection>? ConfigureTestServices { get; init; }
 
-    public Task InitializeAsync() => TestDatabase.MigrateAsync(_connectionString);
+    public async Task InitializeAsync()
+    {
+        await TestDatabase.MigrateAsync(_connectionString);
+
+        // Start the application now, on one thread: tests of a class run in parallel and
+        // would otherwise race to start it.
+        _ = Server;
+    }
+
+    /// <summary>The application in demo mode: everyone is signed in as the fictitious demo user.</summary>
+    public static ApiFactory Demo() => new(("App:Mode", "Demo"));
 
     public static string NewEmail() => $"person-{Guid.NewGuid():N}@example.invalid";
 

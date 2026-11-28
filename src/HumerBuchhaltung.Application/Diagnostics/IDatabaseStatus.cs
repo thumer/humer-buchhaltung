@@ -2,7 +2,7 @@ namespace HumerBuchhaltung.Application.Diagnostics;
 
 public enum DatabaseState
 {
-    /// <summary>No connection string is configured (for example in tests or a bare demo start).</summary>
+    /// <summary>No connection string is configured (the application refuses to start like that).</summary>
     NotConfigured = 0,
 
     Reachable = 1,

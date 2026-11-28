@@ -347,9 +347,9 @@ public sealed class UserAdministrationTests
     [TestMethod]
     public async Task DemoMode_ShowsFictitiousUsers_AndProtectsTheDemoAccount()
     {
-        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host => host.UseSetting("App:Mode", "Demo"));
-        using var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Add(ApiFactory.ClientHeader, "web");
+        await using var factory = ApiFactory.Demo();
+        await factory.InitializeAsync();
+        using var client = factory.CreateWebClient();
 
         var rows = await client.GetFromJsonAsync<UserRow[]>("/api/users");
         var demo = rows!.Single(row => row.Email == "demo@example.invalid");

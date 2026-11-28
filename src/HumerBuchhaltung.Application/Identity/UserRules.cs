@@ -39,4 +39,10 @@ public static class DemoUser
     public static readonly Guid Id = new("00000000-0000-7000-8000-00000000d3a0");
     public const string Email = "demo@example.invalid";
     public const string DisplayName = "Demo-Benutzerin";
+
+    /// <summary>
+    /// Asked for when confirming an action in demo mode (for example adding a passkey).
+    /// Not a secret: the demo database holds fictitious data only and never runs in production.
+    /// </summary>
+    public const string Password = "demo-passwort-2026";
 }

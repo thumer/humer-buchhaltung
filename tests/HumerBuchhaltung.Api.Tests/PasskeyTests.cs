@@ -1,9 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.AspNetCore.Hosting;
+using HumerBuchhaltung.Application.Identity;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace HumerBuchhaltung.Api.Tests;
 
@@ -263,19 +262,20 @@ public sealed class PasskeyTests
     }
 
     [TestMethod]
-    public async Task DemoMode_ShowsFictitiousPasskeys_AndChangesNothing()
+    public async Task DemoMode_LetsTheDemoUserAddAPasskey_WithTheDemoPassword()
     {
-        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host => host.UseSetting("App:Mode", "Demo"));
-        using var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Add(ApiFactory.ClientHeader, "web");
+        await using var factory = ApiFactory.Demo();
+        await factory.InitializeAsync();
+        using var client = factory.CreateWebClient();
+        using var passkey = new SoftwarePasskey();
 
+        using var options = await client.PostAsJsonAsync("/api/account/passkeys/options", new { password = DemoUser.Password });
+        var credential = passkey.Create(await options.Content.ReadAsStringAsync());
+        using var add = await client.PostAsJsonAsync("/api/account/passkeys", new { credential, name = "Demo-Handy" });
         var list = await client.GetFromJsonAsync<PasskeyRow[]>("/api/account/passkeys");
-        using var options = await client.PostAsJsonAsync("/api/account/passkeys/options", new { password = "x" });
-        using var login = await client.PostAsync("/api/auth/passkey/options", null);
 
-        Assert.IsNotEmpty(list!);
-        Assert.AreEqual(HttpStatusCode.Conflict, options.StatusCode);
-        Assert.AreEqual(HttpStatusCode.NotFound, login.StatusCode);
+        Assert.AreEqual(HttpStatusCode.OK, add.StatusCode);
+        Assert.AreEqual("Demo-Handy", list!.Single().Name);
     }
 
     [TestMethod]

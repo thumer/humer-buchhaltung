@@ -46,8 +46,9 @@ Entwicklungsbetrieb in zwei Fenstern:
 
 ```powershell
 # Fenster 1: API auf http://localhost:5280
-#   Profil demo:  ohne Datenbank, automatisch als fiktive Person angemeldet
-#   Profil local: mit LocalDB und echter Anmeldung (vorher den DbMigrator laufen lassen, siehe unten)
+#   Profil demo:  erfundene Daten, automatisch als fiktive Person angemeldet
+#   Profil local: echte Anmeldung
+#   Beide brauchen ihre LocalDB-Datenbank; vorher den DbMigrator laufen lassen, siehe unten.
 dotnet run --project src/HumerBuchhaltung.Api --launch-profile demo
 
 # Fenster 2: Oberfläche auf http://localhost:5173 (leitet /api an die API weiter)
@@ -63,15 +64,17 @@ dotnet publish src/HumerBuchhaltung.Api -c Release -o publish/api
 
 ## Datenbank
 
-Lokal läuft die Anwendung ohne Datenbank, solange keine Verbindung eingestellt ist. Mit Datenbank:
+Die Anwendung startet nur mit einer Datenbank auf aktuellem Stand. Das Schema legt der DbMigrator an, nie die Anwendung selbst:
 
 ```powershell
-# Schema anlegen bzw. aktualisieren
+# Datenbank des Profils local (echte Anmeldung)
 dotnet run --project src/HumerBuchhaltung.DbMigrator -- --connection "Server=(localdb)\MSSQLLocalDB;Database=HumerBuchhaltung_Dev;Integrated Security=true;TrustServerCertificate=true"
 
-# API mit dieser Datenbank und echter Anmeldung starten
-dotnet run --project src/HumerBuchhaltung.Api --launch-profile local
+# Datenbank des Profils demo (erfundene Daten)
+dotnet run --project src/HumerBuchhaltung.DbMigrator -- --connection "Server=(localdb)\MSSQLLocalDB;Database=HumerBuchhaltung_Demo;Integrated Security=true;TrustServerCertificate=true"
 ```
+
+Nach jeder neuen Migration sind beide Befehle zu wiederholen.
 
 Im Profil `local` gibt es den fiktiven Admin `admin@example.invalid`. Ein Passwort legt man über „Passwort vergessen“ fest; die E-Mail wird lokal nicht verschickt, sondern samt Link ins Protokoll der API geschrieben.
 
@@ -93,7 +96,9 @@ Die Workflows melden sich per OIDC mit einer Deployer-Identität an. Es gibt kei
 
 ## Demo-Modus
 
-Mit `App__Mode=Demo` (Startprofil `demo`) läuft die Anwendung für Vorführung und Browser-Tests: fiktive Daten, keine Außendienste. Der Modus ist nie mit echten Daten zu verwenden.
+Mit `App__Mode=Demo` (Startprofil `demo`) läuft die Anwendung für Vorführung und Browser-Tests: dieselben Dienste wie im echten Betrieb, aber auf einer eigenen Datenbank mit erfundenen Daten, mit automatischer Anmeldung als „Demo-Benutzerin“ und ohne Außendienste. Der Modus ist nie mit echten Daten zu verwenden und startet in der Umgebung `Production` nicht.
+
+Eine leere Demo-Datenbank wird beim Start einmal mit erfundenen Personen gefüllt; danach bleibt sie, wie sie ist. Für einen frischen Stand die Datenbank `HumerBuchhaltung_Demo` löschen und den DbMigrator erneut laufen lassen. Wo der Demo-Modus ein Passwort verlangt (etwa beim Hinzufügen eines Passkeys), lautet es `demo-passwort-2026`.
 
 ## Echte Daten gehören nicht ins Repository
 
