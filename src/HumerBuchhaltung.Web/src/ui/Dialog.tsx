@@ -1,0 +1,63 @@
+import { X } from 'lucide-react'
+import { Dialog as Radix } from 'radix-ui'
+import type { ReactNode } from 'react'
+import { cx } from './cx.ts'
+
+/**
+ * A window on top of the page. Focus stays inside, Escape and a click beside it close it,
+ * and focus returns to where it came from. Render it only while it should be open.
+ */
+export function Dialog({
+  title,
+  description,
+  onClose,
+  wide,
+  children,
+}: {
+  title: string
+  description?: ReactNode
+  onClose: () => void
+  wide?: boolean
+  children: ReactNode
+}) {
+  return (
+    <Radix.Root
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
+    >
+      <Radix.Portal>
+        <Radix.Overlay className="fixed inset-0 z-40 bg-overlay" />
+        <Radix.Content
+          className={cx(
+            'fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2',
+            'overflow-y-auto rounded-card border border-line bg-surface p-5 shadow-2xl sm:p-6',
+            wide ? 'max-w-2xl' : 'max-w-lg',
+          )}
+        >
+          <div className="flex items-start justify-between gap-4">
+            <Radix.Title className="pt-1.5 text-xl leading-snug font-semibold [overflow-wrap:anywhere]">{title}</Radix.Title>
+            <Radix.Close
+              aria-label="Schließen"
+              className="grid size-11 shrink-0 place-items-center rounded-control text-ink-muted hover:bg-sunken hover:text-ink"
+            >
+              <X aria-hidden="true" className="size-5" />
+            </Radix.Close>
+          </div>
+          {description ? (
+            <Radix.Description className="mt-2 text-ink-muted">{description}</Radix.Description>
+          ) : (
+            <Radix.Description className="sr-only">{title}</Radix.Description>
+          )}
+          <div className="mt-5">{children}</div>
+        </Radix.Content>
+      </Radix.Portal>
+    </Radix.Root>
+  )
+}
+
+/** The row of buttons that ends a dialog: the main action on the right, on a phone full width. */
+export function DialogActions({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cx('mt-6 flex flex-wrap justify-end gap-2 max-sm:[&>button]:flex-1', className)}>{children}</div>
+}

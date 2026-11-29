@@ -2,8 +2,10 @@ import { useState, type FormEvent } from 'react'
 import { setPassword } from '../api/auth.ts'
 import { ApiError } from '../api/client.ts'
 import { AppLink, AuthCard } from '../components/AuthCard.tsx'
-import { PasswordField } from '../components/PasswordField.tsx'
 import { paths } from '../routing.ts'
+import { Button } from '../ui/Button.tsx'
+import { Notice } from '../ui/Feedback.tsx'
+import { PasswordField } from '../ui/Field.tsx'
 
 const minimumLength = 12
 
@@ -37,11 +39,11 @@ export function SetPasswordPage() {
   if (!link) {
     return (
       <AuthCard title="Link unvollständig">
-        <p className="notice notice-error" role="alert">
-          Dieser Link enthält keine gültigen Angaben. Bitte den Link aus der E-Mail vollständig öffnen oder einen
-          neuen anfordern.
-        </p>
-        <p className="below-form">
+        <Notice kind="error">
+          Dieser Link enthält keine gültigen Angaben. Bitte den Link aus der E-Mail vollständig öffnen oder einen neuen
+          anfordern.
+        </Notice>
+        <p className="text-[0.9375rem]">
           <AppLink to={paths.forgotPassword}>Neuen Link anfordern</AppLink>
         </p>
       </AuthCard>
@@ -51,17 +53,15 @@ export function SetPasswordPage() {
   if (done) {
     return (
       <AuthCard title="Passwort gespeichert">
-        <p className="notice notice-success" role="status">
-          Das neue Passwort gilt ab sofort.
-        </p>
-        <p className="below-form">
+        <Notice kind="success">Das neue Passwort gilt ab sofort.</Notice>
+        <p className="text-[0.9375rem]">
           <AppLink to={paths.home}>Zur Anmeldung</AppLink>
         </p>
       </AuthCard>
     )
   }
 
-  const tooShort = password.length > 0 && password.length < minimumLength
+  const missing = minimumLength - password.length
   const mismatch = repeat.length > 0 && repeat !== password
 
   async function submit(event: FormEvent) {
@@ -87,41 +87,42 @@ export function SetPasswordPage() {
 
   return (
     <AuthCard title="Neues Passwort" lead={<>Für den Zugang <strong>{link.email}</strong>.</>}>
-      <form onSubmit={submit} noValidate>
+      <form onSubmit={submit} noValidate className="grid gap-4">
         {/* Lets password managers store the new password under the right account. */}
         <input type="text" value={link.email} autoComplete="username" readOnly hidden />
 
         <PasswordField
           label="Neues Passwort"
           value={password}
-          onChange={setPasswordValue}
+          onChange={(event) => setPasswordValue(event.target.value)}
           autoComplete="new-password"
-          hint={`Mindestens ${minimumLength} Zeichen. Ein Satz aus mehreren Wörtern ist gut merkbar und sicher.`}
-          error={passwordError ?? (tooShort ? `Noch ${minimumLength - password.length} Zeichen.` : undefined)}
+          hint={
+            password.length > 0 && missing > 0
+              ? `Noch ${missing} Zeichen.`
+              : `Mindestens ${minimumLength} Zeichen. Ein Satz aus mehreren Wörtern ist gut merkbar und sicher.`
+          }
+          error={passwordError}
           autoFocus
+          required
         />
         <PasswordField
           label="Passwort wiederholen"
           value={repeat}
-          onChange={setRepeat}
+          onChange={(event) => setRepeat(event.target.value)}
           autoComplete="new-password"
           error={mismatch ? 'Die beiden Eingaben stimmen nicht überein.' : undefined}
+          required
         />
 
         {error ? (
-          <p className="notice notice-error" role="alert">
-            {error}{' '}
-            <AppLink to={paths.forgotPassword}>Neuen Link anfordern</AppLink>
-          </p>
+          <Notice kind="error">
+            {error} <AppLink to={paths.forgotPassword}>Neuen Link anfordern</AppLink>
+          </Notice>
         ) : null}
 
-        <button
-          type="submit"
-          className="primary"
-          disabled={busy || password.length < minimumLength || repeat !== password}
-        >
+        <Button type="submit" variant="primary" disabled={busy || missing > 0 || repeat !== password}>
           {busy ? 'Wird gespeichert …' : 'Passwort speichern'}
-        </button>
+        </Button>
       </form>
     </AuthCard>
   )

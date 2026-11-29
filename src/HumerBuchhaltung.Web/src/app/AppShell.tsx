@@ -1,0 +1,306 @@
+import { useQuery } from '@tanstack/react-query'
+import { Link, Outlet, useNavigate, useParams, useRouteContext, useSearch, type ErrorComponentProps } from '@tanstack/react-router'
+import { Building2, CalendarDays, ChevronsUpDown, History, Home, Menu as MenuIcon, ScrollText, Users, X } from 'lucide-react'
+import { Dialog as RadixDialog } from 'radix-ui'
+import { useState, type ReactNode } from 'react'
+import { ownMandantenQuery } from '../api/queries.ts'
+import { useSession } from '../auth/session.tsx'
+import { Button } from '../ui/Button.tsx'
+import { cx } from '../ui/cx.ts'
+import { Notice } from '../ui/Feedback.tsx'
+import { PageHeader } from '../ui/Layout.tsx'
+import { Menu, MenuChoice, MenuItem, MenuLabel, MenuSeparator } from '../ui/Menu.tsx'
+import { setTheme, useTheme } from '../ui/theme.ts'
+import { lastMandant, parseJahr, selectableYears } from './mandantContext.ts'
+
+/**
+ * Frame of the signed-in application. The Mandant and the year one is working in are visible
+ * on every page and can be switched from everywhere. On a wide screen the navigation stands
+ * on the left; on a phone it opens from the menu button.
+ */
+export function AppShell() {
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const routeMandantId = useParams({ strict: false }).mandantId
+  const { data: own } = useQuery(ownMandantenQuery)
+
+  // On pages outside a Mandant (own account, administration) the navigation keeps pointing
+  // to the Mandant one worked in last, so that the way back is one click.
+  const remembered = lastMandant()
+  const mandantId = routeMandantId ?? own?.find((mandant) => mandant.id === remembered)?.id
+
+  return (
+    <div className="min-h-dvh lg:grid lg:grid-cols-[17rem_minmax(0,1fr)]">
+      <aside className="no-print sticky top-0 hidden h-dvh flex-col border-r border-line bg-surface lg:flex">
+        <Sidebar mandantId={mandantId} />
+      </aside>
+
+      <div className="flex min-w-0 flex-col">
+        <header className="no-print sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-line bg-surface px-3 sm:px-6 lg:static lg:h-16 lg:border-none lg:bg-transparent lg:px-10">
+          <button
+            type="button"
+            aria-label="Menü öffnen"
+            onClick={() => setDrawerOpen(true)}
+            className="grid size-11 place-items-center rounded-control hover:bg-sunken lg:hidden"
+          >
+            <MenuIcon aria-hidden="true" className="size-6" />
+          </button>
+          <div className="min-w-0 flex-1 lg:hidden">
+            <MandantSwitcher mandantId={mandantId} compact />
+          </div>
+          <div className="ml-auto flex items-center gap-1 sm:gap-2">
+            {routeMandantId ? <YearSwitcher /> : null}
+            <UserMenu />
+          </div>
+        </header>
+
+        <main className="mx-auto w-full max-w-5xl flex-1 px-4 pt-6 pb-16 sm:px-6 lg:px-10 lg:pt-4">
+          <Outlet />
+        </main>
+      </div>
+
+      <RadixDialog.Root open={drawerOpen} onOpenChange={setDrawerOpen}>
+        <RadixDialog.Portal>
+          <RadixDialog.Overlay className="fixed inset-0 z-40 bg-overlay lg:hidden" />
+          <RadixDialog.Content className="fixed inset-y-0 left-0 z-50 flex w-[min(20rem,calc(100%-3rem))] flex-col bg-surface shadow-2xl lg:hidden">
+            <RadixDialog.Title className="sr-only">Menü</RadixDialog.Title>
+            <RadixDialog.Description className="sr-only">Mandant wählen und zu einem Bereich wechseln</RadixDialog.Description>
+            <RadixDialog.Close
+              aria-label="Menü schließen"
+              className="absolute top-2.5 right-2.5 grid size-11 place-items-center rounded-control text-ink-muted hover:bg-sunken"
+            >
+              <X aria-hidden="true" className="size-5" />
+            </RadixDialog.Close>
+            <Sidebar mandantId={mandantId} onNavigate={() => setDrawerOpen(false)} />
+          </RadixDialog.Content>
+        </RadixDialog.Portal>
+      </RadixDialog.Root>
+    </div>
+  )
+}
+
+function Sidebar({ mandantId, onNavigate }: { mandantId: string | undefined; onNavigate?: () => void }) {
+  const { user } = useRouteContext({ from: '__root__' })
+
+  return (
+    <>
+      <div className="px-5 pt-5 pb-3">
+        <Link to="/" onClick={onNavigate} className="text-[0.8125rem] font-semibold tracking-[0.08em] text-accent uppercase no-underline">
+          Humer Buchhaltung
+        </Link>
+      </div>
+
+      <div className="px-3 pb-2">
+        <MandantSwitcher mandantId={mandantId} onNavigate={onNavigate} />
+      </div>
+
+      <nav aria-label="Bereiche" className="flex-1 overflow-y-auto px-3 py-2">
+        {mandantId ? (
+          <ul className="grid gap-0.5">
+            <NavItem icon={<Home />} onNavigate={onNavigate} exact>
+              <Link to="/m/$mandantId" params={{ mandantId }} activeOptions={{ exact: true }}>
+                Start
+              </Link>
+            </NavItem>
+            <NavItem icon={<History />} onNavigate={onNavigate}>
+              <Link to="/m/$mandantId/protokoll" params={{ mandantId }}>
+                Änderungsprotokoll
+              </Link>
+            </NavItem>
+          </ul>
+        ) : (
+          <p className="px-2.5 py-2 text-sm text-ink-muted">Zuerst einen Mandanten wählen.</p>
+        )}
+
+        {user.isAdmin ? (
+          <>
+            <p className="mt-6 px-2.5 pb-1.5 text-sm text-ink-muted">Verwaltung</p>
+            <ul className="grid gap-0.5">
+              <NavItem icon={<Users />} onNavigate={onNavigate}>
+                <Link to="/verwaltung/benutzer">Benutzer</Link>
+              </NavItem>
+              <NavItem icon={<Building2 />} onNavigate={onNavigate}>
+                <Link to="/verwaltung/mandanten">Mandanten</Link>
+              </NavItem>
+              <NavItem icon={<ScrollText />} onNavigate={onNavigate}>
+                <Link to="/verwaltung/protokoll">Protokoll</Link>
+              </NavItem>
+            </ul>
+          </>
+        ) : null}
+      </nav>
+    </>
+  )
+}
+
+/** One entry of the navigation. The link inside marks itself as the current page. */
+function NavItem({ icon, onNavigate, children }: { icon: ReactNode; onNavigate?: () => void; exact?: boolean; children: ReactNode }) {
+  return (
+    <li
+      onClick={onNavigate}
+      className={cx(
+        'relative [&>a]:flex [&>a]:min-h-11 [&>a]:items-center [&>a]:gap-3 [&>a]:rounded-control [&>a]:py-2 [&>a]:pr-3 [&>a]:pl-11',
+        '[&>a]:text-ink-muted [&>a]:no-underline [&>a]:hover:bg-sunken [&>a]:hover:text-ink',
+        '[&>a[aria-current=page]]:bg-accent-soft [&>a[aria-current=page]]:font-semibold [&>a[aria-current=page]]:text-accent',
+        '[&_svg]:pointer-events-none [&_svg]:absolute [&_svg]:top-1/2 [&_svg]:left-3 [&_svg]:size-5 [&_svg]:-translate-y-1/2 [&_svg]:text-ink-muted',
+      )}
+    >
+      <span aria-hidden="true">{icon}</span>
+      {children}
+    </li>
+  )
+}
+
+/** Shows the Mandant one is working in and switches to another one. */
+function MandantSwitcher({ mandantId, compact, onNavigate }: { mandantId: string | undefined; compact?: boolean; onNavigate?: () => void }) {
+  const navigate = useNavigate()
+  const { data: mandanten } = useQuery(ownMandantenQuery)
+  const current = mandanten?.find((mandant) => mandant.id === mandantId)
+
+  return (
+    <Menu
+      label={current ? `Mandant wechseln, aktuell ${current.name}` : 'Mandant wählen'}
+      triggerClassName={cx(
+        'flex w-full min-w-0 items-center justify-between gap-2 rounded-control text-left hover:bg-sunken',
+        compact ? 'min-h-11 px-2' : 'min-h-14 border border-line px-3 py-2',
+      )}
+      trigger={
+        <>
+          <span className="grid min-w-0">
+            <span className="truncate font-semibold">{current?.name ?? 'Mandant wählen'}</span>
+            {current && !compact ? <span className="truncate text-sm text-ink-muted">{current.type}</span> : null}
+          </span>
+          <ChevronsUpDown aria-hidden="true" className="size-4 shrink-0 text-ink-muted" />
+        </>
+      }
+    >
+      <MenuLabel>Meine Mandanten</MenuLabel>
+      {(mandanten ?? []).map((mandant) => (
+        <MenuChoice
+          key={mandant.id}
+          checked={mandant.id === mandantId}
+          onSelect={() => {
+            onNavigate?.()
+            void navigate({ to: '/m/$mandantId', params: { mandantId: mandant.id } })
+          }}
+        >
+          <span className="grid">
+            <span>{mandant.name}</span>
+            <span className="text-sm font-normal text-ink-muted">{mandant.type}</span>
+          </span>
+        </MenuChoice>
+      ))}
+      {mandanten?.length === 0 ? <p className="px-2.5 py-2 text-ink-muted">Noch kein Mandant zugeordnet.</p> : null}
+      <MenuSeparator />
+      <MenuItem
+        onSelect={() => {
+          onNavigate?.()
+          void navigate({ to: '/mandanten' })
+        }}
+      >
+        Alle meine Mandanten anzeigen
+      </MenuItem>
+    </Menu>
+  )
+}
+
+/** Shows the year one is working in and switches it, staying on the same page. */
+function YearSwitcher() {
+  const navigate = useNavigate()
+  const chosen = parseJahr(useSearch({ strict: false }).jahr) ?? new Date().getFullYear()
+
+  return (
+    <Menu
+      align="end"
+      label={`Jahr wechseln, aktuell ${chosen}`}
+      triggerClassName="flex min-h-11 items-center gap-2 rounded-control px-3 font-semibold tabular-nums hover:bg-sunken"
+      trigger={
+        <>
+          <CalendarDays aria-hidden="true" className="size-5 text-ink-muted" />
+          {chosen}
+        </>
+      }
+    >
+      <MenuLabel>Jahr</MenuLabel>
+      {selectableYears().map((year) => (
+        <MenuChoice
+          key={year}
+          checked={year === chosen}
+          onSelect={() => void navigate({ to: '.', search: (previous: Record<string, unknown>) => ({ ...previous, jahr: year }) } as never)}
+        >
+          <span className="tabular-nums">{year}</span>
+        </MenuChoice>
+      ))}
+    </Menu>
+  )
+}
+
+function UserMenu() {
+  const { user } = useRouteContext({ from: '__root__' })
+  const { signOut } = useSession()
+  const navigate = useNavigate()
+  const theme = useTheme()
+  const name = user.displayName || user.email
+  const initials = name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? '')
+    .join('')
+
+  return (
+    <Menu
+      align="end"
+      label={`Menü für ${name}`}
+      triggerClassName="flex min-h-11 items-center gap-2.5 rounded-control px-1.5 hover:bg-sunken sm:px-2.5"
+      trigger={
+        <>
+          <span aria-hidden="true" className="grid size-8 place-items-center rounded-full bg-accent-soft text-sm font-semibold text-accent">
+            {initials}
+          </span>
+          <span className="hidden max-w-40 truncate sm:block">{name}</span>
+        </>
+      }
+    >
+      <MenuLabel>{user.email}</MenuLabel>
+      <MenuItem onSelect={() => void navigate({ to: '/zugang' })}>Mein Zugang</MenuItem>
+      <MenuSeparator />
+      <MenuLabel>Darstellung</MenuLabel>
+      <MenuChoice checked={theme === 'system'} onSelect={() => setTheme('system')}>
+        Wie das Gerät
+      </MenuChoice>
+      <MenuChoice checked={theme === 'light'} onSelect={() => setTheme('light')}>
+        Hell
+      </MenuChoice>
+      <MenuChoice checked={theme === 'dark'} onSelect={() => setTheme('dark')}>
+        Dunkel
+      </MenuChoice>
+      <MenuSeparator />
+      <MenuItem onSelect={() => void navigate({ to: '/bausteine' })}>Bausteine der Oberfläche</MenuItem>
+      <MenuItem onSelect={() => void signOut()}>Abmelden</MenuItem>
+    </Menu>
+  )
+}
+
+export function NotFoundPage() {
+  return (
+    <>
+      <PageHeader title="Seite nicht gefunden" lead="Unter dieser Adresse gibt es nichts. Vielleicht wurde sie falsch abgetippt oder gibt es nicht mehr." />
+      <p className="mt-6">
+        <Link to="/">Zur Startseite</Link>
+      </p>
+    </>
+  )
+}
+
+export function ErrorPage({ error, reset }: ErrorComponentProps) {
+  return (
+    <div className="mx-auto max-w-prose px-4 py-10">
+      <PageHeader title="Das hat nicht funktioniert" />
+      <Notice kind="error" className="mt-6">
+        {error instanceof Error ? error.message : 'Unbekannter Fehler.'}
+      </Notice>
+      <div className="mt-4">
+        <Button onClick={reset}>Erneut versuchen</Button>
+      </div>
+    </div>
+  )
+}

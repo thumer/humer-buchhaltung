@@ -1,0 +1,56 @@
+import { QueryClient, queryOptions } from '@tanstack/react-query'
+import { ApiError } from './client.ts'
+import { getMandant, listAllMandanten, listOwnMandanten } from './mandanten.ts'
+import { listPasskeys } from './passkeys.ts'
+import { listUsers } from './users.ts'
+
+/** Server data is cached here. After a change, invalidate the affected key and lists reload by themselves. */
+export const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 30_000,
+      // "Not found" and "not allowed" will not get better by asking again.
+      retry: (failureCount, error) => !(error instanceof ApiError && error.status >= 400 && error.status < 500) && failureCount < 2,
+      refetchOnWindowFocus: false,
+    },
+  },
+})
+
+export const keys = {
+  ownMandanten: ['mandanten', 'own'] as const,
+  mandant: (id: string) => ['mandanten', id] as const,
+  allMandanten: ['admin', 'mandanten'] as const,
+  users: ['admin', 'users'] as const,
+  passkeys: ['account', 'passkeys'] as const,
+}
+
+export const ownMandantenQuery = queryOptions({
+  queryKey: keys.ownMandanten,
+  queryFn: ({ signal }) => listOwnMandanten(signal),
+})
+
+export const mandantQuery = (id: string) =>
+  queryOptions({
+    queryKey: keys.mandant(id),
+    queryFn: ({ signal }) => getMandant(id, signal),
+  })
+
+export const allMandantenQuery = queryOptions({
+  queryKey: keys.allMandanten,
+  queryFn: ({ signal }) => listAllMandanten(signal),
+})
+
+export const usersQuery = queryOptions({
+  queryKey: keys.users,
+  queryFn: ({ signal }) => listUsers(signal),
+})
+
+export const passkeysQuery = queryOptions({
+  queryKey: keys.passkeys,
+  queryFn: ({ signal }) => listPasskeys(signal),
+})
+
+/** German text for whatever went wrong while loading. */
+export function errorText(error: unknown, fallback = 'Das konnte nicht geladen werden.'): string {
+  return error instanceof Error ? error.message : fallback
+}

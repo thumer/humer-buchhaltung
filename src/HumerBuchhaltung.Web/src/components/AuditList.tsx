@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { AuditChange, AuditEntry, AuditPage } from '../api/audit.ts'
-
-const dateTime = new Intl.DateTimeFormat('de-AT', { dateStyle: 'medium', timeStyle: 'short' })
+import { Button } from '../ui/Button.tsx'
+import { EmptyState, Loading, Notice } from '../ui/Feedback.tsx'
+import { formatDateTime } from '../ui/format.ts'
 
 const actionWords = { Created: 'angelegt', Changed: 'geändert', Deleted: 'gelöscht' } as const
 
@@ -50,7 +51,7 @@ function formatValue(field: string, value: string | null): string {
   if (field === 'LockoutEnd') {
     const date = new Date(value)
     // A deactivated account is locked "for ever".
-    return date.getUTCFullYear() > 3000 ? 'dauerhaft (deaktiviert)' : dateTime.format(date)
+    return date.getUTCFullYear() > 3000 ? 'dauerhaft (deaktiviert)' : formatDateTime(date)
   }
   return value
 }
@@ -124,37 +125,35 @@ export function AuditList({ load }: { load: (before?: number, signal?: AbortSign
 
   if (entries === null) {
     return error ? (
-      <div className="page-notice">
-        <p className="notice notice-error" role="alert">
-          {error}
-        </p>
-        <button type="button" className="quiet" onClick={() => setAttempt((value) => value + 1)}>
-          Erneut versuchen
-        </button>
+      <div className="mt-8 grid justify-items-start gap-3">
+        <Notice kind="error">{error}</Notice>
+        <Button onClick={() => setAttempt((value) => value + 1)}>Erneut versuchen</Button>
       </div>
     ) : (
-      <p className="status page-notice" role="status">
-        Protokoll wird geladen …
-      </p>
+      <Loading className="mt-8">Protokoll wird geladen …</Loading>
     )
   }
 
   if (entries.length === 0) {
-    return <p className="status page-notice">Noch keine Einträge.</p>
+    return (
+      <div className="mt-8">
+        <EmptyState title="Noch keine Einträge" />
+      </div>
+    )
   }
 
   return (
     <>
-      <ol className="audit-list">
+      <ol className="mt-8 divide-y divide-line rounded-card border border-line bg-surface">
         {entries.map((entry) => (
-          <li key={entry.id}>
-            <p className="audit-what">{describe(entry)}</p>
-            <p className="audit-who">
-              <time dateTime={entry.occurredAt}>{dateTime.format(new Date(entry.occurredAt))}</time> ·{' '}
+          <li key={entry.id} className="px-4 py-3.5">
+            <p className="font-semibold [overflow-wrap:anywhere]">{describe(entry)}</p>
+            <p className="mt-0.5 text-sm text-ink-muted">
+              <time dateTime={entry.occurredAt}>{formatDateTime(entry.occurredAt)}</time> ·{' '}
               {entry.actorKind === 'System' ? 'System' : entry.actorName}
             </p>
             {details(entry).length > 0 ? (
-              <ul className="audit-changes">
+              <ul className="mt-1.5 list-disc pl-5 text-[0.9375rem] [overflow-wrap:anywhere]">
                 {details(entry).map((change) => (
                   <ChangeLine key={change.field} change={change} action={entry.action} />
                 ))}
@@ -165,17 +164,17 @@ export function AuditList({ load }: { load: (before?: number, signal?: AbortSign
       </ol>
 
       {error ? (
-        <p className="notice notice-error page-notice" role="alert">
+        <Notice kind="error" className="mt-4">
           {error}
-        </p>
+        </Notice>
       ) : null}
 
       {next !== null ? (
-        <p className="page-notice">
-          <button type="button" className="quiet" disabled={busy} onClick={() => void more()}>
+        <div className="mt-4">
+          <Button disabled={busy} onClick={() => void more()}>
             {busy ? 'Wird geladen …' : 'Weitere laden'}
-          </button>
-        </p>
+          </Button>
+        </div>
       ) : null}
     </>
   )

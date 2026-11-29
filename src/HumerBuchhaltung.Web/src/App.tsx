@@ -1,17 +1,23 @@
+import { RouterProvider } from '@tanstack/react-router'
+import { useMemo } from 'react'
 import type { CurrentUser } from './api/auth.ts'
+import { queryClient } from './api/queries.ts'
+import { createAppRouter } from './app/router.tsx'
 import { useSession } from './auth/session.tsx'
 import { AuthCard } from './components/AuthCard.tsx'
-import { AccountPage } from './pages/AccountPage.tsx'
-import { AdminAuditPage, MandantAuditPage } from './pages/AuditPages.tsx'
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage.tsx'
-import { HomePage } from './pages/HomePage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
-import { MandantenAdminPage } from './pages/MandantenAdminPage.tsx'
 import { SecondFactorSetupPage } from './pages/SecondFactorSetupPage.tsx'
 import { SetPasswordPage } from './pages/SetPasswordPage.tsx'
-import { UsersPage } from './pages/UsersPage.tsx'
-import { matchMandantAudit, paths, usePath } from './routing.ts'
+import { paths, usePath } from './routing.ts'
+import { Button } from './ui/Button.tsx'
+import { Loading, Notice } from './ui/Feedback.tsx'
 
+/**
+ * Decides by the session what is shown at all. Without a complete session there are only the
+ * few pages around signing in; the application itself, with its own router, exists only for
+ * a signed-in person.
+ */
 export function App() {
   const path = usePath()
   const { session, retry } = useSession()
@@ -24,21 +30,17 @@ export function App() {
   switch (session.status) {
     case 'loading':
       return (
-        <main className="stage" aria-busy="true">
-          <p className="status" role="status">
-            Einen Moment …
-          </p>
+        <main className="grid min-h-dvh place-items-center" aria-busy="true">
+          <Loading />
         </main>
       )
     case 'unavailable':
       return (
         <AuthCard title="Nicht erreichbar">
-          <p className="notice notice-error" role="alert">
-            {session.message}
-          </p>
-          <button type="button" className="primary" onClick={retry}>
+          <Notice kind="error">{session.message}</Notice>
+          <Button variant="primary" onClick={retry}>
             Erneut versuchen
-          </button>
+          </Button>
         </AuthCard>
       )
     case 'signedOut':
@@ -46,31 +48,12 @@ export function App() {
     case 'setupRequired':
       return <SecondFactorSetupPage user={session.user} />
     case 'signedIn':
-      return <SignedIn user={session.user} path={path} />
+      return <SignedIn user={session.user} />
   }
 }
 
-function SignedIn({ user, path }: { user: CurrentUser; path: string }) {
-  if (path === paths.account) {
-    return <AccountPage user={user} />
-  }
-
-  const mandantId = matchMandantAudit(path)
-  if (mandantId) {
-    return <MandantAuditPage user={user} mandantId={mandantId} />
-  }
-
-  // The server refuses the administration to everyone else anyway; this only avoids an empty page.
-  if (user.isAdmin) {
-    switch (path) {
-      case paths.users:
-        return <UsersPage user={user} />
-      case paths.mandantenAdmin:
-        return <MandantenAdminPage user={user} />
-      case paths.adminAudit:
-        return <AdminAuditPage user={user} />
-    }
-  }
-
-  return <HomePage user={user} />
+function SignedIn({ user }: { user: CurrentUser }) {
+  // One router per signed-in person; another person gets a fresh one without remembered pages.
+  const router = useMemo(() => createAppRouter({ user, queryClient }), [user])
+  return <RouterProvider router={router} />
 }

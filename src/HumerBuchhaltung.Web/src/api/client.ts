@@ -11,6 +11,9 @@ export class ApiError extends Error {
   }
 }
 
+/** Fired on `window` when the server no longer accepts the session. */
+export const sessionEndedEvent = 'hb:session-ended'
+
 interface ProblemDetails {
   title?: string
   detail?: string
@@ -52,6 +55,12 @@ export async function api<T = void>(
 
   if (response.ok) {
     return (response.status === 204 ? undefined : await response.json()) as T
+  }
+
+  // The session ended (expired, deactivated, signed out elsewhere): tell the application,
+  // which then shows the sign-in page instead of error messages on every list.
+  if (response.status === 401 && !path.startsWith('/auth/')) {
+    window.dispatchEvent(new Event(sessionEndedEvent))
   }
 
   const problem = await readProblem(response)
