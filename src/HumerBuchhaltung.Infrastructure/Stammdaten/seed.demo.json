@@ -26,22 +26,29 @@
         { "validFrom": "2012-04-01", "anteile": [ { "person": "anna", "sharePercent": 50 }, { "person": "bernd", "sharePercent": 50 } ] }
       ],
       "steuerprofile": [
-        { "validFrom": "2012-04-01", "gewinnermittlung": "EinnahmenAusgabenRechnung", "umsatzsteuer": "Regelbesteuerung", "verzichtAufKleinunternehmerbefreiung": true, "uvaZeitraum": "Quartal", "note": "Verzicht auf die Kleinunternehmerbefreiung, um die Vorsteuer abziehen zu können." }
+        { "validFrom": "2012-04-01", "gewinnermittlung": "EinnahmenAusgabenRechnung", "umsatzsteuer": "Regelbesteuerung", "verzichtAufKleinunternehmerbefreiung": true, "uvaZeitraum": "Quartal", "versteuerungsart": "Istbesteuerung", "note": "Verzicht auf die Kleinunternehmerbefreiung, um die Vorsteuer abziehen zu können." }
       ],
       "bankkonten": [
         { "label": "Firmenkonto", "iban": "AT61 1904 3002 3457 3201", "bankName": "Musterbank", "accountHolder": "Muster Anna u Bernd", "isActive": true }
       ],
       "kategorien": [
-        { "key": "einspeisung", "data": { "name": "Einspeisung", "kind": "Einnahme", "isActive": true, "sortOrder": 10, "kennzahlen": [ { "jahr": 2026, "formular": "E 6a", "kennzahl": "9040" } ] } },
-        { "key": "eigenverbrauch", "data": { "name": "Eigenverbrauch", "kind": "Einnahme", "isActive": true, "sortOrder": 20, "kennzahlen": [ { "jahr": 2026, "formular": "E 6a", "kennzahl": "9040" } ] } },
-        { "key": "netzkosten", "data": { "name": "Netzkosten", "kind": "Ausgabe", "isActive": true, "sortOrder": 10, "kennzahlen": [ { "jahr": 2026, "formular": "E 6a", "kennzahl": "9230" } ] } },
-        { "key": "instandhaltung", "data": { "name": "Instandhaltung", "kind": "Ausgabe", "isActive": true, "sortOrder": 20, "kennzahlen": [ { "jahr": 2026, "formular": "E 6a", "kennzahl": "9150" } ] } },
-        { "key": "versicherung", "data": { "name": "Versicherung", "kind": "Ausgabe", "isActive": true, "sortOrder": 30, "kennzahlen": [ { "jahr": 2026, "formular": "E 6a", "kennzahl": "9220" } ] } }
+        { "key": "einspeisung", "data": { "name": "Einspeisung", "kind": "Einnahme", "isActive": true, "sortOrder": 10, "kennzahlen": [ { "jahr": 2026, "formular": "E 6a", "kennzahl": "9040" } ], "auswertungszeilen": [ { "jahr": 2025, "zeile": "Erloese" }, { "jahr": 2026, "zeile": "Erloese" } ] } },
+        { "key": "eigenverbrauch", "data": { "name": "Eigenverbrauch", "kind": "Einnahme", "isActive": true, "sortOrder": 20, "kennzahlen": [ { "jahr": 2026, "formular": "E 6a", "kennzahl": "9040" } ], "auswertungszeilen": [ { "jahr": 2026, "zeile": "Eigenverbrauch" } ] } },
+        { "key": "netzkosten", "data": { "name": "Netzkosten", "kind": "Ausgabe", "isActive": true, "sortOrder": 10, "kennzahlen": [ { "jahr": 2026, "formular": "E 6a", "kennzahl": "9230" } ], "auswertungszeilen": [ { "jahr": 2026, "zeile": "UebrigeAufwendungen" } ] } },
+        { "key": "instandhaltung", "data": { "name": "Instandhaltung", "kind": "Ausgabe", "isActive": true, "sortOrder": 20, "kennzahlen": [ { "jahr": 2026, "formular": "E 6a", "kennzahl": "9150" } ], "auswertungszeilen": [ { "jahr": 2026, "zeile": "Instandhaltung" } ] } },
+        { "key": "versicherung", "data": { "name": "Versicherung", "kind": "Ausgabe", "isActive": true, "sortOrder": 30, "kennzahlen": [ { "jahr": 2026, "formular": "E 6a", "kennzahl": "9220" } ], "auswertungszeilen": [ { "jahr": 2026, "zeile": "VersicherungenGebuehrenZinsen" } ] } },
+        { "key": "telefon", "data": { "name": "Telefon und Internet", "kind": "Ausgabe", "isActive": true, "sortOrder": 40, "auswertungszeilen": [ { "jahr": 2026, "zeile": "UebrigeAufwendungen" } ] } },
+        { "key": "bankspesen", "data": { "name": "Bankspesen", "kind": "Ausgabe", "isActive": true, "sortOrder": 50, "auswertungszeilen": [ { "jahr": 2026, "zeile": "VersicherungenGebuehrenZinsen" } ] } },
+        { "key": "eigenleistung", "data": { "name": "Eigenleistung der Beteiligten", "kind": "Ausgabe", "isActive": true, "sortOrder": 90, "nichtAnsetzbar": true, "nichtAnsetzbareKostenart": "EigeneArbeitsleistung" } },
+        { "key": "grund", "data": { "name": "Grund und Boden", "kind": "Ausgabe", "isActive": true, "sortOrder": 91, "nichtAnsetzbar": true, "nichtAnsetzbareKostenart": "Grundstueckskosten", "hinweis": "Pacht und Grundsteuer der Musterwiese zahlen die Beteiligten privat; sie werden hier nicht erfasst." } }
       ],
       "geschaeftspartner": [
-        { "defaultKategorie": "einspeisung", "data": { "name": "Stromabnehmer Muster AG", "uid": "ATU87654321", "street": "Abnehmerstraße 5", "postalCode": "1010", "city": "Wien", "country": "AT", "isCustomer": true, "isSupplier": false, "senderAddresses": ["abrechnung@abnehmer.example.invalid"] } },
-        { "defaultKategorie": "netzkosten", "data": { "name": "Netzbetreiber Beispiel GmbH", "city": "Linz", "country": "AT", "isCustomer": false, "isSupplier": true, "ibans": ["DE89 3704 0044 0532 0130 00"] } },
-        { "defaultKategorie": "instandhaltung", "data": { "name": "Elektro Probe", "city": "Wels", "country": "AT", "isCustomer": false, "isSupplier": true } }
+        { "key": "stromabnehmer", "defaultKategorie": "einspeisung", "data": { "name": "Stromabnehmer Muster AG", "uid": "ATU87654321", "street": "Abnehmerstraße 5", "postalCode": "1010", "city": "Wien", "country": "AT", "isCustomer": true, "isSupplier": false, "senderAddresses": ["abrechnung@abnehmer.example.invalid"], "defaultSteuerschluessel": "RC" } },
+        { "key": "netz", "defaultKategorie": "netzkosten", "data": { "name": "Netzbetreiber Beispiel GmbH", "city": "Linz", "country": "AT", "isCustomer": false, "isSupplier": true, "ibans": ["DE89 3704 0044 0532 0130 00"], "defaultSteuerschluessel": "VSt20" } },
+        { "key": "elektro", "defaultKategorie": "instandhaltung", "data": { "name": "Elektro Probe", "city": "Wels", "country": "AT", "isCustomer": false, "isSupplier": true, "defaultSteuerschluessel": "VSt20" } },
+        { "key": "versicherung", "defaultKategorie": "versicherung", "data": { "name": "Versicherung Muster AG", "street": "Polizzenplatz 1", "postalCode": "1030", "city": "Wien", "country": "AT", "isCustomer": false, "isSupplier": true, "defaultSteuerschluessel": "VSt0" } },
+        { "key": "mobilfunk", "defaultKategorie": "telefon", "data": { "name": "Mobilfunk Muster AG", "street": "Funkstraße 1", "postalCode": "1100", "city": "Wien", "country": "AT", "isCustomer": false, "isSupplier": true, "defaultSteuerschluessel": "VSt20" } },
+        { "key": "bank", "defaultKategorie": "bankspesen", "data": { "name": "Musterbank AG", "street": "Bankplatz 1", "postalCode": "4020", "city": "Linz", "country": "AT", "isCustomer": false, "isSupplier": true, "defaultSteuerschluessel": "VSt0" } }
       ],
       "standorte": [
         { "key": "wiese", "data": { "name": "Musterwiese", "street": "Feldweg", "postalCode": "4001", "city": "Beispielort", "note": "Zwei Tracker, Volleinspeisung." } },
@@ -56,6 +63,14 @@
         { "standort": "wiese", "anlage": "tracker", "data": { "label": "Einspeisung Wiese", "direction": "Einspeisung", "netzbetreiber": "Netzbetreiber Beispiel GmbH" } },
         { "standort": "haus", "anlage": "dach", "data": { "label": "Einspeisung Haus", "direction": "Einspeisung", "netzbetreiber": "Netzbetreiber Beispiel GmbH" } },
         { "standort": "haus", "data": { "label": "Bezug Haus", "direction": "Bezug", "netzbetreiber": "Netzbetreiber Beispiel GmbH" } }
+      ],
+      "vorlagen": [
+        { "geschaeftspartner": "stromabnehmer", "kategorie": "einspeisung", "anlage": "tracker", "data": { "bezeichnung": "Gutschrift Einspeisung Musterwiese", "art": "Einnahme", "steuerschluessel": "RC", "rhythmus": "Monatlich", "erwartetBrutto": 180.00, "zahlungsweg": "Bank", "erwartetAb": "2026-01-01", "isActive": true } },
+        { "geschaeftspartner": "stromabnehmer", "kategorie": "einspeisung", "anlage": "dach", "data": { "bezeichnung": "Gutschrift Einspeisung Wohnhaus", "art": "Einnahme", "steuerschluessel": "RC", "rhythmus": "Monatlich", "erwartetBrutto": 45.00, "zahlungsweg": "Bank", "erwartetAb": "2026-01-01", "isActive": true } },
+        { "geschaeftspartner": "netz", "kategorie": "netzkosten", "data": { "bezeichnung": "Netzentgelte Einspeisung", "art": "Ausgabe", "steuerschluessel": "VSt20", "rhythmus": "Monatlich", "erwartetBrutto": 12.00, "zahlungsweg": "Bank", "erwartetAb": "2026-01-01", "isActive": true } },
+        { "geschaeftspartner": "versicherung", "kategorie": "versicherung", "data": { "bezeichnung": "Betriebshaftpflicht", "art": "Ausgabe", "steuerschluessel": "VSt0", "rhythmus": "Quartal", "erwartetBrutto": 89.40, "zahlungsweg": "Bank", "erwartetAb": "2026-01-01", "isActive": true } },
+        { "geschaeftspartner": "mobilfunk", "kategorie": "telefon", "data": { "bezeichnung": "Mobilfunk und Datentarif", "art": "Ausgabe", "steuerschluessel": "VSt20", "rhythmus": "Quartal", "erwartetBrutto": 71.82, "zahlungsweg": "Bank", "privatanteilProzent": 40, "erwartetAb": "2026-01-01", "isActive": true, "note": "40 % privat genutzt." } },
+        { "geschaeftspartner": "bank", "kategorie": "bankspesen", "data": { "bezeichnung": "Kontoführung", "art": "Ausgabe", "steuerschluessel": "VSt0", "rhythmus": "Quartal", "erwartetBrutto": 18.60, "zahlungsweg": "Bank", "erwartetAb": "2026-01-01", "isActive": true } }
       ]
     },
     {
@@ -82,8 +97,8 @@
         { "validFrom": "2026-12-01", "gewinnermittlung": "EinnahmenAusgabenRechnung", "umsatzsteuer": "Kleinunternehmer", "verzichtAufKleinunternehmerbefreiung": false, "uvaZeitraum": "Keiner" }
       ],
       "kategorien": [
-        { "key": "provision", "data": { "name": "Provision", "kind": "Einnahme", "isActive": true, "sortOrder": 10 } },
-        { "key": "fahrten", "data": { "name": "Fahrtkosten", "kind": "Ausgabe", "isActive": true, "sortOrder": 10 } }
+        { "key": "provision", "data": { "name": "Provision", "kind": "Einnahme", "isActive": true, "sortOrder": 10, "auswertungszeilen": [ { "jahr": 2026, "zeile": "Erloese" } ] } },
+        { "key": "fahrten", "data": { "name": "Fahrtkosten", "kind": "Ausgabe", "isActive": true, "sortOrder": 10, "auswertungszeilen": [ { "jahr": 2026, "zeile": "ReiseUndFahrtspesen" } ] } }
       ],
       "geschaeftspartner": [
         { "defaultKategorie": "provision", "data": { "name": "Anlagenbau Muster GmbH", "uid": "ATU11223344", "city": "Wels", "country": "AT", "isCustomer": true, "isSupplier": false } }
