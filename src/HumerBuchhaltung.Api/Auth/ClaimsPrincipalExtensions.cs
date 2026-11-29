@@ -27,6 +27,12 @@ internal static class ClaimsPrincipalExtensions
     /// The ID of the account the session was issued for, or null when it carries none. Reads the
     /// same claim the framework's user lookup reads; a value that is not an ID throws, as that lookup does.
     /// </summary>
+    /// <remarks>
+    /// For actions on the person's own account, always in the form
+    /// <c>if (User.FindUserId() is not { } userId) { return 401; }</c>, answering with the same 401
+    /// as for an account that no longer exists. Elsewhere <see cref="ToCurrentUser"/> applies: a
+    /// session without the ID cannot pass the policies there, so its absence is a programming error.
+    /// </remarks>
     public static Guid? FindUserId(this ClaimsPrincipal principal) =>
         principal.FindFirstValue(ClaimTypes.NameIdentifier) is { } id ? Guid.Parse(id) : null;
 

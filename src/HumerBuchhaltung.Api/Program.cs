@@ -1,9 +1,6 @@
-using System.Threading.RateLimiting;
 using HumerBuchhaltung.Api.Auth;
 using HumerBuchhaltung.Api.Backup;
-using HumerBuchhaltung.Api.Mandanten;
 using HumerBuchhaltung.Api.Operations;
-using HumerBuchhaltung.Api.Stammdaten;
 using HumerBuchhaltung.Application;
 using HumerBuchhaltung.Application.Audit;
 using HumerBuchhaltung.Application.Identity;
@@ -12,7 +9,6 @@ using HumerBuchhaltung.Infrastructure.Identity;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -59,9 +55,10 @@ if (!hasDatabase)
 if (isDemo)
 {
     // Same services as in real operation, on a database of fictitious data;
-    // only the sign-in is replaced by an automatic one.
+    // only the sign-in is replaced by an automatic one, so the steps of signing in are gone.
     builder.Services.AddDemoAuthentication();
     builder.Services.AddDemoData();
+    builder.Services.RemoveSignInSteps();
 }
 
 // A passkey is bound to the domain it was created for. In production that domain comes from
@@ -93,19 +90,8 @@ builder.Services.AddAuthorizationBuilder()
 builder.Services.AddAuthentication()
     .AddScheme<AuthenticationSchemeOptions, BackupTokenHandler>(BackupTokenHandler.SchemeName, null);
 
-// Slows down guessing of passwords and flooding of the mailbox with reset links.
-builder.Services.AddRateLimiter(limiter =>
-{
-    limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    limiter.AddPolicy(AuthEndpoints.RateLimitPolicy, context =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-            _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = appOptions.AuthRequestsPerMinute,
-                Window = TimeSpan.FromMinutes(1),
-            }));
-});
+// Slows down guessing of passwords and codes and flooding of the mailbox with password links.
+builder.Services.AddAuthRateLimit(appOptions.AuthRequestsPerMinute);
 
 var app = builder.Build();
 
@@ -139,23 +125,8 @@ app.UseWebClientHeaderCheck();
 
 app.MapControllers();
 
-var api = app.MapGroup("/api");
-api.MapSessionEndpoints();
-if (!isDemo)
-{
-    // Demo mode signs everyone in automatically and therefore offers no way to sign in.
-    api.MapAccountEndpoints();
-    api.MapPasskeyLoginEndpoints();
-}
-
-api.MapOwnPasskeyEndpoints();
-api.MapOwnSecondEmailEndpoints();
-api.MapOwnPasswordEndpoints();
-api.MapMandantEndpoints();
-api.MapStammdatenEndpoints();
-
 // Unknown API paths return 404 instead of the web app.
-api.MapFallback(() => Results.Problem(statusCode: StatusCodes.Status404NotFound)).AllowAnonymous();
+app.MapGroup("/api").MapFallback(() => Results.Problem(statusCode: StatusCodes.Status404NotFound)).AllowAnonymous();
 
 // Every other path belongs to the web app (client-side routing).
 app.MapFallbackToFile("index.html", WebAppFiles.Options).AllowAnonymous();

@@ -6,8 +6,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace HumerBuchhaltung.Api.Tests;
 
 /// <summary>
-/// Pins down which endpoints exist and how each is protected, so that moving them to another
-/// form (for example from minimal APIs to controllers) provably changes nothing a caller sees.
+/// Pins down which endpoints exist and how each is protected, so that rebuilding one in another
+/// way (another controller, another base class, another filter) provably changes nothing a caller sees.
 /// The expected listings are the text files in the folder EndpointInventory next to this test.
 /// </summary>
 /// <remarks>

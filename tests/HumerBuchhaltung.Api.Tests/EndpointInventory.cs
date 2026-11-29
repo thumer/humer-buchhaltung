@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Text;
 using HumerBuchhaltung.Api.Auth;
 using HumerBuchhaltung.Api.Mandanten;
-using HumerBuchhaltung.Api.Users;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -21,8 +20,8 @@ namespace HumerBuchhaltung.Api.Tests;
 /// <summary>
 /// Describes every endpoint of the running application by what a caller and the security rules
 /// can observe: method, route, access rule, checks, rate limit, body limit, name and summary.
-/// Deliberately left out is everything that differs between a minimal-API endpoint and a
-/// controller action without changing behaviour (display names, declaring types, tags, order).
+/// Deliberately left out is everything that can differ between two ways of building the same
+/// endpoint without changing behaviour (display names, declaring types, tags, order).
 /// ACCESS shows policy names only; what each policy demands is pinned by
 /// <c>EndpointInventoryTests.Policies_DemandWhatTheyDemandToday</c>. A bare <c>[Authorize]</c>
 /// would read <c>policy:default</c>, which in this application is the same policy as the fallback.
@@ -52,14 +51,15 @@ internal static class EndpointInventory
     {
         var source = services.GetRequiredService<EndpointDataSource>();
 
-        // Endpoint filters leave no trace on the finished endpoint. Building the endpoints once
-        // more as a group with a finally convention lets us see them on the builder; that
-        // convention runs after every convention of the application, when the list is complete.
+        // Every check of the application is an MVC filter, which the action descriptor shows. An
+        // endpoint filter (possible only on the remaining fallbacks) would leave no trace on the
+        // finished endpoint and could hide a check. Building the endpoints once more as a group with
+        // a finally convention shows the filters on the builder; that convention runs last.
         var grouped = source.GetGroupedEndpoints(new RouteGroupContext
         {
             Prefix = RoutePatternFactory.Parse("/"),
             ApplicationServices = services,
-            FinallyConventions = [RecordEndpointFilters],
+            FinallyConventions = [RefuseEndpointFilters],
         });
 
         var rows = grouped.Select(endpoint => Describe((RouteEndpoint)endpoint)).ToList();
@@ -129,7 +129,7 @@ internal static class EndpointInventory
             Cell(metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName),
             Cell(metadata.GetMetadata<IEndpointSummaryMetadata>()?.Summary),
             endpoint.RoutePattern,
-            metadata.GetMetadata<ControllerActionDescriptor>()?.ControllerTypeInfo.AsType());
+            metadata.GetMetadata<ControllerActionDescriptor>());
     }
 
     private static string Cell(IReadOnlyList<string> values) => values.Count == 0 ? None : string.Join(',', values);
@@ -232,21 +232,16 @@ internal static class EndpointInventory
     }
 
     /// <summary>
-    /// The filters of the application that run for the endpoint, in both forms: minimal-API endpoint
-    /// filters, recorded by <see cref="RecordEndpointFilters"/>, and MVC filters of a controller
-    /// action, read from its action descriptor. That descriptor lists the filters of every scope
-    /// (global, controller, action), so a check stays visible whether it is set on the action, on
-    /// the controller or for all of MVC. The framework's own MVC filters (model state, formatters,
-    /// request size) are not checks of the application and are left out.
+    /// The MVC filters of the application that run for a controller action, read from its action
+    /// descriptor. That descriptor lists the filters of every scope (global, controller, action), so
+    /// a check stays visible whether it is set on the action, on a base controller or for all of MVC.
+    /// The framework's own filters (model state, formatters, request size) are not checks of the
+    /// application and are left out.
     /// </summary>
-    private static IEnumerable<Type> FilterTypes(RouteEndpoint endpoint)
-    {
-        var endpointFilters = endpoint.Metadata.GetMetadata<EndpointFilterTypes>()?.Types ?? [];
-        var mvcFilters = endpoint.Metadata.GetMetadata<ActionDescriptor>()?.FilterDescriptors
+    private static IEnumerable<Type> FilterTypes(RouteEndpoint endpoint) =>
+        endpoint.Metadata.GetMetadata<ActionDescriptor>()?.FilterDescriptors
             .Select(descriptor => IdentifyFilter(descriptor.Filter))
             .Where(type => type.Assembly == typeof(Program).Assembly) ?? [];
-        return endpointFilters.Concat(mvcFilters);
-    }
 
     /// <summary>A filter applied through an attribute is known by the type the attribute creates.</summary>
     private static Type IdentifyFilter(IFilterMetadata filter) => filter switch
@@ -275,33 +270,22 @@ internal static class EndpointInventory
     private static string Cell(string? value) =>
         string.IsNullOrWhiteSpace(value) ? None : value.Replace(Separator, '/').Trim();
 
-    private static void RecordEndpointFilters(EndpointBuilder builder) =>
-        builder.Metadata.Add(new EndpointFilterTypes([.. builder.FilterFactories.Select(IdentifyFilter)]));
-
-    /// <summary>
-    /// <c>AddEndpointFilter&lt;TFilter&gt;()</c> registers a lambda whose closure is generic over
-    /// the filter type; that is the only place the type is still visible. A factory we cannot
-    /// identify is reported, so that a changed framework fails the test instead of hiding a check.
-    /// </summary>
-    private static Type IdentifyFilter(Func<EndpointFilterFactoryContext, EndpointFilterDelegate, EndpointFilterDelegate> factory)
+    /// <summary>Refuses an endpoint filter: it would run a check that the listing cannot show.</summary>
+    private static void RefuseEndpointFilters(EndpointBuilder builder)
     {
-        var closure = factory.Target?.GetType();
-        var filter = closure is { IsGenericType: true }
-            ? closure.GetGenericArguments().FirstOrDefault(type => typeof(IEndpointFilter).IsAssignableFrom(type))
-            : null;
-        return filter ?? throw new InvalidOperationException(
-            $"An endpoint filter could not be identified (factory {factory.Method.DeclaringType}.{factory.Method.Name}); adapt {nameof(IdentifyFilter)}.");
+        if (builder.FilterFactories.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"The endpoint {builder.DisplayName} has an endpoint filter. Implement checks as MVC filters on controllers, so that the listing shows them.");
+        }
     }
-
-    private sealed record EndpointFilterTypes(IReadOnlyList<Type> Types);
-
     /// <summary>A check, how to tell that it runs for an endpoint, and the filter that implements it, if it is one.</summary>
     private sealed record Check(string Label, Func<RouteEndpoint, bool> Runs, Type? Filter = null);
 
     /// <summary>
     /// One endpoint with the cells of its line in the listing (<see cref="Line"/>), for rules that
-    /// look at single cells. <see cref="Pattern"/> and <see cref="Controller"/> are not in the
-    /// listing; the controller is null for a minimal-API endpoint.
+    /// look at single cells. <see cref="Pattern"/> and <see cref="Action"/> are not in the
+    /// listing; the action is null for the fallbacks, which are no controller actions.
     /// </summary>
     public sealed record EndpointRow(
         string Method,
@@ -313,9 +297,12 @@ internal static class EndpointInventory
         string Name,
         string Summary,
         RoutePattern Pattern,
-        Type? Controller)
+        ControllerActionDescriptor? Action)
     {
         public string Line =>
             string.Join($" {Separator} ", Method, Route, Cell(Access), Cell(Checks), RateLimit, BodyLimit, Name, Summary);
+
+        /// <summary>The controller of the action; null for the fallbacks.</summary>
+        public Type? Controller => Action?.ControllerTypeInfo.AsType();
     }
 }

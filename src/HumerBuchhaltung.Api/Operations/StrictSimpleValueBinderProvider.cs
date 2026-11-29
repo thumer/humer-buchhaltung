@@ -1,18 +1,18 @@
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Binders;
 
-namespace HumerBuchhaltung.Api;
+namespace HumerBuchhaltung.Api.Operations;
 
 /// <summary>
-/// Reads single values from the route and the query string as strictly as a minimal-API
-/// endpoint does. MVC on its own reads <c>?trialRun=</c> as "not given" and takes the first of
+/// Reads single values from the route and the query string strictly: an empty, blank or repeated
+/// value is refused (400), and a value that is not there at all leaves the parameter at its
+/// default. MVC on its own reads <c>?trialRun=</c> as "not given" and takes the first of
 /// <c>?take=1&amp;take=2</c>; for a flag like <c>trialRun</c> that would turn a refused request
-/// into a stored import. Here an empty, blank or repeated value is refused (400), and a value
-/// that is not there at all still leaves the parameter at its default.
+/// into a stored import.
 /// </summary>
 /// <remarks>
 /// Covers every value that is parsed from text (numbers, flags, IDs, dates, enums). Text itself
-/// is left to MVC: a minimal-API endpoint accepts an empty string for it, too.
+/// is taken as sent, an empty string included.
 /// </remarks>
 internal sealed class StrictSimpleValueBinderProvider : IModelBinderProvider
 {

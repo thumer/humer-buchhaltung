@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using HumerBuchhaltung.Infrastructure.Identity;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -88,16 +89,32 @@ public sealed class HealthTests
         Assert.IsTrue(session!.SecondFactorVerified);
     }
 
+    /// <summary>Every step of signing in is absent in demo mode and answers like any unknown path under /api.</summary>
     [TestMethod]
-    public async Task DemoMode_OffersNoWayToSignIn()
+    [DataRow("POST", "/api/auth/login")]
+    [DataRow("POST", "/api/auth/login/code")]
+    [DataRow("POST", "/api/auth/password/options")]
+    [DataRow("POST", "/api/auth/password/forgot")]
+    [DataRow("POST", "/api/auth/password/set")]
+    [DataRow("GET", "/api/auth/second-factor/setup")]
+    [DataRow("POST", "/api/auth/second-factor/enable")]
+    [DataRow("GET", "/api/auth/second-factor/recovery-codes")]
+    [DataRow("POST", "/api/auth/passkey/options")]
+    [DataRow("POST", "/api/auth/passkey/login")]
+    public async Task DemoMode_OffersNoWayToSignIn(string method, string path)
     {
         using var client = s_demo.CreateWebClient();
+        using var request = new HttpRequestMessage(new HttpMethod(method), path)
+        {
+            Content = method == "GET" ? null : JsonContent.Create(new { email = "a@example.invalid", password = "x" }),
+        };
 
-        using var password = await client.PostAsJsonAsync("/api/auth/login", new { email = "a@example.invalid", password = "x" });
-        using var passkey = await client.PostAsync("/api/auth/passkey/options", null);
+        using var response = await client.SendAsync(request);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
 
-        Assert.AreEqual(HttpStatusCode.NotFound, password.StatusCode);
-        Assert.AreEqual(HttpStatusCode.NotFound, passkey.StatusCode);
+        Assert.AreEqual(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.AreEqual("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.AreEqual("Nicht gefunden", problem?.Title);
     }
 
     [TestMethod]

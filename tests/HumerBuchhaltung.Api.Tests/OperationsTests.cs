@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
+using System.Text.RegularExpressions;
 using HumerBuchhaltung.Application.Backup;
 using HumerBuchhaltung.Application.Diagnostics;
 using Microsoft.AspNetCore.Hosting;
@@ -24,10 +25,16 @@ public sealed class OperationsTests
     [ClassInitialize]
     public static async Task StartAsync(TestContext context)
     {
-        // The framework at its most talkative: whatever it may write, it must not write personal data.
+        // The framework at its most talkative, in every way a configuration can ask for it: in
+        // general, for one provider, and for one provider and exactly the category that writes the
+        // arguments of controller actions. Whatever it may write, it must not write personal data.
         s_factory = new ApiFactory(("App:PublicUrl", "https://buchhaltung.example.invalid"), ("Logging:LogLevel:Microsoft.AspNetCore", "Trace"))
         {
-            ConfigureTestServices = services => services.AddLogging(logging => logging.AddProvider(s_logs).SetMinimumLevel(LogLevel.Trace)),
+            ConfigureTestServices = services => services.AddLogging(logging => logging
+                .AddProvider(s_logs)
+                .SetMinimumLevel(LogLevel.Trace)
+                .AddFilter<CapturingLoggerProvider>(null, LogLevel.Trace)
+                .AddFilter<CapturingLoggerProvider>("Microsoft.AspNetCore.Mvc.Infrastructure.ControllerActionInvoker", LogLevel.Trace)),
         };
         await s_factory.InitializeAsync();
     }
@@ -116,7 +123,7 @@ public sealed class OperationsTests
 
     /// <summary>
     /// A body above the limit is the caller's fault: 413, and no error in the log or the telemetry,
-    /// for a controller as for a minimal-API endpoint. Needs Kestrel; the in-memory server does
+    /// for a device with a token as for a person signing in. Needs Kestrel; the in-memory server does
     /// not enforce the limit.
     /// </summary>
     [TestMethod]
@@ -148,6 +155,23 @@ public sealed class OperationsTests
         Assert.IsNull(error, $"Logged as an error: {error?[..Math.Min(error.Length, 160)]}");
     }
 
+    /// <summary>
+    /// The category that writes the arguments of controller actions at Trace stays below Trace
+    /// although this test's configuration asks for Trace in every way; Debug and other categories pass.
+    /// </summary>
+    [TestMethod]
+    public void LoggerOfActionArguments_NeverWritesTrace_WhateverTheConfiguration()
+    {
+        var loggers = s_factory.Services.GetRequiredService<ILoggerFactory>();
+
+        var actions = loggers.CreateLogger("Microsoft.AspNetCore.Mvc.Infrastructure.ControllerActionInvoker");
+        var routing = loggers.CreateLogger("Microsoft.AspNetCore.Routing.EndpointMiddleware");
+
+        Assert.IsFalse(actions.IsEnabled(LogLevel.Trace));
+        Assert.IsTrue(actions.IsEnabled(LogLevel.Debug));
+        Assert.IsTrue(routing.IsEnabled(LogLevel.Trace), "The configuration of this test asks for Trace everywhere.");
+    }
+
     [TestMethod]
     public async Task Logs_ContainNeitherAddressesNorTokens()
     {
@@ -168,15 +192,35 @@ public sealed class OperationsTests
         var token = Uri.UnescapeDataString(link[(link.IndexOf("token=", StringComparison.Ordinal) + "token=".Length)..]);
         using var set = await visitor.PostAsJsonAsync("/api/auth/password/set", new { email = invited, token, newPassword = ApiFactory.GoodPassword });
         using var badToken = await visitor.PostAsJsonAsync("/api/auth/password/set", new { email = invited, token = token + "x", newPassword = ApiFactory.GoodPassword });
+        using var options = await visitor.PostAsJsonAsync("/api/auth/password/options", new { email = invited });
 
+        // A complete sign-in with password and code, then what a signed-in person sends with a password.
+        var person = ApiFactory.NewEmail();
+        var (key, _) = await s_factory.CreateUserWithSecondFactorAsync(person);
+        using var own = s_factory.CreateWebClient();
+        var code = Totp.Compute(key);
+        using var login = await ApiFactory.LoginAsync(own, person, ApiFactory.GoodPassword);
+        using var codeStep = await ApiFactory.SendCodeAsync(own, code);
+        const string NewPassword = "ein ganz anderes neues Passwort";
+        using var change = await own.PutAsJsonAsync("/api/account/password", new { currentPassword = ApiFactory.GoodPassword, newPassword = NewPassword });
+        using var passkey = await own.PostAsJsonAsync("/api/account/passkeys/options", new { password = NewPassword });
+        using var secondEmail = await own.PutAsJsonAsync("/api/account/second-email", new { email = unknown, password = NewPassword });
+
+        Assert.AreEqual(HttpStatusCode.OK, codeStep.StatusCode);
+        Assert.AreEqual(HttpStatusCode.NoContent, change.StatusCode);
         Assert.AreEqual(HttpStatusCode.NoContent, set.StatusCode);
         var lines = s_logs.Lines.ToArray();
         Assert.IsNotEmpty(lines, "The test must actually see the log.");
-        foreach (var secret in new[] { invited, "Clara Probe", unknown, admin.Email!, token, Uri.EscapeDataString(token), ApiFactory.GoodPassword, "falsches Passwort 123" })
+        string[] secrets = [invited, "Clara Probe", unknown, admin.Email!, person, token, Uri.EscapeDataString(token), ApiFactory.GoodPassword, NewPassword, "falsches Passwort 123"];
+        foreach (var secret in secrets)
         {
             var leaked = lines.FirstOrDefault(line => line.Contains(secret, StringComparison.OrdinalIgnoreCase));
             Assert.IsNull(leaked, $"A log line contains something it must not: {leaked?[..Math.Min(leaked.Length, 160)]}");
         }
+
+        // Six digits occur by chance inside longer numbers (durations, timestamps); only a separate run counts.
+        var withCode = lines.FirstOrDefault(line => Regex.IsMatch(line, $@"(?<!\d){code}(?!\d)"));
+        Assert.IsNull(withCode, $"A log line contains the code: {withCode?[..Math.Min(withCode.Length, 160)]}");
     }
 
     private static async Task<string> CreateBackupTokenAsync(ApiFactory factory)

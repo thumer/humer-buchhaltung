@@ -1,5 +1,4 @@
 using HumerBuchhaltung.Api.Auth;
-using HumerBuchhaltung.Api.Users;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 

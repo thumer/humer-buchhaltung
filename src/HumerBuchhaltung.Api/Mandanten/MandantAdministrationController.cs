@@ -102,11 +102,11 @@ public sealed class MandantAdministrationController(
 
         return result.Error switch
         {
-            MandantAdminError.InvalidName => InvalidInput(
+            MandantAdminError.InvalidName => InvalidInput.Field(
                 "name",
                 $"Bitte einen Namen mit höchstens {Mandant.NameMaxLength} Zeichen eingeben."),
-            MandantAdminError.InvalidType => InvalidInput("type", "Bitte die Art des Mandanten wählen."),
-            MandantAdminError.UnknownUser => InvalidInput("userIds", "Mindestens einen der gewählten Zugänge gibt es nicht."),
+            MandantAdminError.InvalidType => InvalidInput.Field("type", "Bitte die Art des Mandanten wählen."),
+            MandantAdminError.UnknownUser => InvalidInput.Field("userIds", "Mindestens einen der gewählten Zugänge gibt es nicht."),
             _ => TypedResults.Problem(
                 statusCode: StatusCodes.Status404NotFound,
                 title: "Mandant nicht gefunden",

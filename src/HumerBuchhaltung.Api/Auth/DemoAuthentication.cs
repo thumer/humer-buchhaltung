@@ -45,6 +45,7 @@ internal sealed class DemoAuthenticationHandler(
 
 internal static class DemoAuthenticationExtensions
 {
+    /// <summary>Replaces the sign-in of people by the automatic one.</summary>
     public static IServiceCollection AddDemoAuthentication(this IServiceCollection services)
     {
         services
