@@ -23,6 +23,12 @@ public sealed class AppUser : IdentityUser<Guid>
 
     public DateTimeOffset? LastSignInAt { get; set; }
 
+    /// <summary>
+    /// A second address of the same person. The link for setting a password can be sent there
+    /// when the first mailbox is out of reach. It is not a name to sign in with.
+    /// </summary>
+    public string? SecondEmail { get; set; }
+
     public bool IsDeactivatedAt(DateTimeOffset now) =>
         LockoutEnd is { } end && end > now.Add(DeactivatedThreshold);
 }

@@ -10,6 +10,7 @@ import {
   resetUserSecondFactor,
   sendUserPasswordLink,
   updateUser,
+  withdrawInvitation,
   type UserActionResult,
   type UserSummary,
 } from '../api/users.ts'
@@ -195,7 +196,7 @@ function CreateDialog({ onClose, onDone }: { onClose: () => void; onDone: (resul
   )
 }
 
-type Confirmation = 'deactivate' | 'resetSecondFactor'
+type Confirmation = 'deactivate' | 'resetSecondFactor' | 'withdraw'
 
 function UserDialog({
   user,
@@ -275,6 +276,12 @@ function UserDialog({
       (result) => ({ kind: 'success', text: `Zugang von ${result.user.displayName} deaktiviert.` }),
     )
 
+  const withdraw = () =>
+    run(
+      () => withdrawInvitation(user.id),
+      (result) => ({ kind: 'success', text: `Einladung von ${result.user.displayName} zurückgezogen. Den Zugang gibt es nicht mehr.` }),
+    )
+
   const activate = () =>
     run(
       () => activateUser(user.id),
@@ -283,6 +290,25 @@ function UserDialog({
         text: deactivated ? `Zugang von ${result.user.displayName} aktiviert.` : `Sperre von ${result.user.displayName} aufgehoben.`,
       }),
     )
+
+  if (confirming === 'withdraw') {
+    return (
+      <Dialog
+        title="Einladung zurückziehen?"
+        description={`Der Zugang von ${user.displayName} (${user.email}) wird gelöscht, samt seiner Zuordnungen zu Mandanten. Das geht nur, weil er nie verwendet wurde, und lässt sich nicht rückgängig machen. Im Protokoll bleibt stehen, dass es ihn gab.`}
+        onClose={onClose}
+      >
+        <DialogActions>
+          <Button disabled={busy} onClick={() => setConfirming(null)}>
+            Abbrechen
+          </Button>
+          <Button variant="danger" disabled={busy} onClick={() => void withdraw()}>
+            {busy ? 'Einen Moment …' : 'Zugang löschen'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    )
+  }
 
   if (confirming) {
     const isReset = confirming === 'resetSecondFactor'
@@ -368,6 +394,14 @@ function UserDialog({
             )}
           </>
         )}
+        {user.neverUsed && !isSelf ? (
+          <Action
+            label="Einladung zurückziehen"
+            hint="Löscht diesen Zugang. Nur möglich, solange kein Passwort festgelegt wurde und sich niemand angemeldet hat."
+            disabled={busy}
+            onClick={() => setConfirming('withdraw')}
+          />
+        ) : null}
       </section>
     </Dialog>
   )

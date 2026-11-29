@@ -25,9 +25,12 @@ public sealed class UserAdministrationTests
         bool SecondFactorEnabled,
         DateTimeOffset? LockedUntil,
         DateTimeOffset CreatedAt,
-        DateTimeOffset? LastSignInAt);
+        DateTimeOffset? LastSignInAt,
+        bool NeverUsed);
 
     private sealed record ActionBody(UserRow User, bool EmailSent);
+
+    private sealed record MandantBody(Guid Id, string Name, string Type, Guid[] UserIds);
 
     [ClassInitialize]
     public static async Task StartAsync(TestContext context)
@@ -331,6 +334,63 @@ public sealed class UserAdministrationTests
         Assert.AreEqual(HttpStatusCode.Forbidden, data.StatusCode, "Until the new setup there is no data.");
         Assert.AreEqual(HttpStatusCode.Unauthorized, oldCode.StatusCode, "Old recovery codes must be worthless.");
         Assert.Contains("zurückgesetzt", s_factory.Emails.SingleTo(email).Body);
+    }
+
+    [TestMethod]
+    public async Task WithdrawInvitation_RemovesAnAccountNobodyUsed_TogetherWithItsAssignments()
+    {
+        var (client, _) = await s_factory.SignInNewUserAsync(isAdmin: true);
+        using var admin = client;
+        var email = ApiFactory.NewEmail();
+        using var invite = await admin.PostAsJsonAsync("/api/users", new { email, displayName = "Versehentlich Eingeladen", isAdmin = true });
+        var invited = (await invite.Content.ReadFromJsonAsync<ActionBody>())!.User;
+        using var mandant = await admin.PostAsJsonAsync("/api/admin/mandanten", new { name = $"Probe {Guid.NewGuid():N}", type = "Privatperson" });
+        var mandantId = (await mandant.Content.ReadFromJsonAsync<MandantBody>())!.Id;
+        using var assign = await admin.PutAsJsonAsync($"/api/admin/mandanten/{mandantId}/users", new { userIds = new[] { invited.Id } });
+        using var deactivate = await admin.PostAsync($"/api/users/{invited.Id}/deactivate", null);
+
+        using var withdraw = await admin.DeleteAsync($"/api/users/{invited.Id}");
+        var rows = await admin.GetFromJsonAsync<UserRow[]>("/api/users");
+        var mandanten = await admin.GetFromJsonAsync<MandantBody[]>("/api/admin/mandanten");
+        var audit = await admin.GetStringAsync("/api/admin/audit?take=50");
+        using var again = await admin.PostAsJsonAsync("/api/users", new { email, displayName = "Richtig Eingeladen", isAdmin = false });
+
+        Assert.AreEqual(HttpStatusCode.OK, assign.StatusCode);
+        Assert.AreEqual(HttpStatusCode.OK, deactivate.StatusCode, "Also an invitation that was already switched off can be withdrawn.");
+        Assert.AreEqual(HttpStatusCode.OK, withdraw.StatusCode);
+        Assert.IsFalse(rows!.Any(row => row.Id == invited.Id));
+        Assert.IsEmpty(mandanten!.Single(row => row.Id == mandantId).UserIds);
+        Assert.Contains("Versehentlich Eingeladen", audit, "That the account existed and was removed stays in the log.");
+        Assert.Contains("Deleted", audit);
+        Assert.AreEqual(HttpStatusCode.OK, again.StatusCode, "The address is free again.");
+    }
+
+    [TestMethod]
+    public async Task WithdrawInvitation_IsRefused_OnceTheAccountWasUsed_AndForTheOwnAccount()
+    {
+        var (client, self) = await s_factory.SignInNewUserAsync(isAdmin: true);
+        using var admin = client;
+        var used = await s_factory.CreateUserAsync(ApiFactory.NewEmail(), ApiFactory.GoodPassword);
+        var (otherClient, _) = await s_factory.SignInNewUserAsync();
+        using var notAdmin = otherClient;
+        using var invite = await admin.PostAsJsonAsync("/api/users", new { email = ApiFactory.NewEmail(), displayName = "Clara Probe", isAdmin = false });
+        var invited = (await invite.Content.ReadFromJsonAsync<ActionBody>())!.User;
+
+        using var usedAccount = await admin.DeleteAsync($"/api/users/{used.Id}");
+        using var ownAccount = await admin.DeleteAsync($"/api/users/{self.Id}");
+        using var unknown = await admin.DeleteAsync($"/api/users/{Guid.NewGuid()}");
+        using var byNonAdmin = await notAdmin.DeleteAsync($"/api/users/{invited.Id}");
+        var rows = await admin.GetFromJsonAsync<UserRow[]>("/api/users");
+
+        Assert.AreEqual(HttpStatusCode.Conflict, usedAccount.StatusCode, "An account someone has a password for is deactivated, never deleted.");
+        Assert.AreEqual(HttpStatusCode.Conflict, ownAccount.StatusCode);
+        Assert.AreEqual(HttpStatusCode.NotFound, unknown.StatusCode);
+        Assert.AreEqual(HttpStatusCode.Forbidden, byNonAdmin.StatusCode);
+        Assert.IsNotNull(rows);
+        Assert.IsTrue(rows.Any(row => row.Id == used.Id));
+        Assert.IsTrue(rows.Any(row => row.Id == invited.Id));
+        Assert.IsTrue(rows.Single(row => row.Id == invited.Id).NeverUsed);
+        Assert.IsFalse(rows.Single(row => row.Id == used.Id).NeverUsed);
     }
 
     [TestMethod]

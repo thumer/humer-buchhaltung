@@ -34,6 +34,15 @@ public static partial class LocalDbConnection
         RunSqlLocalDb("start", instance);
         var info = RunSqlLocalDb("info", instance);
         var match = PipeName().Match(info);
+
+        // An instance that is just starting (several processes may ask at once) reports its pipe a moment later.
+        for (var attempt = 0; !match.Success && attempt < 20; attempt++)
+        {
+            Thread.Sleep(500);
+            info = RunSqlLocalDb("info", instance);
+            match = PipeName().Match(info);
+        }
+
         if (!match.Success)
         {
             throw new InvalidOperationException(

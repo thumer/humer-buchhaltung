@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
+using HumerBuchhaltung.Application.Identity;
 using HumerBuchhaltung.Application.Mandanten;
 using HumerBuchhaltung.Domain.Audit;
 using HumerBuchhaltung.Domain.Backup;
@@ -67,6 +68,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, Mandant
         {
             user.ToTable("Users", AuthSchema);
             user.Property(u => u.DisplayName).HasMaxLength(AppUser.DisplayNameMaxLength);
+            user.Property(u => u.SecondEmail).HasMaxLength(UserRules.EmailMaxLength);
         });
         builder.Entity<IdentityUserClaim<Guid>>().ToTable("UserClaims", AuthSchema);
         builder.Entity<IdentityUserLogin<Guid>>().ToTable("UserLogins", AuthSchema);

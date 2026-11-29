@@ -3,7 +3,9 @@ import { useRouteContext } from '@tanstack/react-router'
 import { useState, type FormEvent } from 'react'
 import { ApiError } from '../api/client.ts'
 import { addPasskey, PasskeyError, passkeysSupported, removePasskey, type Passkey } from '../api/passkeys.ts'
-import { errorText, keys, passkeysQuery } from '../api/queries.ts'
+import { changePassword, setSecondEmail } from '../api/auth.ts'
+import { errorText, keys, passkeysQuery, secondEmailQuery } from '../api/queries.ts'
+import { minimumPasswordLength, passwordHint } from '../auth/passwordRules.ts'
 import { Button } from '../ui/Button.tsx'
 import { Dialog, DialogActions } from '../ui/Dialog.tsx'
 import { EmptyState, Loading, Notice } from '../ui/Feedback.tsx'
@@ -75,6 +77,10 @@ export function AccountPage() {
         </div>
       </Section>
 
+      <PasswordSection />
+
+      <SecondEmailSection />
+
       {adding ? (
         <AddPasskeyDialog
           onClose={() => setAdding(false)}
@@ -85,6 +91,226 @@ export function AccountPage() {
         <RemovePasskeyDialog passkey={removing} onClose={() => setRemoving(null)} onDone={() => done(`Passkey „${removing.name}“ entfernt.`)} />
       ) : null}
     </>
+  )
+}
+
+/** Changing the own password while signed in; the current one confirms it. */
+function PasswordSection() {
+  const [changing, setChanging] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
+
+  return (
+    <Section
+      title="Passwort"
+      lead="Das Passwort lässt sich hier jederzeit ändern. Wer es vergessen hat, legt über „Passwort vergessen“ auf der Anmeldeseite ein neues fest."
+      actions={<Button onClick={() => setChanging(true)}>Passwort ändern</Button>}
+    >
+      {notice ? <Notice kind="success">{notice}</Notice> : null}
+
+      {changing ? (
+        <ChangePasswordDialog
+          onClose={() => setChanging(false)}
+          onDone={() => {
+            setNotice('Das neue Passwort gilt ab sofort. Andere Anmeldungen mit diesem Zugang enden innerhalb weniger Minuten.')
+            setChanging(false)
+          }}
+        />
+      ) : null}
+    </Section>
+  )
+}
+
+function ChangePasswordDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const { user } = useRouteContext({ from: '__root__' })
+  const [current, setCurrent] = useState('')
+  const [password, setPassword] = useState('')
+  const [repeat, setRepeat] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<Readonly<Record<string, readonly string[]>>>({})
+
+  const missing = minimumPasswordLength - password.length
+  const mismatch = repeat.length > 0 && repeat !== password
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    setBusy(true)
+    setError(null)
+    setFieldErrors({})
+    try {
+      await changePassword(current, password)
+      onDone()
+    } catch (failure) {
+      if (failure instanceof ApiError && Object.keys(failure.fieldErrors).length > 0) {
+        setFieldErrors(failure.fieldErrors)
+        if (failure.fieldErrors['currentPassword']) setCurrent('')
+      } else {
+        setError(errorText(failure, 'Das Passwort konnte nicht geändert werden.'))
+      }
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog title="Passwort ändern" onClose={onClose}>
+      <form onSubmit={submit} noValidate className="grid gap-4">
+        {/* Lets password managers store the new password under the right account. */}
+        <input type="text" value={user.email} autoComplete="username" readOnly hidden />
+
+        <PasswordField
+          label="Aktuelles Passwort"
+          value={current}
+          onChange={(event) => setCurrent(event.target.value)}
+          autoComplete="current-password"
+          error={fieldErrors['currentPassword']?.[0]}
+          autoFocus
+          required
+        />
+        <PasswordField
+          label="Neues Passwort"
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+          autoComplete="new-password"
+          hint={password.length > 0 && missing > 0 ? `Noch ${missing} Zeichen.` : passwordHint}
+          error={fieldErrors['newPassword']?.[0]}
+          required
+        />
+        <PasswordField
+          label="Neues Passwort wiederholen"
+          value={repeat}
+          onChange={(event) => setRepeat(event.target.value)}
+          autoComplete="new-password"
+          error={mismatch ? 'Die beiden Eingaben stimmen nicht überein.' : undefined}
+          required
+        />
+        {error ? <Notice kind="error">{error}</Notice> : null}
+        <DialogActions>
+          <Button onClick={onClose}>Abbrechen</Button>
+          <Button type="submit" variant="primary" disabled={busy || !current || missing > 0 || repeat !== password}>
+            {busy ? 'Wird gespeichert …' : 'Passwort ändern'}
+          </Button>
+        </DialogActions>
+      </form>
+    </Dialog>
+  )
+}
+
+/**
+ * A second address of the same person, for the day the first mailbox is out of reach: the link
+ * for setting a password can go there too. Only the person sets it, with the password.
+ */
+function SecondEmailSection() {
+  const queryClient = useQueryClient()
+  const { data, isPending, error, refetch } = useQuery(secondEmailQuery)
+  const [editing, setEditing] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
+
+  return (
+    <Section
+      title="Zweite E-Mail-Adresse"
+      lead="Für den Fall, dass das erste Postfach nicht erreichbar ist: Unter „Passwort vergessen“ kann der Link auch an diese Adresse gehen. Angemeldet wird weiterhin mit der ersten Adresse."
+      actions={data ? <Button onClick={() => setEditing(true)}>{data.email ? 'Ändern' : 'Adresse hinterlegen'}</Button> : null}
+    >
+      <div className="grid gap-4">
+        {notice ? <Notice kind="success">{notice}</Notice> : null}
+        {isPending ? (
+          <Loading>Adresse wird geladen …</Loading>
+        ) : error ? (
+          <div className="grid justify-items-start gap-3">
+            <Notice kind="error">{errorText(error)}</Notice>
+            <Button onClick={() => void refetch()}>Erneut versuchen</Button>
+          </div>
+        ) : data.email ? (
+          <RowList>
+            <Row>
+              <RowTitle title={data.email} sub="Wer dieses Postfach lesen kann, kann sich einen Link zum Festlegen des Passworts schicken lassen." />
+            </Row>
+          </RowList>
+        ) : (
+          <EmptyState title="Keine zweite Adresse hinterlegt" />
+        )}
+      </div>
+
+      {editing && data ? (
+        <SecondEmailDialog
+          current={data.email}
+          onClose={() => setEditing(false)}
+          onDone={(email) => {
+            void queryClient.invalidateQueries({ queryKey: keys.secondEmail })
+            setNotice(email ? `Zweite Adresse ${email} hinterlegt. Eine Nachricht dazu ging an die erste Adresse.` : 'Zweite Adresse entfernt.')
+            setEditing(false)
+          }}
+        />
+      ) : null}
+    </Section>
+  )
+}
+
+function SecondEmailDialog({ current, onClose, onDone }: { current: string | null; onClose: () => void; onDone: (email: string | null) => void }) {
+  const [email, setEmail] = useState(current ?? '')
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<Readonly<Record<string, readonly string[]>>>({})
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    setBusy(true)
+    setError(null)
+    setFieldErrors({})
+    try {
+      onDone((await setSecondEmail(email.trim(), password)).email)
+    } catch (failure) {
+      if (failure instanceof ApiError && Object.keys(failure.fieldErrors).length > 0) {
+        setFieldErrors(failure.fieldErrors)
+        if (failure.fieldErrors['password']) setPassword('')
+      } else {
+        setError(errorText(failure, 'Die Adresse konnte nicht gespeichert werden.'))
+      }
+      setBusy(false)
+    }
+  }
+
+  const removes = current !== null && email.trim() === ''
+
+  return (
+    <Dialog
+      title="Zweite E-Mail-Adresse"
+      description="Nur eine eigene Adresse eintragen: Wer ihr Postfach lesen kann, kommt über „Passwort vergessen“ in diesen Zugang."
+      onClose={onClose}
+    >
+      <form onSubmit={submit} noValidate className="grid gap-4">
+        <TextField
+          label="E-Mail-Adresse"
+          type="email"
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+          autoComplete="off"
+          inputMode="email"
+          autoCapitalize="none"
+          spellCheck={false}
+          maxLength={256}
+          hint={current ? 'Feld leeren, um die zweite Adresse zu entfernen.' : undefined}
+          error={fieldErrors['email']?.[0]}
+          autoFocus
+        />
+        <PasswordField
+          label="Passwort zur Bestätigung"
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+          autoComplete="current-password"
+          error={fieldErrors['password']?.[0]}
+          required
+        />
+        {error ? <Notice kind="error">{error}</Notice> : null}
+        <DialogActions>
+          <Button onClick={onClose}>Abbrechen</Button>
+          <Button type="submit" variant="primary" disabled={busy || !password || (current === null && !email.trim())}>
+            {busy ? 'Wird gespeichert …' : removes ? 'Adresse entfernen' : 'Speichern'}
+          </Button>
+        </DialogActions>
+      </form>
+    </Dialog>
   )
 }
 

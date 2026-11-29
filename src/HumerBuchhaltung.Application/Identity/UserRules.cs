@@ -25,6 +25,22 @@ public static class UserRules
             : null;
     }
 
+    /// <summary>Whether two addresses are the same mailbox as far as the application can tell.</summary>
+    public static bool SameEmail(string? first, string? second) =>
+        !string.IsNullOrWhiteSpace(first) && string.Equals(first.Trim(), second?.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// An address shortened so that its owner recognises it and nobody else learns it:
+    /// the first character, five asterisks whatever the length, and the domain.
+    /// </summary>
+    public static string MaskEmail(string email)
+    {
+        ArgumentNullException.ThrowIfNull(email);
+        var trimmed = email.Trim();
+        var at = trimmed.LastIndexOf('@');
+        return at <= 0 ? "*****" : string.Concat(trimmed.AsSpan(0, 1), "*****", trimmed.AsSpan(at));
+    }
+
     /// <summary>Returns the trimmed name, or null when it is empty or too long.</summary>
     public static string? NormalizeDisplayName(string? value)
     {

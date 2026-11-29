@@ -1,4 +1,5 @@
 using HumerBuchhaltung.Application.Identity;
+using HumerBuchhaltung.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -7,6 +8,7 @@ namespace HumerBuchhaltung.Infrastructure.Identity;
 
 internal sealed partial class UserAdministration(
     UserManager<AppUser> users,
+    AppDbContext context,
     AccountMailer mailer,
     TimeProvider time,
     ILogger<UserAdministration> logger) : IUserAdministration
@@ -191,6 +193,42 @@ internal sealed partial class UserAdministration(
         return Done(user, sent);
     }
 
+    public async Task<UserAdminResult> WithdrawInvitationAsync(Guid id, Guid actingUserId, CancellationToken cancellationToken)
+    {
+        if (id == actingUserId)
+        {
+            return UserAdminResult.Failed(UserAdminError.OwnAccount);
+        }
+
+        var user = await users.FindByIdAsync(id.ToString());
+        if (user is null)
+        {
+            return UserAdminResult.Failed(UserAdminError.NotFound);
+        }
+
+        // Only what nobody ever used may disappear. An account someone worked with stays, so that
+        // everything recorded under it keeps its author; such an account is deactivated instead.
+        if (!NeverUsed(user))
+        {
+            return UserAdminResult.Failed(UserAdminError.AlreadyUsed);
+        }
+
+        // The assignments to Mandanten go with the account, in the same step and visible in the change log.
+        // The filter by Mandant is lifted on purpose, limited to this one user.
+        var assignments = await context.MandantAccess.IgnoreQueryFilters()
+            .Where(access => access.UserId == id)
+            .ToListAsync(cancellationToken);
+        context.RemoveRange(assignments);
+
+        var summary = Done(user);
+        await SaveAsync(users.DeleteAsync(user));
+        LogInvitationWithdrawn(logger, id, actingUserId);
+        return summary;
+    }
+
+    /// <summary>No password was ever set and nobody ever signed in: the invitation was never accepted.</summary>
+    private static bool NeverUsed(AppUser user) => user.PasswordHash is null && user.LastSignInAt is null;
+
     private UserAdminResult Done(AppUser user, bool emailSent = true) =>
         new(ToSummary(user, time.GetUtcNow()), null, emailSent);
 
@@ -210,7 +248,8 @@ internal sealed partial class UserAdministration(
             user.TwoFactorEnabled,
             lockedUntil,
             user.CreatedAt,
-            user.LastSignInAt);
+            user.LastSignInAt,
+            NeverUsed(user));
     }
 
     private static async Task SaveAsync(Task<IdentityResult> operation)
@@ -254,6 +293,9 @@ internal sealed partial class UserAdministration(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId}: second factor reset by {ActingUserId}.")]
     private static partial void LogSecondFactorReset(ILogger logger, Guid userId, Guid actingUserId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Invitation of user {UserId} withdrawn by {ActingUserId}; the account was removed.")]
+    private static partial void LogInvitationWithdrawn(ILogger logger, Guid userId, Guid actingUserId);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The e-mail to user {UserId} could not be sent.")]
     private static partial void LogEmailFailed(ILogger logger, Guid userId, Exception exception);

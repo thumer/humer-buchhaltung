@@ -14,6 +14,8 @@ export interface UserSummary {
   lockedUntil: string | null
   createdAt: string
   lastSignInAt: string | null
+  /** No password was ever set and nobody ever signed in: the invitation can still be withdrawn. */
+  neverUsed: boolean
 }
 
 /** `emailSent` is false when the action worked but the user could not be notified. */
@@ -36,6 +38,9 @@ export const activateUser = (id: string) => api<UserActionResult>(`/users/${id}/
 
 export const sendUserPasswordLink = (id: string) =>
   api<UserActionResult>(`/users/${id}/password-link`, { method: 'POST' })
+
+/** Removes an account nobody ever used. Answers with the account as it was. */
+export const withdrawInvitation = (id: string) => api<UserActionResult>(`/users/${id}`, { method: 'DELETE' })
 
 export const resetUserSecondFactor = (id: string) =>
   api<UserActionResult>(`/users/${id}/second-factor/reset`, { method: 'POST' })

@@ -116,6 +116,8 @@ internal sealed partial class DemoDataSeeder(
     {
         var demo = await CreateAsync(users, DemoUser.Id, DemoUser.Email, DemoUser.DisplayName, isAdmin: true, now.AddDays(-40), DemoUser.Password);
         await ActivateSecondFactorAsync(users, demo, now.AddMinutes(-5));
+        demo.SecondEmail = "demo.zweitadresse@example.invalid";
+        await users.UpdateAsync(demo);
 
         var anna = await CreateAsync(users, NewId(1), "anna.muster@example.invalid", "Anna Muster", false, now.AddDays(-38), RandomPassword());
         await ActivateSecondFactorAsync(users, anna, now.AddDays(-1));

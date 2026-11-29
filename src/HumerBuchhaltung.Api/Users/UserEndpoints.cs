@@ -80,6 +80,15 @@ internal static class UserEndpoints
             .WithName("ResetUserSecondFactor")
             .WithSummary("Removes authenticator app and recovery codes of a user who lost the phone.");
 
+        users.MapDelete("/{id:guid}", async (
+                Guid id,
+                ClaimsPrincipal principal,
+                IUserAdministration administration,
+                CancellationToken cancellationToken) =>
+                ToResponse(await administration.WithdrawInvitationAsync(id, principal.ToCurrentUser().Id, cancellationToken)))
+            .WithName("WithdrawUserInvitation")
+            .WithSummary("Removes an account nobody ever used: an invitation that was never accepted.");
+
         return api;
     }
 
@@ -101,6 +110,10 @@ internal static class UserEndpoints
                 statusCode: StatusCodes.Status409Conflict,
                 title: "Beim eigenen Zugang nicht möglich",
                 detail: "Das kann nur ein anderer Administrator für diesen Zugang erledigen."),
+            UserAdminError.AlreadyUsed => TypedResults.Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Zugang wurde schon verwendet",
+                detail: "Für diesen Zugang wurde schon ein Passwort festgelegt oder jemand hat sich damit angemeldet. Er lässt sich nur deaktivieren."),
             UserAdminError.Deactivated => TypedResults.Problem(
                 statusCode: StatusCodes.Status409Conflict,
                 title: "Zugang ist deaktiviert",
