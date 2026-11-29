@@ -23,15 +23,18 @@ Was die laufende Anwendung absichert, wo man nachsieht, wenn etwas nicht stimmt,
 - **Protokoll der Anwendung:** App Service → Protokollstream, oder `az webapp log download`. Aufbewahrt werden sieben Tage.
 - **E-Mail-Versand und Zustellung:** Log-Analytics-Arbeitsbereich, Tabellen `ACSEmailSendMailOperational` und `ACSEmailStatusUpdateOperational`. Die Anwendung protokolliert zu jeder E-Mail die Vorgangskennung.
 - **Wer hat was geändert?** In der Anwendung: Verwaltung → Protokoll und je Mandant das Änderungsprotokoll.
+- **Kommt die Sicherung an?** In der Anwendung: Verwaltung → Sicherung. Nach 36 Stunden ohne Sicherung steht für Administratoren auf jeder Seite ein Hinweis. Alles Weitere: `docs/SICHERUNG.md`.
 
 ## Bekannte Eigenheiten
 
 - Während eines Ausrollens werden die Dateien der laufenden Anwendung ersetzt. In den Sekunden davor kann der alte Prozess einzelne Fehler ins Protokoll schreiben (`BadImageFormatException`). Die neue Version startet danach sauber; die Zustandsprüfung im Workflow belegt das.
 - E-Mails kommen von der Azure-eigenen Absenderdomain und landen bei manchen Anbietern im Spam-Ordner. Abhilfe ist eine eigene Absenderdomain.
 - Die Schlüssel, mit denen Sitzungen und Links geschützt sind, liegen im Dateisystem des App Service. Sie überstehen Neustarts und Ausrollen; bei einem Neuaufbau des App Service müssen sich alle neu anmelden und offene Passwort-Links verfallen.
-- Die Sicherung auf die NAS ist ein eigenes Arbeitspaket (S0-9). Bis sie erprobt ist, kommen keine echten Daten ins System.
+- Die Sicherung auf die NAS ist gebaut und am Entwicklungsrechner erprobt (`docs/SICHERUNG.md`). Bis sie auf der NAS läuft und die Wiederherstellung einmal von dort gelungen ist, kommen keine echten Daten ins System.
+- Die Sicherung meldet sich ohne Person an (Zugangsschlüssel der NAS). Ihre Anfragen stehen in Application Insights unter `/api/backup/…`; der Name eines Belegs im Pfad ist eine Kennung ohne Inhalt.
 
 ## Noch von Hand zu prüfen
 
 - Nach dem ersten Ausrollen mit Telemetrie: In Application Insights nachsehen, dass Anfragen ankommen und weder Namen noch Adressen enthalten.
 - Einmal eine Alarm-E-Mail auslösen oder die Bestätigung der Aktionsgruppe im Postfach abwarten.
+- Sicherung: Schlüssel und Zugang in Azure einrichten, Container auf der NAS starten, Wiederherstellung einmal von der NAS proben und in `docs/SICHERUNG.md` eintragen.

@@ -1,0 +1,85 @@
+name: Backup tool image
+
+# Builds the container image of the tool that fetches backups (runs on the NAS).
+# Pull requests only build it; main also publishes it to the GitHub Container Registry.
+on:
+  pull_request:
+    paths:
+      - tools/HumerBuchhaltung.BackupTool/**
+      - src/HumerBuchhaltung.Backup/**
+      - src/HumerBuchhaltung.Infrastructure/Persistence/LocalDbConnection.cs
+      - Directory.Build.props
+      - Directory.Packages.props
+      - global.json
+      - .dockerignore
+      - .github/workflows/backup-image.yml
+  push:
+    branches: [main]
+    paths:
+      - tools/HumerBuchhaltung.BackupTool/**
+      - src/HumerBuchhaltung.Backup/**
+      - src/HumerBuchhaltung.Infrastructure/Persistence/LocalDbConnection.cs
+      - Directory.Build.props
+      - Directory.Packages.props
+      - global.json
+      - .dockerignore
+      - .github/workflows/backup-image.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: Build image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}-backup
+      PUBLISH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Sign in to the container registry
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Both common NAS processors. The build stage runs natively and compiles for the target.
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: tools/HumerBuchhaltung.BackupTool/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          build-args: |
+            SOURCE_REVISION=${{ github.sha }}
+          push: ${{ env.PUBLISH == 'true' }}
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.description=Fetches the encrypted backups of Humer Buchhaltung
+
+      # Only where the image can run: starts it and lets it print its help.
+      - name: Smoke test
+        run: |
+          docker buildx build --load --platform linux/amd64 \
+            --build-arg SOURCE_REVISION=${{ github.sha }} \
+            -f tools/HumerBuchhaltung.BackupTool/Dockerfile -t hb-backup:test .
+          docker run --rm hb-backup:test help
+          docker run --rm -v "$PWD/.backup-test:/backup" hb-backup:test list

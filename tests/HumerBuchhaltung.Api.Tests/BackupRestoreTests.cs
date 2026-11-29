@@ -98,17 +98,17 @@ public sealed class BackupRestoreTests
             CollectionAssert.AreEquivalent(before.Keys, after.Keys);
             foreach (var (table, rows) in before)
             {
-                // The report of the finished backup arrives after the database was read.
-                if (table != "[ops].[BackupRuns]")
-                {
-                    CollectionAssert.AreEqual(rows, after[table], $"{table} differs after the restore.");
-                }
+                // The report of this very backup arrived after the database was read; it is the one row that cannot be in it.
+                var expected = table == "[ops].[BackupRuns]"
+                    ? [.. rows.Where(row => !row.Contains(s_run.SetName, StringComparison.Ordinal))]
+                    : rows;
+                CollectionAssert.AreEqual(expected, after[table], $"{table} differs after the restore.");
             }
 
             Assert.IsGreaterThan(50, before.Values.Sum(rows => rows.Length), "The rehearsal must run with real amounts of data.");
             Assert.IsNotEmpty(before["[core].[Mandanten]"]);
             Assert.IsNotEmpty(before["[audit].[Entries]"]);
-            Assert.AreEqual(before.Where(entry => entry.Key != "[ops].[BackupRuns]").Sum(entry => (long)entry.Value.Length), restored.Rows);
+            Assert.AreEqual(before.Sum(entry => (long)entry.Value.Length) - 1, restored.Rows);
 
             CollectionAssert.AreEquivalent(s_documents.Keys, restored.FileHashes.Keys.ToArray());
             foreach (var (name, content) in s_documents)
@@ -395,6 +395,51 @@ public sealed class BackupRestoreTests
         Assert.AreEqual(2, unknownCommand);
         Assert.Contains(s_run.SetName, output.ToString());
         Assert.Contains("leer.txt.hbk is missing", output.ToString());
+    }
+
+    [TestMethod]
+    public async Task BuiltTool_RestoresABackup_WhenStartedAsItsOwnProgram()
+    {
+        // The other tests call the tool's code inside the test process. This one starts the tool as
+        // it is shipped, with its own settings: a setting that keeps it from reaching a database shows only here.
+        var target = TestDatabase.NewConnectionString();
+        var folder = NewFolder();
+        try
+        {
+            await TestDatabase.MigrateAsync(target);
+            var keyFile = Path.Combine(folder, "key.pem");
+            await File.WriteAllTextAsync(keyFile, s_privateKey);
+            var start = new System.Diagnostics.ProcessStartInfo("dotnet")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            };
+            foreach (var argument in new[]
+                     {
+                         Path.Combine(AppContext.BaseDirectory, "hb-backup.dll"), "restore", "--dir", s_root, "--set", s_run.SetName,
+                         "--key", keyFile, "--database", target, "--files", Path.Combine(folder, "files"),
+                     })
+            {
+                start.ArgumentList.Add(argument);
+            }
+
+            using var process = System.Diagnostics.Process.Start(start)!;
+            var output = await process.StandardOutput.ReadToEndAsync();
+            var error = await process.StandardError.ReadToEndAsync();
+            await process.WaitForExitAsync();
+
+            Assert.AreEqual(0, process.ExitCode, $"{output}{error}");
+            Assert.Contains("Restored:", output);
+            CollectionAssert.AreEqual(s_before["[core].[Mandanten]"], (await ReadAllTablesAsync(target))["[core].[Mandanten]"]);
+            Assert.IsTrue(File.Exists(Path.Combine(folder, "files", "beleg-2026-0001.pdf")));
+        }
+        finally
+        {
+            SqlConnection.ClearAllPools();
+            await TestDatabase.DropAsync(target);
+            Directory.Delete(folder, recursive: true);
+        }
     }
 
     /// <summary>Every table with every row as text, read by the database itself and independent of the backup code.</summary>

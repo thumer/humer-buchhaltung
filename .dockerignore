@@ -1,0 +1,17 @@
+# Keeps the build context small and free of anything private or built locally.
+**/bin/
+**/obj/
+**/node_modules/
+**/dist/
+.git/
+.github/
+.vs/
+.claude/
+docs/
+infra/
+tests/
+src/HumerBuchhaltung.Web/
+**/*.privat.*
+**/*.pem
+privat/
+dokumente/

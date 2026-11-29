@@ -10,14 +10,16 @@ Der Stand der Umsetzung und die Arbeitspakete stehen in [docs/UMSETZUNGSPLAN.md]
 |---|---|
 | `src/HumerBuchhaltung.Domain` | Fachkern: Regeln und Berechnungen, ohne Abhängigkeiten |
 | `src/HumerBuchhaltung.Application` | Anwendungsfälle, Berechtigungen, Schnittstellen nach außen |
-| `src/HumerBuchhaltung.Infrastructure` | Datenbank (EF Core) samt Migrationen, Export (Excel, PDF), später Blob-Ablage und E-Mail |
+| `src/HumerBuchhaltung.Infrastructure` | Datenbank (EF Core) samt Migrationen, Dateiablage, E-Mail, Export (Excel, PDF) |
+| `src/HumerBuchhaltung.Backup` | Format der Sicherung: Verschlüsselung und Datenbank-Abzug |
 | `src/HumerBuchhaltung.DbMigrator` | Bringt eine Datenbank auf den aktuellen Stand und berechtigt die Anwendung |
 | `src/HumerBuchhaltung.Api` | ASP.NET-Core-Host: API unter `/api`, liefert die Oberfläche aus |
 | `src/HumerBuchhaltung.Web` | Oberfläche: React, TypeScript, Vite |
+| `tools/HumerBuchhaltung.BackupTool` | Abholprogramm für die NAS: holt Sicherungen, prüft sie und stellt wieder her ([docs/SICHERUNG.md](docs/SICHERUNG.md)) |
 | `tests/` | Tests je Schicht |
 | `infra/` | Azure-Infrastruktur als Bicep |
-| `docs/` | Umsetzungsplan |
-| `.github/workflows/` | PR-Build, Infrastruktur ausrollen, Anwendung ausrollen |
+| `docs/` | Umsetzungsplan, Betrieb, Sicherung, Stammdaten-Import |
+| `.github/workflows/` | PR-Build, Infrastruktur ausrollen, Anwendung ausrollen, Abbild des Abholprogramms bauen |
 
 ## Voraussetzungen
 

@@ -79,6 +79,12 @@ internal static class Cli
         {
             return 1;
         }
+        catch (Exception exception)
+        {
+            // Something nobody foresaw: say everything there is, and end like any other failure.
+            await error.WriteLineAsync($"Failed unexpectedly: {exception}");
+            return 1;
+        }
     }
 
     /// <summary>When the next daily backup is due: the next occurrence of the given time of day, in local time.</summary>

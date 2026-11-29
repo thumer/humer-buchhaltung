@@ -1,4 +1,5 @@
 import { QueryClient, queryOptions } from '@tanstack/react-query'
+import { getBackupStatus } from './backup.ts'
 import { ApiError } from './client.ts'
 import { getMandant, listAllMandanten, listOwnMandanten } from './mandanten.ts'
 import { listPasskeys } from './passkeys.ts'
@@ -22,7 +23,13 @@ export const keys = {
   allMandanten: ['admin', 'mandanten'] as const,
   users: ['admin', 'users'] as const,
   passkeys: ['account', 'passkeys'] as const,
+  backup: ['admin', 'backup'] as const,
 }
+
+export const backupStatusQuery = queryOptions({
+  queryKey: keys.backup,
+  queryFn: ({ signal }) => getBackupStatus(signal),
+})
 
 export const ownMandantenQuery = queryOptions({
   queryKey: keys.ownMandanten,

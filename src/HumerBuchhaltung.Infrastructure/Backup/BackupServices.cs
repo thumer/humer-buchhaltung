@@ -153,7 +153,7 @@ internal sealed class BackupAdministration(AppDbContext context, TimeProvider ti
         var tokens = await context.Set<BackupToken>().AsNoTracking().OrderBy(token => token.CreatedAt).ToListAsync(cancellationToken);
         var runs = await context.Set<BackupRun>().AsNoTracking()
             .OrderByDescending(run => run.CompletedAt)
-            .Take(10)
+            .Take(14)
             .ToListAsync(cancellationToken);
 
         var now = time.GetUtcNow();

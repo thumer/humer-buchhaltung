@@ -9,7 +9,7 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>hb-backup</AssemblyName>
     <RootNamespace>HumerBuchhaltung.BackupTool</RootNamespace>
-    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- No InvariantGlobalization: the SQL Server client refuses to open a connection with it. A test runs the built tool to keep it that way. -->
   </PropertyGroup>
 
   <ItemGroup>

@@ -25,4 +25,18 @@ export function formatDate(value: string | Date): string {
 
 export const formatDateTime = (value: string | Date) => dateTime.format(typeof value === 'string' ? new Date(value) : value)
 
-export const formatTime = (value: string | Date) => time.format(typeof value === 'string' ? new Date(value) : value)
+const size = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 })
+
+/** 1536 → "1,5 KB". For sizes of files; exact to one decimal is enough for a person. */
+export function formatBytes(bytes: number): string {
+  const units = ['Byte', 'KB', 'MB', 'GB', 'TB']
+  let value = bytes
+  let unit = 0
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024
+    unit++
+  }
+  return `${size.format(value)} ${units[unit]}`
+}
+
+export const formatTime =(value: string | Date) => time.format(typeof value === 'string' ? new Date(value) : value)

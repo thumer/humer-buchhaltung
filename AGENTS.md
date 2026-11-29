@@ -16,13 +16,16 @@ Humer Buchhaltung ist eine österreichische Finanz- und Steuersoftware für drei
 
 ## Zugriff
 
-- **Jeder Endpunkt verlangt eine Sitzung mit zweitem Faktor**, ohne dass man etwas dazuschreiben muss (Fallback-Regel in `Program.cs`). Ausnahmen werden am Endpunkt ausdrücklich gesetzt und begründet: `AllowAnonymous` nur für Zustand, Anmeldung und Passwort-Link; `AuthPolicies.AnySession` nur für das Einrichten des zweiten Faktors.
+- **Jeder Endpunkt verlangt eine Sitzung mit zweitem Faktor**, ohne dass man etwas dazuschreiben muss (Fallback-Regel in `Program.cs`). Ausnahmen werden am Endpunkt ausdrücklich gesetzt und begründet: `AllowAnonymous` nur für Zustand, Anmeldung und Passwort-Link; `AuthPolicies.AnySession` nur für das Einrichten des zweiten Faktors; `AuthPolicies.Backup` nur für das Abholen der Sicherung.
 - Die Benutzerverwaltung (`/api/users`) verlangt `AuthPolicies.Admin` und prüft das Administratorrecht zusätzlich bei jeder Anfrage gegen die Datenbank (`ActiveAdminFilter`), weil die Sitzung einige Minuten alt sein kann. Das Administratorrecht gibt keinen Zugriff auf Daten eines Mandanten.
 - **Mandantentrennung:** Jeder Endpunkt mit Daten eines Mandanten gehört in die Gruppe `MapMandantGroup()` (`/api/mandanten/{mandantId}/…`). Ihr Filter prüft bei jeder Anfrage die Zuordnung und öffnet erst dann genau diesen einen Mandanten im `MandantScope`. Ohne Zuordnung kommt 404, auch für Administratoren.
 - Jede Tabelle mit Daten eines Mandanten setzt `IMandantOwned` um; der Datenbankkontext begrenzt dann jede Abfrage von selbst auf den geöffneten Mandanten. Ohne geöffneten Mandanten liefert sie nichts. `IgnoreQueryFilters` ist nur in der Verwaltung und nur mit ausdrücklicher Einschränkung erlaubt.
 - **Änderungsprotokoll:** Entsteht automatisch beim Speichern (`AuditInterceptor`). Jede neue Datensatzart braucht dort eine Regel, sonst schlägt das Speichern fehl. Geheimnisse (Passwort-Hashes, Schlüssel, Tokens) werden nie mitgeschrieben. Einträge lassen sich weder ändern noch löschen; das verhindert ein Trigger in der Datenbank. Gespeichert wird nur asynchron (`SaveChangesAsync`).
 - **Stammdaten:** Jede Art setzt `IStammdaten<TSelf, TData>` um (prüfen, anlegen, ändern, als Eingabeform zurückgeben) und läuft über `IStammdatenStore` und `MapStammdatenEndpoints`. Die Prüfung liefert Fehlercodes je Feld; den deutschen Satz dazu bildet `StammdatenEndpoints.Message`. Verweise auf andere Datensätze werden nur innerhalb des geöffneten Mandanten gefunden.
 - Der Import (`IStammdatenImport`, beschrieben in `docs/STAMMDATEN-IMPORT.md`) legt ausschließlich neue Mandanten an und rührt bestehende nie an. Die Datei mit echten Stammdaten liegt außerhalb des Repositorys.
+- **Sicherung** (`docs/SICHERUNG.md`): Die Endpunkte unter `/api/backup` sind die eine Stelle, an der sich ein Gerät ohne Person anmeldet – mit einem Zugangsschlüssel, nur lesend. Alles, was sie herausgeben, ist für den hinterlegten öffentlichen Schlüssel verschlüsselt (`BackupEncryption`); auf diesem Weg verlässt nie Klartext die Anwendung, und ohne hinterlegten Schlüssel gar nichts. Der private Schlüssel kommt nie in die Anwendung, auf die NAS oder ins Repository. Vom Zugangsschlüssel wird nur der Hash gespeichert.
+- Die Sicherung liest alle Tabellen; eine neue Tabelle gehört ohne Zutun dazu. Was sich nach einer Änderung nicht mehr unverändert zurückspielen lässt, zeigt der Test T10 (`BackupRestoreTests`).
+- Abgelegte Dateien (Belege) laufen über `IDocumentStore`. Eine Datei wird einmal geschrieben und nie verändert; ihr Name ist eine Kennung, nie der ursprüngliche Dateiname.
 - Zugänge werden nie gelöscht, nur deaktiviert. Am eigenen Zugang kann ein Administrator weder das Administratorrecht entziehen noch deaktivieren noch den zweiten Faktor zurücksetzen.
 - Ein Passkey gilt als vollständige Anmeldung, weil das Gerät die Person prüfen muss (Fingerabdruck, Gesicht, PIN); ohne diese Prüfung wird er abgelehnt. Einen Passkey hinzufügen verlangt zusätzlich das Passwort.
 - Ändernde Anfragen brauchen den Kopf `X-HB-Client`; die Oberfläche setzt ihn in `api/client.ts`.
@@ -46,6 +49,7 @@ Humer Buchhaltung ist eine österreichische Finanz- und Steuersoftware für drei
 - `Application` kennt `Domain` und definiert Schnittstellen für alles Äußere.
 - `Infrastructure` setzt diese Schnittstellen um (EF Core, Dateien, E-Mail, später KI).
 - `Api` verdrahtet und stellt HTTP bereit. Keine Fachlogik in Endpunkten.
+- `Backup` (Format der Sicherung) kennt nur sich selbst; die Anwendung und das Abholprogramm `tools/HumerBuchhaltung.BackupTool` verwenden es beide. Das Abholprogramm kennt die Anwendung nur über `/api/backup`.
 - `Web` spricht ausschließlich mit `/api`.
 
 ## Oberfläche
