@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 
 namespace HumerBuchhaltung.Api.Tests;
 
@@ -24,6 +25,9 @@ internal sealed class ApiFactory(params (string Key, string Value)[] settings) :
     public const string Origin = "http://localhost";
 
     private readonly string _connectionString = TestDatabase.NewConnectionString();
+
+    /// <summary>The folder this application keeps its stored files (Belege) in; gone with the factory.</summary>
+    public string DocumentFolder { get; } = Path.Combine(Path.GetTempPath(), $"hb-test-{Guid.NewGuid():N}");
 
     public RecordingEmailSender Emails { get; } = new();
 
@@ -130,6 +134,7 @@ internal sealed class ApiFactory(params (string Key, string Value)[] settings) :
 
         builder.UseSetting("ConnectionStrings:Database", _connectionString);
         builder.UseSetting("App:AuthRequestsPerMinute", "100000");
+        builder.UseSetting("Storage:LocalPath", DocumentFolder);
         foreach (var (key, value) in settings)
         {
             builder.UseSetting(key, value);
@@ -147,6 +152,10 @@ internal sealed class ApiFactory(params (string Key, string Value)[] settings) :
     {
         await base.DisposeAsync();
         await TestDatabase.DropAsync(_connectionString);
+        if (Directory.Exists(DocumentFolder))
+        {
+            Directory.Delete(DocumentFolder, recursive: true);
+        }
     }
 }
 
@@ -172,6 +181,29 @@ internal sealed class RecordingEmailSender : IEmailSender
     }
 
     public EmailMessage SingleTo(string address) => _messages.Single(message => message.To == address);
+}
+
+/// <summary>Keeps every log line the application writes, as it would appear in the log.</summary>
+internal sealed class CapturingLoggerProvider : ILoggerProvider
+{
+    public ConcurrentQueue<string> Lines { get; } = new();
+
+    public ILogger CreateLogger(string categoryName) => new CapturingLogger(Lines);
+
+    public void Dispose()
+    {
+    }
+
+    private sealed class CapturingLogger(ConcurrentQueue<string> lines) : ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            lines.Enqueue($"{formatter(state, exception)} {exception}");
+    }
 }
 
 /// <summary>Shapes of the JSON answers the tests read.</summary>

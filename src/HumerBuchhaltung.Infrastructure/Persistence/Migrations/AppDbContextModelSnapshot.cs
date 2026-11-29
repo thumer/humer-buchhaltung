@@ -17,7 +17,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261129002133_AddStammdaten";
+    public override string LastMigrationId => "20261129005552_AddBackup";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -94,6 +94,105 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     });
 
                 b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Backup.BackupKey", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("KeyId")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("nvarchar(64)");
+
+                b.Property<string>("PublicKeyPem")
+                    .IsRequired()
+                    .HasColumnType("nvarchar(max)");
+
+                b.Property<DateTimeOffset?>("RetiredAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.HasKey("Id");
+
+                b.ToTable("BackupKeys", "ops");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Backup.BackupRun", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("ClientVersion")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<DateTimeOffset>("CompletedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<long>("DatabaseBytes")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("FileBytes")
+                    .HasColumnType("bigint");
+
+                b.Property<int>("FileCount")
+                    .HasColumnType("int");
+
+                b.Property<string>("KeyId")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("nvarchar(64)");
+
+                b.Property<string>("SetName")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<Guid>("TokenId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("CompletedAt");
+
+                b.ToTable("BackupRuns", "ops");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Backup.BackupToken", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset?>("LastUsedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<DateTimeOffset?>("RevokedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("TokenHash")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("nvarchar(64)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("TokenHash")
+                    .IsUnique();
+
+                b.ToTable("BackupTokens", "ops");
             });
 
         modelBuilder.Entity("HumerBuchhaltung.Domain.Mandanten.Mandant", b =>

@@ -12,6 +12,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\HumerBuchhaltung.Api\HumerBuchhaltung.Api.csproj" />
     <ProjectReference Include="..\HumerBuchhaltung.Testing\HumerBuchhaltung.Testing.csproj" />
+    <!-- The tool that fetches and restores backups is tested against the running application. -->
+    <ProjectReference Include="..\..\tools\HumerBuchhaltung.BackupTool\HumerBuchhaltung.BackupTool.csproj" />
   </ItemGroup>
 
 </Project>

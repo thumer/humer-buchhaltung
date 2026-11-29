@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The format of a backup: how data is encrypted for the NAS and how a database is written
+    out and read back. Shared by the application (which writes) and the backup tool (which
+    stores, checks and restores). Depends on nothing but the base class library.
+  -->
+
+</Project>

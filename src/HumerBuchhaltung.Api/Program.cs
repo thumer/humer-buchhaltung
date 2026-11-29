@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using HumerBuchhaltung.Api.Auth;
+using HumerBuchhaltung.Api.Backup;
 using HumerBuchhaltung.Api.Mandanten;
 using HumerBuchhaltung.Api.Operations;
 using HumerBuchhaltung.Api.Stammdaten;
@@ -12,6 +13,7 @@ using HumerBuchhaltung.Application.Diagnostics;
 using HumerBuchhaltung.Application.Identity;
 using HumerBuchhaltung.Infrastructure;
 using HumerBuchhaltung.Infrastructure.Identity;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
@@ -86,7 +88,14 @@ builder.Services.AddAuthorizationBuilder()
     .AddPolicy(AuthPolicies.Admin, policy => policy
         .RequireAuthenticatedUser()
         .RequireClaim(IdentitySetup.AuthenticationMethodClaim, IdentitySetup.MultiFactor)
-        .RequireClaim(AppClaimTypes.IsAdmin, "true"));
+        .RequireClaim(AppClaimTypes.IsAdmin, "true"))
+    .AddPolicy(AuthPolicies.Backup, policy => policy
+        .AddAuthenticationSchemes(BackupEndpoints.TokenScheme)
+        .RequireClaim(BackupEndpoints.TokenClaim));
+
+// The token of the device that fetches backups; an addition to, never a replacement for, the sign-in of people.
+builder.Services.AddAuthentication()
+    .AddScheme<AuthenticationSchemeOptions, BackupTokenHandler>(BackupEndpoints.TokenScheme, null);
 
 // Slows down guessing of passwords and flooding of the mailbox with reset links.
 builder.Services.AddRateLimiter(limiter =>
@@ -154,6 +163,8 @@ api.MapOwnPasskeyEndpoints();
 api.MapMandantEndpoints();
 api.MapStammdatenEndpoints();
 api.MapMandantAdminEndpoints();
+api.MapBackupEndpoints();
+api.MapBackupAdminEndpoints();
 
 api.MapUserEndpoints();
 

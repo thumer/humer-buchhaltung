@@ -2,6 +2,7 @@ using System.Buffers.Text;
 using System.Globalization;
 using HumerBuchhaltung.Application.Audit;
 using HumerBuchhaltung.Domain.Audit;
+using HumerBuchhaltung.Domain.Backup;
 using HumerBuchhaltung.Domain.Mandanten;
 using HumerBuchhaltung.Domain.Stammdaten;
 using HumerBuchhaltung.Infrastructure.Identity;
@@ -33,6 +34,9 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
         typeof(IdentityUserToken<Guid>),
         typeof(IdentityUserClaim<Guid>),
         typeof(IdentityUserLogin<Guid>),
+
+        // A completed backup is itself a line of a log.
+        typeof(BackupRun),
     ];
 
     public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result) =>
@@ -156,6 +160,24 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
             MandantId: null,
             IsAdministrative: true,
             entry.State == EntityState.Modified ? [] : PresenceChanges(entry, ("User", names.User(passkey.UserId)))),
+
+        // Which key backups are encrypted for decides who can read them: every change is recorded.
+        BackupKey key => new Description(
+            "BackupKey",
+            key.Id.ToString(),
+            key.KeyId.Length > 16 ? key.KeyId[..16] : key.KeyId,
+            MandantId: null,
+            IsAdministrative: true,
+            FieldChanges(entry, nameof(BackupKey.KeyId), nameof(BackupKey.RetiredAt))),
+
+        // Never the token or its hash; "last used" changes with every backup and is not a change by a person.
+        BackupToken token => new Description(
+            "BackupToken",
+            token.Id.ToString(),
+            token.Name,
+            MandantId: null,
+            IsAdministrative: true,
+            FieldChanges(entry, nameof(BackupToken.Name), nameof(BackupToken.RevokedAt))),
 
         _ => null,
     };
