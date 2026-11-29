@@ -10,6 +10,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The expected endpoint listings of EndpointInventoryTests. -->
+    <EmbeddedResource Include="EndpointInventory\*.txt" LogicalName="EndpointInventory.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\HumerBuchhaltung.Api\HumerBuchhaltung.Api.csproj" />
     <ProjectReference Include="..\HumerBuchhaltung.Testing\HumerBuchhaltung.Testing.csproj" />
     <!-- The tool that fetches and restores backups is tested against the running application. -->

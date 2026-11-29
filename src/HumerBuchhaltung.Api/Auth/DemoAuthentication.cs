@@ -16,7 +16,7 @@ internal sealed class DemoAuthenticationHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options,
     ILoggerFactory logger,
     UrlEncoder encoder)
-    : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+    : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder), IAuthenticationSignOutHandler
 {
     public const string SchemeName = "Demo";
 
@@ -35,7 +35,11 @@ internal sealed class DemoAuthenticationHandler(
         return Task.FromResult(AuthenticateResult.Success(ticket));
     }
 
-    // "Sign out" has no meaning in demo mode; the next request is signed in again.
+    // "Sign out" has no meaning in demo mode; the next request is signed in again. Without this,
+    // the logout endpoint fails, because this scheme is also the default sign-out scheme.
+    public Task SignOutAsync(AuthenticationProperties? properties) => Task.CompletedTask;
+
+    // Every request is signed in, so there is never anything to ask for.
     protected override Task HandleChallengeAsync(AuthenticationProperties properties) => Task.CompletedTask;
 }
 
