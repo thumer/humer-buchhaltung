@@ -33,6 +33,12 @@
   --paper-muted: #5d6672;
   --paper-line: #d5dae1;
 
+  /* The camera view is dark in both themes, as every camera is: the picture is judged best
+     against black. The outline of a found sheet must stand out on any photo. */
+  --camera: #000000;
+  --camera-ink: #ffffff;
+  --camera-outline: #5ec4aa;
+
   color-scheme: light;
 }
 
@@ -114,6 +120,9 @@
   --color-paper-ink: var(--paper-ink);
   --color-paper-muted: var(--paper-muted);
   --color-paper-line: var(--paper-line);
+  --color-camera: var(--camera);
+  --color-camera-ink: var(--camera-ink);
+  --color-camera-outline: var(--camera-outline);
 
   --radius-control: 0.625rem;
   --radius-card: 0.875rem;
@@ -178,6 +187,16 @@
   summary,
   label:has(input[type='checkbox']) {
     cursor: pointer;
+  }
+}
+
+/* The short white flash when the camera view takes a picture. */
+@keyframes scan-flash {
+  from {
+    opacity: 0.75;
+  }
+  to {
+    opacity: 0;
   }
 }
 

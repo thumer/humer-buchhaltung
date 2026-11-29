@@ -10,6 +10,7 @@ import { Badge, EmptyState, Loading, Notice } from '../ui/Feedback.tsx'
 import { CheckField, DateField, FieldGroup, MoneyField, PasswordField, PercentField, SelectField, SuggestField, TextAreaField, TextField, type Suggestion } from '../ui/Field.tsx'
 import { Progress, Stat } from '../ui/Figures.tsx'
 import { FilePicker } from '../ui/FilePicker.tsx'
+import { FullScreen } from '../ui/FullScreen.tsx'
 import { formatDate, formatEuro } from '../ui/format.ts'
 import { Kbd, keyShortcuts, useHotkey } from '../ui/Keyboard.tsx'
 import { Amount, Card, PageHeader, Row, RowButton, RowList, RowTitle, Section, SplitView, Toolbar } from '../ui/Layout.tsx'
@@ -115,6 +116,7 @@ const swatches = [
 export function GalleryPage() {
   const toast = useToast()
   const [dialog, setDialog] = useState(false)
+  const [fullScreen, setFullScreen] = useState<'default' | 'camera' | null>(null)
   const [dense, setDense] = useState(false)
   const [choice, setChoice] = useState('eins')
   const [opened, setOpened] = useState<string | null>(null)
@@ -653,10 +655,15 @@ export function GalleryPage() {
         </div>
       </Section>
 
-      <Section title="Dialog und Menü" lead="Breite Dialoge für Listen öffnen sich zum Beispiel aus den Kennzahlen oben.">
+      <Section
+        title="Dialog, Vollbild und Menü"
+        lead="Breite Dialoge für Listen öffnen sich zum Beispiel aus den Kennzahlen oben. Das Vollbild ist für die Kamera und das Nachziehen der Ecken eines Fotos; dunkel ist es in beiden Darstellungen."
+      >
         <div className="flex flex-wrap gap-3">
           <Button onClick={() => setDialog(true)}>Dialog öffnen</Button>
           <Button onClick={() => setSumDialog('ausgaben')}>Liste im Dialog öffnen</Button>
+          <Button onClick={() => setFullScreen('default')}>Vollbild öffnen</Button>
+          <Button onClick={() => setFullScreen('camera')}>Vollbild dunkel (Kamera)</Button>
           <Menu
             trigger="Menü öffnen"
             triggerClassName="inline-flex min-h-11 items-center rounded-control border border-line-strong bg-surface px-4 font-medium hover:bg-sunken"
@@ -682,6 +689,23 @@ export function GalleryPage() {
               </Button>
             </DialogActions>
           </Dialog>
+        ) : null}
+        {fullScreen ? (
+          <FullScreen
+            tone={fullScreen}
+            title={fullScreen === 'camera' ? 'Scannen' : 'Ecken anpassen'}
+            description="Eine Ansicht über den ganzen Bildschirm, etwa für die Kamera oder ein Foto. Escape schließt sie."
+            onClose={() => setFullScreen(null)}
+            actions={
+              <div className="mx-auto flex max-w-3xl justify-end">
+                <Button variant={fullScreen === 'camera' ? 'secondary' : 'primary'} onClick={() => setFullScreen(null)}>
+                  Fertig
+                </Button>
+              </div>
+            }
+          >
+            <p className="px-4">Der Inhalt füllt den Platz zwischen der Leiste oben und den Aktionen unten.</p>
+          </FullScreen>
         ) : null}
         {sumDialog ? (
           <Dialog
