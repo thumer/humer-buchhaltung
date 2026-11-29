@@ -15,7 +15,7 @@ import { Segmented } from '../../../ui/Segmented.tsx'
 export const abgangArten: Record<AbgangArt, { label: string; erloes: string; hinweis: string }> = {
   Verkauf: { label: 'Verkauft', erloes: 'Verkaufserlös netto', hinweis: 'Was der Käufer netto bezahlt hat.' },
   Ausscheiden: { label: 'Verschrottet', erloes: 'Erlös, falls es einen gab', hinweis: 'Verschrottet, zerstört oder gestohlen; meist ohne Erlös.' },
-  Entnahme: { label: 'Privat entnommen', erloes: 'Wert bei der Entnahme', hinweis: 'Ins Privatvermögen übernommen: der Wert, den es an dem Tag hatte.' },
+  Entnahme: { label: 'Entnommen', erloes: 'Wert bei der Entnahme', hinweis: 'Privat entnommen, ins Privatvermögen übernommen: der Wert, den es an dem Tag hatte.' },
 }
 
 const schema = z.object({

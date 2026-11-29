@@ -190,7 +190,8 @@ function Inhalt({
         ) : (
           <span className="max-sm:hidden" />
         )}
-        <div className="flex flex-wrap justify-end gap-2 max-sm:w-full max-sm:[&>button]:flex-1">
+        {/* On a phone one below the other: three buttons side by side would break their words. */}
+        <div className="flex flex-wrap justify-end gap-2 max-sm:w-full max-sm:flex-col">
           {stand.abgang ? null : (
             <Button onClick={onAbgang} disabled={busy}>
               Abgang erfassen …
@@ -290,13 +291,17 @@ function PlanTabelle({ plan, jahr, bezeichnung, kosten }: { plan: Wirtschaftsgut
             <span className={cx('flex flex-wrap items-baseline gap-x-2', ton(eintrag))}>
               <span className="tabular-nums">{eintrag.jahr}</span>
               {eintrag.jahr === jahr ? <span className="text-sm font-semibold text-accent">gewählt</span> : null}
-              {eintrag.rekonstruiert ? <span className="text-sm">nachgerechnet</span> : eintrag.jahr > jahr ? <span className="text-sm">geplant</span> : null}
+              {/* The soft hyphen lets the long word break on a phone, where three columns share the width. */}
+              {eintrag.rekonstruiert ? <span className="text-sm">nach{'­'}gerechnet</span> : eintrag.jahr > jahr ? <span className="text-sm">geplant</span> : null}
               {plan.endetDurchAbgang && eintrag.jahr === plan.letztesJahr ? <span className="text-sm">Abgang</span> : null}
             </span>
           ),
           footer: (
             <>
-              Summe<span className="max-sm:hidden">{gleichKosten ? ', gleich den Anschaffungskosten' : ''}</span>
+              Summe
+              <span className="max-sm:hidden">
+                {gleichKosten ? ', gleich den Anschaffungskosten' : plan.abweichung ? ', um den Unterschied der Übernahme anders als die Anschaffungskosten' : ''}
+              </span>
             </>
           ),
         },

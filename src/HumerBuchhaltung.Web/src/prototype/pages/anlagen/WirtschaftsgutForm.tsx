@@ -160,7 +160,15 @@ export function WirtschaftsgutForm({
   return (
     <Dialog title={titel} size="lg" onClose={onClose}>
       <form onSubmit={(event) => void speichern(event)} noValidate className="grid gap-5">
-        <TextField label="Bezeichnung" autoComplete="off" error={errors.bezeichnung?.message} placeholder="zum Beispiel Wechselrichter 15 kW" {...register('bezeichnung')} />
+        {/* Typing starts in the first field, not on the close button of the dialog. */}
+        <TextField
+          label="Bezeichnung"
+          autoComplete="off"
+          autoFocus
+          error={errors.bezeichnung?.message}
+          placeholder="zum Beispiel Wechselrichter 15 kW"
+          {...register('bezeichnung')}
+        />
 
         <Controller
           control={control}

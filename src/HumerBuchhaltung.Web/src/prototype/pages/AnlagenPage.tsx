@@ -445,7 +445,13 @@ function Bezeichnung({ eintrag, jahr }: { eintrag: AnlagenverzeichnisEintrag; ja
       <span className="flex flex-wrap gap-1.5 empty:hidden">
         {verlauf === 'EndetImJahr' ? <Badge tone="accent">Endet {jahr}</Badge> : null}
         {verlauf === 'ScheidetAus' ? <Badge>Abgang {eintrag.abgangDatum ? formatDate(eintrag.abgangDatum) : jahr}</Badge> : null}
-        {eintrag.abweichung ? <Badge tone="warning">Buchwert weicht ab</Badge> : null}
+        {eintrag.abweichung ? (
+          // Short on a phone, so that two amounts still fit beside the name.
+          <Badge tone="warning">
+            <span className="max-sm:hidden">Buchwert weicht ab</span>
+            <span className="sm:hidden">Abweichung</span>
+          </Badge>
+        ) : null}
         {abgeschrieben ? (
           // On a phone the line above says it; the badge would not leave room for the amounts.
           <span className="max-sm:hidden">
