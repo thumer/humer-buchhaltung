@@ -1,136 +1,94 @@
-import { useEffect, useId, useState, type FormEvent } from 'react'
-import type { CurrentUser } from '../api/auth.ts'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useRouteContext } from '@tanstack/react-router'
+import { useState, type FormEvent } from 'react'
 import { ApiError } from '../api/client.ts'
-import { addPasskey, listPasskeys, PasskeyError, passkeysSupported, removePasskey, type Passkey } from '../api/passkeys.ts'
-import { Dialog } from '../components/Dialog.tsx'
-import { PasswordField } from '../components/PasswordField.tsx'
-import { Shell } from '../components/Shell.tsx'
-
-const dateOnly = new Intl.DateTimeFormat('de-AT', { dateStyle: 'medium' })
-
-function messageOf(failure: unknown, fallback: string) {
-  return failure instanceof Error ? failure.message : fallback
-}
+import { addPasskey, PasskeyError, passkeysSupported, removePasskey, type Passkey } from '../api/passkeys.ts'
+import { errorText, keys, passkeysQuery } from '../api/queries.ts'
+import { Button } from '../ui/Button.tsx'
+import { Dialog, DialogActions } from '../ui/Dialog.tsx'
+import { EmptyState, Loading, Notice } from '../ui/Feedback.tsx'
+import { PasswordField, TextField } from '../ui/Field.tsx'
+import { formatDate } from '../ui/format.ts'
+import { PageHeader, Row, RowList, RowTitle, Section } from '../ui/Layout.tsx'
 
 /** The signed-in person's own account: who they are and how they sign in. */
-export function AccountPage({ user }: { user: CurrentUser }) {
-  const [passkeys, setPasskeys] = useState<Passkey[] | null>(null)
-  const [loadError, setLoadError] = useState<string | null>(null)
-  const [attempt, setAttempt] = useState(0)
+export function AccountPage() {
+  const { user } = useRouteContext({ from: '__root__' })
+  const queryClient = useQueryClient()
+  const { data: passkeys, isPending, error, refetch } = useQuery(passkeysQuery)
   const [adding, setAdding] = useState(false)
   const [removing, setRemoving] = useState<Passkey | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const supported = passkeysSupported()
 
-  useEffect(() => {
-    const abort = new AbortController()
-    listPasskeys(abort.signal)
-      .then((list) => {
-        setPasskeys(list)
-        setLoadError(null)
-      })
-      .catch((failure: unknown) => {
-        if (abort.signal.aborted) return
-        setLoadError(messageOf(failure, 'Die Passkeys konnten nicht geladen werden.'))
-      })
-    return () => abort.abort()
-  }, [attempt])
+  function done(text: string) {
+    void queryClient.invalidateQueries({ queryKey: keys.passkeys })
+    setNotice(text)
+    setAdding(false)
+    setRemoving(null)
+  }
 
   return (
-    <Shell user={user}>
-      <h1>Mein Zugang</h1>
-      <p className="lead">
-        {user.displayName} · {user.email}
-      </p>
+    <>
+      <PageHeader title="Mein Zugang" lead={`${user.displayName} · ${user.email}`} />
 
-      <section className="panel" aria-labelledby="passkeys-title">
-        <div className="page-header">
-          <div>
-            <h2 id="passkeys-title">Passkeys</h2>
-            <p className="lead">
-              Mit einem Passkey gelingt die Anmeldung mit Fingerabdruck, Gesicht oder der PIN des Geräts – ohne
-              Passwort und ohne Code aus der App. Passwort und Authenticator-App bleiben als Ersatz erhalten.
-            </p>
-          </div>
-          {supported ? (
-            <button type="button" className="primary" onClick={() => setAdding(true)}>
+      <Section
+        title="Passkeys"
+        lead="Mit einem Passkey gelingt die Anmeldung mit Fingerabdruck, Gesicht oder der PIN des Geräts – ohne Passwort und ohne Code aus der App. Passwort und Authenticator-App bleiben als Ersatz erhalten."
+        actions={
+          supported ? (
+            <Button variant="primary" onClick={() => setAdding(true)}>
               Passkey hinzufügen
-            </button>
-          ) : null}
+            </Button>
+          ) : null
+        }
+      >
+        <div className="grid gap-4">
+          {supported ? null : (
+            <Notice kind="warning">
+              Dieser Browser unterstützt keine Passkeys. Mit einem aktuellen Browser lässt sich hier einer hinzufügen.
+            </Notice>
+          )}
+          {notice ? <Notice kind="success">{notice}</Notice> : null}
+
+          {isPending ? (
+            <Loading>Passkeys werden geladen …</Loading>
+          ) : error ? (
+            <div className="grid justify-items-start gap-3">
+              <Notice kind="error">{errorText(error)}</Notice>
+              <Button onClick={() => void refetch()}>Erneut versuchen</Button>
+            </div>
+          ) : passkeys.length === 0 ? (
+            <EmptyState title="Noch kein Passkey eingerichtet" />
+          ) : (
+            <RowList>
+              {passkeys.map((passkey) => (
+                <Row key={passkey.id}>
+                  <RowTitle title={passkey.name} sub={`Hinzugefügt am ${formatDate(passkey.createdAt.slice(0, 10))}`} />
+                  <Button size="sm" onClick={() => setRemoving(passkey)}>
+                    Entfernen
+                  </Button>
+                </Row>
+              ))}
+            </RowList>
+          )}
         </div>
-
-        {supported ? null : (
-          <p className="notice notice-warning">
-            Dieser Browser unterstützt keine Passkeys. Mit einem aktuellen Browser lässt sich hier einer hinzufügen.
-          </p>
-        )}
-
-        {notice ? (
-          <p className="notice notice-success page-notice" role="status">
-            {notice}
-          </p>
-        ) : null}
-
-        {loadError ? (
-          <div className="page-notice">
-            <p className="notice notice-error" role="alert">
-              {loadError}
-            </p>
-            <button type="button" className="quiet" onClick={() => setAttempt((value) => value + 1)}>
-              Erneut versuchen
-            </button>
-          </div>
-        ) : passkeys === null ? (
-          <p className="status page-notice" role="status">
-            Passkeys werden geladen …
-          </p>
-        ) : passkeys.length === 0 ? (
-          <p className="status page-notice">Noch kein Passkey eingerichtet.</p>
-        ) : (
-          <ul className="user-list">
-            {passkeys.map((passkey) => (
-              <li key={passkey.id} className="passkey-row">
-                <span className="user-main">
-                  <span className="user-name">{passkey.name}</span>
-                  <span className="user-email">Hinzugefügt am {dateOnly.format(new Date(passkey.createdAt))}</span>
-                </span>
-                <button type="button" className="quiet" onClick={() => setRemoving(passkey)}>
-                  Entfernen
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      </Section>
 
       {adding ? (
         <AddPasskeyDialog
           onClose={() => setAdding(false)}
-          onDone={(passkey) => {
-            setPasskeys((current) => [...(current ?? []), passkey])
-            setNotice(`Passkey „${passkey.name}“ hinzugefügt. Er steht ab sofort auf der Anmeldeseite zur Verfügung.`)
-            setAdding(false)
-          }}
+          onDone={(passkey) => done(`Passkey „${passkey.name}“ hinzugefügt. Er steht ab sofort auf der Anmeldeseite zur Verfügung.`)}
         />
       ) : null}
-
       {removing ? (
-        <RemovePasskeyDialog
-          passkey={removing}
-          onClose={() => setRemoving(null)}
-          onDone={() => {
-            setPasskeys((current) => (current ?? []).filter((entry) => entry.id !== removing.id))
-            setNotice(`Passkey „${removing.name}“ entfernt.`)
-            setRemoving(null)
-          }}
-        />
+        <RemovePasskeyDialog passkey={removing} onClose={() => setRemoving(null)} onDone={() => done(`Passkey „${removing.name}“ entfernt.`)} />
       ) : null}
-    </Shell>
+    </>
   )
 }
 
 function AddPasskeyDialog({ onClose, onDone }: { onClose: () => void; onDone: (passkey: Passkey) => void }) {
-  const nameId = useId()
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -152,59 +110,45 @@ function AddPasskeyDialog({ onClose, onDone }: { onClose: () => void; onDone: (p
       } else if (failure instanceof PasskeyError && failure.cancelled) {
         setError(`${failure.message} Mit „Weiter“ lässt es sich erneut versuchen.`)
       } else {
-        setError(messageOf(failure, 'Der Passkey konnte nicht angelegt werden.'))
+        setError(errorText(failure, 'Der Passkey konnte nicht angelegt werden.'))
       }
       setBusy(false)
     }
   }
 
   return (
-    <Dialog title="Passkey hinzufügen" onClose={onClose}>
-      <p className="lead">
-        Nach „Weiter“ fragt das Gerät nach Fingerabdruck, Gesicht oder PIN und legt den Passkey an.
-      </p>
-      <form onSubmit={submit} noValidate>
-        <div className="field">
-          <label htmlFor={nameId}>Bezeichnung</label>
-          <input
-            id={nameId}
-            type="text"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            autoComplete="off"
-            maxLength={60}
-            placeholder="z. B. Handy oder Laptop"
-            aria-describedby={`${nameId}-hint`}
-            autoFocus
-            required
-          />
-          <p className="field-hint" id={`${nameId}-hint`}>
-            Hilft später zu erkennen, auf welchem Gerät der Passkey liegt.
-          </p>
-        </div>
-
+    <Dialog
+      title="Passkey hinzufügen"
+      description="Nach „Weiter“ fragt das Gerät nach Fingerabdruck, Gesicht oder PIN und legt den Passkey an."
+      onClose={onClose}
+    >
+      <form onSubmit={submit} noValidate className="grid gap-4">
+        <TextField
+          label="Bezeichnung"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          autoComplete="off"
+          maxLength={60}
+          placeholder="z. B. Handy oder Laptop"
+          hint="Hilft später zu erkennen, auf welchem Gerät der Passkey liegt."
+          autoFocus
+          required
+        />
         <PasswordField
           label="Passwort zur Bestätigung"
           value={password}
-          onChange={setPassword}
+          onChange={(event) => setPassword(event.target.value)}
           autoComplete="current-password"
           error={passwordError}
+          required
         />
-
-        {error ? (
-          <p className="notice notice-error" role="alert">
-            {error}
-          </p>
-        ) : null}
-
-        <div className="dialog-actions">
-          <button type="button" className="quiet" onClick={onClose}>
-            Abbrechen
-          </button>
-          <button type="submit" className="primary" disabled={busy || !name.trim() || !password}>
+        {error ? <Notice kind="error">{error}</Notice> : null}
+        <DialogActions>
+          <Button onClick={onClose}>Abbrechen</Button>
+          <Button type="submit" variant="primary" disabled={busy || !name.trim() || !password}>
             {busy ? 'Auf das Gerät warten …' : 'Weiter'}
-          </button>
-        </div>
+          </Button>
+        </DialogActions>
       </form>
     </Dialog>
   )
@@ -221,30 +165,26 @@ function RemovePasskeyDialog({ passkey, onClose, onDone }: { passkey: Passkey; o
       await removePasskey(passkey.id)
       onDone()
     } catch (failure) {
-      setError(messageOf(failure, 'Der Passkey konnte nicht entfernt werden.'))
+      setError(errorText(failure, 'Der Passkey konnte nicht entfernt werden.'))
       setBusy(false)
     }
   }
 
   return (
-    <Dialog title="Passkey entfernen?" onClose={onClose}>
-      <p className="lead">
-        Mit „{passkey.name}“ ist danach keine Anmeldung mehr möglich. Am Gerät selbst bleibt der Eintrag stehen und
-        kann dort gelöscht werden.
-      </p>
-      {error ? (
-        <p className="notice notice-error" role="alert">
-          {error}
-        </p>
-      ) : null}
-      <div className="dialog-actions">
-        <button type="button" className="quiet" disabled={busy} onClick={onClose}>
+    <Dialog
+      title="Passkey entfernen?"
+      description={`Mit „${passkey.name}“ ist danach keine Anmeldung mehr möglich. Am Gerät selbst bleibt der Eintrag stehen und kann dort gelöscht werden.`}
+      onClose={onClose}
+    >
+      {error ? <Notice kind="error">{error}</Notice> : null}
+      <DialogActions>
+        <Button disabled={busy} onClick={onClose}>
           Abbrechen
-        </button>
-        <button type="button" className="primary danger" disabled={busy} onClick={() => void remove()}>
+        </Button>
+        <Button variant="danger" disabled={busy} onClick={() => void remove()}>
           {busy ? 'Einen Moment …' : 'Entfernen'}
-        </button>
-      </div>
+        </Button>
+      </DialogActions>
     </Dialog>
   )
 }

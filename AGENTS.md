@@ -43,6 +43,16 @@ Humer Buchhaltung ist eine österreichische Finanz- und Steuersoftware für drei
 - `Api` verdrahtet und stellt HTTP bereit. Keine Fachlogik in Endpunkten.
 - `Web` spricht ausschließlich mit `/api`.
 
+## Oberfläche
+
+- Stil: ruhig und klar. Viel Weißraum, eine Akzentfarbe, je Ansicht höchstens eine Hauptaktion (`Button variant="primary"`), große gut lesbare Beträge.
+- Farben, Schrift und Rundungen stehen einmal als Tokens in `src/index.css` (hell und dunkel) und werden über Tailwind-Klassen wie `bg-surface` oder `text-ink-muted` verwendet. Seiten legen keine eigenen Farben fest.
+- Seiten bestehen aus den Bausteinen in `src/ui` (Knopf, Felder, Dialog, Tabelle, Hinweise, Menü, Betrag). Fehlt etwas, kommt es dort dazu und auf die Seite „Bausteine“ (`/bausteine`).
+- Beträge und Daten immer über `src/ui/format.ts` (1.234,56 € und 29.11.2026), Beträge rechtsbündig in Tabellenziffern (`Amount`).
+- Adressen: `src/app/router.tsx`. Seiten eines Mandanten liegen unter `/m/<Mandant>/…`; das gewählte Jahr steht als `?jahr=` in der Adresse (`useMandantId`, `useJahr`).
+- Daten vom Server laufen über TanStack Query (`src/api/queries.ts`); nach einer Änderung den betroffenen Schlüssel für ungültig erklären. Formulare mit mehreren Feldern nutzen React Hook Form mit Zod.
+- Jedes Feld hat eine sichtbare Beschriftung, Fehlermeldungen sagen, was zu tun ist, und alles ist mit der Tastatur bedienbar. Jede Seite wird bei 375 px Breite geprüft.
+
 ## Geld und Rundung
 
 - Beträge sind `decimal` mit zwei Nachkommastellen (`decimal(18,2)` in der Datenbank). Kein `double` für Geld.

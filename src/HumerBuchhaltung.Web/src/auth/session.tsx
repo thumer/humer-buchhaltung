@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { getSession, logout as logoutRequest, type CurrentUser, type SessionInfo } from '../api/auth.ts'
-import { ApiError } from '../api/client.ts'
+import { ApiError, sessionEndedEvent } from '../api/client.ts'
+import { queryClient } from '../api/queries.ts'
 
 export type Session =
   | { status: 'loading' }
@@ -48,6 +49,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => abort.abort()
   }, [attempt])
 
+  // A request found the session gone: forget everything that was loaded and show the sign-in page.
+  useEffect(() => {
+    const ended = () => {
+      queryClient.clear()
+      setSession((current) => (current.status === 'signedIn' || current.status === 'setupRequired' ? { status: 'signedOut' } : current))
+    }
+    window.addEventListener(sessionEndedEvent, ended)
+    return () => window.removeEventListener(sessionEndedEvent, ended)
+  }, [])
+
   const established = useCallback((info: SessionInfo) => setSession(toSession(info)), [])
 
   const signOut = useCallback(async () => {
@@ -55,6 +66,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       await logoutRequest()
     } finally {
       // Whatever the server answered, this browser no longer shows any data.
+      queryClient.clear()
       setSession({ status: 'signedOut' })
     }
   }, [])

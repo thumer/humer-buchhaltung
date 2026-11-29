@@ -1,0 +1,98 @@
+import type { QueryClient } from '@tanstack/react-query'
+import {
+  createRootRouteWithContext,
+  createRoute,
+  createRouter,
+  redirect,
+  retainSearchParams,
+} from '@tanstack/react-router'
+import type { CurrentUser } from '../api/auth.ts'
+import { ownMandantenQuery } from '../api/queries.ts'
+import { AccountPage } from '../pages/AccountPage.tsx'
+import { AdminAuditPage, MandantAuditPage } from '../pages/AuditPages.tsx'
+import { GalleryPage } from '../pages/GalleryPage.tsx'
+import { MandantChooserPage, MandantHomePage, MandantLayout } from '../pages/MandantPages.tsx'
+import { MandantenAdminPage } from '../pages/MandantenAdminPage.tsx'
+import { UsersPage } from '../pages/UsersPage.tsx'
+import { AppShell, ErrorPage, NotFoundPage } from './AppShell.tsx'
+import { lastMandant, parseJahr } from './mandantContext.ts'
+
+/** What every page can rely on: who is signed in, and the cache of server data. */
+export interface RouterContext {
+  user: CurrentUser
+  queryClient: QueryClient
+}
+
+const rootRoute = createRootRouteWithContext<RouterContext>()({
+  component: AppShell,
+  notFoundComponent: NotFoundPage,
+  errorComponent: ErrorPage,
+})
+
+// The start address leads to where the person most likely wants to work.
+const indexRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/',
+  beforeLoad: async ({ context }) => {
+    const own = await context.queryClient.ensureQueryData(ownMandantenQuery)
+    const last = lastMandant()
+    const target = own.find((mandant) => mandant.id === last) ?? (own.length === 1 ? own[0] : undefined)
+    throw target
+      ? redirect({ to: '/m/$mandantId', params: { mandantId: target.id }, replace: true })
+      : redirect({ to: '/mandanten', replace: true })
+  },
+})
+
+const chooserRoute = createRoute({ getParentRoute: () => rootRoute, path: 'mandanten', component: MandantChooserPage })
+
+const mandantRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'm/$mandantId',
+  validateSearch: (search: Record<string, unknown>): { jahr?: number } => {
+    const jahr = parseJahr(search['jahr'])
+    return jahr === undefined ? {} : { jahr }
+  },
+  // The chosen year stays while moving between pages of a Mandant.
+  search: { middlewares: [retainSearchParams(['jahr'])] },
+  component: MandantLayout,
+})
+
+const mandantHomeRoute = createRoute({ getParentRoute: () => mandantRoute, path: '/', component: MandantHomePage })
+const mandantAuditRoute = createRoute({ getParentRoute: () => mandantRoute, path: 'protokoll', component: MandantAuditPage })
+
+const accountRoute = createRoute({ getParentRoute: () => rootRoute, path: 'zugang', component: AccountPage })
+const galleryRoute = createRoute({ getParentRoute: () => rootRoute, path: 'bausteine', component: GalleryPage })
+
+// The server refuses the administration to everyone else anyway; this only avoids empty pages.
+const adminRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'verwaltung',
+  beforeLoad: ({ context }) => {
+    if (!context.user.isAdmin) {
+      throw redirect({ to: '/', replace: true })
+    }
+  },
+})
+
+const adminUsersRoute = createRoute({ getParentRoute: () => adminRoute, path: 'benutzer', component: UsersPage })
+const adminMandantenRoute = createRoute({ getParentRoute: () => adminRoute, path: 'mandanten', component: MandantenAdminPage })
+const adminAuditRoute = createRoute({ getParentRoute: () => adminRoute, path: 'protokoll', component: AdminAuditPage })
+
+const routeTree = rootRoute.addChildren([
+  indexRoute,
+  chooserRoute,
+  mandantRoute.addChildren([mandantHomeRoute, mandantAuditRoute]),
+  accountRoute,
+  galleryRoute,
+  adminRoute.addChildren([adminUsersRoute, adminMandantenRoute, adminAuditRoute]),
+])
+
+export function createAppRouter(context: RouterContext) {
+  return createRouter({ routeTree, context, defaultPreload: 'intent', scrollRestoration: true })
+}
+
+declare module '@tanstack/react-router' {
+  interface Register {
+    router: ReturnType<typeof createAppRouter>
+  }
+}

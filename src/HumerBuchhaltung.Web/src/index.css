@@ -1,805 +1,181 @@
 /*
-  Provisional styling for sign-in and the application frame. The design system (colours, type,
-  spacing, components) is created in work package S0-8 and replaces this file.
+  Design foundation: calm and clear. One accent colour, generous white space, large readable
+  amounts. Colours are defined once as tokens (light and dark) and used through Tailwind
+  classes such as bg-surface or text-ink-muted; building blocks live in src/ui.
 */
-:root {
-  --surface: #f6f7f9;
-  --card: #ffffff;
-  --text: #16202b;
-  --text-muted: #5b6775;
-  --border: #d9dee5;
-  --border-strong: #aab3bf;
-  --accent: #1f6f5c;
-  --accent-strong: #185748;
-  --on-accent: #ffffff;
-  --danger: #a4332b;
-  --danger-surface: #fbeeed;
-  --success-surface: #eaf5f1;
-  --warning-surface: #fdf3dc;
-  --focus: #2b7de9;
+@import 'tailwindcss';
 
-  color-scheme: light dark;
-  font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
-  font-size: 16px;
-  line-height: 1.5;
-  color: var(--text);
-  background: var(--surface);
+:root {
+  --canvas: #f5f6f8;
+  --surface: #ffffff;
+  --sunken: #eef0f3;
+  --ink: #141c26;
+  --ink-muted: #566270;
+  --ink-faint: #7c8896;
+  --line: #dfe3e9;
+  --line-strong: #aeb7c3;
+  --accent: #1b6b58;
+  --accent-hover: #145444;
+  --accent-ink: #ffffff;
+  --accent-soft: #e4f2ee;
+  --danger: #a3302a;
+  --danger-hover: #86251f;
+  --danger-soft: #fbecea;
+  --warning: #7a5200;
+  --warning-soft: #fdf2d8;
+  --focus: #2b7de9;
+  --overlay: rgb(15 20 25 / 0.45);
+
+  color-scheme: light;
 }
 
+/* Dark: by the system's preference unless "light" was chosen, or always when "dark" was chosen. */
 @media (prefers-color-scheme: dark) {
-  :root {
-    --surface: #11161c;
-    --card: #1a2129;
-    --text: #e9edf1;
-    --text-muted: #9aa6b2;
-    --border: #2f3944;
-    --border-strong: #4a5766;
-    --accent: #5fc2a8;
-    --accent-strong: #7bd3bb;
-    --on-accent: #0c1f1a;
-    --danger: #f0857c;
-    --danger-surface: #33201f;
-    --success-surface: #172a25;
-    --warning-surface: #33291a;
+  :root:not([data-theme='light']) {
+    --canvas: #0f1419;
+    --surface: #182028;
+    --sunken: #121920;
+    --ink: #e8ecf0;
+    --ink-muted: #a0acb8;
+    --ink-faint: #7a8794;
+    --line: #2b3540;
+    --line-strong: #4a5764;
+    --accent: #5ec4aa;
+    --accent-hover: #7bd3bb;
+    --accent-ink: #0b1f1a;
+    --accent-soft: #16302a;
+    --danger: #f0867d;
+    --danger-hover: #f5a39c;
+    --danger-soft: #36201e;
+    --warning: #f0c36a;
+    --warning-soft: #33291a;
     --focus: #7db4ff;
+    --overlay: rgb(0 0 0 / 0.6);
+
+    color-scheme: dark;
   }
 }
 
-* {
-  box-sizing: border-box;
+:root[data-theme='dark'] {
+  --canvas: #0f1419;
+  --surface: #182028;
+  --sunken: #121920;
+  --ink: #e8ecf0;
+  --ink-muted: #a0acb8;
+  --ink-faint: #7a8794;
+  --line: #2b3540;
+  --line-strong: #4a5764;
+  --accent: #5ec4aa;
+  --accent-hover: #7bd3bb;
+  --accent-ink: #0b1f1a;
+  --accent-soft: #16302a;
+  --danger: #f0867d;
+  --danger-hover: #f5a39c;
+  --danger-soft: #36201e;
+  --warning: #f0c36a;
+  --warning-soft: #33291a;
+  --focus: #7db4ff;
+  --overlay: rgb(0 0 0 / 0.6);
+
+  color-scheme: dark;
 }
 
-body {
-  margin: 0;
-  min-height: 100dvh;
+@theme inline {
+  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-mono: 'Cascadia Mono', Consolas, ui-monospace, monospace;
+
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-faint: var(--ink-faint);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-danger: var(--danger);
+  --color-danger-hover: var(--danger-hover);
+  --color-danger-soft: var(--danger-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-focus: var(--focus);
+  --color-overlay: var(--overlay);
+
+  --radius-control: 0.625rem;
+  --radius-card: 0.875rem;
 }
 
-h1 {
-  margin: 0;
-  font-size: 1.75rem;
-  line-height: 1.2;
-  font-weight: 600;
-}
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    line-height: 1.5;
+    color: var(--ink);
+    background: var(--canvas);
+    -webkit-text-size-adjust: 100%;
+  }
 
-a {
-  color: var(--accent);
-  text-underline-offset: 3px;
-}
+  body {
+    min-height: 100dvh;
+  }
 
-a:hover {
-  color: var(--accent-strong);
-}
+  h1 {
+    font-size: 1.75rem;
+    line-height: 1.2;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
 
-:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
+  h2 {
+    font-size: 1.25rem;
+    line-height: 1.3;
+    font-weight: 600;
+  }
 
-/* ----- Centered card (sign-in pages) ----- */
+  h3 {
+    font-size: 1rem;
+    font-weight: 600;
+  }
 
-.stage {
-  min-height: 100dvh;
-  display: grid;
-  place-items: center;
-  padding: 24px 16px;
-}
+  a {
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    border-radius: 4px;
+  }
 
-.card {
-  width: min(100%, 26rem);
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 32px;
-}
+  a:hover {
+    color: var(--accent-hover);
+  }
 
-.eyebrow {
-  margin: 0 0 4px;
-  font-size: 0.8125rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--accent);
-}
+  /* One visible focus style everywhere; the keyboard must always show where it is. */
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
 
-.lead {
-  margin: 12px 0 0;
-  color: var(--text-muted);
-}
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.9375em;
+    overflow-wrap: anywhere;
+  }
 
-.status {
-  margin: 0;
-  color: var(--text-muted);
-}
-
-/* ----- Forms ----- */
-
-form {
-  display: grid;
-  gap: 18px;
-  margin-top: 24px;
-}
-
-.field {
-  display: grid;
-  gap: 6px;
-}
-
-.field label {
-  font-weight: 600;
-  font-size: 0.9375rem;
-}
-
-input[type='email'],
-input[type='text'],
-input[type='password'] {
-  width: 100%;
-  min-height: 44px;
-  padding: 10px 12px;
-  font: inherit;
-  color: inherit;
-  background: var(--card);
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
-}
-
-input[aria-invalid='true'] {
-  border-color: var(--danger);
-}
-
-.field-with-action {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 8px;
-}
-
-.field-hint,
-.field-error {
-  margin: 0;
-  font-size: 0.875rem;
-}
-
-.field-hint {
-  color: var(--text-muted);
-}
-
-.field-error {
-  color: var(--danger);
-}
-
-.check {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 10px;
-  align-items: start;
-  cursor: pointer;
-}
-
-.check input {
-  width: 20px;
-  height: 20px;
-  margin: 2px 0 0;
-  accent-color: var(--accent);
-}
-
-.check small {
-  display: block;
-  font-size: 0.875rem;
-  color: var(--text-muted);
-}
-
-button {
-  min-height: 44px;
-  padding: 10px 16px;
-  font: inherit;
-  font-weight: 600;
-  border-radius: 10px;
-  border: 1px solid transparent;
-  cursor: pointer;
-}
-
-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
-button.primary {
-  color: var(--on-accent);
-  background: var(--accent);
-}
-
-button.primary:hover:not(:disabled) {
-  background: var(--accent-strong);
-}
-
-button.quiet {
-  color: var(--text);
-  background: transparent;
-  border-color: var(--border-strong);
-  font-weight: 500;
-}
-
-button.quiet:hover:not(:disabled) {
-  background: var(--surface);
-}
-
-.notice {
-  margin: 0;
-  padding: 12px 14px;
-  border-radius: 10px;
-  overflow-wrap: anywhere;
-}
-
-.notice-error {
-  color: var(--danger);
-  background: var(--danger-surface);
-}
-
-.notice-success {
-  background: var(--success-surface);
-  margin-top: 20px;
-}
-
-.card > .notice-error {
-  margin-top: 20px;
-}
-
-.card > button.primary {
-  margin-top: 20px;
-  width: 100%;
-}
-
-.below-form {
-  margin: 20px 0 0;
-  font-size: 0.9375rem;
-}
-
-.link-row {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 8px 16px;
-}
-
-/* A button that reads like a link, for actions that do not navigate. */
-button.link {
-  min-height: 0;
-  padding: 0;
-  font-weight: 400;
-  font-size: 0.9375rem;
-  text-align: left;
-  color: var(--accent);
-  background: none;
-  border: none;
-  border-radius: 4px;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-button.link:hover {
-  color: var(--accent-strong);
-}
-
-/* One-time codes: large, evenly spaced digits. */
-input.code-input {
-  font-size: 1.5rem;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.3em;
-  text-align: center;
-}
-
-.notice-warning {
-  margin-top: 20px;
-  background: var(--warning-surface);
-}
-
-.card > .check {
-  margin-top: 20px;
-}
-
-/* ----- Setting up the second factor ----- */
-
-.steps {
-  margin: 20px 0 0;
-  padding-left: 1.25rem;
-  display: grid;
-  gap: 12px;
-}
-
-.qr {
-  margin: 12px 0 8px;
-  display: grid;
-  place-items: center;
-  min-height: 220px;
-}
-
-.qr img {
-  display: block;
-  border-radius: 8px;
-  /* A QR code must stay dark on light to be scannable, also in dark mode. */
-  background: #ffffff;
-  padding: 8px;
-}
-
-.manual-key {
-  margin: 0;
-  font-size: 0.9375rem;
-}
-
-code {
-  font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace;
-  font-size: 0.9375em;
-  overflow-wrap: anywhere;
-}
-
-.recovery-codes {
-  list-style: none;
-  margin: 20px 0 0;
-  padding: 16px;
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px 16px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  text-align: center;
-}
-
-.button-row {
-  display: flex;
-  gap: 8px;
-  margin-top: 12px;
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  summary,
+  label:has(input[type='checkbox']) {
+    cursor: pointer;
+  }
 }
 
 @media print {
-  body {
+  html {
     background: #ffffff;
   }
 
-  .stage {
-    display: block;
-    min-height: 0;
-  }
-
-  .card {
-    border: none;
-  }
-
-  .button-row,
-  .check,
-  .card > button {
-    display: none;
-  }
-}
-
-/* ----- Signed-in frame ----- */
-
-.shell {
-  min-height: 100dvh;
-  display: grid;
-  grid-template-rows: auto 1fr;
-}
-
-.shell-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 10px 20px;
-  background: var(--card);
-  border-bottom: 1px solid var(--border);
-}
-
-.shell-brand {
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.shell-brand a {
-  color: inherit;
-  text-decoration: none;
-}
-
-.shell-nav {
-  display: flex;
-  gap: 4px;
-  margin-right: auto;
-}
-
-.shell-nav a {
-  display: inline-block;
-  white-space: nowrap;
-  padding: 10px 12px;
-  border-radius: 8px;
-  color: var(--text-muted);
-  text-decoration: none;
-}
-
-.shell-nav a:hover {
-  color: var(--text);
-  background: var(--surface);
-}
-
-.shell-nav [aria-current='page'] a {
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.shell-user {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-
-.shell-user-name {
-  color: var(--text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.shell-main {
-  width: min(100%, 60rem);
-  margin: 0 auto;
-  padding: 32px 20px;
-}
-
-/* ----- Pages inside the frame ----- */
-
-h2 {
-  margin: 0;
-  font-size: 1.25rem;
-  line-height: 1.3;
-  font-weight: 600;
-}
-
-.page-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.page-notice {
-  margin-top: 20px;
-}
-
-.page-notice > button {
-  margin-top: 12px;
-}
-
-button.danger {
-  background: var(--danger);
-  color: var(--card);
-}
-
-button.primary.danger:hover:not(:disabled) {
-  background: var(--danger);
-  filter: brightness(0.92);
-}
-
-/* ----- User administration ----- */
-
-.user-list {
-  list-style: none;
-  margin: 24px 0 0;
-  padding: 0;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  overflow: hidden;
-}
-
-.user-list li + li {
-  border-top: 1px solid var(--border);
-}
-
-button.user-row {
-  width: 100%;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 24px;
-  padding: 14px 16px;
-  font-weight: 400;
-  text-align: left;
-  color: inherit;
-  background: none;
-  border: none;
-  border-radius: 0;
-}
-
-button.user-row:hover {
-  background: var(--surface);
-}
-
-button.user-row:focus-visible {
-  outline-offset: -2px;
-}
-
-.user-main,
-.user-meta {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
-.user-meta {
-  justify-items: end;
-  gap: 6px;
-}
-
-.user-name {
-  font-weight: 600;
-}
-
-.user-self {
-  font-weight: 400;
-  color: var(--text-muted);
-}
-
-.user-email,
-.user-last {
-  font-size: 0.875rem;
-  color: var(--text-muted);
-  overflow-wrap: anywhere;
-}
-
-.badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.badge {
-  padding: 2px 10px;
-  border-radius: 999px;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  white-space: nowrap;
-  border: 1px solid var(--border);
-}
-
-.badge-accent {
-  color: var(--accent);
-  background: var(--success-surface);
-  border-color: transparent;
-}
-
-.badge-warning {
-  background: var(--warning-surface);
-  border-color: transparent;
-}
-
-.badge-danger {
-  color: var(--danger);
-  background: var(--danger-surface);
-  border-color: transparent;
-}
-
-.badge-muted {
-  color: var(--text-muted);
-  background: var(--surface);
-}
-
-/* ----- Change log ----- */
-
-.audit-list {
-  list-style: none;
-  margin: 24px 0 0;
-  padding: 0;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-}
-
-.audit-list > li {
-  padding: 12px 16px;
-}
-
-.audit-list > li + li {
-  border-top: 1px solid var(--border);
-}
-
-.audit-what {
-  margin: 0;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.audit-who {
-  margin: 2px 0 0;
-  font-size: 0.875rem;
-  color: var(--text-muted);
-}
-
-.audit-changes {
-  margin: 6px 0 0;
-  padding-left: 1.1rem;
-  font-size: 0.9375rem;
-  overflow-wrap: anywhere;
-}
-
-.breadcrumb {
-  margin: 0 0 8px;
-  font-size: 0.9375rem;
-}
-
-/* ----- Further form elements ----- */
-
-select {
-  width: 100%;
-  min-height: 44px;
-  padding: 10px 12px;
-  font: inherit;
-  color: inherit;
-  background: var(--card);
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
-}
-
-fieldset.choices {
-  margin: 0;
-  padding: 0;
-  border: none;
-  gap: 10px;
-}
-
-fieldset.choices legend {
-  padding: 0;
-  margin-bottom: 8px;
-  font-weight: 600;
-  font-size: 0.9375rem;
-}
-
-/* ----- Own account ----- */
-
-.panel {
-  margin-top: 32px;
-}
-
-.passkey-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 24px;
-  padding: 12px 16px;
-}
-
-/* Sign-in page: the alternative below the password form. */
-.alternative {
-  margin-top: 20px;
-  padding-top: 20px;
-  border-top: 1px solid var(--border);
-  display: grid;
-  gap: 12px;
-}
-
-.alternative > button {
-  width: 100%;
-}
-
-/* ----- Dialog ----- */
-
-dialog {
-  width: min(100% - 32px, 30rem);
-  max-height: calc(100dvh - 32px);
-  padding: 0;
-  color: var(--text);
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 16px;
-}
-
-dialog::backdrop {
-  background: rgb(0 0 0 / 0.45);
-}
-
-.dialog-body {
-  padding: 24px;
-}
-
-.dialog-header {
-  display: flex;
-  align-items: start;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.dialog-header h2 {
-  overflow-wrap: anywhere;
-  padding-top: 6px;
-}
-
-button.dialog-close {
-  min-width: 44px;
-  padding: 0;
-  border-color: transparent;
-}
-
-.dialog-sub {
-  margin: 2px 0 10px;
-  color: var(--text-muted);
-  overflow-wrap: anywhere;
-}
-
-.dialog-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.dialog-body > .dialog-actions {
-  margin-top: 24px;
-}
-
-.more-actions {
-  margin-top: 24px;
-  padding-top: 20px;
-  border-top: 1px solid var(--border);
-  display: grid;
-  gap: 16px;
-}
-
-.action {
-  display: grid;
-  gap: 6px;
-  justify-items: start;
-}
-
-/* Where the navigation no longer fits beside brand and sign-out it gets its own row. */
-@media (max-width: 60rem) {
-  .shell-header {
-    flex-wrap: wrap;
-    row-gap: 0;
-  }
-
-  .shell-nav {
-    order: 3;
-    flex-basis: 100%;
-    flex-wrap: wrap;
-    margin: 4px -12px 0;
-  }
-
-  .shell-user {
-    margin-left: auto;
-  }
-}
-
-@media (max-width: 30rem) {
-  .card {
-    padding: 24px 20px;
-  }
-
-  .user-meta {
-    justify-items: start;
-  }
-
-  .page-header > button {
-    width: 100%;
-  }
-
-  .dialog-body {
-    padding: 20px 16px;
-  }
-
-  .dialog-actions > button {
-    flex: 1 1 auto;
-  }
-
-  .shell-header {
-    padding: 8px 16px;
-  }
-
-  /* On a phone the name gives way to the brand; it is still available as a tooltip on larger screens. */
-  .shell-user-name {
-    display: none;
-  }
-
-  .shell-main {
-    padding: 24px 16px;
+  .no-print {
+    display: none !important;
   }
 }
