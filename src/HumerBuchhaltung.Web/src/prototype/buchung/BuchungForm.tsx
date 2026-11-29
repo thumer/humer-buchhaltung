@@ -1,0 +1,555 @@
+import { zodResolver } from '@hookform/resolvers/zod'
+import { Plus } from 'lucide-react'
+import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { Controller, FormProvider, useFieldArray, useForm, useWatch, type FieldErrors, type FieldPath } from 'react-hook-form'
+import { ApiError } from '../../api/client.ts'
+import { errorText } from '../../api/queries.ts'
+import { Button, TextButton } from '../../ui/Button.tsx'
+import { Notice } from '../../ui/Feedback.tsx'
+import { DateField, SelectField, SuggestField, TextAreaField, TextField, type Suggestion } from '../../ui/Field.tsx'
+import { formatDate } from '../../ui/format.ts'
+import { Kbd, keyShortcuts, useHotkey } from '../../ui/Keyboard.tsx'
+import { Segmented } from '../../ui/Segmented.tsx'
+import { useToast } from '../../ui/Toast.tsx'
+import { inZeitraum, stichtag } from '../calc.ts'
+import type { BuchungArt, BuchungEingabe, Meldezeitraum, PrototypStammdaten, Sicherheit, Zahlungsweg } from '../model.ts'
+import { steuerschluesselVon } from '../regelwerk.ts'
+import { BuchungAnsicht } from './BuchungAnsicht.tsx'
+import { PositionFelder } from './PositionFelder.tsx'
+import { Aufklapper, Summen, mitMarke } from './Teile.tsx'
+import { useFokusDanach } from './useFokusDanach.ts'
+import {
+  betraegeVon,
+  buchungSchema,
+  formFeldVon,
+  kategorieVon,
+  leerePosition,
+  passenderSchluessel,
+  summe,
+  zahlungswege,
+  zuEingabe,
+  zuWerte,
+  type Betragsart,
+  type BuchungFeld,
+  type BuchungWerte,
+  type FeldSicherheit,
+} from './werte.ts'
+
+/** "Mod" is ⌘ on Apple devices, as in ui/Keyboard.tsx. */
+const apple = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/.test(navigator.userAgent)
+
+/** Which of the two save actions was chosen: save, or save and start the next one. */
+export type SpeicherWeise = 'speichern' | 'weiter'
+
+interface Gemeinsam {
+  /**
+   * The values the form starts with: empty, from a Vorlage, from a recognised Beleg, or an
+   * existing Buchung. Read once; to start over with other values, give the form a new `key`.
+   * Herkunft, Beleg and Storno reference are passed through unchanged.
+   */
+  initial: BuchungEingabe
+  stammdaten: PrototypStammdaten
+}
+
+interface Bearbeiten extends Gemeinsam {
+  readOnly?: false
+  /**
+   * Saves what was entered (already checked on this side). Resolve on success. Reject with the
+   * store's ApiError: field errors (`positionen.0.brutto`) appear at their fields, anything else
+   * above the actions. After success the form counts as unchanged.
+   */
+  onSubmit: (eingabe: BuchungEingabe, weise: SpeicherWeise) => Promise<void>
+  /** The main action, with Mod+Enter: „Speichern“, „Buchen“, „Änderungen speichern“. */
+  submitLabel: string
+  /** A second save, with Mod+Shift+Enter, e.g. „Speichern und nächste erfassen“; `weise` is then 'weiter'. */
+  weiterLabel?: string
+  onCancel?: () => void
+  /** Defaults to „Abbrechen“. */
+  cancelLabel?: string
+  /** Marks for values a recognition was unsure about (see `sicherheitAusErkannt`); a mark goes once the field is changed. */
+  sicherheit?: FeldSicherheit
+  /** The periods of the year(s) concerned, to warn as soon as a date falls into a reported one. */
+  meldezeitraeume?: readonly Meldezeitraum[]
+  /** The main action only works once something was changed; for an existing Buchung. */
+  nurWennGeaendert?: boolean
+  /** Puts the focus into the partner field when the form appears; for a new Buchung. */
+  autoFocus?: boolean
+  /** false switches the keys off, when another part of the page owns them. Default true. */
+  hotkeys?: boolean
+}
+
+interface Lesen extends Gemeinsam {
+  /** Shows the Buchung calmly, without fields, for one that can no longer be changed. */
+  readOnly: true
+}
+
+export type BuchungFormProps = Bearbeiten | Lesen
+
+/**
+ * Entering or changing a Buchung: Art, partner, Beleg data, how it was paid, and one or several
+ * positions with live sums. Amounts are typed as on the Beleg; calc.ts fills in the rest. Built
+ * to stand alone, so that the Belegprüfung can put it next to a document.
+ *
+ * Keys: Mod+Enter saves, Mod+Shift+Enter saves and starts the next one (with `weiterLabel`),
+ * Alt+N adds a position. Enter alone never sends the form; in the partner field it takes a suggestion.
+ */
+export function BuchungForm(props: BuchungFormProps) {
+  if (props.readOnly) return <BuchungAnsicht eingabe={props.initial} stammdaten={props.stammdaten} />
+  return <Formular {...props} />
+}
+
+function Formular({
+  initial,
+  stammdaten,
+  onSubmit,
+  submitLabel,
+  weiterLabel,
+  onCancel,
+  cancelLabel = 'Abbrechen',
+  sicherheit,
+  meldezeitraeume = [],
+  nurWennGeaendert,
+  autoFocus,
+  hotkeys = true,
+}: Bearbeiten) {
+  const schema = useMemo(() => buchungSchema(stammdaten.partner), [stammdaten.partner])
+  const [startwerte] = useState(() => zuWerte(initial, stammdaten))
+  // The focus goes to the first error on the page (fokusAufErstenFehler), not in the order fields registered.
+  const form = useForm<BuchungWerte>({ defaultValues: startwerte, resolver: zodResolver(schema), shouldFocusError: false })
+  const formular = useRef<HTMLFormElement>(null)
+  const { control, register, handleSubmit, setValue, getValues, setError, setFocus, reset, formState } = form
+  const { isSubmitting, isDirty, errors } = formState
+  const positionen = useFieldArray({ control, name: 'positionen' })
+  const toast = useToast()
+  const fokusDanach = useFokusDanach()
+  const id = useId()
+
+  const [fehlschlag, setFehlschlag] = useState<string | null>(null)
+  const [datenOffen, setDatenOffen] = useState(Boolean(initial.leistungsdatum || initial.zahlungsdatum))
+  const [begruendungOffen, setBegruendungOffen] = useState(Boolean(initial.begruendung))
+  const [begruendungFokus, setBegruendungFokus] = useState(false)
+  const [bearbeitet, setBearbeitet] = useState<ReadonlySet<string>>(() => new Set())
+  const [uebernommen, setUebernommen] = useState<string | null>(null)
+  // What choosing a partner put into the first position, so that choosing another one may replace it.
+  const vorbelegung = useRef<Pick<BuchungWerte['positionen'][number], 'kategorieId' | 'steuerschluessel'> | null>(null)
+
+  const art = useWatch({ control, name: 'art' })
+  const betragsart = useWatch({ control, name: 'betragsart' })
+  const zahlungsweg = useWatch({ control, name: 'zahlungsweg' })
+  const belegdatum = useWatch({ control, name: 'belegdatum' })
+  const leistungsdatum = useWatch({ control, name: 'leistungsdatum' })
+  const zahlungsdatum = useWatch({ control, name: 'zahlungsdatum' })
+  const begruendung = useWatch({ control, name: 'begruendung' })
+  const alleWerte = useWatch({ control, name: 'positionen' })
+  const summen = summe(alleWerte.flatMap((position) => betraegeVon(position, betragsart) ?? []))
+
+  // --- Recognition marks ---
+
+  const bearbeite = (key: string) => setBearbeitet((alt) => (alt.has(key) ? alt : new Set(alt).add(key)))
+  const marke = (feld: BuchungFeld & string): Sicherheit | undefined => (bearbeitet.has(`k.${feld}`) ? undefined : sicherheit?.[feld])
+  const bearbeiteKopf = (feld: BuchungFeld & string) => {
+    if (sicherheit?.[feld]) bearbeite(`k.${feld}`)
+  }
+
+  // --- Partner ---
+
+  const partnerVorschlaege = useMemo<Suggestion[]>(() => {
+    const passend = (standard: string | undefined) => kategorieVon(stammdaten.kategorien, standard)?.art === art
+    return [...stammdaten.partner]
+      .sort((a, b) => Number(passend(b.standardKategorieId)) - Number(passend(a.standardKategorieId)) || a.name.localeCompare(b.name, 'de-AT'))
+      .map((partner) => {
+        const kategorie = kategorieVon(stammdaten.kategorien, partner.standardKategorieId)
+        const schluessel = partner.standardSteuerschluessel ? steuerschluesselVon(partner.standardSteuerschluessel).label : undefined
+        return { id: partner.id, text: partner.name, detail: kategorie ? `Meist ${[kategorie.name, schluessel].filter(Boolean).join(' · ')}` : undefined }
+      })
+  }, [stammdaten, art])
+
+  /** A known partner proposes his usual Kategorie and Steuerschlüssel for the first position, unless the person chose them already. */
+  function vorbelegen(partnerId: string) {
+    const partner = stammdaten.partner.find((entry) => entry.id === partnerId)
+    const kategorie = kategorieVon(stammdaten.kategorien, partner?.standardKategorieId)
+    if (!partner || !kategorie || kategorie.art !== getValues('art')) return
+    const erste = getValues('positionen.0')
+    if (!erste) return
+    const vorher = vorbelegung.current
+    const unberuehrt = erste.kategorieId === '' || (vorher !== null && erste.kategorieId === vorher.kategorieId && erste.steuerschluessel === vorher.steuerschluessel)
+    if (!unberuehrt) return
+    setValue('positionen.0.kategorieId', kategorie.id, { shouldDirty: true })
+    const key = partner.standardSteuerschluessel ?? erste.steuerschluessel
+    if (key !== erste.steuerschluessel) {
+      setValue('positionen.0.steuerschluessel', key, { shouldDirty: true })
+      setValue('positionen.0.ustManuell', false)
+      setValue('positionen.0.ust', null)
+    }
+    vorbelegung.current = { kategorieId: kategorie.id, steuerschluessel: key }
+    setUebernommen(`${kategorie.name}${key ? ` und ${steuerschluesselVon(key).label}` : ''}`)
+  }
+
+  // --- Art and amounts ---
+
+  function wechsleArt(neu: BuchungArt) {
+    getValues('positionen').forEach((position, index) => {
+      if (kategorieVon(stammdaten.kategorien, position.kategorieId)?.art !== neu) setValue(`positionen.${index}.kategorieId`, '', { shouldDirty: true })
+      const key = passenderSchluessel(position.steuerschluessel, neu)
+      if (key !== position.steuerschluessel) setValue(`positionen.${index}.steuerschluessel`, key, { shouldDirty: true })
+    })
+    vorbelegung.current = null
+    setUebernommen(null)
+  }
+
+  /** Gross to net or back: every amount typed so far is converted, so nothing has to be typed again. */
+  function wechsleBetragsart(neu: Betragsart) {
+    const alt = getValues('betragsart')
+    getValues('positionen').forEach((position, index) => {
+      const betraege = betraegeVon(position, alt)
+      if (betraege) setValue(`positionen.${index}.betrag`, neu === 'netto' ? betraege.netto : betraege.brutto, { shouldDirty: true })
+    })
+  }
+
+  // --- Positions ---
+
+  function neuePosition() {
+    const anzahl = getValues('positionen').length
+    const letzte = getValues(`positionen.${anzahl - 1}`)
+    positionen.append(leerePosition(getValues('art'), letzte), { shouldFocus: true, focusName: `positionen.${anzahl}.bezeichnung` })
+  }
+
+  function entfernePosition(index: number) {
+    const werte = getValues(`positionen.${index}`)
+    const anzahl = getValues('positionen').length
+    if (!werte || anzahl <= 1) return
+    positionen.remove(index)
+    // The button that had the focus is gone: on to the position that took its place, or the one before.
+    const ziel = index < anzahl - 1 ? index : index - 1
+    fokusDanach(() => setFocus(`positionen.${ziel}.bezeichnung`))
+    toast({
+      text: werte.bezeichnung.trim() ? `Position „${werte.bezeichnung.trim()}“ entfernt.` : `Position ${index + 1} entfernt.`,
+      undo: () => positionen.insert(index, werte, { shouldFocus: true, focusName: `positionen.${index}.bezeichnung` }),
+    })
+  }
+
+  // --- Saving ---
+
+  const stichtagGemeldet = (werte: Pick<BuchungWerte, 'belegdatum' | 'leistungsdatum'>) => {
+    const tag = stichtag({ belegdatum: werte.belegdatum, leistungsdatum: werte.leistungsdatum || undefined })
+    return meldezeitraeume.find((zeitraum) => zeitraum.status === 'Gemeldet' && inZeitraum(tag, zeitraum.von, zeitraum.bis))
+  }
+
+  function zeigeFehler(error: unknown, werte: BuchungWerte) {
+    if (error instanceof ApiError) {
+      const felder = Object.entries(error.fieldErrors).flatMap(([key, messages]) => {
+        const feld = formFeldVon(key)
+        return feld ? [{ feld: feld as FieldPath<BuchungWerte>, message: messages.join(' ') }] : []
+      })
+      if (felder.length > 0) {
+        if (felder.some(({ feld }) => feld === 'leistungsdatum' || feld === 'zahlungsdatum')) setDatenOffen(true)
+        if (felder.some(({ feld }) => feld === 'begruendung')) setBegruendungOffen(true)
+        felder.forEach(({ feld, message }) => setError(feld, { message }))
+        fokusAufErstenFehler()
+        return
+      }
+      // A reported period refuses the date: the message belongs to the field that decides the period.
+      if (error.status === 409 && stichtagGemeldet(werte)) {
+        const feld = werte.leistungsdatum ? 'leistungsdatum' : 'belegdatum'
+        if (feld === 'leistungsdatum') setDatenOffen(true)
+        setError(feld, { message: error.message })
+        fokusAufErstenFehler()
+        return
+      }
+    }
+    setFehlschlag(errorText(error, 'Das konnte nicht gespeichert werden. Bitte noch einmal versuchen.'))
+  }
+
+  /** To the first field with an error as it stands on the page, once the errors are rendered. */
+  function fokusAufErstenFehler() {
+    window.setTimeout(() => formular.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(), 0)
+  }
+
+  function beiFehlern(fehler: FieldErrors<BuchungWerte>) {
+    // Fields in a closed part must be visible to be corrected.
+    if (fehler.leistungsdatum || fehler.zahlungsdatum) setDatenOffen(true)
+    fokusAufErstenFehler()
+  }
+
+  function senden(weise: SpeicherWeise) {
+    if (isSubmitting || (nurWennGeaendert && !isDirty && weise === 'speichern')) return
+    setFehlschlag(null)
+    void handleSubmit(async (werte) => {
+      try {
+        await onSubmit(zuEingabe(werte, initial, stammdaten), weise)
+        reset(werte)
+      } catch (error) {
+        zeigeFehler(error, werte)
+      }
+    }, beiFehlern)()
+  }
+
+  // Outside the fields (focus on the page). Inside, useHotkey leaves Enter combinations to the
+  // field, also with Mod; the form's own key handler below takes them there.
+  useHotkey('Mod+Enter', () => senden('speichern'), { enabled: hotkeys })
+  useHotkey('Mod+Shift+Enter', () => senden('weiter'), { enabled: hotkeys && weiterLabel !== undefined })
+  useHotkey('Alt+n', neuePosition, { enabled: hotkeys })
+
+  /**
+   * Mod+Enter saves from every field and button of the form. Enter alone in a field does not
+   * send the form: saving half a Buchung by accident costs more than pressing Mod+Enter.
+   */
+  function tasten(event: KeyboardEvent<HTMLFormElement>) {
+    if (event.key !== 'Enter' || event.altKey || event.defaultPrevented || event.nativeEvent.isComposing) return
+    const mod = apple ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey
+    if (mod && hotkeys) {
+      if (event.shiftKey && weiterLabel === undefined) return
+      event.preventDefault()
+      if (!event.repeat) senden(event.shiftKey ? 'weiter' : 'speichern')
+      return
+    }
+    const ziel = event.target
+    if (event.ctrlKey || event.metaKey || event.shiftKey) return
+    if (ziel instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'file', 'reset'].includes(ziel.type)) event.preventDefault()
+  }
+
+  const gemeldet = stichtagGemeldet({ belegdatum, leistungsdatum })
+  const fehlerPositionen = errors.positionen?.root?.message ?? errors.positionen?.message
+
+  return (
+    <FormProvider {...form}>
+      <form
+        ref={formular}
+        noValidate
+        onKeyDown={tasten}
+        onSubmit={(event) => {
+          event.preventDefault()
+          senden('speichern')
+        }}
+        className="grid gap-8"
+      >
+        <div className="grid gap-5">
+          <Controller
+            control={control}
+            name="art"
+            render={({ field }) => (
+              <Segmented<BuchungArt>
+                label="Art der Buchung"
+                hideLabel
+                value={field.value}
+                onValueChange={(neu) => {
+                  field.onChange(neu)
+                  wechsleArt(neu)
+                }}
+                options={[
+                  { value: 'Ausgabe', label: 'Ausgabe' },
+                  { value: 'Einnahme', label: 'Einnahme' },
+                ]}
+              />
+            )}
+          />
+
+          <Controller
+            control={control}
+            name="partnerName"
+            render={({ field, fieldState }) => (
+              <SuggestField
+                label="Geschäftspartner"
+                placeholder="Name eintippen"
+                value={field.value}
+                onValueChange={(text) => {
+                  field.onChange(text)
+                  setUebernommen(null)
+                  bearbeiteKopf('partnerId')
+                }}
+                onPick={(suggestion) => vorbelegen(suggestion.id)}
+                suggestions={partnerVorschlaege}
+                onBlur={field.onBlur}
+                ref={field.ref}
+                name={field.name}
+                autoFocus={autoFocus}
+                error={fieldState.error?.message}
+                hint={mitMarke(
+                  marke('partnerId'),
+                  uebernommen ? `Übernommen wie üblich bei diesem Partner: ${uebernommen}.` : 'Beim Tippen erscheinen Vorschläge; ↓ und Enter übernehmen einen.',
+                )}
+              />
+            )}
+          />
+
+          <div className="grid items-start gap-5 sm:grid-cols-2">
+            <TextField
+              label="Belegnummer"
+              autoComplete="off"
+              error={errors.belegnummer?.message}
+              hint={mitMarke(marke('belegnummer'), 'Wie auf dem Beleg, etwa Rechnungs- oder Bonnummer.')}
+              {...register('belegnummer', { onChange: () => bearbeiteKopf('belegnummer') })}
+            />
+            <DateField
+              label="Belegdatum"
+              error={errors.belegdatum?.message}
+              hint={mitMarke(marke('belegdatum'), undefined)}
+              {...register('belegdatum', { onChange: () => bearbeiteKopf('belegdatum') })}
+            />
+          </div>
+
+          {/* Once the store refused the date, its message at the field says the same. */}
+          {gemeldet && !errors.belegdatum && !errors.leistungsdatum ? (
+            <Notice kind="warning">
+              Das {gemeldet.bezeichnung} ist bereits gemeldet{gemeldet.gemeldetAm ? ` (am ${formatDate(gemeldet.gemeldetAm)})` : ''}; dorthin kommt nichts mehr dazu. Was
+              diesen Zeitraum betrifft, wird als eigene Buchung im laufenden Quartal erfasst.
+            </Notice>
+          ) : null}
+
+          <Aufklapper
+            label="Leistungs- und Zahlungsdatum"
+            offen={datenOffen}
+            onOffenChange={setDatenOffen}
+            zusammenfassung={`Leistung: ${leistungsdatum ? formatDate(leistungsdatum) : 'wie Belegdatum'} · Zahlung: ${zahlungsdatum ? formatDate(zahlungsdatum) : 'nicht angegeben'}`}
+          >
+            <div className="grid items-start gap-5 sm:grid-cols-2">
+              <DateField
+                label="Leistungsdatum"
+                error={errors.leistungsdatum?.message}
+                hint={mitMarke(marke('leistungsdatum'), 'Wann geliefert oder gearbeitet wurde. Leer: Es gilt das Belegdatum. Bestimmt das Quartal.')}
+                {...register('leistungsdatum', { onChange: () => bearbeiteKopf('leistungsdatum') })}
+              />
+              <DateField
+                label="Zahlungsdatum"
+                error={errors.zahlungsdatum?.message}
+                hint="Wann das Geld geflossen ist; leer, solange offen."
+                {...register('zahlungsdatum')}
+              />
+            </div>
+          </Aufklapper>
+
+          <div className="grid gap-1.5">
+            <Controller
+              control={control}
+              name="zahlungsweg"
+              render={({ field }) => (
+                <Segmented<Zahlungsweg>
+                  label="Bezahlt"
+                  value={field.value}
+                  onValueChange={field.onChange}
+                  options={(Object.keys(zahlungswege) as Zahlungsweg[]).map((weg) => ({ value: weg, label: zahlungswege[weg].label }))}
+                />
+              )}
+            />
+            <p className="text-sm text-ink-muted">{zahlungswege[zahlungsweg].erklaerung}</p>
+          </div>
+
+          <div className="grid items-start gap-5 sm:grid-cols-2">
+            <SelectField label="Technische Anlage" hint="Optional, für die Auswertung je Anlage." {...register('anlageId')}>
+              <option value="">Keine bestimmte Anlage</option>
+              {stammdaten.anlagen.map((anlage) => (
+                <option key={anlage.id} value={anlage.id}>
+                  {anlage.name} ({anlage.standort})
+                </option>
+              ))}
+            </SelectField>
+          </div>
+        </div>
+
+        <section aria-labelledby={`${id}-positionen`} className="grid gap-5">
+          <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+            <div className="min-w-0">
+              <h2 id={`${id}-positionen`}>Positionen</h2>
+              <p className="mt-1 text-sm text-ink-muted">So, wie sie auf dem Beleg stehen: Kassenbons zeigen meist Brutto, Rechnungen oft Netto.</p>
+            </div>
+            <Controller
+              control={control}
+              name="betragsart"
+              render={({ field }) => (
+                <Segmented<Betragsart>
+                  label="Beträge laut Beleg"
+                  hideLabel
+                  value={field.value}
+                  onValueChange={(neu) => {
+                    wechsleBetragsart(neu)
+                    field.onChange(neu)
+                  }}
+                  options={[
+                    { value: 'brutto', label: 'Brutto' },
+                    { value: 'netto', label: 'Netto' },
+                  ]}
+                />
+              )}
+            />
+          </div>
+
+          {fehlerPositionen ? <Notice kind="error">{fehlerPositionen}</Notice> : null}
+
+          <div className="grid gap-6">
+            {positionen.fields.map((field, index) => (
+              <PositionFelder
+                key={field.id}
+                index={index}
+                anzahl={positionen.fields.length}
+                stammdaten={stammdaten}
+                sicherheit={sicherheit}
+                bearbeitet={bearbeitet}
+                onBearbeitet={bearbeite}
+                onEntfernen={entfernePosition}
+              />
+            ))}
+          </div>
+
+          <div>
+            <Button onClick={neuePosition} aria-keyshortcuts={keyShortcuts('Alt+n')}>
+              <Plus aria-hidden="true" className="size-5" />
+              Position hinzufügen
+              <Kbd combo="Alt+n" className="text-ink-muted" />
+            </Button>
+          </div>
+
+          <Summen betraege={summen} />
+        </section>
+
+        <Aufklapper
+          label={begruendung.trim() ? 'Begründung' : 'Begründung hinzufügen'}
+          offen={begruendungOffen}
+          onOffenChange={(offen) => {
+            setBegruendungOffen(offen)
+            setBegruendungFokus(offen)
+          }}
+          zusammenfassung={begruendung.trim() ? begruendung.trim() : 'Für den Fall einer Prüfung: warum die Ausgabe betrieblich ist, Anlass, Gäste.'}
+        >
+          <TextAreaField
+            label="Begründung"
+            autoFocus={begruendungFokus}
+            error={errors.begruendung?.message}
+            hint="Hilft, wenn das Finanzamt Jahre später nachfragt."
+            {...register('begruendung')}
+          />
+        </Aufklapper>
+
+        <div className="grid gap-4 border-t border-line pt-6">
+          {fehlschlag ? <Notice kind="error">{fehlschlag}</Notice> : null}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>{onCancel ? <TextButton onClick={onCancel}>{cancelLabel}</TextButton> : null}</div>
+            <div className="flex flex-wrap justify-end gap-2 max-sm:w-full max-sm:[&>button]:flex-1">
+              {weiterLabel ? (
+                <Button onClick={() => senden('weiter')} disabled={isSubmitting} aria-keyshortcuts={keyShortcuts('Mod+Shift+Enter')}>
+                  {weiterLabel}
+                </Button>
+              ) : null}
+              <Button type="submit" variant="primary" disabled={isSubmitting || (nurWennGeaendert && !isDirty)} aria-keyshortcuts={keyShortcuts('Mod+Enter')}>
+                {isSubmitting ? 'Wird gespeichert …' : submitLabel}
+                <Kbd combo="Mod+Enter" />
+              </Button>
+            </div>
+          </div>
+          <p className="flex flex-wrap justify-end gap-x-5 gap-y-1 text-sm text-ink-muted pointer-coarse:hidden" aria-hidden="true">
+            <span className="inline-flex items-center gap-1.5">
+              <Kbd combo="Mod+Enter" /> speichern
+            </span>
+            {weiterLabel ? (
+              <span className="inline-flex items-center gap-1.5">
+                <Kbd combo="Mod+Shift+Enter" /> speichern und nächste
+              </span>
+            ) : null}
+            <span className="inline-flex items-center gap-1.5">
+              <Kbd combo="Alt+n" /> neue Position
+            </span>
+          </p>
+        </div>
+      </form>
+    </FormProvider>
+  )
+}
