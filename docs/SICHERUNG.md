@@ -210,7 +210,7 @@ Zusätzlich von Hand, mindestens einmal im Jahr und nach jeder größeren Änder
 | Datum | Was | Ergebnis |
 |---|---|---|
 | 29.11.2026 | Am Entwicklungsrechner gegen den Demo-Modus: Schlüssel im Browser erzeugt, mit dem Werkzeug abgeholt, geprüft, in eine leere LocalDB-Datenbank zurückgespielt | 120 Zeilen in 22 Tabellen und 2 Dateien zurück, Dateien bitgleich; zweites Zurückspielen in die gefüllte Datenbank wurde abgelehnt |
-| offen | Mit der NAS und der Anwendung in Azure | steht aus, bis die NAS eingerichtet ist |
+| 29.11.2026 | Mit der NAS (DS916+) und der Anwendung in Azure: erste Sicherung vom Container abgeholt, auf der NAS und am PC geprüft, mit der Schlüsseldatei in eine leere LocalDB-Datenbank zurückgespielt | 12 Zeilen in 22 Tabellen zurück (Zugang, Schlüssel und Zugang der Sicherung, Protokoll). Belege gab es noch keine; mit Belegen ist die Probe zu wiederholen, sobald es welche gibt (S1-3) |
 
 ## Besondere Fälle
 
