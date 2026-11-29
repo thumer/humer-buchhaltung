@@ -39,3 +39,6 @@ appsettings.*.local.json
 Thumbs.db
 .DS_Store
 .idea/
+
+# Working copies of parallel agents
+.claude/worktrees/

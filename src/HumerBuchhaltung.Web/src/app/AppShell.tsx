@@ -1,17 +1,38 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, Outlet, useLocation, useNavigate, useParams, useRouteContext, useSearch, type ErrorComponentProps } from '@tanstack/react-router'
-import { Building2, CalendarDays, ChevronsUpDown, DatabaseBackup, FolderCog, History, Home, Menu as MenuIcon, ScrollText, Users, X } from 'lucide-react'
+import {
+  Building2,
+  CalendarDays,
+  Camera,
+  ChevronsUpDown,
+  DatabaseBackup,
+  FileSearch,
+  FolderCog,
+  History,
+  Home,
+  Inbox,
+  Landmark,
+  Menu as MenuIcon,
+  ReceiptText,
+  ScrollText,
+  SolarPanel,
+  Users,
+  X,
+} from 'lucide-react'
 import { Dialog as RadixDialog } from 'radix-ui'
 import { useState, type ReactNode } from 'react'
 import { backupStatusQuery, ownMandantenQuery } from '../api/queries.ts'
 import { useSession } from '../auth/session.tsx'
+import { offeneVorgaenge } from '../prototype/calc.ts'
+import { eingangQuery } from '../prototype/queries.ts'
+import { usePrototype } from '../prototype/usePrototype.ts'
 import { Button } from '../ui/Button.tsx'
 import { cx } from '../ui/cx.ts'
-import { Notice } from '../ui/Feedback.tsx'
+import { Badge, Notice } from '../ui/Feedback.tsx'
 import { PageHeader } from '../ui/Layout.tsx'
 import { Menu, MenuChoice, MenuItem, MenuLabel, MenuSeparator } from '../ui/Menu.tsx'
 import { setTheme, useTheme } from '../ui/theme.ts'
-import { lastMandant, parseJahr, selectableYears } from './mandantContext.ts'
+import { jahrAus, lastMandant, selectableYears } from './mandantContext.ts'
 
 /**
  * Frame of the signed-in application. The Mandant and the year one is working in are visible
@@ -48,12 +69,17 @@ export function AppShell() {
             <MandantSwitcher mandantId={mandantId} compact />
           </div>
           <div className="ml-auto flex items-center gap-1 sm:gap-2">
+            {routeMandantId ? <BelegAufnehmenButton mandantId={routeMandantId} /> : null}
             {routeMandantId ? <YearSwitcher /> : null}
-            <UserMenu />
+            {/* On a phone the name of the Mandant needs the room; the own account moves into the menu there. */}
+            <div className="max-sm:hidden">
+              <UserMenu />
+            </div>
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-5xl flex-1 px-4 pt-6 pb-16 sm:px-6 lg:px-10 lg:pt-4">
+        {/* The calm reading width; a work screen with a document beside its fields asks for more (WidePage). */}
+        <main className="mx-auto w-full max-w-5xl flex-1 px-4 pt-6 pb-16 sm:px-6 lg:px-10 lg:pt-4 has-[[data-wide-page]]:max-w-[110rem]">
           <BackupWarning />
           <Outlet />
         </main>
@@ -72,6 +98,9 @@ export function AppShell() {
               <X aria-hidden="true" className="size-5" />
             </RadixDialog.Close>
             <Sidebar mandantId={mandantId} onNavigate={() => setDrawerOpen(false)} />
+            <div className="border-t border-line p-3 sm:hidden">
+              <UserMenu inDrawer onNavigate={() => setDrawerOpen(false)} />
+            </div>
           </RadixDialog.Content>
         </RadixDialog.Portal>
       </RadixDialog.Root>
@@ -81,6 +110,7 @@ export function AppShell() {
 
 function Sidebar({ mandantId, onNavigate }: { mandantId: string | undefined; onNavigate?: () => void }) {
   const { user } = useRouteContext({ from: '__root__' })
+  const prototype = usePrototype()
 
   return (
     <>
@@ -102,6 +132,7 @@ function Sidebar({ mandantId, onNavigate }: { mandantId: string | undefined; onN
                 Start
               </Link>
             </NavItem>
+            {prototype ? <PrototypeNavItems mandantId={mandantId} onNavigate={onNavigate} /> : null}
             <NavItem icon={<FolderCog />} onNavigate={onNavigate}>
               <Link to="/m/$mandantId/stammdaten" params={{ mandantId }}>
                 Stammdaten
@@ -138,6 +169,64 @@ function Sidebar({ mandantId, onNavigate }: { mandantId: string | undefined; onN
         ) : null}
       </nav>
     </>
+  )
+}
+
+/** The screens of the prototype, in the order of the work: what came in, what is booked, what is reported. */
+function PrototypeNavItems({ mandantId, onNavigate }: { mandantId: string; onNavigate?: () => void }) {
+  const { data: waiting } = useQuery({ ...eingangQuery(mandantId), select: (eingang) => offeneVorgaenge(eingang).length })
+
+  return (
+    <>
+      <NavItem icon={<Inbox />} onNavigate={onNavigate}>
+        <Link to="/m/$mandantId/eingang" params={{ mandantId }}>
+          Eingang
+          {waiting ? (
+            <span className="ml-auto">
+              <Badge tone="accent">
+                {waiting}
+                <span className="sr-only"> offen</span>
+              </Badge>
+            </span>
+          ) : null}
+        </Link>
+      </NavItem>
+      <NavItem icon={<ReceiptText />} onNavigate={onNavigate}>
+        <Link to="/m/$mandantId/buchungen" params={{ mandantId }}>
+          Buchungen
+        </Link>
+      </NavItem>
+      <NavItem icon={<FileSearch />} onNavigate={onNavigate}>
+        <Link to="/m/$mandantId/belege" params={{ mandantId }}>
+          Belege
+        </Link>
+      </NavItem>
+      <NavItem icon={<SolarPanel />} onNavigate={onNavigate}>
+        <Link to="/m/$mandantId/anlagen" params={{ mandantId }}>
+          Anlagen
+        </Link>
+      </NavItem>
+      <NavItem icon={<Landmark />} onNavigate={onNavigate}>
+        <Link to="/m/$mandantId/uva" params={{ mandantId }}>
+          UVA
+        </Link>
+      </NavItem>
+    </>
+  )
+}
+
+/** On a phone, taking a picture of a Beleg is one tap from every page of the Mandant. */
+function BelegAufnehmenButton({ mandantId }: { mandantId: string }) {
+  if (!usePrototype()) return null
+  return (
+    <Link
+      to="/m/$mandantId/beleg-aufnehmen"
+      params={{ mandantId }}
+      aria-label="Beleg aufnehmen"
+      className="grid size-11 place-items-center rounded-control text-ink hover:bg-sunken lg:hidden"
+    >
+      <Camera aria-hidden="true" className="size-6" />
+    </Link>
   )
 }
 
@@ -200,7 +289,10 @@ function MandantSwitcher({ mandantId, compact, onNavigate }: { mandantId: string
       trigger={
         <>
           <span className="grid min-w-0">
-            <span className="truncate font-semibold">{current?.name ?? 'Mandant wählen'}</span>
+            {/* In the phone header a long name takes two lines rather than being cut off after a few letters. */}
+            <span className={cx('font-semibold', compact ? 'line-clamp-2 text-[0.9375rem] leading-tight [overflow-wrap:anywhere] sm:text-base' : 'truncate')}>
+              {current?.name ?? 'Mandant wählen'}
+            </span>
             {current && !compact ? <span className="truncate text-sm text-ink-muted">{current.type}</span> : null}
           </span>
           <ChevronsUpDown aria-hidden="true" className="size-4 shrink-0 text-ink-muted" />
@@ -240,16 +332,16 @@ function MandantSwitcher({ mandantId, compact, onNavigate }: { mandantId: string
 /** Shows the year one is working in and switches it, staying on the same page. */
 function YearSwitcher() {
   const navigate = useNavigate()
-  const chosen = parseJahr(useSearch({ strict: false }).jahr) ?? new Date().getFullYear()
+  const chosen = jahrAus(useSearch({ strict: false }).jahr)
 
   return (
     <Menu
       align="end"
       label={`Jahr wechseln, aktuell ${chosen}`}
-      triggerClassName="flex min-h-11 items-center gap-2 rounded-control px-3 font-semibold tabular-nums hover:bg-sunken"
+      triggerClassName="flex min-h-11 items-center gap-2 rounded-control px-2 font-semibold tabular-nums hover:bg-sunken sm:px-3"
       trigger={
         <>
-          <CalendarDays aria-hidden="true" className="size-5 text-ink-muted" />
+          <CalendarDays aria-hidden="true" className="size-5 text-ink-muted max-sm:hidden" />
           {chosen}
         </>
       }
@@ -268,7 +360,8 @@ function YearSwitcher() {
   )
 }
 
-function UserMenu() {
+/** The own account. `inDrawer`: at the foot of the phone menu, full width with the name; choosing a page closes the menu. */
+function UserMenu({ inDrawer, onNavigate }: { inDrawer?: boolean; onNavigate?: () => void }) {
   const { user } = useRouteContext({ from: '__root__' })
   const { signOut } = useSession()
   const navigate = useNavigate()
@@ -282,20 +375,31 @@ function UserMenu() {
 
   return (
     <Menu
-      align="end"
+      align={inDrawer ? 'start' : 'end'}
       label={`Menü für ${name}`}
-      triggerClassName="flex min-h-11 items-center gap-2.5 rounded-control px-1.5 hover:bg-sunken sm:px-2.5"
+      triggerClassName={
+        inDrawer
+          ? 'flex min-h-11 w-full min-w-0 items-center gap-2.5 rounded-control px-2.5 text-left hover:bg-sunken'
+          : 'flex min-h-11 items-center gap-2.5 rounded-control px-1.5 hover:bg-sunken sm:px-2.5'
+      }
       trigger={
         <>
-          <span aria-hidden="true" className="grid size-8 place-items-center rounded-full bg-accent-soft text-sm font-semibold text-accent">
+          <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-accent-soft text-sm font-semibold text-accent">
             {initials}
           </span>
-          <span className="hidden max-w-40 truncate sm:block">{name}</span>
+          <span className={inDrawer ? 'min-w-0 truncate' : 'hidden max-w-40 truncate sm:block'}>{name}</span>
         </>
       }
     >
       <MenuLabel>{user.email}</MenuLabel>
-      <MenuItem onSelect={() => void navigate({ to: '/zugang' })}>Mein Zugang</MenuItem>
+      <MenuItem
+        onSelect={() => {
+          onNavigate?.()
+          void navigate({ to: '/zugang' })
+        }}
+      >
+        Mein Zugang
+      </MenuItem>
       <MenuSeparator />
       <MenuLabel>Darstellung</MenuLabel>
       <MenuChoice checked={theme === 'system'} onSelect={() => setTheme('system')}>
@@ -308,7 +412,14 @@ function UserMenu() {
         Dunkel
       </MenuChoice>
       <MenuSeparator />
-      <MenuItem onSelect={() => void navigate({ to: '/bausteine' })}>Bausteine der Oberfläche</MenuItem>
+      <MenuItem
+        onSelect={() => {
+          onNavigate?.()
+          void navigate({ to: '/bausteine' })
+        }}
+      >
+        Bausteine der Oberfläche
+      </MenuItem>
       <MenuItem onSelect={() => void signOut()}>Abmelden</MenuItem>
     </Menu>
   )

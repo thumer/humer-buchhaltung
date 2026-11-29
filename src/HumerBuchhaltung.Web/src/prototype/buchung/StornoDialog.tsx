@@ -1,0 +1,57 @@
+import { useState } from 'react'
+import { Button } from '../../ui/Button.tsx'
+import { Dialog, DialogActions } from '../../ui/Dialog.tsx'
+import { Notice } from '../../ui/Feedback.tsx'
+import { TextAreaField } from '../../ui/Field.tsx'
+import { formatDate } from '../../ui/format.ts'
+import { heute } from '../heute.ts'
+
+/**
+ * Asks before cancelling: a Storno cannot be taken back, so here a question is right where
+ * elsewhere an undo would be. The reason is optional and stays with the Storno.
+ */
+export function StornoDialog({ titel, onClose, onStorno }: { titel: string; onClose: () => void; onStorno: (begruendung?: string) => Promise<void> }) {
+  const [begruendung, setBegruendung] = useState('')
+  const [fehler, setFehler] = useState<string | null>(null)
+  const [laeuft, setLaeuft] = useState(false)
+
+  return (
+    <Dialog
+      title={`${titel} stornieren?`}
+      description={`Es entsteht eine Gegenbuchung mit umgekehrten Beträgen, datiert mit heute (${formatDate(heute)}), im laufenden Quartal. Die Buchung selbst bleibt unverändert stehen. Ein Storno lässt sich nicht zurücknehmen.`}
+      onClose={onClose}
+    >
+      <form
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault()
+          setLaeuft(true)
+          setFehler(null)
+          onStorno(begruendung.trim() || undefined).catch((error: unknown) => {
+            setFehler(error instanceof Error ? error.message : 'Das hat nicht geklappt. Bitte noch einmal versuchen.')
+            setLaeuft(false)
+          })
+        }}
+      >
+        <TextAreaField
+          label="Grund (optional)"
+          autoFocus
+          hint="Zum Beispiel „Falscher Betrag, neu erfasst als …“. Steht beim Storno."
+          value={begruendung}
+          onChange={(event) => setBegruendung(event.target.value)}
+        />
+        {fehler ? (
+          <Notice kind="error" className="mt-4">
+            {fehler}
+          </Notice>
+        ) : null}
+        <DialogActions>
+          <Button onClick={onClose}>Abbrechen</Button>
+          <Button type="submit" variant="danger" disabled={laeuft}>
+            {laeuft ? 'Wird storniert …' : 'Stornieren'}
+          </Button>
+        </DialogActions>
+      </form>
+    </Dialog>
+  )
+}

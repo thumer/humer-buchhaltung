@@ -55,7 +55,7 @@ public sealed class StammdatenImportTests
                 kategorien = new[] { new { key = "einspeisung", data = new { name = "Einspeisung", kind = "Einnahme", isActive = true, sortOrder = 10 } } },
                 geschaeftspartner = new[] { new { defaultKategorie = "einspeisung", data = new { name = "Stromabnehmer Muster AG", isCustomer = true } } },
                 standorte = new[] { new { key = "wiese", data = new { name = "Musterwiese" } } },
-                anlagen = new[] { new { key = "tracker", standort = plantSite, data = new { name = "PV Tracker", kind = "Photovoltaik", powerKwp = 19.89, einspeisung = "Volleinspeisung" } } },
+                anlagen = new[] { new { key = "tracker", standort = plantSite, data = new { name = "PV Tracker", kind = "Photovoltaik", powerKwp = 18.4, einspeisung = "Volleinspeisung" } } },
                 zaehlpunkte = new[] { new { standort = "wiese", anlage = "tracker", data = new { label = "Einspeisung Wiese", direction = "Einspeisung" } } },
             },
         },

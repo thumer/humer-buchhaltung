@@ -46,6 +46,68 @@ export function Section({
   )
 }
 
+const ratios = {
+  '1:1': 'lg:grid-cols-2',
+  '3:2': 'lg:grid-cols-[3fr_2fr]',
+  '2:3': 'lg:grid-cols-[2fr_3fr]',
+  '2:1': 'lg:grid-cols-[2fr_1fr]',
+  '1:2': 'lg:grid-cols-[1fr_2fr]',
+} as const
+
+/**
+ * Two panes: from the `lg` breakpoint side by side, below it one above the other. For the
+ * original document on the left and its fields on the right. The first pane stays in view
+ * while the second scrolls; if it is taller than the window, it scrolls by itself.
+ */
+export function SplitView({
+  first,
+  second,
+  ratio = '1:1',
+  sticky = true,
+}: {
+  first: ReactNode
+  second: ReactNode
+  /** Widths of first to second pane side by side. */
+  ratio?: keyof typeof ratios
+  /** false lets the first pane scroll away with the page. */
+  sticky?: boolean
+}) {
+  return (
+    <div className={cx('grid items-start gap-6 lg:gap-8', ratios[ratio])}>
+      {/* The small inset gives focus rings at the edge of the scrolling pane room to show. */}
+      <div className={cx('min-w-0', sticky && 'lg:sticky lg:top-4 lg:-m-1 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:p-1')}>{first}</div>
+      <div className="min-w-0">{second}</div>
+    </div>
+  )
+}
+
+/**
+ * For a work screen with a document next to its fields: the page leaves the calm reading width
+ * of all other pages and takes the width of the window, so that the document beside the fields
+ * is readable without zooming. Put it around the whole page; `wide={false}` keeps the reading
+ * width while there is no document, without changing what is mounted below.
+ */
+export function WidePage({ wide = true, children }: { wide?: boolean; children: ReactNode }) {
+  return (
+    <div data-wide-page={wide ? '' : undefined} className="contents">
+      {children}
+    </div>
+  )
+}
+
+/**
+ * A row of filters and actions above a list: choices and fields first, actions at the end.
+ * Wraps when it does not fit; on a phone each part takes the full width.
+ */
+export function Toolbar({ label, end, children }: { label: string; end?: ReactNode; children: ReactNode }) {
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap items-end gap-x-4 gap-y-3 max-sm:[&>*]:w-full">
+      {children}
+      {end ? <div className="flex flex-wrap gap-2 sm:ml-auto max-sm:[&>*]:flex-1">{end}</div> : null}
+    </div>
+  )
+}
+
 /** A list of things to open, each row one large target. */
 export function RowList({ children, className }: { children: ReactNode; className?: string }) {
   return (
@@ -71,10 +133,13 @@ export function Row({ children }: { children: ReactNode }) {
   return <li className={row}>{children}</li>
 }
 
-/** Name and second line of a row. */
+/**
+ * Name and second line of a row. It takes the free width and wraps within it, so that what
+ * stands at the end of the row (a count, a badge, a button) stays beside it also on a phone.
+ */
 export function RowTitle({ title, sub }: { title: ReactNode; sub?: ReactNode }) {
   return (
-    <span className="grid min-w-0 gap-0.5">
+    <span className="grid min-w-0 flex-[1_1_10rem] gap-0.5">
       <span className="font-semibold [overflow-wrap:anywhere]">{title}</span>
       {sub ? <span className="text-sm text-ink-muted [overflow-wrap:anywhere]">{sub}</span> : null}
     </span>

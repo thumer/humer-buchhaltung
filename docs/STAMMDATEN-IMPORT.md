@@ -45,7 +45,7 @@ JSON mit einer Liste `mandanten`. Ein vollständiges Beispiel mit erfundenen Dat
       ],
       "standorte": [ { "key": "wiese", "data": { "name": "Musterwiese" } } ],
       "anlagen": [
-        { "key": "tracker", "standort": "wiese", "data": { "name": "PV Tracker", "kind": "Photovoltaik", "powerKwp": 19.89, "einspeisung": "Volleinspeisung" } }
+        { "key": "tracker", "standort": "wiese", "data": { "name": "PV Tracker", "kind": "Photovoltaik", "powerKwp": 18.4, "einspeisung": "Volleinspeisung" } }
       ],
       "zaehlpunkte": [
         { "standort": "wiese", "anlage": "tracker", "data": { "label": "Einspeisung Wiese", "direction": "Einspeisung" } }

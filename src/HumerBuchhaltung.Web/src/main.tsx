@@ -6,6 +6,7 @@ import { App } from './App.tsx'
 import { SessionProvider } from './auth/session.tsx'
 import './index.css'
 import { initTheme } from './ui/theme.ts'
+import { ToastProvider } from './ui/Toast.tsx'
 
 const root = document.getElementById('root')
 if (!root) {
@@ -18,7 +19,9 @@ createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <SessionProvider>
-        <App />
+        <ToastProvider>
+          <App />
+        </ToastProvider>
       </SessionProvider>
     </QueryClientProvider>
   </StrictMode>,

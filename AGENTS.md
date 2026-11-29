@@ -69,6 +69,7 @@ Humer Buchhaltung ist eine österreichische Finanz- und Steuersoftware für drei
 - Adressen: `src/app/router.tsx`. Seiten eines Mandanten liegen unter `/m/<Mandant>/…`; das gewählte Jahr steht als `?jahr=` in der Adresse (`useMandantId`, `useJahr`).
 - Daten vom Server laufen über TanStack Query (`src/api/queries.ts`); nach einer Änderung den betroffenen Schlüssel für ungültig erklären. Formulare mit mehreren Feldern nutzen React Hook Form mit Zod.
 - Jedes Feld hat eine sichtbare Beschriftung, Fehlermeldungen sagen, was zu tun ist, und alles ist mit der Tastatur bedienbar. Jede Seite wird bei 375 px Breite geprüft.
+- Der klickbare Prototyp liegt in `src/prototype` und erscheint nur im Demo-Modus. Seine Daten, sein Speicher im Browser und seine Berechnungen sind Platzhalter: Stufe 1 ersetzt sie durch die API und den Fachkern. Die Seiten bleiben; sie sind gegen Typen in der Form der künftigen API geschrieben.
 
 ## Geld und Rundung
 

@@ -26,6 +26,13 @@
   --focus: #2b7de9;
   --overlay: rgb(15 20 25 / 0.45);
 
+  /* A document shown as a sheet of paper stays light in the dark theme too, as paper does.
+     These are therefore defined only here and not redefined below. */
+  --paper: #ffffff;
+  --paper-ink: #1d232b;
+  --paper-muted: #5d6672;
+  --paper-line: #d5dae1;
+
   color-scheme: light;
 }
 
@@ -103,6 +110,10 @@
   --color-warning-soft: var(--warning-soft);
   --color-focus: var(--focus);
   --color-overlay: var(--overlay);
+  --color-paper: var(--paper);
+  --color-paper-ink: var(--paper-ink);
+  --color-paper-muted: var(--paper-muted);
+  --color-paper-line: var(--paper-line);
 
   --radius-control: 0.625rem;
   --radius-card: 0.875rem;
