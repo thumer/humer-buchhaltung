@@ -220,6 +220,6 @@ internal sealed class CapturingLoggerProvider : ILoggerProvider
 /// <summary>Shapes of the JSON answers the tests read.</summary>
 internal sealed record UserBody(Guid Id, string Email, string DisplayName, bool IsAdmin);
 
-internal sealed record SessionBody(UserBody User, bool SecondFactorVerified);
+internal sealed record SessionBody(UserBody User, bool SecondFactorVerified, bool DemoMode);
 
 internal sealed record LoginBody(string Next, SessionBody? Session);

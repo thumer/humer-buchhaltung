@@ -1,9 +1,11 @@
 using System.Text.Json;
+using HumerBuchhaltung.Application;
 using HumerBuchhaltung.Application.Identity;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Options;
 
 namespace HumerBuchhaltung.Api.Auth;
 
@@ -41,7 +43,7 @@ public sealed record LoginResponse(LoginNextStep Next, SessionInfo? Session);
 [Route("api/auth")]
 [AllowAnonymous]
 [EnableRateLimiting(AuthRateLimit.Policy)]
-public sealed class SignInController(ISignInService signIn) : ApiController
+public sealed class SignInController(ISignInService signIn, IOptions<AppOptions> options) : ApiController
 {
     [HttpPost("login", Name = "Login")]
     [EndpointSummary("First sign-in step: e-mail address and password.")]
@@ -53,7 +55,7 @@ public sealed class SignInController(ISignInService signIn) : ApiController
             SignInStatus.LockedOut => Locked(),
             SignInStatus.CodeRequired => TypedResults.Ok(new LoginResponse(LoginNextStep.Code, null)),
             SignInStatus.Done => Done(outcome),
-            SignInStatus.SetupRequired => TypedResults.Ok(new LoginResponse(LoginNextStep.Setup, new SessionInfo(outcome.User!, false))),
+            SignInStatus.SetupRequired => TypedResults.Ok(new LoginResponse(LoginNextStep.Setup, SessionInfo.For(outcome.User!, false, options.Value))),
             SignInStatus.Failed => TypedResults.Problem(
                 statusCode: StatusCodes.Status401Unauthorized,
                 title: "Anmeldung fehlgeschlagen",
@@ -110,8 +112,8 @@ public sealed class SignInController(ISignInService signIn) : ApiController
         };
     }
 
-    private static Ok<LoginResponse> Done(SignInOutcome outcome) =>
-        TypedResults.Ok(new LoginResponse(LoginNextStep.Done, new SessionInfo(outcome.User!, true)));
+    private Ok<LoginResponse> Done(SignInOutcome outcome) =>
+        TypedResults.Ok(new LoginResponse(LoginNextStep.Done, SessionInfo.For(outcome.User!, true, options.Value)));
 
     private static ProblemHttpResult Locked() =>
         TypedResults.Problem(

@@ -1,13 +1,34 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, Outlet, useLocation, useNavigate, useParams, useRouteContext, useSearch, type ErrorComponentProps } from '@tanstack/react-router'
-import { Building2, CalendarDays, ChevronsUpDown, DatabaseBackup, FolderCog, History, Home, Menu as MenuIcon, ScrollText, Users, X } from 'lucide-react'
+import {
+  Building2,
+  CalendarDays,
+  Camera,
+  ChevronsUpDown,
+  DatabaseBackup,
+  FileSearch,
+  FolderCog,
+  History,
+  Home,
+  Inbox,
+  Landmark,
+  Menu as MenuIcon,
+  ReceiptText,
+  ScrollText,
+  SolarPanel,
+  Users,
+  X,
+} from 'lucide-react'
 import { Dialog as RadixDialog } from 'radix-ui'
 import { useState, type ReactNode } from 'react'
 import { backupStatusQuery, ownMandantenQuery } from '../api/queries.ts'
 import { useSession } from '../auth/session.tsx'
+import { offeneVorgaenge } from '../prototype/calc.ts'
+import { eingangQuery } from '../prototype/queries.ts'
+import { usePrototype } from '../prototype/usePrototype.ts'
 import { Button } from '../ui/Button.tsx'
 import { cx } from '../ui/cx.ts'
-import { Notice } from '../ui/Feedback.tsx'
+import { Badge, Notice } from '../ui/Feedback.tsx'
 import { PageHeader } from '../ui/Layout.tsx'
 import { Menu, MenuChoice, MenuItem, MenuLabel, MenuSeparator } from '../ui/Menu.tsx'
 import { setTheme, useTheme } from '../ui/theme.ts'
@@ -48,6 +69,7 @@ export function AppShell() {
             <MandantSwitcher mandantId={mandantId} compact />
           </div>
           <div className="ml-auto flex items-center gap-1 sm:gap-2">
+            {routeMandantId ? <BelegAufnehmenButton mandantId={routeMandantId} /> : null}
             {routeMandantId ? <YearSwitcher /> : null}
             <UserMenu />
           </div>
@@ -81,6 +103,7 @@ export function AppShell() {
 
 function Sidebar({ mandantId, onNavigate }: { mandantId: string | undefined; onNavigate?: () => void }) {
   const { user } = useRouteContext({ from: '__root__' })
+  const prototype = usePrototype()
 
   return (
     <>
@@ -102,6 +125,7 @@ function Sidebar({ mandantId, onNavigate }: { mandantId: string | undefined; onN
                 Start
               </Link>
             </NavItem>
+            {prototype ? <PrototypeNavItems mandantId={mandantId} onNavigate={onNavigate} /> : null}
             <NavItem icon={<FolderCog />} onNavigate={onNavigate}>
               <Link to="/m/$mandantId/stammdaten" params={{ mandantId }}>
                 Stammdaten
@@ -138,6 +162,64 @@ function Sidebar({ mandantId, onNavigate }: { mandantId: string | undefined; onN
         ) : null}
       </nav>
     </>
+  )
+}
+
+/** The screens of the prototype, in the order of the work: what came in, what is booked, what is reported. */
+function PrototypeNavItems({ mandantId, onNavigate }: { mandantId: string; onNavigate?: () => void }) {
+  const { data: waiting } = useQuery({ ...eingangQuery(mandantId), select: (eingang) => offeneVorgaenge(eingang).length })
+
+  return (
+    <>
+      <NavItem icon={<Inbox />} onNavigate={onNavigate}>
+        <Link to="/m/$mandantId/eingang" params={{ mandantId }}>
+          Eingang
+          {waiting ? (
+            <span className="ml-auto">
+              <Badge tone="accent">
+                {waiting}
+                <span className="sr-only"> offen</span>
+              </Badge>
+            </span>
+          ) : null}
+        </Link>
+      </NavItem>
+      <NavItem icon={<ReceiptText />} onNavigate={onNavigate}>
+        <Link to="/m/$mandantId/buchungen" params={{ mandantId }}>
+          Buchungen
+        </Link>
+      </NavItem>
+      <NavItem icon={<FileSearch />} onNavigate={onNavigate}>
+        <Link to="/m/$mandantId/belege" params={{ mandantId }}>
+          Belege
+        </Link>
+      </NavItem>
+      <NavItem icon={<SolarPanel />} onNavigate={onNavigate}>
+        <Link to="/m/$mandantId/anlagen" params={{ mandantId }}>
+          Anlagen
+        </Link>
+      </NavItem>
+      <NavItem icon={<Landmark />} onNavigate={onNavigate}>
+        <Link to="/m/$mandantId/uva" params={{ mandantId }}>
+          UVA
+        </Link>
+      </NavItem>
+    </>
+  )
+}
+
+/** On a phone, taking a picture of a Beleg is one tap from every page of the Mandant. */
+function BelegAufnehmenButton({ mandantId }: { mandantId: string }) {
+  if (!usePrototype()) return null
+  return (
+    <Link
+      to="/m/$mandantId/beleg-aufnehmen"
+      params={{ mandantId }}
+      aria-label="Beleg aufnehmen"
+      className="grid size-11 place-items-center rounded-control text-ink hover:bg-sunken lg:hidden"
+    >
+      <Camera aria-hidden="true" className="size-6" />
+    </Link>
   )
 }
 

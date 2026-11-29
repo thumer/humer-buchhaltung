@@ -62,6 +62,27 @@ public sealed class AuthTests
         Assert.IsNotNull((await s_factory.FindUserAsync(email))!.LastSignInAt);
     }
 
+    /// <summary>The prototype screens run on fictitious data and must never appear in real operation.</summary>
+    [TestMethod]
+    public async Task Session_InNormalOperation_IsNotInDemoMode()
+    {
+        var email = NewEmail();
+        await s_factory.CreateUserAsync(email, GoodPassword);
+        using var setupClient = s_factory.CreateWebClient();
+        var (fullClient, _) = await s_factory.SignInNewUserAsync();
+        using var fullHttp = fullClient;
+
+        using var login = await LoginAsync(setupClient, email, GoodPassword);
+        var body = await login.Content.ReadFromJsonAsync<LoginBody>();
+        var setupSession = await setupClient.GetFromJsonAsync<SessionBody>("/api/auth/me");
+        var fullSession = await fullHttp.GetFromJsonAsync<SessionBody>("/api/auth/me");
+
+        Assert.IsFalse(body!.Session!.DemoMode, "Answer of the sign-in step.");
+        Assert.IsFalse(setupSession!.DemoMode, "Session without the second factor yet.");
+        Assert.IsTrue(fullSession!.SecondFactorVerified);
+        Assert.IsFalse(fullSession.DemoMode, "Complete session.");
+    }
+
     [TestMethod]
     public async Task Login_AnswersTheSame_ForWrongPasswordAndUnknownAddress()
     {

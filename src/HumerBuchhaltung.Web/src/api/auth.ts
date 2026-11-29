@@ -11,6 +11,8 @@ export interface CurrentUser {
 export interface SessionInfo {
   user: CurrentUser
   secondFactorVerified: boolean
+  /** Only in demo mode: fictitious data throughout, and the prototype screens are shown. */
+  demoMode: boolean
 }
 
 /** What has to happen after a sign-in step. */

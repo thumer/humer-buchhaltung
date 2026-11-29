@@ -89,6 +89,17 @@ public sealed class HealthTests
         Assert.IsTrue(session!.SecondFactorVerified);
     }
 
+    /// <summary>The web app shows the prototype screens only when the session says so.</summary>
+    [TestMethod]
+    public async Task DemoMode_IsReportedInTheSession()
+    {
+        using var client = s_demo.CreateClient();
+
+        var session = await client.GetFromJsonAsync<SessionBody>("/api/auth/me");
+
+        Assert.IsTrue(session!.DemoMode);
+    }
+
     /// <summary>Every step of signing in is absent in demo mode and answers like any unknown path under /api.</summary>
     [TestMethod]
     [DataRow("POST", "/api/auth/login")]

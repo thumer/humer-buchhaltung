@@ -39,8 +39,8 @@ internal static class ClaimsPrincipalExtensions
     public static bool HasPresentedSecondFactor(this ClaimsPrincipal principal) =>
         principal.HasClaim(IdentitySetup.AuthenticationMethodClaim, IdentitySetup.MultiFactor);
 
-    public static SessionInfo ToSessionInfo(this ClaimsPrincipal principal) =>
-        new(principal.ToCurrentUser(), principal.HasPresentedSecondFactor());
+    public static SessionInfo ToSessionInfo(this ClaimsPrincipal principal, AppOptions options) =>
+        SessionInfo.For(principal.ToCurrentUser(), principal.HasPresentedSecondFactor(), options);
 }
 
 internal static class HttpContextExtensions
