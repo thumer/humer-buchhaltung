@@ -71,7 +71,10 @@ export function AppShell() {
           <div className="ml-auto flex items-center gap-1 sm:gap-2">
             {routeMandantId ? <BelegAufnehmenButton mandantId={routeMandantId} /> : null}
             {routeMandantId ? <YearSwitcher /> : null}
-            <UserMenu />
+            {/* On a phone the name of the Mandant needs the room; the own account moves into the menu there. */}
+            <div className="max-sm:hidden">
+              <UserMenu />
+            </div>
           </div>
         </header>
 
@@ -94,6 +97,9 @@ export function AppShell() {
               <X aria-hidden="true" className="size-5" />
             </RadixDialog.Close>
             <Sidebar mandantId={mandantId} onNavigate={() => setDrawerOpen(false)} />
+            <div className="border-t border-line p-3 sm:hidden">
+              <UserMenu inDrawer onNavigate={() => setDrawerOpen(false)} />
+            </div>
           </RadixDialog.Content>
         </RadixDialog.Portal>
       </RadixDialog.Root>
@@ -282,7 +288,10 @@ function MandantSwitcher({ mandantId, compact, onNavigate }: { mandantId: string
       trigger={
         <>
           <span className="grid min-w-0">
-            <span className="truncate font-semibold">{current?.name ?? 'Mandant wählen'}</span>
+            {/* In the phone header a long name takes two lines rather than being cut off after a few letters. */}
+            <span className={cx('font-semibold', compact ? 'line-clamp-2 text-[0.9375rem] leading-tight [overflow-wrap:anywhere] sm:text-base' : 'truncate')}>
+              {current?.name ?? 'Mandant wählen'}
+            </span>
             {current && !compact ? <span className="truncate text-sm text-ink-muted">{current.type}</span> : null}
           </span>
           <ChevronsUpDown aria-hidden="true" className="size-4 shrink-0 text-ink-muted" />
@@ -328,10 +337,10 @@ function YearSwitcher() {
     <Menu
       align="end"
       label={`Jahr wechseln, aktuell ${chosen}`}
-      triggerClassName="flex min-h-11 items-center gap-2 rounded-control px-3 font-semibold tabular-nums hover:bg-sunken"
+      triggerClassName="flex min-h-11 items-center gap-2 rounded-control px-2 font-semibold tabular-nums hover:bg-sunken sm:px-3"
       trigger={
         <>
-          <CalendarDays aria-hidden="true" className="size-5 text-ink-muted" />
+          <CalendarDays aria-hidden="true" className="size-5 text-ink-muted max-sm:hidden" />
           {chosen}
         </>
       }
@@ -350,7 +359,8 @@ function YearSwitcher() {
   )
 }
 
-function UserMenu() {
+/** The own account. `inDrawer`: at the foot of the phone menu, full width with the name; choosing a page closes the menu. */
+function UserMenu({ inDrawer, onNavigate }: { inDrawer?: boolean; onNavigate?: () => void }) {
   const { user } = useRouteContext({ from: '__root__' })
   const { signOut } = useSession()
   const navigate = useNavigate()
@@ -364,20 +374,31 @@ function UserMenu() {
 
   return (
     <Menu
-      align="end"
+      align={inDrawer ? 'start' : 'end'}
       label={`Menü für ${name}`}
-      triggerClassName="flex min-h-11 items-center gap-2.5 rounded-control px-1.5 hover:bg-sunken sm:px-2.5"
+      triggerClassName={
+        inDrawer
+          ? 'flex min-h-11 w-full min-w-0 items-center gap-2.5 rounded-control px-2.5 text-left hover:bg-sunken'
+          : 'flex min-h-11 items-center gap-2.5 rounded-control px-1.5 hover:bg-sunken sm:px-2.5'
+      }
       trigger={
         <>
-          <span aria-hidden="true" className="grid size-8 place-items-center rounded-full bg-accent-soft text-sm font-semibold text-accent">
+          <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-accent-soft text-sm font-semibold text-accent">
             {initials}
           </span>
-          <span className="hidden max-w-40 truncate sm:block">{name}</span>
+          <span className={inDrawer ? 'min-w-0 truncate' : 'hidden max-w-40 truncate sm:block'}>{name}</span>
         </>
       }
     >
       <MenuLabel>{user.email}</MenuLabel>
-      <MenuItem onSelect={() => void navigate({ to: '/zugang' })}>Mein Zugang</MenuItem>
+      <MenuItem
+        onSelect={() => {
+          onNavigate?.()
+          void navigate({ to: '/zugang' })
+        }}
+      >
+        Mein Zugang
+      </MenuItem>
       <MenuSeparator />
       <MenuLabel>Darstellung</MenuLabel>
       <MenuChoice checked={theme === 'system'} onSelect={() => setTheme('system')}>
@@ -390,7 +411,14 @@ function UserMenu() {
         Dunkel
       </MenuChoice>
       <MenuSeparator />
-      <MenuItem onSelect={() => void navigate({ to: '/bausteine' })}>Bausteine der Oberfläche</MenuItem>
+      <MenuItem
+        onSelect={() => {
+          onNavigate?.()
+          void navigate({ to: '/bausteine' })
+        }}
+      >
+        Bausteine der Oberfläche
+      </MenuItem>
       <MenuItem onSelect={() => void signOut()}>Abmelden</MenuItem>
     </Menu>
   )
