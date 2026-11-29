@@ -231,7 +231,7 @@ export function BuchungenPage() {
               size="sm"
               label="Differenz netto"
               amount={summeEinzelposten(posten.differenz)}
-              sub="Die Summe dieser Liste, nicht der Gewinn: Dort zählen Anlagen über die Abschreibung."
+              sub="Die Summe dieser Liste, nicht der Gewinn – dort zählen Anlagen über die Abschreibung."
               onOpen={() => setOpenSum('differenz')}
             />
           </div>
