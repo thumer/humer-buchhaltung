@@ -189,6 +189,29 @@ public sealed class BackupTests
     }
 
     [TestMethod]
+    public async Task FileThatIsStillBeingWritten_IsNeitherListedNorHandedOut()
+    {
+        // Its own application: other tests of this class must not add files while this one counts them.
+        await using var factory = new ApiFactory();
+        await factory.InitializeAsync();
+        var documents = factory.Services.GetRequiredService<HumerBuchhaltung.Application.Backup.IDocumentStore>();
+        var seenWhileWriting = new List<string>();
+        using var content = new ObservedStream(new byte[200_000], () =>
+        {
+            // Called in the middle of the write, like a backup that asks for its plan at that moment.
+            seenWhileWriting.AddRange(Directory.EnumerateFiles(factory.DocumentFolder).Select(Path.GetFileName)!);
+            seenWhileWriting.AddRange(documents.ListAsync(CancellationToken.None).ToBlockingEnumerable().Select(document => document.Name));
+        });
+
+        await documents.WriteAsync("beleg-2026-0007.pdf", content, CancellationToken.None);
+        var afterwards = documents.ListAsync(CancellationToken.None).ToBlockingEnumerable().Select(document => document.Name).ToArray();
+
+        Assert.IsTrue(content.Observed, "The test must have looked while the file was being written.");
+        Assert.IsEmpty(seenWhileWriting, "A half-written file showed up.");
+        CollectionAssert.AreEqual(new[] { "beleg-2026-0007.pdf" }, afterwards);
+    }
+
+    [TestMethod]
     public async Task BackupAdministration_IsForAdministratorsOnly()
     {
         var (user, _) = await s_factory.SignInNewUserAsync();
@@ -313,6 +336,24 @@ public sealed class BackupTests
         Assert.AreEqual(HumerBuchhaltung.Backup.BackupEncryption.KeyId(replacement), replaced!.Key?.KeyId);
         Assert.Contains("BackupKey", auditText, "Which key the backups are encrypted for is recorded.");
         Assert.Contains("BackupToken", auditText);
+    }
+
+    /// <summary>A stream that calls back once, after part of it has been read.</summary>
+    private sealed class ObservedStream(byte[] content, Action observe) : MemoryStream(content)
+    {
+        public bool Observed { get; private set; }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var read = await base.ReadAsync(buffer, cancellationToken);
+            if (!Observed && Position > 0)
+            {
+                Observed = true;
+                observe();
+            }
+
+            return read;
+        }
     }
 
     private static async Task InsertRunAsync(string connectionString, Guid tokenId, DateTimeOffset completedAt)
