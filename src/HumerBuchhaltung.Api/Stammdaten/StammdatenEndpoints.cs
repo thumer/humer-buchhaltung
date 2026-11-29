@@ -16,12 +16,12 @@ internal static class StammdatenEndpoints
     {
         var mandant = api.MapMandantGroup();
 
-        mandant.MapGet("/stammdaten", async (IStammdatenStore store, CancellationToken cancellationToken) =>
+        mandant.MapGet("/stammdaten", async (IStammdatenService store, CancellationToken cancellationToken) =>
                 TypedResults.Ok(await store.GetMandantStammdatenAsync(cancellationToken)))
             .WithName("GetMandantStammdaten")
             .WithSummary("Returns name, address and tax numbers of the Mandant.");
 
-        mandant.MapPut("/stammdaten", async ([FromBody] MandantStammdatenData data, IStammdatenStore store, CancellationToken cancellationToken) =>
+        mandant.MapPut("/stammdaten", async ([FromBody] MandantStammdatenData data, IStammdatenService store, CancellationToken cancellationToken) =>
                 ToResponse(await store.SaveMandantStammdatenAsync(data, cancellationToken)))
             .WithName("SaveMandantStammdaten")
             .WithSummary("Stores name, address and tax numbers of the Mandant.");
@@ -37,17 +37,17 @@ internal static class StammdatenEndpoints
 
         var beteiligungen = mandant.MapGroup("/beteiligungen");
 
-        beteiligungen.MapGet("/", async (IStammdatenStore store, CancellationToken cancellationToken) =>
+        beteiligungen.MapGet("/", async (IStammdatenService store, CancellationToken cancellationToken) =>
                 TypedResults.Ok(await store.ListVerteilungenAsync(cancellationToken)))
             .WithName("ListBeteiligungen")
             .WithSummary("Lists the distribution keys of the Mandant, newest first.");
 
-        beteiligungen.MapPut("/", async ([FromBody] VerteilungData data, IStammdatenStore store, CancellationToken cancellationToken) =>
+        beteiligungen.MapPut("/", async ([FromBody] VerteilungData data, IStammdatenService store, CancellationToken cancellationToken) =>
                 ToResponse(await store.SaveVerteilungAsync(data, cancellationToken)))
             .WithName("SaveBeteiligungen")
             .WithSummary("Stores the distribution key for its start date; the shares must add up to 100 %.");
 
-        beteiligungen.MapDelete("/{validFrom}", async Task<Results<NoContent, ProblemHttpResult>> (DateOnly validFrom, IStammdatenStore store, CancellationToken cancellationToken) =>
+        beteiligungen.MapDelete("/{validFrom}", async Task<Results<NoContent, ProblemHttpResult>> (DateOnly validFrom, IStammdatenService store, CancellationToken cancellationToken) =>
                 await store.DeleteVerteilungAsync(validFrom, cancellationToken) ? TypedResults.NoContent() : NotFound())
             .WithName("DeleteBeteiligungen")
             .WithSummary("Removes the distribution key that starts on the given day.");
@@ -61,19 +61,19 @@ internal static class StammdatenEndpoints
     {
         var resource = mandant.MapGroup($"/{path}");
 
-        resource.MapGet("/", async (IStammdatenStore store, CancellationToken cancellationToken) =>
+        resource.MapGet("/", async (IStammdatenService store, CancellationToken cancellationToken) =>
                 TypedResults.Ok(await store.ListAsync<TEntity, TData>(cancellationToken)))
             .WithName($"List{name}");
 
-        resource.MapPost("/", async ([FromBody] TData data, IStammdatenStore store, CancellationToken cancellationToken) =>
+        resource.MapPost("/", async ([FromBody] TData data, IStammdatenService store, CancellationToken cancellationToken) =>
                 ToResponse(await store.CreateAsync<TEntity, TData>(data, cancellationToken)))
             .WithName($"Create{name}");
 
-        resource.MapPut("/{id:guid}", async (Guid id, [FromBody] TData data, IStammdatenStore store, CancellationToken cancellationToken) =>
+        resource.MapPut("/{id:guid}", async (Guid id, [FromBody] TData data, IStammdatenService store, CancellationToken cancellationToken) =>
                 ToResponse(await store.UpdateAsync<TEntity, TData>(id, data, cancellationToken)))
             .WithName($"Update{name}");
 
-        resource.MapDelete("/{id:guid}", async (Guid id, IStammdatenStore store, CancellationToken cancellationToken) =>
+        resource.MapDelete("/{id:guid}", async (Guid id, IStammdatenService store, CancellationToken cancellationToken) =>
                 ToResponse(await store.DeleteAsync<TEntity, TData>(id, cancellationToken)))
             .WithName($"Delete{name}");
     }
@@ -90,7 +90,7 @@ internal static class StammdatenEndpoints
             StammdatenFailure.Invalid => TypedResults.ValidationProblem(
                 result.Errors
                     .GroupBy(error => error.Field)
-                    .ToDictionary(group => group.Key, group => group.Select(Message).Distinct().ToArray()),
+                    .ToDictionary(group => group.Key, group => group.Select(FieldErrorMessages.For).Distinct().ToArray()),
                 title: "Die Eingabe wurde nicht übernommen."),
             StammdatenFailure.InUse => TypedResults.Problem(
                 statusCode: StatusCodes.Status409Conflict,
@@ -105,27 +105,4 @@ internal static class StammdatenEndpoints
             statusCode: StatusCodes.Status404NotFound,
             title: "Eintrag nicht gefunden",
             detail: "Diesen Eintrag gibt es nicht (mehr).");
-
-    /// <summary>Says in German what is wrong and, where possible, what a correct value looks like.</summary>
-    internal static string Message(FieldError error) => error.Code switch
-    {
-        FieldErrorCode.Required => "Bitte ausfüllen.",
-        FieldErrorCode.TooLong => $"Zu lang: höchstens {error.Limit} Zeichen.",
-        FieldErrorCode.TooMany => $"Zu viele Einträge: höchstens {error.Limit}.",
-        FieldErrorCode.InvalidIban => "Das ist keine gültige IBAN. Bitte Ziffern und Länge prüfen.",
-        FieldErrorCode.InvalidUid => "Das ist keine gültige UID-Nummer. Eine österreichische lautet ATU und acht Ziffern.",
-        FieldErrorCode.InvalidEmail => "Das ist keine gültige E-Mail-Adresse.",
-        FieldErrorCode.InvalidPostalCode => "Die Postleitzahl ist zu lang.",
-        FieldErrorCode.InvalidCountry => "Bitte das Land mit zwei Buchstaben angeben, zum Beispiel AT oder DE.",
-        FieldErrorCode.InvalidSozialversicherungsnummer => "Die Sozialversicherungsnummer hat zehn Ziffern.",
-        FieldErrorCode.InvalidZaehlpunkt => "Eine Zählpunktnummer beginnt mit AT und hat 33 Zeichen.",
-        FieldErrorCode.InvalidGln => "Eine GLN hat 13 Ziffern.",
-        FieldErrorCode.InvalidYear => "Bitte ein Jahr zwischen 2000 und 2100 angeben.",
-        FieldErrorCode.OutOfRange => "Der Wert liegt außerhalb des möglichen Bereichs.",
-        FieldErrorCode.UnknownReference => "Der gewählte Eintrag existiert in diesem Mandanten nicht.",
-        FieldErrorCode.Duplicate => "Dazu gibt es schon einen Eintrag.",
-        FieldErrorCode.SharesNotComplete => "Die Anteile müssen zusammen 100 % ergeben.",
-        FieldErrorCode.Inconsistent => "Das passt nicht zu den anderen Angaben.",
-        _ => "Dieser Wert ist nicht möglich.",
-    };
 }

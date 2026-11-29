@@ -57,7 +57,7 @@ internal sealed partial class DemoDataSeeder(
 
         // The fictitious Mandanten come in through the same import an administrator uses for
         // the real ones. It skips Mandanten that exist already, so it can run at every start.
-        var import = scope.ServiceProvider.GetRequiredService<IStammdatenImport>();
+        var import = scope.ServiceProvider.GetRequiredService<IStammdatenImportService>();
         var report = await import.ImportAsync(DemoSeed.Load(), trialRun: false, cancellationToken);
         if (report.Mandanten.Any(mandant => mandant.Outcome == ImportOutcome.Invalid))
         {
@@ -78,7 +78,7 @@ internal sealed partial class DemoDataSeeder(
     /// </summary>
     private static async Task SeedBackupAsync(IServiceProvider services, AppDbContext context, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var administration = services.GetRequiredService<IBackupAdministration>();
+        var administration = services.GetRequiredService<IBackupAdministrationService>();
         var status = await administration.GetStatusAsync(cancellationToken);
         if (status.Key is null)
         {

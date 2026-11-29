@@ -39,7 +39,7 @@ internal sealed record ImportResponse(bool TrialRun, bool Stored, IReadOnlyList<
                     mandant.Records,
                     mandant.AssignedUsers,
                     mandant.UnknownUsers,
-                    [.. mandant.Errors.Select(error => new ImportErrorResponse(error.Path, StammdatenEndpoints.Message(new FieldError(error.Path, error.Code, error.Limit))))])),
+                    [.. mandant.Errors.Select(error => new ImportErrorResponse(error.Path, FieldErrorMessages.For(new FieldError(error.Path, error.Code, error.Limit))))])),
             ]);
 }
 
@@ -55,7 +55,7 @@ internal static class MandantEndpoints
 
     public static RouteGroupBuilder MapMandantEndpoints(this RouteGroupBuilder api)
     {
-        api.MapGet("/mandanten", async (ClaimsPrincipal principal, IMandantDirectory directory, CancellationToken cancellationToken) =>
+        api.MapGet("/mandanten", async (ClaimsPrincipal principal, IMandantAccessService directory, CancellationToken cancellationToken) =>
                 TypedResults.Ok(await directory.ListForUserAsync(principal.ToCurrentUser().Id, cancellationToken)))
             .WithName("ListOwnMandanten")
             .WithSummary("Lists the Mandanten the signed-in user may work in.");
@@ -66,8 +66,8 @@ internal static class MandantEndpoints
             .WithName("GetMandant")
             .WithSummary("Returns one Mandant.");
 
-        mandant.MapGet("/audit", async (long? before, int? take, IAuditLog log, CancellationToken cancellationToken) =>
-                TypedResults.Ok(await log.ListForCurrentMandantAsync(before, take ?? IAuditLog.DefaultPageSize, cancellationToken)))
+        mandant.MapGet("/audit", async (long? before, int? take, IAuditLogService log, CancellationToken cancellationToken) =>
+                TypedResults.Ok(await log.ListForCurrentMandantAsync(before, take ?? IAuditLogService.DefaultPageSize, cancellationToken)))
             .WithName("ListMandantAudit")
             .WithSummary("Returns the change log of one Mandant, newest first.");
 
@@ -81,34 +81,34 @@ internal static class MandantEndpoints
             .RequireAuthorization(AuthPolicies.Admin)
             .AddEndpointFilter<ActiveAdminFilter>();
 
-        admin.MapGet("/mandanten", async (IMandantAdministration administration, CancellationToken cancellationToken) =>
+        admin.MapGet("/mandanten", async (IMandantAdministrationService administration, CancellationToken cancellationToken) =>
                 TypedResults.Ok(await administration.ListAsync(cancellationToken)))
             .WithName("ListAllMandanten")
             .WithSummary("Lists all Mandanten and who has access to each.");
 
-        admin.MapPost("/mandanten", async (MandantInput request, IMandantAdministration administration, CancellationToken cancellationToken) =>
+        admin.MapPost("/mandanten", async (MandantInput request, IMandantAdministrationService administration, CancellationToken cancellationToken) =>
                 ToResponse(await administration.CreateAsync(request, cancellationToken)))
             .WithName("CreateMandant")
             .WithSummary("Creates a Mandant. Nobody has access to it until users are assigned.");
 
-        admin.MapPut("/mandanten/{id:guid}", async (Guid id, MandantInput request, IMandantAdministration administration, CancellationToken cancellationToken) =>
+        admin.MapPut("/mandanten/{id:guid}", async (Guid id, MandantInput request, IMandantAdministrationService administration, CancellationToken cancellationToken) =>
                 ToResponse(await administration.UpdateAsync(id, request, cancellationToken)))
             .WithName("UpdateMandant")
             .WithSummary("Changes name and kind of a Mandant.");
 
-        admin.MapPut("/mandanten/{id:guid}/users", async (Guid id, SetMandantUsersRequest request, IMandantAdministration administration, CancellationToken cancellationToken) =>
+        admin.MapPut("/mandanten/{id:guid}/users", async (Guid id, SetMandantUsersRequest request, IMandantAdministrationService administration, CancellationToken cancellationToken) =>
                 ToResponse(await administration.SetUsersAsync(id, request.UserIds ?? [], cancellationToken)))
             .WithName("SetMandantUsers")
             .WithSummary("Replaces the list of users who may work in a Mandant.");
 
-        admin.MapPost("/stammdaten-import", async (bool? trialRun, [FromBody] SeedFile file, IStammdatenImport import, CancellationToken cancellationToken) =>
+        admin.MapPost("/stammdaten-import", async (bool? trialRun, [FromBody] SeedFile file, IStammdatenImportService import, CancellationToken cancellationToken) =>
                 TypedResults.Ok(ImportResponse.From(await import.ImportAsync(file, trialRun ?? false, cancellationToken))))
             .WithBodyLimit(RequestLimits.ImportBodyBytes)
             .WithName("ImportStammdaten")
             .WithSummary("Creates whole Mandanten with their master data from an uploaded file. Existing Mandanten are never touched.");
 
-        admin.MapGet("/audit", async (long? before, int? take, IAuditLog log, CancellationToken cancellationToken) =>
-                TypedResults.Ok(await log.ListAdministrativeAsync(before, take ?? IAuditLog.DefaultPageSize, cancellationToken)))
+        admin.MapGet("/audit", async (long? before, int? take, IAuditLogService log, CancellationToken cancellationToken) =>
+                TypedResults.Ok(await log.ListAdministrativeAsync(before, take ?? IAuditLogService.DefaultPageSize, cancellationToken)))
             .WithName("ListAdministrativeAudit")
             .WithSummary("Returns changes to Mandanten, access and user accounts, newest first.");
 
@@ -146,7 +146,7 @@ internal static class MandantEndpoints
 /// The access check of the Mandantentrennung. A user without access gets the same answer as
 /// for a Mandant that does not exist, and being an administrator makes no difference.
 /// </summary>
-internal sealed class MandantAccessFilter(IMandantDirectory directory, MandantScope scope) : IEndpointFilter
+internal sealed class MandantAccessFilter(IMandantAccessService directory, MandantScope scope) : IEndpointFilter
 {
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {

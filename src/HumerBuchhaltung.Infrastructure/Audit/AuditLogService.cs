@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace HumerBuchhaltung.Infrastructure.Audit;
 
-internal sealed class AuditLog(AppDbContext context, MandantScope scope) : IAuditLog
+internal sealed class AuditLogService(AppDbContext context, MandantScope scope) : IAuditLogService
 {
     public Task<AuditPage> ListForCurrentMandantAsync(long? before, int take, CancellationToken cancellationToken)
     {
@@ -28,7 +28,7 @@ internal sealed class AuditLog(AppDbContext context, MandantScope scope) : IAudi
 
     private static async Task<AuditPage> PageAsync(IQueryable<AuditEntry> entries, long? before, int take, CancellationToken cancellationToken)
     {
-        var size = Math.Clamp(take, 1, IAuditLog.MaxPageSize);
+        var size = Math.Clamp(take, 1, IAuditLogService.MaxPageSize);
         if (before is { } limit)
         {
             entries = entries.Where(entry => entry.Id < limit);

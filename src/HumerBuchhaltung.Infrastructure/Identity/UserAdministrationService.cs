@@ -6,12 +6,12 @@ using Microsoft.Extensions.Logging;
 
 namespace HumerBuchhaltung.Infrastructure.Identity;
 
-internal sealed partial class UserAdministration(
+internal sealed partial class UserAdministrationService(
     UserManager<AppUser> users,
     AppDbContext context,
     AccountMailer mailer,
     TimeProvider time,
-    ILogger<UserAdministration> logger) : IUserAdministration
+    ILogger<UserAdministrationService> logger) : IUserAdministrationService
 {
     public async Task<bool> IsActiveAdminAsync(Guid userId, CancellationToken cancellationToken)
     {

@@ -5,26 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace HumerBuchhaltung.Infrastructure.Mandanten;
 
-internal sealed class MandantDirectory(AppDbContext context) : IMandantDirectory
-{
-    public async Task<IReadOnlyList<MandantSummary>> ListForUserAsync(Guid userId, CancellationToken cancellationToken) =>
-        await ForUser(userId)
-            .OrderBy(mandant => mandant.Name)
-            .Select(mandant => new MandantSummary(mandant.Id, mandant.Name, mandant.Type))
-            .ToListAsync(cancellationToken);
-
-    public async Task<MandantSummary?> FindForUserAsync(Guid userId, Guid mandantId, CancellationToken cancellationToken) =>
-        await ForUser(userId)
-            .Where(mandant => mandant.Id == mandantId)
-            .Select(mandant => new MandantSummary(mandant.Id, mandant.Name, mandant.Type))
-            .SingleOrDefaultAsync(cancellationToken);
-
-    private IQueryable<Mandant> ForUser(Guid userId) =>
-        context.Mandanten.AsNoTracking()
-            .Where(mandant => context.MandantAccess.Any(access => access.MandantId == mandant.Id && access.UserId == userId));
-}
-
-internal sealed class MandantAdministration(AppDbContext context, TimeProvider time) : IMandantAdministration
+internal sealed class MandantAdministrationService(AppDbContext context, TimeProvider time) : IMandantAdministrationService
 {
     public async Task<IReadOnlyList<MandantWithAccess>> ListAsync(CancellationToken cancellationToken)
     {

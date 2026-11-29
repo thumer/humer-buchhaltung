@@ -19,7 +19,7 @@ internal static class UserEndpoints
             .RequireAuthorization(AuthPolicies.Admin)
             .AddEndpointFilter<ActiveAdminFilter>();
 
-        users.MapGet("/", async (IUserAdministration administration, CancellationToken cancellationToken) =>
+        users.MapGet("/", async (IUserAdministrationService administration, CancellationToken cancellationToken) =>
                 TypedResults.Ok(await administration.ListAsync(cancellationToken)))
             .WithName("ListUsers")
             .WithSummary("Lists everyone who can sign in.");
@@ -27,7 +27,7 @@ internal static class UserEndpoints
         users.MapPost("/", async (
                 NewUser request,
                 HttpContext context,
-                IUserAdministration administration,
+                IUserAdministrationService administration,
                 IOptions<AppOptions> options,
                 CancellationToken cancellationToken) =>
                 ToResponse(await administration.InviteAsync(request, context.PublicBaseUrl(options.Value), cancellationToken)))
@@ -38,7 +38,7 @@ internal static class UserEndpoints
                 Guid id,
                 UserChange request,
                 ClaimsPrincipal principal,
-                IUserAdministration administration,
+                IUserAdministrationService administration,
                 CancellationToken cancellationToken) =>
                 ToResponse(await administration.UpdateAsync(id, request, principal.ToCurrentUser().Id, cancellationToken)))
             .WithName("UpdateUser")
@@ -47,7 +47,7 @@ internal static class UserEndpoints
         users.MapPost("/{id:guid}/deactivate", async (
                 Guid id,
                 ClaimsPrincipal principal,
-                IUserAdministration administration,
+                IUserAdministrationService administration,
                 CancellationToken cancellationToken) =>
                 ToResponse(await administration.DeactivateAsync(id, principal.ToCurrentUser().Id, cancellationToken)))
             .WithName("DeactivateUser")
@@ -55,7 +55,7 @@ internal static class UserEndpoints
 
         users.MapPost("/{id:guid}/activate", async (
                 Guid id,
-                IUserAdministration administration,
+                IUserAdministrationService administration,
                 CancellationToken cancellationToken) =>
                 ToResponse(await administration.ActivateAsync(id, cancellationToken)))
             .WithName("ActivateUser")
@@ -64,7 +64,7 @@ internal static class UserEndpoints
         users.MapPost("/{id:guid}/password-link", async (
                 Guid id,
                 HttpContext context,
-                IUserAdministration administration,
+                IUserAdministrationService administration,
                 IOptions<AppOptions> options,
                 CancellationToken cancellationToken) =>
                 ToResponse(await administration.SendPasswordLinkAsync(id, context.PublicBaseUrl(options.Value), cancellationToken)))
@@ -74,7 +74,7 @@ internal static class UserEndpoints
         users.MapPost("/{id:guid}/second-factor/reset", async (
                 Guid id,
                 ClaimsPrincipal principal,
-                IUserAdministration administration,
+                IUserAdministrationService administration,
                 CancellationToken cancellationToken) =>
                 ToResponse(await administration.ResetSecondFactorAsync(id, principal.ToCurrentUser().Id, cancellationToken)))
             .WithName("ResetUserSecondFactor")
@@ -83,7 +83,7 @@ internal static class UserEndpoints
         users.MapDelete("/{id:guid}", async (
                 Guid id,
                 ClaimsPrincipal principal,
-                IUserAdministration administration,
+                IUserAdministrationService administration,
                 CancellationToken cancellationToken) =>
                 ToResponse(await administration.WithdrawInvitationAsync(id, principal.ToCurrentUser().Id, cancellationToken)))
             .WithName("WithdrawUserInvitation")
@@ -135,7 +135,7 @@ internal static class UserEndpoints
 /// The administrator right in the session can be a few minutes old. Before anything is done to
 /// other users it is checked against the database, so that a withdrawn right ends at once.
 /// </summary>
-internal sealed class ActiveAdminFilter(IUserAdministration administration) : IEndpointFilter
+internal sealed class ActiveAdminFilter(IUserAdministrationService administration) : IEndpointFilter
 {
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {

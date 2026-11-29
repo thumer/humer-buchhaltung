@@ -62,7 +62,7 @@ public sealed record UserAdminResult(UserSummary? User, UserAdminError? Error, b
 /// an administrator and deactivated when no longer needed; only an invitation nobody ever
 /// accepted can be withdrawn again.
 /// </summary>
-public interface IUserAdministration
+public interface IUserAdministrationService
 {
     /// <summary>
     /// Whether this user is an administrator right now. Checked on every administrative request,

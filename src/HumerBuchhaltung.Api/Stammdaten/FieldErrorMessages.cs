@@ -1,0 +1,30 @@
+using HumerBuchhaltung.Domain.Stammdaten;
+
+namespace HumerBuchhaltung.Api.Stammdaten;
+
+/// <summary>The German sentences shown for a field error of the master data.</summary>
+internal static class FieldErrorMessages
+{
+    /// <summary>Says in German what is wrong and, where possible, what a correct value looks like.</summary>
+    public static string For(FieldError error) => error.Code switch
+    {
+        FieldErrorCode.Required => "Bitte ausfüllen.",
+        FieldErrorCode.TooLong => $"Zu lang: höchstens {error.Limit} Zeichen.",
+        FieldErrorCode.TooMany => $"Zu viele Einträge: höchstens {error.Limit}.",
+        FieldErrorCode.InvalidIban => "Das ist keine gültige IBAN. Bitte Ziffern und Länge prüfen.",
+        FieldErrorCode.InvalidUid => "Das ist keine gültige UID-Nummer. Eine österreichische lautet ATU und acht Ziffern.",
+        FieldErrorCode.InvalidEmail => "Das ist keine gültige E-Mail-Adresse.",
+        FieldErrorCode.InvalidPostalCode => "Die Postleitzahl ist zu lang.",
+        FieldErrorCode.InvalidCountry => "Bitte das Land mit zwei Buchstaben angeben, zum Beispiel AT oder DE.",
+        FieldErrorCode.InvalidSozialversicherungsnummer => "Die Sozialversicherungsnummer hat zehn Ziffern.",
+        FieldErrorCode.InvalidZaehlpunkt => "Eine Zählpunktnummer beginnt mit AT und hat 33 Zeichen.",
+        FieldErrorCode.InvalidGln => "Eine GLN hat 13 Ziffern.",
+        FieldErrorCode.InvalidYear => "Bitte ein Jahr zwischen 2000 und 2100 angeben.",
+        FieldErrorCode.OutOfRange => "Der Wert liegt außerhalb des möglichen Bereichs.",
+        FieldErrorCode.UnknownReference => "Der gewählte Eintrag existiert in diesem Mandanten nicht.",
+        FieldErrorCode.Duplicate => "Dazu gibt es schon einen Eintrag.",
+        FieldErrorCode.SharesNotComplete => "Die Anteile müssen zusammen 100 % ergeben.",
+        FieldErrorCode.Inconsistent => "Das passt nicht zu den anderen Angaben.",
+        _ => "Dieser Wert ist nicht möglich.",
+    };
+}
