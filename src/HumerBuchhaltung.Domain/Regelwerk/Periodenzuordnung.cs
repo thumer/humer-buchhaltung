@@ -1,0 +1,119 @@
+using HumerBuchhaltung.Domain.Stammdaten;
+
+namespace HumerBuchhaltung.Domain.Regelwerk;
+
+/// <summary>How the Umsatzsteuer of a Mandant arises; part of the Steuerprofil.</summary>
+public enum Versteuerungsart
+{
+    /// <summary>
+    /// Besteuerung nach vereinnahmten Entgelten (§ 17 UStG): the payment received decides the period.
+    /// The usual case for small businesses; the PV-Firma books this way.
+    /// </summary>
+    Istbesteuerung,
+
+    /// <summary>Besteuerung nach vereinbarten Entgelten (§ 19 Abs. 2 Z 1 lit. a UStG): the service decides the period.</summary>
+    Sollbesteuerung,
+}
+
+/// <summary>The dates of a Buchung that decide its period. A Storno brings its own dates.</summary>
+/// <param name="Kind">Einnahme or Ausgabe.</param>
+/// <param name="Belegdatum">Date of the invoice or credit note.</param>
+/// <param name="Leistungsdatum">Day, or last day of the period, the service was rendered; when missing, the Belegdatum stands in.</param>
+/// <param name="Zahlungsdatum">Day the money was received or paid; missing while unpaid.</param>
+public sealed record Vorgangsdaten(KategorieKind Kind, DateOnly Belegdatum, DateOnly? Leistungsdatum, DateOnly? Zahlungsdatum);
+
+/// <summary>
+/// Which period a transaction belongs to, separately for the Umsatzsteuer and for the
+/// Einnahmen-Ausgaben-Rechnung. The legal references are given as far as known; points marked
+/// „Steuerberater“ are to be confirmed by a tax adviser before they are relied on.
+/// </summary>
+public static class Periodenzuordnung
+{
+    /// <summary>
+    /// „Kurze Zeit“ around the turn of the year for regelmäßig wiederkehrende Einnahmen und Ausgaben
+    /// (§ 19 Abs. 1 Z 1 and Abs. 2 EStG): 15 days according to case law and the EStR.
+    /// </summary>
+    public const int KurzeZeitTage = 15;
+
+    /// <summary>
+    /// The day whose Voranmeldungszeitraum (<see cref="Voranmeldungszeitraum.Containing"/>) a position belongs to
+    /// for the Umsatzsteuer, or null while it belongs to none yet (unpaid under Istbesteuerung).
+    /// <list type="bullet">
+    /// <item><b>Istbesteuerung, Einnahme</b>: the day of payment (§ 19 Abs. 2 Z 1 lit. b UStG: the tax arises at the end of
+    /// the month in which the Entgelt was received). Electricity of December paid in January counts in January. This also
+    /// applies to Einnahmen with Übergang der Steuerschuld, which the PV-Firma reports in the month of payment
+    /// (Steuerberater: confirm for Kennzahl 021).</item>
+    /// <item><b>Istbesteuerung, Ausgabe</b>: the later of payment and Belegdatum. § 12 Abs. 1 Z 1 lit. b UStG makes the payment a
+    /// condition of the Vorsteuerabzug for Ist-taxed businesses with a turnover up to 2 million euro, and an invoice is
+    /// needed in any case. Steuerberater: confirm that the exception for Versorgungsunternehmen (§ 17 Abs. 1 UStG,
+    /// Vorsteuer by invoice) does not apply to the PV-Firma.</item>
+    /// <item><b>Sollbesteuerung, Einnahme</b>: the Leistungsdatum (§ 19 Abs. 2 Z 1 lit. a UStG). When the invoice is issued only
+    /// after the end of that month, the period moves by one month: to the Belegdatum, but no later than the last day of
+    /// the following month. Anzahlungen (Mindest-Istbesteuerung) are not modelled here.</item>
+    /// <item><b>Sollbesteuerung, Ausgabe</b>: the later of Leistungsdatum and Belegdatum (§ 12 Abs. 1 Z 1 lit. a UStG: service
+    /// rendered and invoice at hand). The day the invoice arrives is not recorded; the Belegdatum stands in for it.</item>
+    /// </list>
+    /// A Storno or a change of the Entgelt counts in the period in which it happens (§ 16 UStG); it brings its own dates.
+    /// </summary>
+    public static DateOnly? UmsatzsteuerStichtag(Versteuerungsart versteuerungsart, Vorgangsdaten daten)
+    {
+        ArgumentNullException.ThrowIfNull(daten);
+        var leistung = daten.Leistungsdatum ?? daten.Belegdatum;
+        return (versteuerungsart, daten.Kind) switch
+        {
+            (Versteuerungsart.Istbesteuerung, KategorieKind.Einnahme) => daten.Zahlungsdatum,
+            (Versteuerungsart.Istbesteuerung, KategorieKind.Ausgabe) => daten.Zahlungsdatum is { } paid ? Max(paid, daten.Belegdatum) : null,
+            (Versteuerungsart.Sollbesteuerung, KategorieKind.Einnahme) => SollEinnahme(leistung, daten.Belegdatum),
+            (Versteuerungsart.Sollbesteuerung, KategorieKind.Ausgabe) => Max(leistung, daten.Belegdatum),
+            _ => throw new ArgumentOutOfRangeException(nameof(versteuerungsart)),
+        };
+    }
+
+    /// <summary>
+    /// The year a position belongs to in the Einnahmen-Ausgaben-Rechnung, or null while unpaid. Zufluss-Abfluss-Prinzip
+    /// (§ 19 EStG): the year of payment. Exception: regelmäßig wiederkehrende Einnahmen and Ausgaben paid within
+    /// <see cref="KurzeZeitTage"/> days before or after the turn of the year they economically belong to count in that year
+    /// (§ 19 Abs. 1 Z 1 and Abs. 2 EStG). The year they belong to is the year of the Leistungsdatum.
+    /// Steuerberater: the case law also requires the due date to fall within the short time; whoever marks an item as
+    /// regelmäßig wiederkehrend vouches for that. Whether the monthly electricity credits are treated this way is to be
+    /// confirmed against the filed returns.
+    /// </summary>
+    public static int? EinnahmenAusgabenJahr(DateOnly? zahlungsdatum, bool regelmaessigWiederkehrend, DateOnly? leistungsdatum)
+    {
+        if (zahlungsdatum is not { } paid)
+        {
+            return null;
+        }
+
+        if (!regelmaessigWiederkehrend || leistungsdatum is not { } leistung)
+        {
+            return paid.Year;
+        }
+
+        // Paid shortly after the year it belongs to: 1 to 15 January.
+        var paidShortlyAfter = leistung.Year == paid.Year - 1 && paid.DayOfYear <= KurzeZeitTage;
+
+        // Paid shortly before the year it belongs to: 17 to 31 December, at most 15 days before 1 January.
+        var paidShortlyBefore = leistung.Year == paid.Year + 1
+            && new DateOnly(leistung.Year, 1, 1).DayNumber - paid.DayNumber <= KurzeZeitTage;
+
+        return paidShortlyAfter || paidShortlyBefore ? leistung.Year : paid.Year;
+    }
+
+    private static DateOnly SollEinnahme(DateOnly leistung, DateOnly beleg)
+    {
+        var endOfLeistungMonth = EndOfMonth(leistung);
+        if (beleg <= endOfLeistungMonth)
+        {
+            return leistung;
+        }
+
+        var endOfNextMonth = EndOfMonth(endOfLeistungMonth.AddDays(1));
+        return beleg <= endOfNextMonth ? beleg : endOfNextMonth;
+    }
+
+    private static DateOnly EndOfMonth(DateOnly date) =>
+        new(date.Year, date.Month, DateTime.DaysInMonth(date.Year, date.Month));
+
+    private static DateOnly Max(DateOnly a, DateOnly b) => a > b ? a : b;
+}
