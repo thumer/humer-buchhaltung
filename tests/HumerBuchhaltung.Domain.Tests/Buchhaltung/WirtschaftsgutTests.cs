@@ -1,3 +1,4 @@
+using HumerBuchhaltung.Domain.Anlagen;
 using HumerBuchhaltung.Domain.Anlagenverzeichnis;
 using HumerBuchhaltung.Domain.Buchhaltung;
 using HumerBuchhaltung.Domain.Stammdaten;
@@ -54,6 +55,53 @@ public sealed class WirtschaftsgutTests
         var errors = Wirtschaftsgut.Validate(Wechselrichter(new UebernahmeData(new DateOnly(2022, 12, 31), 12_000.00m, 0m)));
 
         CollectionAssert.AreEqual(new[] { FieldErrorCode.Inconsistent }, Codes(errors, "uebernahme.stichtag"));
+    }
+
+    [TestMethod]
+    [DataRow(2025, 12, 30)]
+    [DataRow(2025, 6, 30)]
+    public void Validate_TakeOverOnAnotherDayThanTheEndOfAYear_IsRefused(int jahr, int monat, int tag)
+    {
+        var errors = Wirtschaftsgut.Validate(Wechselrichter(new UebernahmeData(new DateOnly(jahr, monat, tag), 8_400.00m, 3_600.00m)));
+
+        CollectionAssert.AreEqual(new[] { FieldErrorCode.InvalidValue }, Codes(errors, "uebernahme.stichtag"));
+    }
+
+    [TestMethod]
+    public void MitBuchwert_TheDepreciationUsedIsWhatIsMissingToTheCost()
+    {
+        var uebernahme = UebernahmeData.MitBuchwert(new DateOnly(2025, 12, 31), 8_400.00m, 12_000.00m);
+
+        Assert.AreEqual(new UebernahmeData(new DateOnly(2025, 12, 31), 8_400.00m, 3_600.00m), uebernahme);
+        Assert.IsNull(UebernahmeData.MitBuchwert(new DateOnly(2025, 12, 31), null, 12_000.00m).AfaBisher);
+        Assert.IsNull(UebernahmeData.MitBuchwert(new DateOnly(2025, 12, 31), 8_400.00m, null).AfaBisher);
+    }
+
+    [TestMethod]
+    public void MitBuchwert_AboveTheCost_IsRefusedByTheCheck()
+    {
+        var errors = Wirtschaftsgut.Validate(Wechselrichter(UebernahmeData.MitBuchwert(new DateOnly(2025, 12, 31), 12_000.01m, 12_000.00m)));
+
+        CollectionAssert.AreEqual(new[] { FieldErrorCode.OutOfRange }, Codes(errors, "uebernahme.afaBisher"));
+    }
+
+    [TestMethod]
+    public void ToAbschreibungInput_TakesTheYearOfTheCutOff_AndTheAbgang()
+    {
+        var gut = Wirtschaftsgut.Create(Guid.NewGuid(), Mandant, Wechselrichter());
+        gut.RecordAbgang(new AbgangData(new DateOnly(2026, 9, 30), AbgangArt.Verkauf, 1_500.00m, null));
+
+        var input = gut.ToAbschreibungInput();
+
+        Assert.AreEqual(
+            new AbschreibungInput(12_000.00m, new DateOnly(2023, 4, 1), 10, new Anfangsbestand(2025, 8_400.00m), new DateOnly(2026, 9, 30)),
+            input);
+    }
+
+    [TestMethod]
+    public void AbschreibungInputFor_InvalidData_IsRefused()
+    {
+        Assert.ThrowsExactly<ArgumentException>(() => Wirtschaftsgut.AbschreibungInputFor(Wechselrichter() with { NutzungsdauerJahre = null }, null));
     }
 
     [TestMethod]

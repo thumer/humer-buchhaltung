@@ -1,9 +1,11 @@
+using HumerBuchhaltung.Application.Anlagen;
 using HumerBuchhaltung.Application.Audit;
 using HumerBuchhaltung.Application.Backup;
 using HumerBuchhaltung.Application.Diagnostics;
 using HumerBuchhaltung.Application.Email;
 using HumerBuchhaltung.Application.Mandanten;
 using HumerBuchhaltung.Application.Stammdaten;
+using HumerBuchhaltung.Infrastructure.Anlagen;
 using HumerBuchhaltung.Infrastructure.Audit;
 using HumerBuchhaltung.Infrastructure.Backup;
 using HumerBuchhaltung.Infrastructure.Email;
@@ -60,6 +62,7 @@ public static class DependencyInjection
         services.AddScoped<IAuditLogService, AuditLogService>();
         services.AddScoped<IStammdatenService, StammdatenService>();
         services.AddScoped<IStammdatenImportService, StammdatenImportService>();
+        services.AddScoped<IAnlagenverzeichnisService, AnlagenverzeichnisService>();
 
         // Files live in the storage account when one is configured (Azure), otherwise in a folder.
         var storageSection = configuration.GetSection(StorageOptions.SectionName);

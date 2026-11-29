@@ -7,6 +7,7 @@ using HumerBuchhaltung.Application.Identity;
 using HumerBuchhaltung.Application.Stammdaten;
 using HumerBuchhaltung.Backup;
 using HumerBuchhaltung.Domain.Backup;
+using HumerBuchhaltung.Infrastructure.Anlagen;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -70,6 +71,7 @@ internal sealed partial class DemoDataSeeder(
         }
 
         await SeedBackupAsync(scope.ServiceProvider, context, timeProvider.GetUtcNow(), cancellationToken);
+        await DemoAnlagenSeeder.SeedAsync(scopeFactory, cancellationToken);
     }
 
     /// <summary>
