@@ -51,7 +51,7 @@ public static class IdentitySetup
             options.TokenLifespan = PasswordLinkLifetime);
 
         services.AddScoped<AccountMailer>();
-        services.AddScoped<IUserAdministration, UserAdministration>();
+        services.AddScoped<IUserAdministrationService, UserAdministrationService>();
 
         // The session is rebuilt from the database at this interval, so that a deactivated
         // account or a changed right takes effect soon. That rebuild must not forget that a

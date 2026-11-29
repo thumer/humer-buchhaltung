@@ -29,7 +29,7 @@ public sealed record StammdatenResult<TData>(Stored<TData>? Value, StammdatenFai
 /// Reads and writes the master data of the Mandant that is open in the current request.
 /// Every kind of master data goes through the same four operations.
 /// </summary>
-public interface IStammdatenStore
+public interface IStammdatenService
 {
     Task<IReadOnlyList<Stored<TData>>> ListAsync<TEntity, TData>(CancellationToken cancellationToken)
         where TEntity : class, IStammdaten<TEntity, TData>;

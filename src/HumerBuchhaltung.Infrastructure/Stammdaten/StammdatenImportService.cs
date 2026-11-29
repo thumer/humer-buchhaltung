@@ -11,7 +11,7 @@ namespace HumerBuchhaltung.Infrastructure.Stammdaten;
 /// but cannot read the data of any existing one. Everything is stored in one transaction, and
 /// a trial run rolls that transaction back, so that it meets the same checks as the real import.
 /// </remarks>
-internal sealed class StammdatenImport(AppDbContext context, TimeProvider time) : IStammdatenImport
+internal sealed class StammdatenImportService(AppDbContext context, TimeProvider time) : IStammdatenImportService
 {
     public async Task<ImportReport> ImportAsync(SeedFile file, bool trialRun, CancellationToken cancellationToken)
     {

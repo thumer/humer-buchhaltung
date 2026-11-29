@@ -2,17 +2,6 @@ using HumerBuchhaltung.Domain.Audit;
 
 namespace HumerBuchhaltung.Application.Audit;
 
-/// <summary>Who is causing changes right now; recorded with every entry of the change log.</summary>
-public sealed record Actor(AuditActorKind Kind, Guid? Id, string Name)
-{
-    public static Actor System { get; } = new(AuditActorKind.System, null, "System");
-}
-
-public interface IActorProvider
-{
-    Actor Current { get; }
-}
-
 public sealed record AuditEntryView(
     long Id,
     DateTimeOffset OccurredAt,
@@ -27,7 +16,7 @@ public sealed record AuditEntryView(
 public sealed record AuditPage(IReadOnlyList<AuditEntryView> Entries, long? Next);
 
 /// <summary>Reading the change log. Writing happens automatically whenever data is saved.</summary>
-public interface IAuditLog
+public interface IAuditLogService
 {
     public const int DefaultPageSize = 50;
     public const int MaxPageSize = 200;

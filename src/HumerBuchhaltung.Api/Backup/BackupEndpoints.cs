@@ -95,12 +95,12 @@ internal static class BackupEndpoints
             .RequireAuthorization(AuthPolicies.Admin)
             .AddEndpointFilter<ActiveAdminFilter>();
 
-        admin.MapGet("/", async (IBackupAdministration administration, CancellationToken cancellationToken) =>
+        admin.MapGet("/", async (IBackupAdministrationService administration, CancellationToken cancellationToken) =>
                 TypedResults.Ok(await administration.GetStatusAsync(cancellationToken)))
             .WithName("GetBackupStatus")
             .WithSummary("Returns whether backups are set up and when the last one was reported.");
 
-        admin.MapPut("/key", async Task<Results<Ok<BackupStatus>, ValidationProblem>> (SetBackupKeyRequest request, IBackupAdministration administration, CancellationToken cancellationToken) =>
+        admin.MapPut("/key", async Task<Results<Ok<BackupStatus>, ValidationProblem>> (SetBackupKeyRequest request, IBackupAdministrationService administration, CancellationToken cancellationToken) =>
                 await administration.SetKeyAsync(request.PublicKeyPem, cancellationToken) switch
                 {
                     BackupKeyProblem.TooSmall => Invalid("publicKeyPem", "Der Schlüssel ist zu kurz. Nötig ist ein RSA-Schlüssel mit mindestens 3072 Bit."),
@@ -110,14 +110,14 @@ internal static class BackupEndpoints
             .WithName("SetBackupKey")
             .WithSummary("Registers the public key future backups are encrypted for.");
 
-        admin.MapPost("/tokens", async Task<Results<Ok<CreatedBackupToken>, ValidationProblem>> (CreateBackupTokenRequest request, IBackupAdministration administration, CancellationToken cancellationToken) =>
+        admin.MapPost("/tokens", async Task<Results<Ok<CreatedBackupToken>, ValidationProblem>> (CreateBackupTokenRequest request, IBackupAdministrationService administration, CancellationToken cancellationToken) =>
                 await administration.CreateTokenAsync(request.Name, cancellationToken) is { } created
                     ? TypedResults.Ok(new CreatedBackupToken(created.Token, created.Info))
                     : Invalid("name", "Bitte eine Bezeichnung mit höchstens 100 Zeichen eingeben."))
             .WithName("CreateBackupToken")
             .WithSummary("Creates the credential for the device that fetches backups. It is shown once.");
 
-        admin.MapDelete("/tokens/{id:guid}", async Task<Results<NoContent, ProblemHttpResult>> (Guid id, IBackupAdministration administration, CancellationToken cancellationToken) =>
+        admin.MapDelete("/tokens/{id:guid}", async Task<Results<NoContent, ProblemHttpResult>> (Guid id, IBackupAdministrationService administration, CancellationToken cancellationToken) =>
                 await administration.RevokeTokenAsync(id, cancellationToken)
                     ? TypedResults.NoContent()
                     : TypedResults.Problem(statusCode: StatusCodes.Status404NotFound))
@@ -152,7 +152,7 @@ internal sealed class BackupTokenHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options,
     ILoggerFactory logger,
     UrlEncoder encoder,
-    IBackupAdministration administration)
+    IBackupAdministrationService administration)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
     private const string Bearer = "Bearer ";

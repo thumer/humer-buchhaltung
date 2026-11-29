@@ -55,11 +55,11 @@ public static class DependencyInjection
         services.AddDbContext<AppDbContext>((provider, options) => options
             .UseAppSqlServer(connectionString)
             .AddInterceptors(provider.GetRequiredService<AuditInterceptor>()));
-        services.AddScoped<IMandantDirectory, MandantDirectory>();
-        services.AddScoped<IMandantAdministration, MandantAdministration>();
-        services.AddScoped<IAuditLog, AuditLog>();
-        services.AddScoped<IStammdatenStore, StammdatenStore>();
-        services.AddScoped<IStammdatenImport, StammdatenImport>();
+        services.AddScoped<IMandantAccessService, MandantAccessService>();
+        services.AddScoped<IMandantAdministrationService, MandantAdministrationService>();
+        services.AddScoped<IAuditLogService, AuditLogService>();
+        services.AddScoped<IStammdatenService, StammdatenService>();
+        services.AddScoped<IStammdatenImportService, StammdatenImportService>();
 
         // Files live in the storage account when one is configured (Azure), otherwise in a folder.
         var storageSection = configuration.GetSection(StorageOptions.SectionName);
@@ -75,7 +75,7 @@ public static class DependencyInjection
 
         services.AddSingleton(new DatabaseConnectionString(LocalDbConnection.Resolve(connectionString)));
         services.AddScoped<IBackupService, BackupService>();
-        services.AddScoped<IBackupAdministration, BackupAdministration>();
+        services.AddScoped<IBackupAdministrationService, BackupAdministrationService>();
         services.AddAppIdentity(requireSecureCookies);
         services.AddHostedService<InitialAdminSeeder>();
         return true;

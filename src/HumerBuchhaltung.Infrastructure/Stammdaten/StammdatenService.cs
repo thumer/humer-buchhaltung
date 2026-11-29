@@ -13,7 +13,7 @@ namespace HumerBuchhaltung.Infrastructure.Stammdaten;
 /// open Mandant's ID, and whatever an input refers to must be found within that limit, so that
 /// a record can never point into another Mandant.
 /// </remarks>
-internal sealed class StammdatenStore(AppDbContext context, MandantScope scope) : IStammdatenStore
+internal sealed class StammdatenService(AppDbContext context, MandantScope scope) : IStammdatenService
 {
     private const int UniqueIndexViolation = 2601;
     private const int UniqueConstraintViolation = 2627;
