@@ -17,7 +17,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261128235207_AddMandantenAndAudit";
+    public override string LastMigrationId => "20261129002133_AddStammdaten";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -135,6 +135,480 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("UserId");
 
                 b.ToTable("MandantAccess", "core");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Stammdaten.Bankkonto", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("AccountHolder")
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<string>("BankName")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<string>("Bic")
+                    .HasMaxLength(11)
+                    .HasColumnType("nvarchar(11)");
+
+                b.Property<string>("Iban")
+                    .IsRequired()
+                    .HasMaxLength(34)
+                    .HasColumnType("nvarchar(34)");
+
+                b.Property<bool>("IsActive")
+                    .HasColumnType("bit");
+
+                b.Property<string>("Label")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Note")
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId");
+
+                b.ToTable("Bankkonten", "core");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Stammdaten.Beteiligung", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<decimal>("SharePercent")
+                    .HasPrecision(7, 4)
+                    .HasColumnType("decimal(7,4)");
+
+                b.Property<DateOnly>("ValidFrom")
+                    .HasColumnType("date");
+
+                b.HasKey("Id");
+
+                b.HasIndex("PersonId");
+
+                b.HasIndex("MandantId", "ValidFrom", "PersonId")
+                    .IsUnique();
+
+                b.ToTable("Beteiligungen", "core");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Stammdaten.Geschaeftspartner", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("City")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<string>("Country")
+                    .IsRequired()
+                    .HasMaxLength(2)
+                    .HasColumnType("nvarchar(2)");
+
+                b.Property<Guid?>("DefaultKategorieId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Email")
+                    .HasMaxLength(256)
+                    .HasColumnType("nvarchar(256)");
+
+                b.Property<string>("Ibans")
+                    .IsRequired()
+                    .HasColumnType("nvarchar(max)");
+
+                b.Property<bool>("IsCustomer")
+                    .HasColumnType("bit");
+
+                b.Property<bool>("IsSupplier")
+                    .HasColumnType("bit");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<string>("Note")
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.Property<string>("PostalCode")
+                    .HasMaxLength(10)
+                    .HasColumnType("nvarchar(10)");
+
+                b.Property<string>("SenderAddresses")
+                    .IsRequired()
+                    .HasColumnType("nvarchar(max)");
+
+                b.Property<string>("Street")
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<string>("Uid")
+                    .HasMaxLength(20)
+                    .HasColumnType("nvarchar(20)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("DefaultKategorieId");
+
+                b.HasIndex("MandantId");
+
+                b.ToTable("Geschaeftspartner", "core");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Stammdaten.Kategorie", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<bool>("IsActive")
+                    .HasColumnType("bit");
+
+                b.Property<string>("Kennzahlen")
+                    .IsRequired()
+                    .HasColumnType("nvarchar(max)");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("nvarchar(20)");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<string>("Note")
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.Property<int>("SortOrder")
+                    .HasColumnType("int");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId");
+
+                b.ToTable("Kategorien", "core");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Stammdaten.MandantStammdaten", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("City")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<string>("Email")
+                    .HasMaxLength(256)
+                    .HasColumnType("nvarchar(256)");
+
+                b.Property<string>("Finanzamt")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<DateOnly?>("FoundedOn")
+                    .HasColumnType("date");
+
+                b.Property<string>("Gln")
+                    .HasMaxLength(13)
+                    .HasColumnType("nvarchar(13)");
+
+                b.Property<string>("LegalForm")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Note")
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.Property<string>("OfficialName")
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<string>("Phone")
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)");
+
+                b.Property<string>("PostalCode")
+                    .HasMaxLength(10)
+                    .HasColumnType("nvarchar(10)");
+
+                b.Property<string>("Steuernummer")
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)");
+
+                b.Property<string>("Street")
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<string>("Uid")
+                    .HasMaxLength(20)
+                    .HasColumnType("nvarchar(20)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId");
+
+                b.ToTable("MandantStammdaten", "core");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Stammdaten.Person", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateOnly?>("BirthDate")
+                    .HasColumnType("date");
+
+                b.Property<string>("City")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<string>("Email")
+                    .HasMaxLength(256)
+                    .HasColumnType("nvarchar(256)");
+
+                b.Property<string>("FirstName")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<string>("LastName")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Note")
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.Property<string>("PostalCode")
+                    .HasMaxLength(10)
+                    .HasColumnType("nvarchar(10)");
+
+                b.Property<string>("Sozialversicherungsnummer")
+                    .HasMaxLength(10)
+                    .HasColumnType("nvarchar(10)");
+
+                b.Property<string>("Steuernummer")
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)");
+
+                b.Property<string>("Street")
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId");
+
+                b.ToTable("Personen", "core");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Stammdaten.Standort", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("City")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<string>("Note")
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.Property<string>("PostalCode")
+                    .HasMaxLength(10)
+                    .HasColumnType("nvarchar(10)");
+
+                b.Property<string>("Street")
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId");
+
+                b.ToTable("Standorte", "core");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Stammdaten.Steuerprofil", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Gewinnermittlung")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Note")
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.Property<string>("Umsatzsteuer")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)");
+
+                b.Property<string>("UvaZeitraum")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("nvarchar(20)");
+
+                b.Property<DateOnly>("ValidFrom")
+                    .HasColumnType("date");
+
+                b.Property<bool>("VerzichtAufKleinunternehmerbefreiung")
+                    .HasColumnType("bit");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId", "ValidFrom")
+                    .IsUnique();
+
+                b.ToTable("Steuerprofile", "core");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Stammdaten.TechnischeAnlage", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<decimal?>("CapacityKwh")
+                    .HasPrecision(9, 3)
+                    .HasColumnType("decimal(9,3)");
+
+                b.Property<string>("Einspeisung")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("nvarchar(20)");
+
+                b.Property<DateOnly?>("InOperationSince")
+                    .HasColumnType("date");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("nvarchar(20)");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<string>("Note")
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.Property<decimal?>("PowerKwp")
+                    .HasPrecision(9, 3)
+                    .HasColumnType("decimal(9,3)");
+
+                b.Property<Guid>("StandortId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId");
+
+                b.HasIndex("StandortId");
+
+                b.ToTable("TechnischeAnlagen", "core");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Stammdaten.Zaehlpunkt", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Direction")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("nvarchar(20)");
+
+                b.Property<string>("Label")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Netzbetreiber")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<string>("Note")
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.Property<string>("Number")
+                    .HasMaxLength(33)
+                    .HasColumnType("nvarchar(33)");
+
+                b.Property<Guid>("StandortId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid?>("TechnischeAnlageId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId");
+
+                b.HasIndex("StandortId");
+
+                b.HasIndex("TechnischeAnlageId");
+
+                b.ToTable("Zaehlpunkte", "core");
             });
 
         modelBuilder.Entity("HumerBuchhaltung.Infrastructure.Identity.AppUser", b =>
@@ -357,6 +831,124 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("UserId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Stammdaten.Bankkonto", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Stammdaten.Beteiligung", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("HumerBuchhaltung.Domain.Stammdaten.Person", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Stammdaten.Geschaeftspartner", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Stammdaten.Kategorie", null)
+                    .WithMany()
+                    .HasForeignKey("DefaultKategorieId")
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Stammdaten.Kategorie", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Stammdaten.MandantStammdaten", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Stammdaten.Person", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Stammdaten.Standort", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Stammdaten.Steuerprofil", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Stammdaten.TechnischeAnlage", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("HumerBuchhaltung.Domain.Stammdaten.Standort", null)
+                    .WithMany()
+                    .HasForeignKey("StandortId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Stammdaten.Zaehlpunkt", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("HumerBuchhaltung.Domain.Stammdaten.Standort", null)
+                    .WithMany()
+                    .HasForeignKey("StandortId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("HumerBuchhaltung.Domain.Stammdaten.TechnischeAnlage", null)
+                    .WithMany()
+                    .HasForeignKey("TechnischeAnlageId")
+                    .OnDelete(DeleteBehavior.Restrict);
             });
 
         modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<System.Guid>", b =>

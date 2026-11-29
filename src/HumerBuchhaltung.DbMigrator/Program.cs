@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 //
 //   dotnet run --project src/HumerBuchhaltung.DbMigrator -- --connection "<connection string>"
 //       [--app-identity-name <name> --app-identity-client-id <guid>]
+//       [--recreate true]   (local *_Demo and *_Dev databases only: delete first, then create anew)
 //
 // The connection string may also come from the environment variable HB_MIGRATE_SQL.
 
@@ -29,6 +30,21 @@ if (string.IsNullOrWhiteSpace(identityName) != string.IsNullOrWhiteSpace(identit
 }
 
 await using var context = StandaloneAppDbContext.Create(connectionString);
+
+// "--recreate true" starts over with an empty database. Only for local throwaway databases:
+// the name must say so, which keeps this far away from anything with real data.
+if (string.Equals(arguments.GetValueOrDefault("recreate"), "true", StringComparison.OrdinalIgnoreCase))
+{
+    var database = context.Database.GetDbConnection().Database;
+    if (!database.EndsWith("_Demo", StringComparison.Ordinal) && !database.EndsWith("_Dev", StringComparison.Ordinal))
+    {
+        Console.Error.WriteLine($"--recreate is only allowed for databases named *_Demo or *_Dev, not '{database}'.");
+        return 2;
+    }
+
+    Console.WriteLine($"Deleting database '{database}' to start over.");
+    await context.Database.EnsureDeletedAsync();
+}
 
 var pending = (await context.Database.GetPendingMigrationsAsync()).ToList();
 Console.WriteLine(pending.Count == 0

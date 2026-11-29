@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using HumerBuchhaltung.Api.Auth;
 using HumerBuchhaltung.Api.Mandanten;
+using HumerBuchhaltung.Api.Stammdaten;
 using HumerBuchhaltung.Api.Users;
 using HumerBuchhaltung.Application;
 using HumerBuchhaltung.Application.Audit;
@@ -132,6 +133,7 @@ if (!isDemo)
 
 api.MapOwnPasskeyEndpoints();
 api.MapMandantEndpoints();
+api.MapStammdatenEndpoints();
 api.MapMandantAdminEndpoints();
 
 api.MapUserEndpoints();

@@ -1,0 +1,59 @@
+using HumerBuchhaltung.Domain.Stammdaten;
+
+namespace HumerBuchhaltung.Application.Stammdaten;
+
+/// <summary>A stored record: its ID and its content in the shape it is entered and shown in.</summary>
+public sealed record Stored<TData>(Guid Id, TData Data);
+
+public enum StammdatenFailure
+{
+    NotFound,
+
+    /// <summary>The input has errors; see <see cref="StammdatenResult{TData}.Errors"/>.</summary>
+    Invalid,
+
+    /// <summary>Other records still refer to this one, so it cannot be deleted.</summary>
+    InUse,
+}
+
+public sealed record StammdatenResult<TData>(Stored<TData>? Value, StammdatenFailure? Failure, IReadOnlyList<FieldError> Errors)
+{
+    public static StammdatenResult<TData> Ok(Guid id, TData data) => new(new Stored<TData>(id, data), null, []);
+
+    public static StammdatenResult<TData> Failed(StammdatenFailure failure) => new(null, failure, []);
+
+    public static StammdatenResult<TData> Invalid(IReadOnlyList<FieldError> errors) => new(null, StammdatenFailure.Invalid, errors);
+}
+
+/// <summary>
+/// Reads and writes the master data of the Mandant that is open in the current request.
+/// Every kind of master data goes through the same four operations.
+/// </summary>
+public interface IStammdatenStore
+{
+    Task<IReadOnlyList<Stored<TData>>> ListAsync<TEntity, TData>(CancellationToken cancellationToken)
+        where TEntity : class, IStammdaten<TEntity, TData>;
+
+    Task<StammdatenResult<TData>> CreateAsync<TEntity, TData>(TData data, CancellationToken cancellationToken)
+        where TEntity : class, IStammdaten<TEntity, TData>;
+
+    Task<StammdatenResult<TData>> UpdateAsync<TEntity, TData>(Guid id, TData data, CancellationToken cancellationToken)
+        where TEntity : class, IStammdaten<TEntity, TData>;
+
+    Task<StammdatenResult<TData>> DeleteAsync<TEntity, TData>(Guid id, CancellationToken cancellationToken)
+        where TEntity : class, IStammdaten<TEntity, TData>;
+
+    /// <summary>The one record with name, address and tax numbers of the Mandant; empty until first saved.</summary>
+    Task<MandantStammdatenData> GetMandantStammdatenAsync(CancellationToken cancellationToken);
+
+    Task<StammdatenResult<MandantStammdatenData>> SaveMandantStammdatenAsync(MandantStammdatenData data, CancellationToken cancellationToken);
+
+    /// <summary>All distribution keys, newest first.</summary>
+    Task<IReadOnlyList<VerteilungData>> ListVerteilungenAsync(CancellationToken cancellationToken);
+
+    /// <summary>Stores the distribution key for its start date, replacing one that already starts that day.</summary>
+    Task<StammdatenResult<VerteilungData>> SaveVerteilungAsync(VerteilungData data, CancellationToken cancellationToken);
+
+    /// <summary>Returns false when no key starts on that day.</summary>
+    Task<bool> DeleteVerteilungAsync(DateOnly validFrom, CancellationToken cancellationToken);
+}

@@ -20,4 +20,9 @@
     <ProjectReference Include="..\HumerBuchhaltung.Application\HumerBuchhaltung.Application.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Fictitious Mandanten for the demo mode; also the worked example of a seed file. -->
+    <EmbeddedResource Include="Stammdaten\seed.demo.json" />
+  </ItemGroup>
+
 </Project>

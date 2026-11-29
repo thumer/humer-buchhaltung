@@ -118,6 +118,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, Mandant
             entry.HasQueryFilter(e => SeesAllMandanten || (e.MandantId != null && e.MandantId == OpenMandantId));
         });
 
+        StammdatenModel.Configure(builder);
+
         foreach (var entityType in builder.Model.GetEntityTypes().Where(type => typeof(IMandantOwned).IsAssignableFrom(type.ClrType)).ToList())
         {
             LimitToOpenMandantMethod.MakeGenericMethod(entityType.ClrType).Invoke(this, [builder]);
