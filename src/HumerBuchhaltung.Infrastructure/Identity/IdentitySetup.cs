@@ -26,7 +26,7 @@ public static class IdentitySetup
     /// <summary>How long a session may go on before it is checked against the database again.</summary>
     public static readonly TimeSpan SessionRecheckInterval = TimeSpan.FromMinutes(5);
 
-    public const int MinimumPasswordLength = 12;
+    public const int MinimumPasswordLength = 10;
     public const int MaxFailedSignInAttempts = 5;
     public static readonly TimeSpan LockoutDuration = TimeSpan.FromMinutes(15);
     public const int RecoveryCodeCount = 10;

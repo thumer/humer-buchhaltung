@@ -24,11 +24,16 @@ public sealed class StorageOptions
 internal sealed class FileSystemDocumentStore : IDocumentStore
 {
     private readonly string _root;
+    private readonly string _incoming;
 
     public FileSystemDocumentStore(IOptions<StorageOptions> options)
     {
         _root = Path.GetFullPath(options.Value.LocalPath ?? Path.Combine(AppContext.BaseDirectory, "App_Data", StorageOptions.DocumentContainer));
-        Directory.CreateDirectory(_root);
+
+        // Files are written here first. It is a folder of its own, so that a file being written is
+        // never listed or handed out under a temporary name; on the same drive, so that moving it is one step.
+        _incoming = Path.Combine(_root, ".incoming");
+        Directory.CreateDirectory(_incoming);
     }
 
     public async IAsyncEnumerable<StoredDocument> ListAsync([EnumeratorCancellation] CancellationToken cancellationToken)
@@ -58,8 +63,8 @@ internal sealed class FileSystemDocumentStore : IDocumentStore
     {
         var path = PathOf(name) ?? throw new ArgumentException("Not a valid name for a stored file.", nameof(name));
 
-        // Written under another name first, so that a file never appears half finished.
-        var temporary = $"{path}.{Guid.NewGuid():N}.part";
+        // Written elsewhere first, so that a file never appears half finished.
+        var temporary = Path.Combine(_incoming, $"{Guid.NewGuid():N}.part");
         await using (var target = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true))
         {
             await content.CopyToAsync(target, cancellationToken);

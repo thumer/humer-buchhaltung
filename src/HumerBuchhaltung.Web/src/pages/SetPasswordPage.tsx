@@ -7,7 +7,7 @@ import { Button } from '../ui/Button.tsx'
 import { Notice } from '../ui/Feedback.tsx'
 import { CheckField, PasswordField } from '../ui/Field.tsx'
 
-const minimumLength = 12
+const minimumLength = 10
 
 interface LinkData {
   email: string
