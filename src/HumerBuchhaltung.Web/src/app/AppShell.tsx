@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, Outlet, useNavigate, useParams, useRouteContext, useSearch, type ErrorComponentProps } from '@tanstack/react-router'
-import { Building2, CalendarDays, ChevronsUpDown, History, Home, Menu as MenuIcon, ScrollText, Users, X } from 'lucide-react'
+import { Building2, CalendarDays, ChevronsUpDown, FolderCog, History, Home, Menu as MenuIcon, ScrollText, Users, X } from 'lucide-react'
 import { Dialog as RadixDialog } from 'radix-ui'
 import { useState, type ReactNode } from 'react'
 import { ownMandantenQuery } from '../api/queries.ts'
@@ -99,6 +99,11 @@ function Sidebar({ mandantId, onNavigate }: { mandantId: string | undefined; onN
             <NavItem icon={<Home />} onNavigate={onNavigate} exact>
               <Link to="/m/$mandantId" params={{ mandantId }} activeOptions={{ exact: true }}>
                 Start
+              </Link>
+            </NavItem>
+            <NavItem icon={<FolderCog />} onNavigate={onNavigate}>
+              <Link to="/m/$mandantId/stammdaten" params={{ mandantId }}>
+                Stammdaten
               </Link>
             </NavItem>
             <NavItem icon={<History />} onNavigate={onNavigate}>

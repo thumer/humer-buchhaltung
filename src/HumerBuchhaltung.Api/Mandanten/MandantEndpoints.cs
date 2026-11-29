@@ -1,14 +1,46 @@
 using System.Security.Claims;
 using HumerBuchhaltung.Api.Auth;
+using HumerBuchhaltung.Api.Stammdaten;
 using HumerBuchhaltung.Api.Users;
 using HumerBuchhaltung.Application.Audit;
 using HumerBuchhaltung.Application.Mandanten;
+using HumerBuchhaltung.Application.Stammdaten;
 using HumerBuchhaltung.Domain.Mandanten;
+using HumerBuchhaltung.Domain.Stammdaten;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Mvc;
 
 namespace HumerBuchhaltung.Api.Mandanten;
 
 internal sealed record SetMandantUsersRequest(IReadOnlyList<Guid>? UserIds);
+
+internal sealed record ImportErrorResponse(string Path, string Message);
+
+internal sealed record ImportedMandantResponse(
+    string Name,
+    ImportOutcome Outcome,
+    int Records,
+    IReadOnlyList<string> AssignedUsers,
+    IReadOnlyList<string> UnknownUsers,
+    IReadOnlyList<ImportErrorResponse> Errors);
+
+/// <summary>The report of an import with the errors as German sentences.</summary>
+internal sealed record ImportResponse(bool TrialRun, bool Stored, IReadOnlyList<ImportedMandantResponse> Mandanten)
+{
+    public static ImportResponse From(ImportReport report) =>
+        new(
+            report.TrialRun,
+            report.Stored,
+            [
+                .. report.Mandanten.Select(mandant => new ImportedMandantResponse(
+                    mandant.Name,
+                    mandant.Outcome,
+                    mandant.Records,
+                    mandant.AssignedUsers,
+                    mandant.UnknownUsers,
+                    [.. mandant.Errors.Select(error => new ImportErrorResponse(error.Path, StammdatenEndpoints.Message(new FieldError(error.Path, error.Code, error.Limit))))])),
+            ]);
+}
 
 internal static class MandantEndpoints
 {
@@ -67,6 +99,11 @@ internal static class MandantEndpoints
                 ToResponse(await administration.SetUsersAsync(id, request.UserIds ?? [], cancellationToken)))
             .WithName("SetMandantUsers")
             .WithSummary("Replaces the list of users who may work in a Mandant.");
+
+        admin.MapPost("/stammdaten-import", async (bool? trialRun, [FromBody] SeedFile file, IStammdatenImport import, CancellationToken cancellationToken) =>
+                TypedResults.Ok(ImportResponse.From(await import.ImportAsync(file, trialRun ?? false, cancellationToken))))
+            .WithName("ImportStammdaten")
+            .WithSummary("Creates whole Mandanten with their master data from an uploaded file. Existing Mandanten are never touched.");
 
         admin.MapGet("/audit", async (long? before, int? take, IAuditLog log, CancellationToken cancellationToken) =>
                 TypedResults.Ok(await log.ListAdministrativeAsync(before, take ?? IAuditLog.DefaultPageSize, cancellationToken)))

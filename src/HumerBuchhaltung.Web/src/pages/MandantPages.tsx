@@ -104,6 +104,16 @@ export function MandantHomePage() {
         <ul className="grid gap-3 sm:grid-cols-2">
           <li>
             <Link
+              to="/m/$mandantId/stammdaten"
+              params={{ mandantId }}
+              className="block rounded-card border border-line bg-surface px-5 py-4 text-ink no-underline hover:border-line-strong hover:bg-sunken"
+            >
+              <span className="font-semibold">Stammdaten</span>
+              <span className="mt-1 block text-ink-muted">Personen, Steuerprofil, Bankkonten, Geschäftspartner, Standorte und Kategorien.</span>
+            </Link>
+          </li>
+          <li>
+            <Link
               to="/m/$mandantId/protokoll"
               params={{ mandantId }}
               className="block rounded-card border border-line bg-surface px-5 py-4 text-ink no-underline hover:border-line-strong hover:bg-sunken"

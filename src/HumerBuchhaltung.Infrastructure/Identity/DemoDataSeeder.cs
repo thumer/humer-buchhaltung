@@ -1,5 +1,7 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using HumerBuchhaltung.Application.Identity;
-using HumerBuchhaltung.Domain.Mandanten;
+using HumerBuchhaltung.Application.Stammdaten;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -34,60 +36,34 @@ internal sealed partial class DemoDataSeeder(
         }
 
         var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
-        var needsUsers = await users.FindByIdAsync(DemoUser.Id.ToString()) is null;
-        var needsMandanten = !await context.Mandanten.AnyAsync(cancellationToken);
-        if (!needsUsers && !needsMandanten)
+        if (await users.FindByIdAsync(DemoUser.Id.ToString()) is null)
         {
-            return;
+            // All or nothing: half the people would never be completed, because the demo
+            // user marks this part as done.
+            await context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                context.ChangeTracker.Clear();
+                await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+                await SeedUsersAsync(users, timeProvider.GetUtcNow());
+                await transaction.CommitAsync(cancellationToken);
+            });
+            context.ChangeTracker.Clear();
         }
 
-        // Each part all or nothing: a half-filled part would never be completed, because its
-        // first record marks it as filled.
-        await context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        // The fictitious Mandanten come in through the same import an administrator uses for
+        // the real ones. It skips Mandanten that exist already, so it can run at every start.
+        var import = scope.ServiceProvider.GetRequiredService<IStammdatenImport>();
+        var report = await import.ImportAsync(DemoSeed.Load(), trialRun: false, cancellationToken);
+        if (report.Mandanten.Any(mandant => mandant.Outcome == ImportOutcome.Invalid))
         {
-            context.ChangeTracker.Clear();
-            await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-            var now = timeProvider.GetUtcNow();
-            if (needsUsers)
-            {
-                await SeedUsersAsync(users, now);
-            }
+            throw new InvalidOperationException("The demo seed file has errors; see the test of the demo data.");
+        }
 
-            if (needsMandanten)
-            {
-                await SeedMandantenAsync(context, now, cancellationToken);
-            }
-
-            await transaction.CommitAsync(cancellationToken);
-        });
-
-        LogSeeded(logger);
+        if (report.Mandanten.Any(mandant => mandant.Outcome == ImportOutcome.Created))
+        {
+            LogSeeded(logger);
+        }
     }
-
-    /// <summary>
-    /// Three fictitious Mandanten, one of each kind. The demo user works in two of them and,
-    /// although an administrator, has no access to the third: that shows the separation.
-    /// </summary>
-    private static async Task SeedMandantenAsync(AppDbContext context, DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        var sonnenstrom = Mandant.Create(MandantId(1), "Sonnenstrom Muster GesbR", MandantType.Personengemeinschaft, now.AddDays(-37));
-        var vermittlung = Mandant.Create(MandantId(2), "Bernd Beispiel Vermittlung", MandantType.Einzelunternehmen, now.AddDays(-37));
-        var privat = Mandant.Create(MandantId(3), "Anna Muster privat", MandantType.Privatperson, now.AddDays(-36));
-        context.AddRange(sonnenstrom, vermittlung, privat);
-
-        var anna = NewId(1);
-        var bernd = NewId(2);
-        context.AddRange(
-            MandantAccess.Grant(sonnenstrom.Id, DemoUser.Id, now.AddDays(-37)),
-            MandantAccess.Grant(sonnenstrom.Id, anna, now.AddDays(-37)),
-            MandantAccess.Grant(sonnenstrom.Id, bernd, now.AddDays(-37)),
-            MandantAccess.Grant(vermittlung.Id, DemoUser.Id, now.AddDays(-37)),
-            MandantAccess.Grant(vermittlung.Id, bernd, now.AddDays(-37)),
-            MandantAccess.Grant(privat.Id, anna, now.AddDays(-36)));
-        await context.SaveChangesAsync(cancellationToken);
-    }
-
-    private static Guid MandantId(int number) => new($"00000000-0000-7000-8000-0000000da7a{number}");
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
@@ -159,6 +135,28 @@ internal sealed partial class DemoDataSeeder(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Demo database filled with fictitious data.")]
     private static partial void LogSeeded(ILogger logger);
+}
+
+/// <summary>
+/// The fictitious Mandanten of the demo mode, in the format of a seed file. Also the worked
+/// example for writing the private file with the real master data.
+/// </summary>
+public static class DemoSeed
+{
+    private const string ResourceName = "HumerBuchhaltung.Infrastructure.Stammdaten.seed.demo.json";
+
+    private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    public static SeedFile Load()
+    {
+        using var stream = typeof(DemoSeed).Assembly.GetManifestResourceStream(ResourceName)
+            ?? throw new InvalidOperationException($"Embedded resource '{ResourceName}' is missing.");
+        return JsonSerializer.Deserialize<SeedFile>(stream, Options)
+            ?? throw new InvalidOperationException("The demo seed file is empty.");
+    }
 }
 
 public static class DemoDataExtensions

@@ -1,0 +1,218 @@
+using HumerBuchhaltung.Application.Mandanten;
+using HumerBuchhaltung.Application.Stammdaten;
+using HumerBuchhaltung.Domain.Mandanten;
+using HumerBuchhaltung.Domain.Stammdaten;
+using HumerBuchhaltung.Infrastructure.Persistence;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+
+namespace HumerBuchhaltung.Infrastructure.Stammdaten;
+
+/// <remarks>
+/// Every query here is limited to the open Mandant by the context itself. New records get the
+/// open Mandant's ID, and whatever an input refers to must be found within that limit, so that
+/// a record can never point into another Mandant.
+/// </remarks>
+internal sealed class StammdatenStore(AppDbContext context, MandantScope scope) : IStammdatenStore
+{
+    private const int UniqueIndexViolation = 2601;
+    private const int UniqueConstraintViolation = 2627;
+    private const int ReferenceViolation = 547;
+
+    private Guid MandantId =>
+        scope.CurrentMandantId ?? throw new InvalidOperationException("No Mandant is open; the access check must run first.");
+
+    public async Task<IReadOnlyList<Stored<TData>>> ListAsync<TEntity, TData>(CancellationToken cancellationToken)
+        where TEntity : class, IStammdaten<TEntity, TData>
+    {
+        _ = MandantId;
+        var entities = await context.Set<TEntity>().AsNoTracking().ToListAsync(cancellationToken);
+        return
+        [
+            .. entities
+                .OrderBy(entity => entity.SortKey, StringComparer.CurrentCultureIgnoreCase)
+                .Select(entity => new Stored<TData>(entity.Id, entity.ToData())),
+        ];
+    }
+
+    public async Task<StammdatenResult<TData>> CreateAsync<TEntity, TData>(TData data, CancellationToken cancellationToken)
+        where TEntity : class, IStammdaten<TEntity, TData>
+    {
+        if (await CheckAsync<TEntity, TData>(data, cancellationToken) is { Count: > 0 } errors)
+        {
+            return StammdatenResult<TData>.Invalid(errors);
+        }
+
+        var entity = TEntity.Create(Guid.CreateVersion7(), MandantId, data);
+        context.Add(entity);
+        return await SaveAsync<TEntity, TData>(entity, cancellationToken);
+    }
+
+    public async Task<StammdatenResult<TData>> UpdateAsync<TEntity, TData>(Guid id, TData data, CancellationToken cancellationToken)
+        where TEntity : class, IStammdaten<TEntity, TData>
+    {
+        _ = MandantId;
+        var entity = await context.Set<TEntity>().SingleOrDefaultAsync(candidate => candidate.Id == id, cancellationToken);
+        if (entity is null)
+        {
+            return StammdatenResult<TData>.Failed(StammdatenFailure.NotFound);
+        }
+
+        if (await CheckAsync<TEntity, TData>(data, cancellationToken) is { Count: > 0 } errors)
+        {
+            return StammdatenResult<TData>.Invalid(errors);
+        }
+
+        entity.Apply(data);
+        return await SaveAsync<TEntity, TData>(entity, cancellationToken);
+    }
+
+    public async Task<StammdatenResult<TData>> DeleteAsync<TEntity, TData>(Guid id, CancellationToken cancellationToken)
+        where TEntity : class, IStammdaten<TEntity, TData>
+    {
+        _ = MandantId;
+        var entity = await context.Set<TEntity>().SingleOrDefaultAsync(candidate => candidate.Id == id, cancellationToken);
+        if (entity is null)
+        {
+            return StammdatenResult<TData>.Failed(StammdatenFailure.NotFound);
+        }
+
+        var data = entity.ToData();
+        context.Remove(entity);
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: ReferenceViolation })
+        {
+            return StammdatenResult<TData>.Failed(StammdatenFailure.InUse);
+        }
+
+        return StammdatenResult<TData>.Ok(id, data);
+    }
+
+    public async Task<MandantStammdatenData> GetMandantStammdatenAsync(CancellationToken cancellationToken)
+    {
+        var id = MandantId;
+        var stored = await context.Set<MandantStammdaten>().AsNoTracking().SingleOrDefaultAsync(entity => entity.Id == id, cancellationToken);
+        return stored?.ToData() ?? MandantStammdaten.Empty;
+    }
+
+    public async Task<StammdatenResult<MandantStammdatenData>> SaveMandantStammdatenAsync(MandantStammdatenData data, CancellationToken cancellationToken)
+    {
+        var id = MandantId;
+        if (MandantStammdaten.Validate(data) is { Count: > 0 } errors)
+        {
+            return StammdatenResult<MandantStammdatenData>.Invalid(errors);
+        }
+
+        var stored = await context.Set<MandantStammdaten>().SingleOrDefaultAsync(entity => entity.Id == id, cancellationToken);
+        if (stored is null)
+        {
+            stored = MandantStammdaten.Create(id, id, data);
+            context.Add(stored);
+        }
+        else
+        {
+            stored.Apply(data);
+        }
+
+        await context.SaveChangesAsync(cancellationToken);
+        return StammdatenResult<MandantStammdatenData>.Ok(id, stored.ToData());
+    }
+
+    public async Task<IReadOnlyList<VerteilungData>> ListVerteilungenAsync(CancellationToken cancellationToken)
+    {
+        _ = MandantId;
+        var all = await context.Set<Beteiligung>().AsNoTracking().ToListAsync(cancellationToken);
+        return
+        [
+            .. all.GroupBy(beteiligung => beteiligung.ValidFrom)
+                .OrderByDescending(group => group.Key)
+                .Select(group => new VerteilungData(
+                    group.Key,
+                    [.. group.OrderByDescending(beteiligung => beteiligung.SharePercent).Select(beteiligung => new Anteil(beteiligung.PersonId, beteiligung.SharePercent))])),
+        ];
+    }
+
+    public async Task<StammdatenResult<VerteilungData>> SaveVerteilungAsync(VerteilungData data, CancellationToken cancellationToken)
+    {
+        var mandantId = MandantId;
+        var errors = Beteiligung.Validate(data).ToList();
+        if (errors.Count == 0)
+        {
+            errors.AddRange(await MissingReferencesAsync(Beteiligung.References(data), cancellationToken));
+        }
+
+        if (errors.Count > 0)
+        {
+            return StammdatenResult<VerteilungData>.Invalid(errors);
+        }
+
+        var validFrom = data.ValidFrom!.Value;
+        var existing = await context.Set<Beteiligung>().Where(beteiligung => beteiligung.ValidFrom == validFrom).ToListAsync(cancellationToken);
+        context.RemoveRange(existing);
+        foreach (var anteil in data.Anteile!)
+        {
+            context.Add(Beteiligung.Create(Guid.CreateVersion7(), mandantId, anteil.PersonId!.Value, validFrom, anteil.SharePercent!.Value));
+        }
+
+        await context.SaveChangesAsync(cancellationToken);
+        return StammdatenResult<VerteilungData>.Ok(mandantId, data);
+    }
+
+    public async Task<bool> DeleteVerteilungAsync(DateOnly validFrom, CancellationToken cancellationToken)
+    {
+        _ = MandantId;
+        var existing = await context.Set<Beteiligung>().Where(beteiligung => beteiligung.ValidFrom == validFrom).ToListAsync(cancellationToken);
+        if (existing.Count == 0)
+        {
+            return false;
+        }
+
+        context.RemoveRange(existing);
+        await context.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
+    private async Task<IReadOnlyList<FieldError>> CheckAsync<TEntity, TData>(TData data, CancellationToken cancellationToken)
+        where TEntity : class, IStammdaten<TEntity, TData>
+    {
+        var errors = TEntity.Validate(data);
+        return errors.Count > 0 ? errors : await MissingReferencesAsync(TEntity.References(data), cancellationToken);
+    }
+
+    /// <summary>What an input refers to must exist in the open Mandant; anything else counts as unknown.</summary>
+    private async Task<IReadOnlyList<FieldError>> MissingReferencesAsync(IReadOnlyList<Reference> references, CancellationToken cancellationToken)
+    {
+        var mandantId = MandantId;
+        var errors = new List<FieldError>();
+        foreach (var reference in references)
+        {
+            var found = await context.FindAsync(reference.EntityType, [reference.Id], cancellationToken);
+            if (found is not IMandantOwned owned || owned.MandantId != mandantId)
+            {
+                errors.Add(new FieldError(reference.Field, FieldErrorCode.UnknownReference));
+            }
+        }
+
+        return errors;
+    }
+
+    private async Task<StammdatenResult<TData>> SaveAsync<TEntity, TData>(TEntity entity, CancellationToken cancellationToken)
+        where TEntity : class, IStammdaten<TEntity, TData>
+    {
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception)
+            when (TEntity.UniqueField is { } field
+                && exception.InnerException is SqlException { Number: UniqueIndexViolation or UniqueConstraintViolation })
+        {
+            return StammdatenResult<TData>.Invalid([new FieldError(field, FieldErrorCode.Duplicate)]);
+        }
+
+        return StammdatenResult<TData>.Ok(entity.Id, entity.ToData());
+    }
+}

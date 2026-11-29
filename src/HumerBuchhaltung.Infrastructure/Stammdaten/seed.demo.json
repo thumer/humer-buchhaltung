@@ -1,0 +1,104 @@
+{
+  "mandanten": [
+    {
+      "name": "Sonnenstrom Muster GesbR",
+      "type": "Personengemeinschaft",
+      "users": ["demo@example.invalid", "anna.muster@example.invalid", "bernd.beispiel@example.invalid"],
+      "stammdaten": {
+        "officialName": "Muster Anna u Bernd",
+        "legalForm": "Gesellschaft bürgerlichen Rechts",
+        "street": "Musterweg 1",
+        "postalCode": "4000",
+        "city": "Musterdorf",
+        "phone": "0000 123456",
+        "email": "sonnenstrom@example.invalid",
+        "steuernummer": "00 000/0001",
+        "uid": "ATU12345678",
+        "finanzamt": "Finanzamt Österreich",
+        "foundedOn": "2012-04-01",
+        "note": "Erfundener Mandant für Vorführung und Tests."
+      },
+      "personen": [
+        { "key": "anna", "data": { "firstName": "Anna", "lastName": "Muster", "birthDate": "1964-03-12", "street": "Musterweg 1", "postalCode": "4000", "city": "Musterdorf", "email": "anna.muster@example.invalid" } },
+        { "key": "bernd", "data": { "firstName": "Bernd", "lastName": "Beispiel", "birthDate": "1962-09-30", "street": "Musterweg 1", "postalCode": "4000", "city": "Musterdorf", "email": "bernd.beispiel@example.invalid" } }
+      ],
+      "verteilungen": [
+        { "validFrom": "2012-04-01", "anteile": [ { "person": "anna", "sharePercent": 50 }, { "person": "bernd", "sharePercent": 50 } ] }
+      ],
+      "steuerprofile": [
+        { "validFrom": "2012-04-01", "gewinnermittlung": "EinnahmenAusgabenRechnung", "umsatzsteuer": "Regelbesteuerung", "verzichtAufKleinunternehmerbefreiung": true, "uvaZeitraum": "Quartal", "note": "Verzicht auf die Kleinunternehmerbefreiung, um die Vorsteuer abziehen zu können." }
+      ],
+      "bankkonten": [
+        { "label": "Firmenkonto", "iban": "AT61 1904 3002 3457 3201", "bankName": "Musterbank", "accountHolder": "Muster Anna u Bernd", "isActive": true }
+      ],
+      "kategorien": [
+        { "key": "einspeisung", "data": { "name": "Einspeisung", "kind": "Einnahme", "isActive": true, "sortOrder": 10, "kennzahlen": [ { "jahr": 2026, "formular": "E 6a", "kennzahl": "9040" } ] } },
+        { "key": "eigenverbrauch", "data": { "name": "Eigenverbrauch", "kind": "Einnahme", "isActive": true, "sortOrder": 20, "kennzahlen": [ { "jahr": 2026, "formular": "E 6a", "kennzahl": "9040" } ] } },
+        { "key": "netzkosten", "data": { "name": "Netzkosten", "kind": "Ausgabe", "isActive": true, "sortOrder": 10, "kennzahlen": [ { "jahr": 2026, "formular": "E 6a", "kennzahl": "9230" } ] } },
+        { "key": "instandhaltung", "data": { "name": "Instandhaltung", "kind": "Ausgabe", "isActive": true, "sortOrder": 20, "kennzahlen": [ { "jahr": 2026, "formular": "E 6a", "kennzahl": "9150" } ] } },
+        { "key": "versicherung", "data": { "name": "Versicherung", "kind": "Ausgabe", "isActive": true, "sortOrder": 30, "kennzahlen": [ { "jahr": 2026, "formular": "E 6a", "kennzahl": "9220" } ] } }
+      ],
+      "geschaeftspartner": [
+        { "defaultKategorie": "einspeisung", "data": { "name": "Stromabnehmer Muster AG", "uid": "ATU87654321", "street": "Abnehmerstraße 5", "postalCode": "1010", "city": "Wien", "country": "AT", "isCustomer": true, "isSupplier": false, "senderAddresses": ["abrechnung@abnehmer.example.invalid"] } },
+        { "defaultKategorie": "netzkosten", "data": { "name": "Netzbetreiber Beispiel GmbH", "city": "Linz", "country": "AT", "isCustomer": false, "isSupplier": true, "ibans": ["DE89 3704 0044 0532 0130 00"] } },
+        { "defaultKategorie": "instandhaltung", "data": { "name": "Elektro Probe", "city": "Wels", "country": "AT", "isCustomer": false, "isSupplier": true } }
+      ],
+      "standorte": [
+        { "key": "wiese", "data": { "name": "Musterwiese", "street": "Feldweg", "postalCode": "4001", "city": "Beispielort", "note": "Zwei Tracker, Volleinspeisung." } },
+        { "key": "haus", "data": { "name": "Wohnhaus", "street": "Musterweg 1", "postalCode": "4000", "city": "Musterdorf" } }
+      ],
+      "anlagen": [
+        { "key": "tracker", "standort": "wiese", "data": { "name": "PV Tracker", "kind": "Photovoltaik", "powerKwp": 19.89, "einspeisung": "Volleinspeisung", "inOperationSince": "2012-04-24" } },
+        { "key": "dach", "standort": "haus", "data": { "name": "PV Dach", "kind": "Photovoltaik", "powerKwp": 7.08, "einspeisung": "Ueberschuss", "inOperationSince": "2024-10-21" } },
+        { "key": "speicher", "standort": "haus", "data": { "name": "Speicher", "kind": "Speicher", "capacityKwh": 16.6, "einspeisung": "Keine", "inOperationSince": "2024-07-05" } }
+      ],
+      "zaehlpunkte": [
+        { "standort": "wiese", "anlage": "tracker", "data": { "label": "Einspeisung Wiese", "direction": "Einspeisung", "netzbetreiber": "Netzbetreiber Beispiel GmbH" } },
+        { "standort": "haus", "anlage": "dach", "data": { "label": "Einspeisung Haus", "direction": "Einspeisung", "netzbetreiber": "Netzbetreiber Beispiel GmbH" } },
+        { "standort": "haus", "data": { "label": "Bezug Haus", "direction": "Bezug", "netzbetreiber": "Netzbetreiber Beispiel GmbH" } }
+      ]
+    },
+    {
+      "name": "Bernd Beispiel Vermittlung",
+      "type": "Einzelunternehmen",
+      "users": ["demo@example.invalid", "bernd.beispiel@example.invalid"],
+      "stammdaten": {
+        "officialName": "Bernd Beispiel",
+        "legalForm": "Einzelunternehmen",
+        "street": "Musterweg 1",
+        "postalCode": "4000",
+        "city": "Musterdorf",
+        "steuernummer": "00 000/0002",
+        "finanzamt": "Finanzamt Österreich",
+        "foundedOn": "2026-12-01"
+      },
+      "personen": [
+        { "key": "bernd", "data": { "firstName": "Bernd", "lastName": "Beispiel", "birthDate": "1962-09-30" } }
+      ],
+      "verteilungen": [
+        { "validFrom": "2026-12-01", "anteile": [ { "person": "bernd", "sharePercent": 100 } ] }
+      ],
+      "steuerprofile": [
+        { "validFrom": "2026-12-01", "gewinnermittlung": "EinnahmenAusgabenRechnung", "umsatzsteuer": "Kleinunternehmer", "verzichtAufKleinunternehmerbefreiung": false, "uvaZeitraum": "Keiner" }
+      ],
+      "kategorien": [
+        { "key": "provision", "data": { "name": "Provision", "kind": "Einnahme", "isActive": true, "sortOrder": 10 } },
+        { "key": "fahrten", "data": { "name": "Fahrtkosten", "kind": "Ausgabe", "isActive": true, "sortOrder": 10 } }
+      ],
+      "geschaeftspartner": [
+        { "defaultKategorie": "provision", "data": { "name": "Anlagenbau Muster GmbH", "uid": "ATU11223344", "city": "Wels", "country": "AT", "isCustomer": true, "isSupplier": false } }
+      ]
+    },
+    {
+      "name": "Anna Muster privat",
+      "type": "Privatperson",
+      "users": ["anna.muster@example.invalid"],
+      "personen": [
+        { "key": "anna", "data": { "firstName": "Anna", "lastName": "Muster", "birthDate": "1964-03-12" } }
+      ],
+      "steuerprofile": [
+        { "validFrom": "2025-01-01", "gewinnermittlung": "Keine", "umsatzsteuer": "KeinUnternehmer", "verzichtAufKleinunternehmerbefreiung": false, "uvaZeitraum": "Keiner" }
+      ]
+    }
+  ]
+}

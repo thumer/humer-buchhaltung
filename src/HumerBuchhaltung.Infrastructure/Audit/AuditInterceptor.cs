@@ -3,6 +3,7 @@ using System.Globalization;
 using HumerBuchhaltung.Application.Audit;
 using HumerBuchhaltung.Domain.Audit;
 using HumerBuchhaltung.Domain.Mandanten;
+using HumerBuchhaltung.Domain.Stammdaten;
 using HumerBuchhaltung.Infrastructure.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -72,7 +73,9 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
                 continue;
             }
 
-            var description = Describe(entry, names)
+            var description = entry.Entity is IStammdaten stammdaten
+                ? await DescribeStammdatenAsync(context, entry, stammdaten, cancellationToken)
+                : Describe(entry, names)
                 ?? throw new InvalidOperationException(
                     $"No change-log rule for '{entry.Metadata.ClrType.Name}'. Add one to {nameof(AuditInterceptor)}.{nameof(Describe)}.");
 
@@ -157,6 +160,70 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
         _ => null,
     };
 
+    /// <summary>
+    /// The rule for all master data: every field is recorded. Where a field points to another
+    /// record, the log shows that record's name instead of its ID.
+    /// </summary>
+    private static async Task<Description> DescribeStammdatenAsync(
+        DbContext context,
+        EntityEntry entry,
+        IStammdaten stammdaten,
+        CancellationToken cancellationToken)
+    {
+        var changes = new List<AuditChange>();
+        foreach (var property in entry.Properties)
+        {
+            var name = property.Metadata.Name;
+            if (name is nameof(IStammdaten.Id) or nameof(IStammdaten.MandantId))
+            {
+                continue;
+            }
+
+            var isAdded = entry.State == EntityState.Added;
+            var isDeleted = entry.State == EntityState.Deleted;
+            if (isAdded && property.CurrentValue is null or false)
+            {
+                continue;
+            }
+
+            var before = isAdded ? null : Format(property.OriginalValue);
+            var after = isDeleted ? null : Format(property.CurrentValue);
+            if (before == after)
+            {
+                continue;
+            }
+
+            if (property.Metadata.IsForeignKey())
+            {
+                var target = property.Metadata.GetContainingForeignKeys().First().PrincipalEntityType.ClrType;
+                before = isAdded ? null : await LabelAsync(context, target, property.OriginalValue, cancellationToken);
+                after = isDeleted ? null : await LabelAsync(context, target, property.CurrentValue, cancellationToken);
+                name = name.EndsWith("Id", StringComparison.Ordinal) ? name[..^2] : name;
+            }
+
+            changes.Add(new AuditChange(name, before, after));
+        }
+
+        return new Description(
+            entry.Metadata.ClrType.Name,
+            stammdaten.Id.ToString(),
+            stammdaten.DisplayLabel,
+            stammdaten.MandantId,
+            IsAdministrative: false,
+            changes);
+    }
+
+    private static async Task<string?> LabelAsync(DbContext context, Type entityType, object? key, CancellationToken cancellationToken)
+    {
+        if (key is null)
+        {
+            return null;
+        }
+
+        var found = await context.FindAsync(entityType, [key], cancellationToken);
+        return found is IStammdaten stammdaten ? stammdaten.DisplayLabel : Format(key);
+    }
+
     /// <summary>Before and after of the named fields, as far as they changed.</summary>
     private static List<AuditChange> FieldChanges(EntityEntry entry, params string[] fields)
     {
@@ -211,7 +278,9 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
         bool flag => flag ? "true" : "false",
         DateTimeOffset moment => moment.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture),
         Enum member => member.ToString(),
+        DateOnly day => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
         IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
+        System.Collections.IEnumerable list => Shorten(string.Join("; ", list.Cast<object>()), ValueMaxLength) is { Length: > 0 } joined ? joined : null,
         _ => Shorten(value.ToString() ?? string.Empty, ValueMaxLength),
     };
 

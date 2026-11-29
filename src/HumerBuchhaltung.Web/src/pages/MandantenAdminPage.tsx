@@ -10,6 +10,7 @@ import {
   type MandantWithAccess,
 } from '../api/mandanten.ts'
 import { allMandantenQuery, errorText, keys, usersQuery } from '../api/queries.ts'
+import { importStammdaten, type ImportReport } from '../api/stammdaten.ts'
 import type { UserSummary } from '../api/users.ts'
 import { Button } from '../ui/Button.tsx'
 import { Dialog, DialogActions } from '../ui/Dialog.tsx'
@@ -23,6 +24,7 @@ export function MandantenAdminPage() {
   const mandanten = useQuery(allMandantenQuery)
   const users = useQuery(usersQuery)
   const [creating, setCreating] = useState(false)
+  const [importing, setImporting] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
@@ -32,6 +34,7 @@ export function MandantenAdminPage() {
     void queryClient.invalidateQueries({ queryKey: keys.ownMandanten })
     setNotice(text)
     setCreating(false)
+    setImporting(false)
     setSelectedId(null)
   }
 
@@ -45,9 +48,12 @@ export function MandantenAdminPage() {
         title="Mandanten"
         lead="Welche Mandanten es gibt und wer darin arbeiten darf. Das Administratorrecht allein gibt keinen Zugriff auf einen Mandanten."
         actions={
-          <Button variant="primary" onClick={() => setCreating(true)}>
-            Mandant anlegen
-          </Button>
+          <>
+            <Button onClick={() => setImporting(true)}>Stammdaten einspielen</Button>
+            <Button variant="primary" onClick={() => setCreating(true)}>
+              Mandant anlegen
+            </Button>
+          </>
         }
       />
 
@@ -89,6 +95,12 @@ export function MandantenAdminPage() {
       {creating ? (
         <MandantDialog users={users.data ?? []} onClose={() => setCreating(false)} onDone={(mandant) => applied(`Mandant „${mandant.name}“ angelegt.`)} />
       ) : null}
+      {importing ? (
+        <ImportDialog
+          onClose={() => setImporting(false)}
+          onDone={(created) => applied(created === 1 ? 'Ein Mandant mit seinen Stammdaten eingespielt.' : `${created} Mandanten mit ihren Stammdaten eingespielt.`)}
+        />
+      ) : null}
       {selected ? (
         <MandantDialog
           key={selected.id}
@@ -99,6 +111,124 @@ export function MandantenAdminPage() {
         />
       ) : null}
     </>
+  )
+}
+
+const outcomeText = { Created: 'wird angelegt', Skipped: 'gibt es schon, bleibt unverändert', Invalid: 'hat Fehler' } as const
+
+/**
+ * Brings whole Mandanten with their master data in from a file. The file is checked first;
+ * only a file without errors can be stored, and then completely or not at all.
+ */
+function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone: (created: number) => void }) {
+  const [content, setContent] = useState<unknown>(null)
+  const [report, setReport] = useState<ImportReport | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function choose(file: File | undefined) {
+    setReport(null)
+    setContent(null)
+    setError(null)
+    if (!file) return
+    setBusy(true)
+    try {
+      const parsed: unknown = JSON.parse(await file.text())
+      setContent(parsed)
+      setReport(await importStammdaten(parsed, true))
+    } catch (failure) {
+      setError(
+        failure instanceof SyntaxError
+          ? 'Die Datei ist kein gültiges JSON. Bitte auf fehlende Kommas oder Klammern prüfen.'
+          : errorText(failure, 'Die Datei konnte nicht geprüft werden.'),
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function store() {
+    setBusy(true)
+    setError(null)
+    try {
+      const result = await importStammdaten(content, false)
+      if (result.stored) {
+        onDone(result.mandanten.filter((mandant) => mandant.outcome === 'Created').length)
+      } else {
+        setReport(result)
+        setBusy(false)
+      }
+    } catch (failure) {
+      setError(errorText(failure, 'Die Datei konnte nicht eingespielt werden.'))
+      setBusy(false)
+    }
+  }
+
+  const toCreate = report?.mandanten.filter((mandant) => mandant.outcome === 'Created').length ?? 0
+  const hasErrors = report?.mandanten.some((mandant) => mandant.outcome === 'Invalid') ?? false
+
+  return (
+    <Dialog
+      title="Stammdaten einspielen"
+      description="Legt ganze Mandanten mit ihren Stammdaten aus einer Datei an. Bestehende Mandanten werden nie verändert. Die Datei wird zuerst nur geprüft."
+      wide
+      onClose={onClose}
+    >
+      <div className="grid gap-4">
+        <TextField label="Datei (JSON)" type="file" accept="application/json,.json" className="py-2" onChange={(event) => void choose(event.target.files?.[0])} />
+
+        {busy && !report ? <Loading>Datei wird geprüft …</Loading> : null}
+        {error ? <Notice kind="error">{error}</Notice> : null}
+
+        {report ? (
+          <>
+            <Notice kind={hasErrors ? 'error' : toCreate > 0 ? 'success' : 'info'}>
+              {hasErrors
+                ? 'Die Datei enthält Fehler. Solange sie nicht behoben sind, wird nichts eingespielt.'
+                : toCreate > 0
+                  ? 'Die Datei ist in Ordnung. Mit „Einspielen“ wird sie übernommen.'
+                  : 'Die Datei enthält nichts Neues: Alle Mandanten darin gibt es schon.'}
+            </Notice>
+            <ul className="divide-y divide-line rounded-card border border-line">
+              {report.mandanten.map((mandant) => (
+                <li key={mandant.name} className="px-4 py-3">
+                  <p className="font-semibold [overflow-wrap:anywhere]">
+                    {mandant.name} <span className="font-normal text-ink-muted">– {outcomeText[mandant.outcome]}</span>
+                  </p>
+                  {mandant.outcome === 'Created' ? (
+                    <p className="text-sm text-ink-muted">
+                      {mandant.records} Datensätze
+                      {mandant.assignedUsers.length > 0 ? ` · zugeordnet: ${mandant.assignedUsers.join(', ')}` : ' · noch niemand zugeordnet'}
+                    </p>
+                  ) : null}
+                  {mandant.unknownUsers.length > 0 ? (
+                    <p className="mt-1 text-sm text-warning">
+                      Für diese Adressen gibt es noch keinen Zugang; sie werden nicht zugeordnet: {mandant.unknownUsers.join(', ')}
+                    </p>
+                  ) : null}
+                  {mandant.errors.length > 0 ? (
+                    <ul className="mt-1.5 list-disc pl-5 text-[0.9375rem] text-danger">
+                      {mandant.errors.map((entry) => (
+                        <li key={`${entry.path}${entry.message}`}>
+                          <code>{entry.path}</code>: {entry.message}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
+      </div>
+
+      <DialogActions>
+        <Button onClick={onClose}>Abbrechen</Button>
+        <Button variant="primary" disabled={busy || !report || hasErrors || toCreate === 0} onClick={() => void store()}>
+          {busy && report ? 'Wird eingespielt …' : 'Einspielen'}
+        </Button>
+      </DialogActions>
+    </Dialog>
   )
 }
 

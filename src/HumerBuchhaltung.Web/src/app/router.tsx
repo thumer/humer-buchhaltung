@@ -3,6 +3,7 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
+  notFound,
   redirect,
   retainSearchParams,
 } from '@tanstack/react-router'
@@ -13,6 +14,7 @@ import { AdminAuditPage, MandantAuditPage } from '../pages/AuditPages.tsx'
 import { GalleryPage } from '../pages/GalleryPage.tsx'
 import { MandantChooserPage, MandantHomePage, MandantLayout } from '../pages/MandantPages.tsx'
 import { MandantenAdminPage } from '../pages/MandantenAdminPage.tsx'
+import { StammdatenPage, stammdatenSections } from '../pages/StammdatenPage.tsx'
 import { UsersPage } from '../pages/UsersPage.tsx'
 import { AppShell, ErrorPage, NotFoundPage } from './AppShell.tsx'
 import { lastMandant, parseJahr } from './mandantContext.ts'
@@ -60,6 +62,25 @@ const mandantRoute = createRoute({
 const mandantHomeRoute = createRoute({ getParentRoute: () => mandantRoute, path: '/', component: MandantHomePage })
 const mandantAuditRoute = createRoute({ getParentRoute: () => mandantRoute, path: 'protokoll', component: MandantAuditPage })
 
+const stammdatenIndexRoute = createRoute({
+  getParentRoute: () => mandantRoute,
+  path: 'stammdaten',
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: '/m/$mandantId/stammdaten/$section', params: { mandantId: params.mandantId, section: 'allgemein' }, replace: true })
+  },
+})
+
+const stammdatenRoute = createRoute({
+  getParentRoute: () => mandantRoute,
+  path: 'stammdaten/$section',
+  beforeLoad: ({ params }) => {
+    if (!stammdatenSections.some((section) => section.key === params.section)) {
+      throw notFound()
+    }
+  },
+  component: StammdatenPage,
+})
+
 const accountRoute = createRoute({ getParentRoute: () => rootRoute, path: 'zugang', component: AccountPage })
 const galleryRoute = createRoute({ getParentRoute: () => rootRoute, path: 'bausteine', component: GalleryPage })
 
@@ -81,7 +102,7 @@ const adminAuditRoute = createRoute({ getParentRoute: () => adminRoute, path: 'p
 const routeTree = rootRoute.addChildren([
   indexRoute,
   chooserRoute,
-  mandantRoute.addChildren([mandantHomeRoute, mandantAuditRoute]),
+  mandantRoute.addChildren([mandantHomeRoute, mandantAuditRoute, stammdatenIndexRoute, stammdatenRoute]),
   accountRoute,
   galleryRoute,
   adminRoute.addChildren([adminUsersRoute, adminMandantenRoute, adminAuditRoute]),
