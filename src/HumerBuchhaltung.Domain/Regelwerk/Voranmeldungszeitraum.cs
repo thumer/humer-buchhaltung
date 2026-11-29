@@ -1,0 +1,101 @@
+using System.Globalization;
+using HumerBuchhaltung.Domain.Stammdaten;
+
+namespace HumerBuchhaltung.Domain.Regelwerk;
+
+/// <summary>
+/// A month or quarter for which a Umsatzsteuervoranmeldung is due (§ 21 UStG). Quarterly when the
+/// turnover of the previous year did not exceed 100.000 euro, otherwise monthly; which one applies
+/// is stated in the Steuerprofil (<see cref="UvaZeitraum"/>).
+/// </summary>
+public sealed record Voranmeldungszeitraum
+{
+    private static readonly string[] Monatsnamen =
+        ["Jänner", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+
+    private Voranmeldungszeitraum(int jahr, UvaZeitraum art, int nummer)
+    {
+        Jahr = jahr;
+        Art = art;
+        Nummer = nummer;
+        var firstMonth = art == UvaZeitraum.Quartal ? ((nummer - 1) * 3) + 1 : nummer;
+        var lastMonth = art == UvaZeitraum.Quartal ? firstMonth + 2 : firstMonth;
+        Von = new DateOnly(jahr, firstMonth, 1);
+        Bis = new DateOnly(jahr, lastMonth, DateTime.DaysInMonth(jahr, lastMonth));
+    }
+
+    public int Jahr { get; }
+
+    /// <summary>Monat or Quartal.</summary>
+    public UvaZeitraum Art { get; }
+
+    /// <summary>1 to 12 for a month, 1 to 4 for a quarter.</summary>
+    public int Nummer { get; }
+
+    /// <summary>First day of the period.</summary>
+    public DateOnly Von { get; }
+
+    /// <summary>Last day of the period.</summary>
+    public DateOnly Bis { get; }
+
+    /// <summary>
+    /// The Fälligkeitstag: the 15th of the second month after the period (§ 21 Abs. 1 UStG), Q1 → 15.05.,
+    /// Q4 → 15.02. of the next year. Not moved when it falls on a weekend or holiday (Steuerberater: confirm).
+    /// </summary>
+    public DateOnly Faelligkeit
+    {
+        get
+        {
+            var secondMonthAfter = Bis.AddDays(1).AddMonths(1);
+            return new DateOnly(secondMonthAfter.Year, secondMonthAfter.Month, 15);
+        }
+    }
+
+    /// <summary>„4. Quartal 2026“ or „Jänner 2026“.</summary>
+    public string Label => Art == UvaZeitraum.Quartal
+        ? string.Create(CultureInfo.InvariantCulture, $"{Nummer}. Quartal {Jahr}")
+        : string.Create(CultureInfo.InvariantCulture, $"{Monatsnamen[Nummer - 1]} {Jahr}");
+
+    /// <summary>„2026-Q4“ or „2026-01“: stable and sortable.</summary>
+    public string Kennung => Art == UvaZeitraum.Quartal
+        ? string.Create(CultureInfo.InvariantCulture, $"{Jahr}-Q{Nummer}")
+        : string.Create(CultureInfo.InvariantCulture, $"{Jahr}-{Nummer:D2}");
+
+    public static Voranmeldungszeitraum Create(int jahr, UvaZeitraum art, int nummer)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(jahr, 2000);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(jahr, 2100);
+        CheckArt(art);
+        ArgumentOutOfRangeException.ThrowIfLessThan(nummer, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(nummer, art == UvaZeitraum.Quartal ? 4 : 12);
+        return new Voranmeldungszeitraum(jahr, art, nummer);
+    }
+
+    /// <summary>The period of <paramref name="art"/> a day falls into, for example the Stichtag of a position.</summary>
+    public static Voranmeldungszeitraum Containing(DateOnly day, UvaZeitraum art)
+    {
+        CheckArt(art);
+        var nummer = art == UvaZeitraum.Quartal ? ((day.Month - 1) / 3) + 1 : day.Month;
+        return Create(day.Year, art, nummer);
+    }
+
+    /// <summary>All periods of a year in order.</summary>
+    public static IReadOnlyList<Voranmeldungszeitraum> OfJahr(int jahr, UvaZeitraum art)
+    {
+        CheckArt(art);
+        var count = art == UvaZeitraum.Quartal ? 4 : 12;
+        return [.. Enumerable.Range(1, count).Select(nummer => Create(jahr, art, nummer))];
+    }
+
+    public bool Contains(DateOnly day) => day >= Von && day <= Bis;
+
+    public override string ToString() => Kennung;
+
+    private static void CheckArt(UvaZeitraum art)
+    {
+        if (art is not (UvaZeitraum.Monat or UvaZeitraum.Quartal))
+        {
+            throw new ArgumentOutOfRangeException(nameof(art), art, "Only a Mandant with monthly or quarterly UVA has Voranmeldungszeiträume.");
+        }
+    }
+}

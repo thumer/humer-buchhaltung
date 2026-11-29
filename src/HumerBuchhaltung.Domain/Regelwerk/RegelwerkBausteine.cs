@@ -1,0 +1,135 @@
+using HumerBuchhaltung.Domain.Stammdaten;
+
+namespace HumerBuchhaltung.Domain.Regelwerk;
+
+/// <summary>
+/// Building blocks that several years share, so that a year names only what it takes and where it
+/// differs. Each call returns new immutable data. Wording shown to users is German (Austria).
+/// </summary>
+internal static class RegelwerkBausteine
+{
+    // --- Steuerschluessel ---------------------------------------------------------------------
+
+    public static Steuerschluessel USt20() => new(
+        "USt20",
+        KategorieKind.Einnahme,
+        20m,
+        "20 % USt",
+        "Normalsteuersatz für Lieferungen und Leistungen im Inland, etwa den Verkauf gebrauchter Anlagenteile.",
+        [new("000", UvaQuelle.Net), new("022", UvaQuelle.Net), new("022", UvaQuelle.Umsatzsteuer)]);
+
+    public static Steuerschluessel USt10() => new(
+        "USt10",
+        KategorieKind.Einnahme,
+        10m,
+        "10 % USt",
+        "Ermäßigter Steuersatz, etwa für Lebensmittel oder die Vermietung zu Wohnzwecken.",
+        [new("000", UvaQuelle.Net), new("029", UvaQuelle.Net), new("029", UvaQuelle.Umsatzsteuer)]);
+
+    /// <summary>
+    /// Electricity sold to a reseller: the buyer owes the Umsatzsteuer (Übergang der Steuerschuld; as far as known
+    /// § 19 Abs. 1c/1e UStG together with the Umsatzsteuerbetrugsbekämpfungsverordnung – Steuerberater: confirm the
+    /// reference). The seller reports the net amount in 000 and again in 021, which takes it out of the taxed amounts.
+    /// </summary>
+    public static Steuerschluessel RC() => new(
+        "RC",
+        KategorieKind.Einnahme,
+        0m,
+        "Übergang der Steuerschuld (Stromlieferung)",
+        "Strom an einen Wiederverkäufer: Die Umsatzsteuer schuldet der Abnehmer, auf der Gutschrift steht keine.",
+        [new("000", UvaQuelle.Net), new("021", UvaQuelle.Net)]);
+
+    public static Steuerschluessel VSt20() => new(
+        "VSt20",
+        KategorieKind.Ausgabe,
+        20m,
+        "20 % Vorsteuer",
+        "Rechnung mit 20 % Umsatzsteuer; sie wird ohne Privatanteil als Vorsteuer vom Finanzamt zurückgeholt.",
+        [new("060", UvaQuelle.AbziehbareVorsteuer)]);
+
+    public static Steuerschluessel VSt10() => new(
+        "VSt10",
+        KategorieKind.Ausgabe,
+        10m,
+        "10 % Vorsteuer",
+        "Rechnung mit 10 % Umsatzsteuer, etwa Speisen im Gasthaus; sie wird ohne Privatanteil als Vorsteuer zurückgeholt.",
+        [new("060", UvaQuelle.AbziehbareVorsteuer)]);
+
+    public static Steuerschluessel VSt0() => new(
+        "VSt0",
+        KategorieKind.Ausgabe,
+        0m,
+        "Ohne Vorsteuer",
+        "Keine Umsatzsteuer auf dem Beleg, etwa Versicherungen, Bankspesen oder Gebühren.",
+        []);
+
+    // --- UVA (U 30) ---------------------------------------------------------------------------
+
+    public static UvaKennzahl Kz000() => new(
+        "000",
+        UvaKennzahlRole.Bemessungsgrundlage,
+        "Gesamtbetrag der Lieferungen und sonstigen Leistungen",
+        "Alle Einnahmen des Zeitraums ohne Umsatzsteuer, auch jene mit Übergang der Steuerschuld.");
+
+    public static UvaKennzahl Kz021() => new(
+        "021",
+        UvaKennzahlRole.Bemessungsgrundlage,
+        "Abzüglich Umsätze mit Übergang der Steuerschuld",
+        "Einnahmen, für die der Abnehmer die Umsatzsteuer schuldet, hier die Gutschriften für den gelieferten Strom.");
+
+    public static UvaKennzahl Kz022() => new(
+        "022",
+        UvaKennzahlRole.BemessungsgrundlageMitSteuer,
+        "Davon zu versteuern mit 20 % (Normalsteuersatz)",
+        "Einnahmen mit 20 % Umsatzsteuer ohne die Steuer; daneben steht die Umsatzsteuer darauf.");
+
+    public static UvaKennzahl Kz029() => new(
+        "029",
+        UvaKennzahlRole.BemessungsgrundlageMitSteuer,
+        "Davon zu versteuern mit 10 % (ermäßigter Steuersatz)",
+        "Einnahmen mit 10 % Umsatzsteuer ohne die Steuer; daneben steht die Umsatzsteuer darauf.");
+
+    public static UvaKennzahl Kz060() => new(
+        "060",
+        UvaKennzahlRole.Vorsteuer,
+        "Gesamtbetrag der Vorsteuern",
+        "Die Umsatzsteuer auf den Ausgaben, die vom Finanzamt zurückgeholt werden kann, ohne Privatanteile.");
+
+    public static UvaKennzahl Kz095() => new(
+        "095",
+        UvaKennzahlRole.Ergebnis,
+        "Zahllast oder Guthaben",
+        "Umsatzsteuer abzüglich Vorsteuer: Ein Plus ist eine Zahllast an das Finanzamt, ein Minus ein Guthaben am Abgabenkonto.");
+
+    // --- Einnahmen-Ausgaben-Rechnung ----------------------------------------------------------
+
+    public static IReadOnlyList<Auswertungszeile> Auswertungszeilen() =>
+    [
+        new("Erloese", KategorieKind.Einnahme, "Erlöse",
+            "Einnahmen aus dem Verkauf von Strom und aus anderen Lieferungen und Leistungen, ohne Umsatzsteuer."),
+        new("Eigenverbrauch", KategorieKind.Einnahme, "Eigenverbrauch",
+            "Der Wert des Stroms, den die Beteiligten privat verbrauchen; er wird wie eine Einnahme angesetzt."),
+        new("UebrigeErtraege", KategorieKind.Einnahme, "Übrige Erträge",
+            "Andere betriebliche Einnahmen, etwa Versicherungsentschädigungen oder der Verkauf gebrauchter Anlagenteile."),
+        new("Material", KategorieKind.Ausgabe, "Wareneinsatz und Material",
+            "Material und Ersatzteile, die verbraucht werden und kein eigenes Wirtschaftsgut im Anlagenverzeichnis sind."),
+        new("Instandhaltung", KategorieKind.Ausgabe, "Instandhaltung",
+            "Wartung, Reparatur und Reinigung der Anlagen."),
+        new("ReiseUndFahrtspesen", KategorieKind.Ausgabe, "Reise- und Fahrtspesen",
+            "Fahrten für den Betrieb, etwa das Kilometergeld aus der Fahrtenliste."),
+        new("VersicherungenGebuehrenZinsen", KategorieKind.Ausgabe, "Versicherungen, Gebühren und Zinsen",
+            "Versicherungsprämien, Bankspesen, behördliche Gebühren und Zinsen."),
+        new("Abschreibung", KategorieKind.Ausgabe, "Abschreibung",
+            "Der Wertverlust der Anlagen laut Anlagenverzeichnis und geringwertige Wirtschaftsgüter."),
+        new("UebrigeAufwendungen", KategorieKind.Ausgabe, "Übrige Aufwendungen",
+            "Alle anderen Ausgaben des Betriebs, etwa Netzkosten, Telefon, Steuerberatung oder Büromaterial."),
+    ];
+
+    public static IReadOnlyList<NichtAnsetzbareKostenart> NichtAnsetzbareKostenarten() =>
+    [
+        new("EigeneArbeitsleistung", "Eigene Arbeitsleistung der Beteiligten",
+            "Die eigene Arbeit der Beteiligten ist keine Ausgabe des Betriebs und wird nicht erfasst. Angesetzt werden nur tatsächlich bezahlte Kosten, etwa Material oder die Arbeit eines fremden Betriebs."),
+        new("Grundstueckskosten", "Kosten des Grundstücks oder Gebäudes",
+            "Kosten des Grundstücks oder Gebäudes, auf dem die Anlage steht, etwa Grundsteuer oder Gebäudeversicherung, werden in diesen Büchern nicht erfasst. Kosten, die unmittelbar die Anlage betreffen, werden normal gebucht."),
+    ];
+}

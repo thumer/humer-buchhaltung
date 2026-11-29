@@ -1,0 +1,130 @@
+using HumerBuchhaltung.Domain.Stammdaten;
+
+namespace HumerBuchhaltung.Domain.Regelwerk;
+
+/// <summary>
+/// The rules of one Veranlagungsjahr: Steuerschluessel, the UVA form, the lines of the
+/// Einnahmen-Ausgaben-Rechnung, the kinds of cost that are not entered, Kilometergeld and the
+/// yearly parameters of the Abschreibung. Immutable; the parts are checked against each other
+/// when it is built. Obtained through <see cref="Regelwerke.ForJahr"/>.
+/// </summary>
+public sealed class Jahresregelwerk
+{
+    private readonly Dictionary<string, Steuerschluessel> _steuerschluessel;
+    private readonly Dictionary<string, NichtAnsetzbareKostenart> _nichtAnsetzbar;
+
+    public Jahresregelwerk(
+        int jahr,
+        IReadOnlyList<Steuerschluessel> steuerschluessel,
+        UvaFormular uva,
+        EinnahmenAusgabenGliederung gliederung,
+        IReadOnlyList<NichtAnsetzbareKostenart> nichtAnsetzbareKostenarten,
+        Kilometergeld kilometergeld,
+        AbschreibungsRegeln abschreibung)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(jahr, 2000);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(jahr, 2100);
+        ArgumentNullException.ThrowIfNull(steuerschluessel);
+        ArgumentNullException.ThrowIfNull(uva);
+        ArgumentNullException.ThrowIfNull(gliederung);
+        ArgumentNullException.ThrowIfNull(nichtAnsetzbareKostenarten);
+        ArgumentNullException.ThrowIfNull(kilometergeld);
+        ArgumentNullException.ThrowIfNull(abschreibung);
+
+        Jahr = jahr;
+        Steuerschluessel = [.. steuerschluessel];
+        Uva = uva;
+        Gliederung = gliederung;
+        NichtAnsetzbareKostenarten = [.. nichtAnsetzbareKostenarten];
+        Kilometergeld = kilometergeld;
+        Abschreibung = abschreibung;
+
+        _steuerschluessel = UniqueByCode(Steuerschluessel, key => key.Code, "Steuerschluessel", nameof(steuerschluessel));
+        _nichtAnsetzbar = UniqueByCode(NichtAnsetzbareKostenarten, kostenart => kostenart.Code, "NichtAnsetzbareKostenart", nameof(nichtAnsetzbareKostenarten));
+        foreach (var key in Steuerschluessel)
+        {
+            CheckZuordnungen(key);
+        }
+    }
+
+    /// <summary>The Veranlagungsjahr these rules belong to.</summary>
+    public int Jahr { get; }
+
+    /// <summary>All keys of the year, Einnahmen first, in the order of the pickers.</summary>
+    public IReadOnlyList<Steuerschluessel> Steuerschluessel { get; }
+
+    /// <summary>The Kennzahlen of the U 30 in the order of the form.</summary>
+    public UvaFormular Uva { get; }
+
+    public EinnahmenAusgabenGliederung Gliederung { get; }
+
+    /// <summary>The general kinds of cost that are not entered; a Mandant may add its own.</summary>
+    public IReadOnlyList<NichtAnsetzbareKostenart> NichtAnsetzbareKostenarten { get; }
+
+    public Kilometergeld Kilometergeld { get; }
+
+    public AbschreibungsRegeln Abschreibung { get; }
+
+    public bool TryGetSteuerschluessel(string code, out Steuerschluessel steuerschluessel)
+    {
+        ArgumentNullException.ThrowIfNull(code);
+        return _steuerschluessel.TryGetValue(code, out steuerschluessel!);
+    }
+
+    /// <summary>The key with this code; a code unknown in this year is an error, never a fallback.</summary>
+    public Steuerschluessel GetSteuerschluessel(string code) =>
+        TryGetSteuerschluessel(code, out var key)
+            ? key
+            : throw new KeyNotFoundException($"The Regelwerk {Jahr} has no Steuerschluessel '{code}'.");
+
+    /// <summary>The keys for Einnahmen or for Ausgaben, in the order of the pickers.</summary>
+    public IReadOnlyList<Steuerschluessel> SteuerschluesselFor(KategorieKind kind) =>
+        [.. Steuerschluessel.Where(key => key.Kind == kind)];
+
+    public bool TryGetNichtAnsetzbareKostenart(string code, out NichtAnsetzbareKostenart kostenart)
+    {
+        ArgumentNullException.ThrowIfNull(code);
+        return _nichtAnsetzbar.TryGetValue(code, out kostenart!);
+    }
+
+    /// <summary>
+    /// The figures of the Umsatzsteuervoranmeldung from the positions of one Voranmeldungszeitraum of this year.
+    /// Fails for a Steuerschluessel unknown in this year, a Privatanteil on an Einnahme or outside 0 to 100 %,
+    /// and an Umsatzsteuer on a key without one.
+    /// </summary>
+    public UvaAuswertung CalculateUva(IEnumerable<UvaPosition> positions) => UvaCalculator.Calculate(this, positions);
+
+    private void CheckZuordnungen(Steuerschluessel key)
+    {
+        foreach (var zuordnung in key.UvaZuordnungen)
+        {
+            if (!Uva.TryGet(zuordnung.Kennzahl, out var kennzahl))
+            {
+                throw new ArgumentException($"Steuerschluessel {key.Code} refers to Kennzahl {zuordnung.Kennzahl}, which the form {Jahr} does not have.");
+            }
+
+            if (!kennzahl.Accepts(zuordnung.Quelle))
+            {
+                throw new ArgumentException($"Steuerschluessel {key.Code} cannot put {zuordnung.Quelle} into Kennzahl {kennzahl.Nummer} ({kennzahl.Role}).");
+            }
+
+            if (zuordnung.Quelle == UvaQuelle.AbziehbareVorsteuer && key.Kind != KategorieKind.Ausgabe)
+            {
+                throw new ArgumentException($"Steuerschluessel {key.Code} is not for an Ausgabe and cannot carry Vorsteuer.");
+            }
+        }
+
+        if (key.UvaZuordnungen.Distinct().Count() != key.UvaZuordnungen.Count)
+        {
+            throw new ArgumentException($"Steuerschluessel {key.Code} names the same Kennzahl and amount twice; it would count twice.");
+        }
+    }
+
+    private static Dictionary<string, T> UniqueByCode<T>(IReadOnlyList<T> items, Func<T, string> code, string what, string parameter)
+    {
+        var duplicate = items.GroupBy(code, StringComparer.Ordinal).FirstOrDefault(group => group.Count() > 1);
+        return duplicate is null
+            ? items.ToDictionary(code, StringComparer.Ordinal)
+            : throw new ArgumentException($"{what} {duplicate.Key} appears more than once.", parameter);
+    }
+}
