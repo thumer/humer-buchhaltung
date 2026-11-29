@@ -26,7 +26,7 @@ interface KennzahlRow {
 
 const required = 'Bitte ausfüllen.'
 
-/** Accepts "19,89" as well as "19.89". */
+/** Accepts "18,40" as well as "18.4". */
 function parseNumber(input: string): number | null {
   const value = Number(input.trim().replace(',', '.'))
   return input.trim() === '' || Number.isNaN(value) ? null : value

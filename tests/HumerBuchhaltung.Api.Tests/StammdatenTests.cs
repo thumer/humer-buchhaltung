@@ -105,7 +105,7 @@ public sealed class StammdatenTests
         using var _ = client;
 
         var before = await client.GetFromJsonAsync<JsonElement>($"{path}/stammdaten");
-        using var save = await client.PutAsJsonAsync($"{path}/stammdaten", new { officialName = "Sonnenstrom Muster GesbR", uid = "atu 12345678", city = "Musterdorf", foundedOn = "2005-04-01" });
+        using var save = await client.PutAsJsonAsync($"{path}/stammdaten", new { officialName = "Sonnenstrom Muster GesbR", uid = "atu 12345678", city = "Musterdorf", foundedOn = "2008-03-03" });
         using var invalid = await client.PutAsJsonAsync($"{path}/stammdaten", new { uid = "falsch" });
         var after = await client.GetFromJsonAsync<JsonElement>($"{path}/stammdaten");
 
@@ -114,7 +114,7 @@ public sealed class StammdatenTests
         Assert.IsTrue((await ErrorsAsync(invalid)).ContainsKey("uid"));
         Assert.AreEqual("Sonnenstrom Muster GesbR", after.GetProperty("officialName").GetString());
         Assert.AreEqual("ATU12345678", after.GetProperty("uid").GetString());
-        Assert.AreEqual("2005-04-01", after.GetProperty("foundedOn").GetString());
+        Assert.AreEqual("2008-03-03", after.GetProperty("foundedOn").GetString());
     }
 
     [TestMethod]
@@ -168,7 +168,7 @@ public sealed class StammdatenTests
         var (client, path, _) = await NewMandantAsync();
         using var _ = client;
         var site = await CreateAsync(client, $"{path}/standorte", new { name = "Musterwiese" });
-        var plant = await CreateAsync(client, $"{path}/anlagen", new { standortId = site.Id, name = "Tracker", kind = "Photovoltaik", powerKwp = 19.89, einspeisung = "Volleinspeisung", inOperationSince = "2012-04-24" });
+        var plant = await CreateAsync(client, $"{path}/anlagen", new { standortId = site.Id, name = "Tracker", kind = "Photovoltaik", powerKwp = 18.4, einspeisung = "Volleinspeisung", inOperationSince = "2013-05-14" });
         var meter = await CreateAsync(client, $"{path}/zaehlpunkte", new { standortId = site.Id, label = "Einspeisung Wiese", direction = "Einspeisung", technischeAnlageId = plant.Id });
 
         using var blocked = await client.DeleteAsync($"{path}/standorte/{site.Id}");
@@ -176,7 +176,7 @@ public sealed class StammdatenTests
         using var deletePlant = await client.DeleteAsync($"{path}/anlagen/{plant.Id}");
         using var allowed = await client.DeleteAsync($"{path}/standorte/{site.Id}");
 
-        Assert.AreEqual(19.89m, plant.Data.GetProperty("powerKwp").GetDecimal());
+        Assert.AreEqual(18.4m, plant.Data.GetProperty("powerKwp").GetDecimal());
         Assert.AreEqual(HttpStatusCode.Conflict, blocked.StatusCode);
         Assert.AreEqual("Wird noch verwendet", (await blocked.Content.ReadFromJsonAsync<ProblemDetails>())?.Title);
         Assert.AreEqual(HttpStatusCode.OK, deleteMeter.StatusCode);

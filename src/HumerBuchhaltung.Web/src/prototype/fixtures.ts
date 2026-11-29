@@ -92,9 +92,9 @@ const kategorien: Kategorie[] = [
 ]
 
 const anlagen: TechnischeAnlage[] = [
-  { id: 'a-tracker', name: 'PV Tracker', art: 'Photovoltaik', standort: 'Musterwiese', leistungKwp: 19.89, inBetriebSeit: '2012-04-24' },
-  { id: 'a-dach', name: 'PV Dach', art: 'Photovoltaik', standort: 'Wohnhaus', leistungKwp: 7.08, inBetriebSeit: '2024-10-21' },
-  { id: 'a-speicher', name: 'Speicher', art: 'Speicher', standort: 'Wohnhaus', kapazitaetKwh: 16.6, inBetriebSeit: '2024-07-05' },
+  { id: 'a-tracker', name: 'PV Tracker', art: 'Photovoltaik', standort: 'Musterwiese', leistungKwp: 18.4, inBetriebSeit: '2013-05-14' },
+  { id: 'a-dach', name: 'PV Dach', art: 'Photovoltaik', standort: 'Wohnhaus', leistungKwp: 6.6, inBetriebSeit: '2024-09-16' },
+  { id: 'a-speicher', name: 'Speicher', art: 'Speicher', standort: 'Wohnhaus', kapazitaetKwh: 12.8, inBetriebSeit: '2024-08-12' },
 ]
 
 // --- Builders -----------------------------------------------------------------------------------
@@ -484,11 +484,11 @@ function belegeZurPruefung(): Beleg[] {
 
 function wirtschaftsgueter(wechselrichterBuchungId: string): Wirtschaftsgut[] {
   return [
-    { id: 'wg-tracker', bezeichnung: 'PV-Tracker Musterwiese, 19,89 kWp', anlageId: 'a-tracker', lieferantId: 'p-solartechnik', inbetriebnahme: '2012-04-24', anschaffungskosten: 64800, nutzungsdauerJahre: 20 },
-    { id: 'wg-steuerung', bezeichnung: 'Trackersteuerung (Erstausstattung)', anlageId: 'a-tracker', lieferantId: 'p-solartechnik', inbetriebnahme: '2012-04-24', anschaffungskosten: 4200, nutzungsdauerJahre: 10 },
+    { id: 'wg-tracker', bezeichnung: 'PV-Tracker Musterwiese, 18,40 kWp', anlageId: 'a-tracker', lieferantId: 'p-solartechnik', inbetriebnahme: '2013-05-14', anschaffungskosten: 64800, nutzungsdauerJahre: 20 },
+    { id: 'wg-steuerung', bezeichnung: 'Trackersteuerung (Erstausstattung)', anlageId: 'a-tracker', lieferantId: 'p-solartechnik', inbetriebnahme: '2013-05-14', anschaffungskosten: 4200, nutzungsdauerJahre: 10 },
     { id: 'wg-gateway', bezeichnung: 'Monitoring-Gateway', anlageId: 'a-tracker', lieferantId: 'p-monitoring', inbetriebnahme: '2022-03-10', anschaffungskosten: 1140, nutzungsdauerJahre: 5 },
-    { id: 'wg-speicher', bezeichnung: 'Stromspeicher 16,6 kWh', anlageId: 'a-speicher', lieferantId: 'p-solartechnik', inbetriebnahme: '2024-07-05', anschaffungskosten: 9960, nutzungsdauerJahre: 10 },
-    { id: 'wg-dach', bezeichnung: 'PV-Anlage Dach, 7,08 kWp', anlageId: 'a-dach', lieferantId: 'p-solartechnik', inbetriebnahme: '2024-10-21', anschaffungskosten: 12390, nutzungsdauerJahre: 20 },
+    { id: 'wg-speicher', bezeichnung: 'Stromspeicher 12,8 kWh', anlageId: 'a-speicher', lieferantId: 'p-solartechnik', inbetriebnahme: '2024-08-12', anschaffungskosten: 9960, nutzungsdauerJahre: 10 },
+    { id: 'wg-dach', bezeichnung: 'PV-Anlage Dach, 6,60 kWp', anlageId: 'a-dach', lieferantId: 'p-solartechnik', inbetriebnahme: '2024-09-16', anschaffungskosten: 12390, nutzungsdauerJahre: 20 },
     { id: 'wg-wechselrichter', bezeichnung: 'Wechselrichter 15 kW (Ersatz)', anlageId: 'a-tracker', lieferantId: 'p-solartechnik', inbetriebnahme: '2026-08-18', anschaffungskosten: 2890, nutzungsdauerJahre: 10, buchungId: wechselrichterBuchungId },
   ]
 }

@@ -48,9 +48,9 @@
         { "key": "haus", "data": { "name": "Wohnhaus", "street": "Musterweg 1", "postalCode": "4000", "city": "Musterdorf" } }
       ],
       "anlagen": [
-        { "key": "tracker", "standort": "wiese", "data": { "name": "PV Tracker", "kind": "Photovoltaik", "powerKwp": 19.89, "einspeisung": "Volleinspeisung", "inOperationSince": "2012-04-24" } },
-        { "key": "dach", "standort": "haus", "data": { "name": "PV Dach", "kind": "Photovoltaik", "powerKwp": 7.08, "einspeisung": "Ueberschuss", "inOperationSince": "2024-10-21" } },
-        { "key": "speicher", "standort": "haus", "data": { "name": "Speicher", "kind": "Speicher", "capacityKwh": 16.6, "einspeisung": "Keine", "inOperationSince": "2024-07-05" } }
+        { "key": "tracker", "standort": "wiese", "data": { "name": "PV Tracker", "kind": "Photovoltaik", "powerKwp": 18.4, "einspeisung": "Volleinspeisung", "inOperationSince": "2013-05-14" } },
+        { "key": "dach", "standort": "haus", "data": { "name": "PV Dach", "kind": "Photovoltaik", "powerKwp": 6.6, "einspeisung": "Ueberschuss", "inOperationSince": "2024-09-16" } },
+        { "key": "speicher", "standort": "haus", "data": { "name": "Speicher", "kind": "Speicher", "capacityKwh": 12.8, "einspeisung": "Keine", "inOperationSince": "2024-08-12" } }
       ],
       "zaehlpunkte": [
         { "standort": "wiese", "anlage": "tracker", "data": { "label": "Einspeisung Wiese", "direction": "Einspeisung", "netzbetreiber": "Netzbetreiber Beispiel GmbH" } },
