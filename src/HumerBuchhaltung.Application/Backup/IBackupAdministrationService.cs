@@ -1,3 +1,5 @@
+using HumerBuchhaltung.Domain.Backup;
+
 namespace HumerBuchhaltung.Application.Backup;
 
 public sealed record BackupKeyInfo(string KeyId, DateTimeOffset CreatedAt);
@@ -6,20 +8,7 @@ public sealed record BackupTokenInfo(Guid Id, string Name, DateTimeOffset Create
 
 public sealed record BackupRunInfo(DateTimeOffset CompletedAt, string SetName, long DatabaseBytes, int FileCount, long FileBytes, string ClientVersion);
 
-public enum BackupState
-{
-    /// <summary>No key or no token yet: backups cannot run.</summary>
-    NotSetUp,
-
-    /// <summary>Set up, but no backup has been reported so far.</summary>
-    Waiting,
-
-    Current,
-
-    /// <summary>The last reported backup is older than it should be.</summary>
-    Overdue,
-}
-
+/// <param name="OverdueAfterHours">Always <see cref="BackupRules.OverdueAfterHours"/>; the page shows it.</param>
 public sealed record BackupStatus(
     BackupState State,
     BackupKeyInfo? Key,
@@ -36,9 +25,6 @@ public enum BackupKeyProblem
 /// <summary>Setting up and watching the backup. The administrator's part.</summary>
 public interface IBackupAdministrationService
 {
-    /// <summary>A backup runs every night; after this many hours without one something is wrong.</summary>
-    public const int OverdueAfterHours = 36;
-
     Task<BackupStatus> GetStatusAsync(CancellationToken cancellationToken);
 
     /// <summary>Registers the public key future backups are encrypted for. Returns the problem when the key is unusable.</summary>

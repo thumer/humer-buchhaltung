@@ -33,6 +33,21 @@ internal sealed partial class BackupService(
         return new BackupPlan(appVersion, time.GetUtcNow(), key.KeyId, files);
     }
 
+    public async Task<bool> HasKeyAsync(CancellationToken cancellationToken) =>
+        await CurrentKeyAsync(cancellationToken) is not null;
+
+    public async Task<BackupFileStatus> CheckFileAsync(string name, CancellationToken cancellationToken)
+    {
+        if (!await HasKeyAsync(cancellationToken))
+        {
+            return BackupFileStatus.NoKey;
+        }
+
+        // The name is checked before it reaches the storage: nothing outside it can be named.
+        await using var probe = DocumentNames.IsValid(name) ? await documents.OpenReadAsync(name, cancellationToken) : null;
+        return probe is null ? BackupFileStatus.NotFound : BackupFileStatus.Available;
+    }
+
     public async Task<bool> WriteDatabaseAsync(Stream output, CancellationToken cancellationToken)
     {
         var key = await CurrentKeyAsync(cancellationToken);

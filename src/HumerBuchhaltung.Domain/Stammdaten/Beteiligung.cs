@@ -73,6 +73,23 @@ public sealed class Beteiligung : IStammdaten
         return [.. (data.Anteile ?? []).Where(anteil => anteil.PersonId is not null).Select(anteil => new Reference("anteile", typeof(Person), anteil.PersonId!.Value))];
     }
 
+    /// <summary>
+    /// Puts the stored Beteiligungen together into their distribution keys: the newest key first,
+    /// within a key the largest share first.
+    /// </summary>
+    public static IReadOnlyList<VerteilungData> GroupIntoVerteilungen(IEnumerable<Beteiligung> beteiligungen)
+    {
+        ArgumentNullException.ThrowIfNull(beteiligungen);
+        return
+        [
+            .. beteiligungen.GroupBy(beteiligung => beteiligung.ValidFrom)
+                .OrderByDescending(group => group.Key)
+                .Select(group => new VerteilungData(
+                    group.Key,
+                    [.. group.OrderByDescending(beteiligung => beteiligung.SharePercent).Select(beteiligung => new Anteil(beteiligung.PersonId, beteiligung.SharePercent))])),
+        ];
+    }
+
     public static Beteiligung Create(Guid id, Guid mandantId, Guid personId, DateOnly validFrom, decimal sharePercent) =>
         new() { Id = id, MandantId = mandantId, PersonId = personId, ValidFrom = validFrom, SharePercent = sharePercent };
 }

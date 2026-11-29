@@ -23,6 +23,13 @@ internal static class ClaimsPrincipalExtensions
             principal.HasClaim(AppClaimTypes.IsAdmin, "true"));
     }
 
+    /// <summary>
+    /// The ID of the account the session was issued for, or null when it carries none. Reads the
+    /// same claim the framework's user lookup reads; a value that is not an ID throws, as that lookup does.
+    /// </summary>
+    public static Guid? FindUserId(this ClaimsPrincipal principal) =>
+        principal.FindFirstValue(ClaimTypes.NameIdentifier) is { } id ? Guid.Parse(id) : null;
+
     public static bool HasPresentedSecondFactor(this ClaimsPrincipal principal) =>
         principal.HasClaim(IdentitySetup.AuthenticationMethodClaim, IdentitySetup.MultiFactor);
 

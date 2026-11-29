@@ -4,7 +4,6 @@ using HumerBuchhaltung.Application.Identity;
 using HumerBuchhaltung.Infrastructure.Identity;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http.HttpResults;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 
 namespace HumerBuchhaltung.Api.Auth;
@@ -59,8 +58,6 @@ internal sealed record RecoveryCodeCount(int Remaining);
 internal static class AuthEndpoints
 {
     public const string RateLimitPolicy = "auth";
-
-    private const string Issuer = "Humer Buchhaltung";
 
     /// <summary>Endpoints that work with the session alone and therefore also in demo mode.</summary>
     public static RouteGroupBuilder MapSessionEndpoints(this RouteGroupBuilder api)
@@ -120,12 +117,12 @@ internal static class AuthEndpoints
             .WithSummary("Confirms the authenticator app with a first code and returns the recovery codes.");
 
         // No explicit policy: like all data, this needs a session with the second factor.
-        api.MapGet("/auth/second-factor/recovery-codes", async (ClaimsPrincipal principal, UserManager<AppUser> users) =>
+        api.MapGet("/auth/second-factor/recovery-codes", async (ClaimsPrincipal principal, ISecondFactorService secondFactor) =>
             {
-                var user = await users.GetUserAsync(principal);
-                return user is null
+                var remaining = principal.FindUserId() is { } userId ? await secondFactor.CountRecoveryCodesAsync(userId) : null;
+                return remaining is null
                     ? Results.Unauthorized()
-                    : TypedResults.Ok(new RecoveryCodeCount(await users.CountRecoveryCodesAsync(user)));
+                    : TypedResults.Ok(new RecoveryCodeCount(remaining.Value));
             })
             .WithName("CountRecoveryCodes")
             .WithSummary("Returns how many unused recovery codes are left.");
@@ -133,163 +130,84 @@ internal static class AuthEndpoints
         return api;
     }
 
-    private static async Task<Results<Ok<LoginResponse>, ProblemHttpResult>> LoginAsync(
-        LoginRequest request,
-        UserManager<AppUser> users,
-        SignInManager<AppUser> signIn,
-        TimeProvider time)
+    private static async Task<Results<Ok<LoginResponse>, ProblemHttpResult>> LoginAsync(LoginRequest request, ISignInService signIn)
     {
-        var user = string.IsNullOrWhiteSpace(request.Email)
-            ? null
-            : await users.FindByEmailAsync(request.Email.Trim());
-        if (user is null)
+        var outcome = await signIn.SignInAsync(request.Email, request.Password, request.RememberMe);
+        return outcome.Status switch
         {
-            return SignInFailed();
-        }
-
-        var result = await signIn.PasswordSignInAsync(user, request.Password ?? string.Empty, request.RememberMe, lockoutOnFailure: true);
-        if (result.IsLockedOut)
-        {
-            return Locked();
-        }
-
-        if (result.RequiresTwoFactor)
-        {
-            return TypedResults.Ok(new LoginResponse(LoginNextStep.Code, null));
-        }
-
-        if (!result.Succeeded)
-        {
-            return SignInFailed();
-        }
-
-        // The password alone was enough. With a second factor set up, that only happens on a
-        // device that presented it recently ("trusted device"); such a session counts as complete.
-        if (user.TwoFactorEnabled)
-        {
-            await signIn.SignInWithClaimsAsync(user, request.RememberMe, [MultiFactorClaim()]);
-        }
-
-        await RecordSignInAsync(users, user, time);
-        var session = new SessionInfo(ToCurrentUser(user), user.TwoFactorEnabled);
-        return TypedResults.Ok(new LoginResponse(user.TwoFactorEnabled ? LoginNextStep.Done : LoginNextStep.Setup, session));
+            SignInStatus.LockedOut => Locked(),
+            SignInStatus.CodeRequired => TypedResults.Ok(new LoginResponse(LoginNextStep.Code, null)),
+            SignInStatus.Done => TypedResults.Ok(new LoginResponse(LoginNextStep.Done, new SessionInfo(outcome.User!, true))),
+            SignInStatus.SetupRequired => TypedResults.Ok(new LoginResponse(LoginNextStep.Setup, new SessionInfo(outcome.User!, false))),
+            SignInStatus.Failed => SignInFailed(),
+            _ => throw UnexpectedOutcome.Of(outcome.Status),
+        };
     }
 
-    private static async Task<Results<Ok<LoginResponse>, ProblemHttpResult>> VerifyCodeAsync(
-        VerifyCodeRequest request,
-        UserManager<AppUser> users,
-        SignInManager<AppUser> signIn,
-        TimeProvider time)
+    private static async Task<Results<Ok<LoginResponse>, ProblemHttpResult>> VerifyCodeAsync(VerifyCodeRequest request, ISignInService signIn)
     {
-        // Set by the password step and valid for a few minutes only.
-        var user = await signIn.GetTwoFactorAuthenticationUserAsync();
-        if (user is null)
+        var outcome = await signIn.VerifyCodeAsync(request.Code, request.UseRecoveryCode, request.RememberMe, request.RememberDevice);
+        return outcome.Status switch
         {
-            return TypedResults.Problem(
+            SignInStatus.Expired => TypedResults.Problem(
                 statusCode: StatusCodes.Status401Unauthorized,
                 title: "Anmeldung abgelaufen",
-                detail: "Die Anmeldung hat zu lange gedauert. Bitte mit E-Mail-Adresse und Passwort neu beginnen.");
-        }
-
-        // Only blanks are removed: the hyphen is part of a recovery code.
-        var code = (request.Code ?? string.Empty).Replace(" ", string.Empty, StringComparison.Ordinal);
-        var result = request.UseRecoveryCode
-            ? await signIn.TwoFactorRecoveryCodeSignInAsync(code.ToUpperInvariant())
-            : await signIn.TwoFactorAuthenticatorSignInAsync(code, request.RememberMe, request.RememberDevice);
-
-        if (result.IsLockedOut)
-        {
-            return Locked();
-        }
-
-        if (!result.Succeeded)
-        {
-            return TypedResults.Problem(
+                detail: "Die Anmeldung hat zu lange gedauert. Bitte mit E-Mail-Adresse und Passwort neu beginnen."),
+            SignInStatus.LockedOut => Locked(),
+            SignInStatus.Done => TypedResults.Ok(new LoginResponse(LoginNextStep.Done, new SessionInfo(outcome.User!, true))),
+            SignInStatus.Failed => TypedResults.Problem(
                 statusCode: StatusCodes.Status401Unauthorized,
                 title: "Code stimmt nicht",
                 detail: request.UseRecoveryCode
                     ? "Dieser Wiederherstellungscode ist ungültig oder wurde schon verwendet."
-                    : "Der Code stimmt nicht. Bitte den aktuellen Code aus der Authenticator-App eingeben.");
-        }
-
-        // After a recovery code Identity always creates a short session. Issue it again so that
-        // "stay signed in" is honoured and the session is marked as multi-factor in any case.
-        if (request.UseRecoveryCode)
-        {
-            await signIn.SignInWithClaimsAsync(user, request.RememberMe, [MultiFactorClaim()]);
-        }
-
-        await RecordSignInAsync(users, user, time);
-        return TypedResults.Ok(new LoginResponse(LoginNextStep.Done, new SessionInfo(ToCurrentUser(user), true)));
+                    : "Der Code stimmt nicht. Bitte den aktuellen Code aus der Authenticator-App eingeben."),
+            _ => throw UnexpectedOutcome.Of(outcome.Status),
+        };
     }
 
     private static async Task<Results<Ok<SecondFactorSetup>, ProblemHttpResult>> GetSetupAsync(
         ClaimsPrincipal principal,
-        UserManager<AppUser> users)
+        ISecondFactorService secondFactor)
     {
-        var user = await users.GetUserAsync(principal);
-        if (user is null)
+        if (principal.FindUserId() is not { } userId)
         {
             return TypedResults.Problem(statusCode: StatusCodes.Status401Unauthorized);
         }
 
-        if (user.TwoFactorEnabled)
+        var result = await secondFactor.GetSetupAsync(userId);
+        return result.Error switch
         {
-            return AlreadySetUp();
-        }
-
-        var key = await users.GetAuthenticatorKeyAsync(user);
-        if (string.IsNullOrEmpty(key))
-        {
-            await users.ResetAuthenticatorKeyAsync(user);
-            key = await users.GetAuthenticatorKeyAsync(user) ?? string.Empty;
-        }
-
-        var account = Uri.EscapeDataString(user.Email ?? user.UserName ?? string.Empty);
-        var issuer = Uri.EscapeDataString(Issuer);
-        var uri = $"otpauth://totp/{issuer}:{account}?secret={key}&issuer={issuer}&digits=6";
-        return TypedResults.Ok(new SecondFactorSetup(FormatKey(key), uri));
+            null => TypedResults.Ok(new SecondFactorSetup(result.SharedKey!, result.AuthenticatorUri!)),
+            SecondFactorError.AlreadySetUp => AlreadySetUp(),
+            SecondFactorError.UnknownUser => TypedResults.Problem(statusCode: StatusCodes.Status401Unauthorized),
+            _ => throw UnexpectedOutcome.Of(result.Error),
+        };
     }
 
     private static async Task<Results<Ok<RecoveryCodes>, ProblemHttpResult, ValidationProblem>> EnableAsync(
         EnableSecondFactorRequest request,
-        HttpContext context,
         ClaimsPrincipal principal,
-        UserManager<AppUser> users,
-        SignInManager<AppUser> signIn)
+        ISecondFactorService secondFactor)
     {
-        var user = await users.GetUserAsync(principal);
-        if (user is null)
+        if (principal.FindUserId() is not { } userId)
         {
             return TypedResults.Problem(statusCode: StatusCodes.Status401Unauthorized);
         }
 
-        if (user.TwoFactorEnabled)
+        var result = await secondFactor.EnableAsync(userId, request.Code);
+        return result.Error switch
         {
-            return AlreadySetUp();
-        }
-
-        var code = (request.Code ?? string.Empty).Replace(" ", string.Empty, StringComparison.Ordinal);
-        var valid = await users.VerifyTwoFactorTokenAsync(user, users.Options.Tokens.AuthenticatorTokenProvider, code);
-        if (!valid)
-        {
-            return TypedResults.ValidationProblem(
+            null => TypedResults.Ok(new RecoveryCodes(result.RecoveryCodes)),
+            SecondFactorError.AlreadySetUp => AlreadySetUp(),
+            SecondFactorError.WrongCode => TypedResults.ValidationProblem(
                 new Dictionary<string, string[]>
                 {
                     ["code"] = ["Der Code stimmt nicht. Bitte den aktuellen sechsstelligen Code aus der App eingeben."],
                 },
-                title: "Die Authenticator-App wurde nicht bestätigt.");
-        }
-
-        await users.SetTwoFactorEnabledAsync(user, true);
-        var codes = await users.GenerateNewTwoFactorRecoveryCodesAsync(user, IdentitySetup.RecoveryCodeCount) ?? [];
-
-        // The second factor was just presented: upgrade the current session, keeping its lifetime.
-        var current = await context.AuthenticateAsync(IdentityConstants.ApplicationScheme);
-        var persistent = current.Properties?.IsPersistent ?? false;
-        await signIn.SignInWithClaimsAsync(user, persistent, [MultiFactorClaim()]);
-
-        return TypedResults.Ok(new RecoveryCodes([.. codes]));
+                title: "Die Authenticator-App wurde nicht bestätigt."),
+            SecondFactorError.UnknownUser => TypedResults.Problem(statusCode: StatusCodes.Status401Unauthorized),
+            _ => throw UnexpectedOutcome.Of(result.Error),
+        };
     }
 
     /// <summary>
@@ -300,135 +218,42 @@ internal static class AuthEndpoints
     /// </summary>
     private static async Task<Ok<PasswordLinkOptions>> PasswordLinkOptionsAsync(
         PasswordLinkOptionsRequest request,
-        UserManager<AppUser> users,
-        TimeProvider time)
-    {
-        var typed = request.Email?.Trim() ?? string.Empty;
-        var user = typed.Length == 0 ? null : await users.FindByEmailAsync(typed);
-        if (user?.Email is null || user.IsDeactivatedAt(time.GetUtcNow()))
-        {
-            return TypedResults.Ok(new PasswordLinkOptions([UserRules.MaskEmail(typed)]));
-        }
-
-        return TypedResults.Ok(new PasswordLinkOptions(user.SecondEmail is null
-            ? [UserRules.MaskEmail(user.Email)]
-            : [UserRules.MaskEmail(user.Email), UserRules.MaskEmail(user.SecondEmail)]));
-    }
+        IPasswordLinkService passwordLinks) =>
+        TypedResults.Ok(new PasswordLinkOptions(await passwordLinks.GetMaskedRecipientsAsync(request.Email)));
 
     private static async Task<NoContent> ForgotPasswordAsync(
         ForgotPasswordRequest request,
         HttpContext context,
-        UserManager<AppUser> users,
-        AccountMailer mailer,
+        IPasswordLinkService passwordLinks,
         IOptions<AppOptions> options,
-        TimeProvider time,
-        ILoggerFactory loggerFactory,
         CancellationToken cancellationToken)
     {
-        // The answer is the same whether or not the address is known.
-        var user = string.IsNullOrWhiteSpace(request.Email)
-            ? null
-            : await users.FindByEmailAsync(request.Email.Trim());
-        if (user?.Email is null || user.IsDeactivatedAt(time.GetUtcNow()))
-        {
-            return TypedResults.NoContent();
-        }
-
-        // The link only ever goes to an address stored with the account. What was typed chooses
-        // between them; anything else sends nothing, with the same answer.
-        var sendTo = string.IsNullOrWhiteSpace(request.SendTo) || UserRules.SameEmail(request.SendTo, user.Email)
-            ? user.Email
-            : UserRules.SameEmail(request.SendTo, user.SecondEmail) ? user.SecondEmail : null;
-        if (sendTo is null)
-        {
-            return TypedResults.NoContent();
-        }
-
-        try
-        {
-            await mailer.SendPasswordLinkAsync(user, context.PublicBaseUrl(options.Value), cancellationToken, sendTo);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            // A failure must not change the answer, or it would reveal that the address exists.
-            AuthLog.EmailFailed(loggerFactory.CreateLogger(typeof(AuthEndpoints)), exception);
-        }
-
+        // The answer is the same whether or not the address is known, and whether or not a link was sent.
+        await passwordLinks.RequestAsync(request.Email, request.SendTo, context.PublicBaseUrl(options.Value), cancellationToken);
         return TypedResults.NoContent();
     }
 
     private static async Task<Results<NoContent, ProblemHttpResult, ValidationProblem>> SetPasswordAsync(
         SetPasswordRequest request,
-        UserManager<AppUser> users,
-        AccountMailer mailer,
-        TimeProvider time,
-        ILoggerFactory loggerFactory,
+        IPasswordLinkService passwordLinks,
         CancellationToken cancellationToken)
     {
-        var user = string.IsNullOrWhiteSpace(request.Email)
-            ? null
-            : await users.FindByEmailAsync(request.Email.Trim());
-        if (user is null || string.IsNullOrEmpty(request.Token) || user.IsDeactivatedAt(time.GetUtcNow()))
+        var result = await passwordLinks.SetPasswordAsync(
+            request.Email,
+            request.Token,
+            request.NewPassword,
+            request.ResetSecondFactor,
+            cancellationToken);
+        return result.Error switch
         {
-            return InvalidLink();
-        }
-
-        var result = await users.ResetPasswordAsync(user, request.Token, request.NewPassword ?? string.Empty);
-        if (!result.Succeeded)
-        {
-            if (result.Errors.Any(error => error.Code == nameof(IdentityErrorDescriber.InvalidToken)))
-            {
-                return InvalidLink();
-            }
-
-            var messages = result.Errors.Select(PasswordMessage).Distinct().ToArray();
-            return TypedResults.ValidationProblem(
-                new Dictionary<string, string[]> { ["newPassword"] = messages },
-                title: "Das Passwort wurde nicht übernommen.");
-        }
-
-        // Following the link proved control of the mailbox; earlier failed attempts no longer count.
-        user.EmailConfirmed = true;
-        await users.UpdateAsync(user);
-        await users.ResetAccessFailedCountAsync(user);
-        await users.SetLockoutEndDateAsync(user, null);
-
-        // The second factor stays unless the person asks for it to go, too: the way back in after
-        // losing the phone. It means that the mailbox alone opens the account (decision of 29.11.2026).
-        if (request.ResetSecondFactor && await SecondFactorReset.HasSecondFactorAsync(users, user))
-        {
-            await SecondFactorReset.ApplyAsync(users, user);
-            var logger = loggerFactory.CreateLogger(typeof(AuthEndpoints));
-            AuthLog.SecondFactorResetByLink(logger, user.Id);
-            try
-            {
-                await mailer.SendSecondFactorResetNoticeAsync(user, byAdministrator: false, cancellationToken);
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                // The reset happened; a failing e-mail service must not turn the answer into an error.
-                AuthLog.ResetNoticeFailed(logger, user.Id, exception);
-            }
-        }
-
-        return TypedResults.NoContent();
+            null => TypedResults.NoContent(),
+            SetPasswordError.PasswordRejected => TypedResults.ValidationProblem(
+                new Dictionary<string, string[]> { ["newPassword"] = result.Problems.Select(PasswordMessage).Distinct().ToArray() },
+                title: "Das Passwort wurde nicht übernommen."),
+            SetPasswordError.InvalidLink => InvalidLink(),
+            _ => throw UnexpectedOutcome.Of(result.Error),
+        };
     }
-
-    public static async Task RecordSignInAsync(UserManager<AppUser> users, AppUser user, TimeProvider time)
-    {
-        user.LastSignInAt = time.GetUtcNow();
-        await users.UpdateAsync(user);
-    }
-
-    public static CurrentUser ToCurrentUser(AppUser user) =>
-        new(user.Id, user.Email ?? string.Empty, user.DisplayName, user.IsAdmin);
-
-    public static Claim MultiFactorClaim() =>
-        new(IdentitySetup.AuthenticationMethodClaim, IdentitySetup.MultiFactor);
-
-    /// <summary>Groups the key in blocks of four so that it can be typed by hand.</summary>
-    private static string FormatKey(string key) =>
-        string.Join(' ', key.ToLowerInvariant().Chunk(4).Select(block => new string(block)));
 
     private static ProblemHttpResult SignInFailed() =>
         TypedResults.Problem(
@@ -454,35 +279,15 @@ internal static class AuthEndpoints
             title: "Link ungültig",
             detail: "Der Link ist ungültig oder abgelaufen. Bitte einen neuen Link anfordern.");
 
-    public static string PasswordMessage(IdentityError error) => error.Code switch
+    public static string PasswordMessage(PasswordProblem problem) => problem switch
     {
-        nameof(IdentityErrorDescriber.PasswordTooShort) =>
+        PasswordProblem.TooShort =>
             $"Das Passwort muss mindestens {IdentitySetup.MinimumPasswordLength} Zeichen lang sein.",
-        nameof(IdentityErrorDescriber.PasswordRequiresUniqueChars) =>
+        PasswordProblem.TooFewDifferentCharacters =>
             "Das Passwort muss mindestens vier verschiedene Zeichen enthalten.",
-        _ => "Das Passwort erfüllt die Anforderungen nicht.",
+        PasswordProblem.Other => "Das Passwort erfüllt die Anforderungen nicht.",
+        _ => throw UnexpectedOutcome.Of(problem),
     };
-}
-
-internal static partial class AuthLog
-{
-    [LoggerMessage(Level = LogLevel.Error, Message = "The e-mail with the password link could not be sent.")]
-    public static partial void EmailFailed(ILogger logger, Exception exception);
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "A notice about a change of the account could not be sent to user {UserId}.")]
-    public static partial void NoticeFailed(ILogger logger, Guid userId, Exception exception);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} changed the own password.")]
-    public static partial void PasswordChanged(ILogger logger, Guid userId);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId}: second e-mail address changed (now set: {IsSet}).")]
-    public static partial void SecondEmailChanged(ILogger logger, Guid userId, bool isSet);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId}: second factor reset through the password link.")]
-    public static partial void SecondFactorResetByLink(ILogger logger, Guid userId);
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "The notice about the reset second factor could not be sent to user {UserId}.")]
-    public static partial void ResetNoticeFailed(ILogger logger, Guid userId, Exception exception);
 }
 
 internal static class AuthPolicies

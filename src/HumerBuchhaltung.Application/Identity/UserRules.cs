@@ -47,6 +47,16 @@ public static class UserRules
         var name = value?.Trim();
         return string.IsNullOrEmpty(name) || name.Length > DisplayNameMaxLength ? null : name;
     }
+
+    /// <summary>
+    /// Where a password link asked for on the sign-in page goes. It only ever goes to an address
+    /// stored with the account: nothing typed means the account's address, otherwise what was typed
+    /// chooses between the two stored ones. Anything else gives null, and nothing is sent.
+    /// </summary>
+    public static string? PasswordLinkRecipient(string? sendTo, string accountEmail, string? secondEmail) =>
+        string.IsNullOrWhiteSpace(sendTo) || SameEmail(sendTo, accountEmail)
+            ? accountEmail
+            : SameEmail(sendTo, secondEmail) ? secondEmail : null;
 }
 
 /// <summary>The one fictitious person who is signed in automatically in demo mode.</summary>
