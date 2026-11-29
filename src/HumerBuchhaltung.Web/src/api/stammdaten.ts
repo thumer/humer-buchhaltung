@@ -1,0 +1,93 @@
+import { queryOptions } from '@tanstack/react-query'
+import { api } from './client.ts'
+
+/** Content of a record as the server sends and expects it. Which fields exist depends on the kind of record. */
+export type RecordData = Record<string, unknown>
+
+/** A stored record of the master data: its ID and its content. */
+export interface StoredRecord {
+  id: string
+  data: RecordData
+}
+
+/** The kinds of master data that are listed, created, changed and deleted the same way. */
+export type StammdatenPath =
+  | 'personen'
+  | 'steuerprofile'
+  | 'bankkonten'
+  | 'kategorien'
+  | 'geschaeftspartner'
+  | 'standorte'
+  | 'anlagen'
+  | 'zaehlpunkte'
+
+const base = (mandantId: string, path: string) => `/mandanten/${mandantId}/${path}`
+
+export const stammdatenKey = (mandantId: string, path: string) => ['mandanten', mandantId, path] as const
+
+export const stammdatenQuery = (mandantId: string, path: StammdatenPath) =>
+  queryOptions({
+    queryKey: stammdatenKey(mandantId, path),
+    queryFn: ({ signal }) => api<StoredRecord[]>(base(mandantId, path), { signal }),
+  })
+
+export const createRecord = (mandantId: string, path: StammdatenPath, data: RecordData) =>
+  api<StoredRecord>(base(mandantId, path), { body: data })
+
+export const updateRecord = (mandantId: string, path: StammdatenPath, id: string, data: RecordData) =>
+  api<StoredRecord>(`${base(mandantId, path)}/${id}`, { method: 'PUT', body: data })
+
+export const deleteRecord = (mandantId: string, path: StammdatenPath, id: string) =>
+  api<StoredRecord>(`${base(mandantId, path)}/${id}`, { method: 'DELETE' })
+
+/** Name, address and tax numbers of the Mandant; all fields empty until first saved. */
+export const mandantStammdatenQuery = (mandantId: string) =>
+  queryOptions({
+    queryKey: stammdatenKey(mandantId, 'stammdaten'),
+    queryFn: ({ signal }) => api<RecordData>(base(mandantId, 'stammdaten'), { signal }),
+  })
+
+export const saveMandantStammdaten = (mandantId: string, data: RecordData) =>
+  api<StoredRecord>(base(mandantId, 'stammdaten'), { method: 'PUT', body: data })
+
+export interface Anteil {
+  personId: string
+  sharePercent: number
+}
+
+/** How the result is divided among the Beteiligte from a given day on. */
+export interface Verteilung {
+  validFrom: string
+  anteile: Anteil[]
+}
+
+export const verteilungenQuery = (mandantId: string) =>
+  queryOptions({
+    queryKey: stammdatenKey(mandantId, 'beteiligungen'),
+    queryFn: ({ signal }) => api<Verteilung[]>(base(mandantId, 'beteiligungen'), { signal }),
+  })
+
+export const saveVerteilung = (mandantId: string, verteilung: Verteilung) =>
+  api(base(mandantId, 'beteiligungen'), { method: 'PUT', body: verteilung })
+
+export const deleteVerteilung = (mandantId: string, validFrom: string) =>
+  api(`${base(mandantId, 'beteiligungen')}/${validFrom}`, { method: 'DELETE' })
+
+export interface ImportedMandant {
+  name: string
+  outcome: 'Created' | 'Skipped' | 'Invalid'
+  records: number
+  assignedUsers: string[]
+  unknownUsers: string[]
+  errors: { path: string; message: string }[]
+}
+
+export interface ImportReport {
+  trialRun: boolean
+  stored: boolean
+  mandanten: ImportedMandant[]
+}
+
+/** Creates whole Mandanten from the content of a seed file. With `trialRun` it only checks. */
+export const importStammdaten = (file: unknown, trialRun: boolean) =>
+  api<ImportReport>(`/admin/stammdaten-import?trialRun=${trialRun ? 'true' : 'false'}`, { body: file })

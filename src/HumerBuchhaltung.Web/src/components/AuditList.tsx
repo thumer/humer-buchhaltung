@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { AuditChange, AuditEntry, AuditPage } from '../api/audit.ts'
 import { Button } from '../ui/Button.tsx'
 import { EmptyState, Loading, Notice } from '../ui/Feedback.tsx'
-import { formatDateTime } from '../ui/format.ts'
+import { formatDate, formatDateTime } from '../ui/format.ts'
 
 const actionWords = { Created: 'angelegt', Changed: 'geändert', Deleted: 'gelöscht' } as const
 
@@ -16,7 +16,71 @@ const fieldNames: Record<string, string> = {
   LockoutEnd: 'Gesperrt bis',
   User: 'Person',
   Mandant: 'Mandant',
+  // Master data
+  OfficialName: 'Bezeichnung laut Finanzamt',
+  LegalForm: 'Rechtsform',
+  Street: 'Straße',
+  PostalCode: 'Postleitzahl',
+  City: 'Ort',
+  Country: 'Land',
+  Phone: 'Telefon',
+  Steuernummer: 'Steuernummer',
+  Uid: 'UID-Nummer',
+  Gln: 'GLN',
+  Finanzamt: 'Finanzamt',
+  FoundedOn: 'Gegründet am',
+  Note: 'Notiz',
+  FirstName: 'Vorname',
+  LastName: 'Nachname',
+  BirthDate: 'Geburtsdatum',
+  Sozialversicherungsnummer: 'Sozialversicherungsnummer',
+  Person: 'Person',
+  ValidFrom: 'Gültig ab',
+  SharePercent: 'Anteil in Prozent',
+  Gewinnermittlung: 'Gewinnermittlung',
+  Umsatzsteuer: 'Umsatzsteuer',
+  VerzichtAufKleinunternehmerbefreiung: 'Verzicht auf Kleinunternehmerbefreiung',
+  UvaZeitraum: 'Umsatzsteuervoranmeldung',
+  Label: 'Bezeichnung',
+  Iban: 'IBAN',
+  Bic: 'BIC',
+  BankName: 'Bank',
+  AccountHolder: 'Lautend auf',
+  IsActive: 'In Verwendung',
+  Kind: 'Art',
+  SortOrder: 'Reihenfolge',
+  Kennzahlen: 'Kennzahlen',
+  IsCustomer: 'Kunde',
+  IsSupplier: 'Lieferant',
+  Ibans: 'IBANs',
+  SenderAddresses: 'Absenderadressen',
+  DefaultKategorie: 'Übliche Kategorie',
+  Standort: 'Standort',
+  PowerKwp: 'Leistung in kWp',
+  CapacityKwh: 'Speicherkapazität in kWh',
+  Einspeisung: 'Einspeisung',
+  InOperationSince: 'In Betrieb seit',
+  Number: 'Zählpunktnummer',
+  Direction: 'Richtung',
+  TechnischeAnlage: 'Anlage',
+  Netzbetreiber: 'Netzbetreiber',
 }
+
+/** German names of the kinds of master data, with the article-free form used in "… angelegt". */
+const typeNames: Record<string, string> = {
+  MandantStammdaten: 'Stammdaten',
+  Person: 'Person',
+  Beteiligung: 'Beteiligung',
+  Steuerprofil: 'Steuerprofil',
+  Bankkonto: 'Bankkonto',
+  Kategorie: 'Kategorie',
+  Geschaeftspartner: 'Geschäftspartner',
+  Standort: 'Standort',
+  TechnischeAnlage: 'Anlage',
+  Zaehlpunkt: 'Zählpunkt',
+}
+
+const dateFields = new Set(['FoundedOn', 'BirthDate', 'ValidFrom', 'InOperationSince'])
 
 /** Says in one German sentence what happened. Unknown kinds of records fall back to their technical name. */
 function describe(entry: AuditEntry): string {
@@ -34,8 +98,14 @@ function describe(entry: AuditEntry): string {
       return entry.action === 'Created' ? `Zugang für ${label} angelegt` : `Zugang von ${label} ${actionWords[entry.action]}`
     case 'UserPasskey':
       return entry.action === 'Deleted' ? `Passkey „${label}“ entfernt` : `Passkey „${label}“ hinzugefügt`
+    case 'MandantStammdaten':
+      return `Stammdaten des Mandanten ${actionWords[entry.action]}`
+    case 'Beteiligung':
+    case 'Steuerprofil':
+      // Their label already says what they are: "Beteiligung ab 01.04.2012".
+      return `${label} ${actionWords[entry.action]}`
     default:
-      return `${entry.entityType} „${label}“ ${actionWords[entry.action]}`
+      return `${typeNames[entry.entityType] ?? entry.entityType} „${label}“ ${actionWords[entry.action]}`
   }
 }
 
@@ -53,6 +123,7 @@ function formatValue(field: string, value: string | null): string {
     // A deactivated account is locked "for ever".
     return date.getUTCFullYear() > 3000 ? 'dauerhaft (deaktiviert)' : formatDateTime(date)
   }
+  if (dateFields.has(field)) return formatDate(value)
   return value
 }
 

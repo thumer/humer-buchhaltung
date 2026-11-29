@@ -264,7 +264,11 @@ internal sealed class StammdatenImport(AppDbContext context, TimeProvider time) 
     /// <summary>Adds the field errors below <paramref name="path"/>. Returns whether there were none.</summary>
     private static bool Collect(List<ImportError> errors, string path, IReadOnlyList<FieldError> found)
     {
-        errors.AddRange(found.Select(error => new ImportError($"{path}.{error.Field}", error.Code, error.Limit)));
+        // IDs are filled in from the keys of the file. A missing ID is the consequence of a key
+        // that was already reported, not a second mistake of the person who wrote the file.
+        errors.AddRange(found
+            .Where(error => !error.Field.EndsWith("Id", StringComparison.Ordinal))
+            .Select(error => new ImportError($"{path}.{error.Field}", error.Code, error.Limit)));
         return found.Count == 0;
     }
 

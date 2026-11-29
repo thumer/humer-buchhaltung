@@ -74,7 +74,7 @@ dotnet run --project src/HumerBuchhaltung.DbMigrator -- --connection "Server=(lo
 dotnet run --project src/HumerBuchhaltung.DbMigrator -- --connection "Server=(localdb)\MSSQLLocalDB;Database=HumerBuchhaltung_Demo;Integrated Security=true;TrustServerCertificate=true"
 ```
 
-Nach jeder neuen Migration sind beide Befehle zu wiederholen.
+Nach jeder neuen Migration sind beide Befehle zu wiederholen. Mit dem Zusatz `--recreate true` wird die Datenbank vorher gelöscht und neu angelegt; das geht nur für Datenbanken, deren Name auf `_Demo` oder `_Dev` endet.
 
 Im Profil `local` gibt es den fiktiven Admin `admin@example.invalid`. Ein Passwort legt man über „Passwort vergessen“ fest; die E-Mail wird lokal nicht verschickt, sondern samt Link ins Protokoll der API geschrieben.
 
@@ -98,7 +98,7 @@ Die Workflows melden sich per OIDC mit einer Deployer-Identität an. Es gibt kei
 
 Mit `App__Mode=Demo` (Startprofil `demo`) läuft die Anwendung für Vorführung und Browser-Tests: dieselben Dienste wie im echten Betrieb, aber auf einer eigenen Datenbank mit erfundenen Daten, mit automatischer Anmeldung als „Demo-Benutzerin“ und ohne Außendienste. Der Modus ist nie mit echten Daten zu verwenden und startet in der Umgebung `Production` nicht.
 
-Eine leere Demo-Datenbank wird beim Start einmal mit erfundenen Personen gefüllt; danach bleibt sie, wie sie ist. Für einen frischen Stand die Datenbank `HumerBuchhaltung_Demo` löschen und den DbMigrator erneut laufen lassen. Wo der Demo-Modus ein Passwort verlangt (etwa beim Hinzufügen eines Passkeys), lautet es `demo-passwort-2026`.
+Eine leere Demo-Datenbank wird beim Start einmal mit erfundenen Personen gefüllt; danach bleibt sie, wie sie ist. Für einen frischen Stand den DbMigrator für `HumerBuchhaltung_Demo` mit `--recreate true` laufen lassen. Die erfundenen Mandanten stehen in `src/HumerBuchhaltung.Infrastructure/Stammdaten/seed.demo.json` und kommen über denselben Import ins System wie später die echten (`docs/STAMMDATEN-IMPORT.md`). Wo der Demo-Modus ein Passwort verlangt (etwa beim Hinzufügen eines Passkeys), lautet es `demo-passwort-2026`.
 
 ## Echte Daten gehören nicht ins Repository
 
