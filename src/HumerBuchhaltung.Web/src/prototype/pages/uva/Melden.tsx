@@ -8,7 +8,6 @@ import { Section } from '../../../ui/Layout.tsx'
 import { useToast } from '../../../ui/Toast.tsx'
 import type { Meldezeitraum, UvaErgebnis } from '../../model.ts'
 import { useMarkGemeldet } from '../../queries.ts'
-import { useRueckfokus } from './useRueckfokus.ts'
 import { anzahl, type Lage } from './uva.ts'
 
 /**
@@ -37,10 +36,8 @@ export function Melden({
   const markieren = useMarkGemeldet(mandantId)
   const toast = useToast()
   const [fragen, setFragen] = useState(false)
-  const rueckfokus = useRueckfokus()
 
   function oeffnen() {
-    rueckfokus.merken()
     markieren.reset()
     setFragen(true)
   }
@@ -48,7 +45,6 @@ export function Melden({
   function abbrechen() {
     if (markieren.isPending) return
     setFragen(false)
-    rueckfokus.zurueck()
   }
 
   function bestaetigen() {

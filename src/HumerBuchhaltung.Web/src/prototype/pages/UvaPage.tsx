@@ -9,6 +9,7 @@ import { Stat } from '../../ui/Figures.tsx'
 import { formatDate, formatEuro } from '../../ui/format.ts'
 import { PageHeader, Section } from '../../ui/Layout.tsx'
 import { Segmented } from '../../ui/Segmented.tsx'
+import { useFokusDanach } from '../buchung/useFokusDanach.ts'
 import { EinzelpostenDialog } from '../components/EinzelpostenDialog.tsx'
 import { PrototypeNotice } from '../components/PrototypeNotice.tsx'
 import { StatusBadge } from '../components/StatusBadge.tsx'
@@ -19,7 +20,6 @@ import { prototypRoutes } from '../routes.ts'
 import { KennzahlListe } from './uva/KennzahlListe.tsx'
 import { Melden } from './uva/Melden.tsx'
 import { NochOffen } from './uva/NochOffen.tsx'
-import { useRueckfokus } from './uva/useRueckfokus.ts'
 import { belegeImZeitraum, faelligkeit, lageVon, postenImZeitraum, standardZeitraum, vorgaengeImZeitraum, type Lage } from './uva/uva.ts'
 
 /**
@@ -101,7 +101,7 @@ function Quartal({ zeitraum: ausListe }: { zeitraum: Meldezeitraum }) {
   const [postenAnsicht, setPostenAnsicht] = useState<PostenAnsicht | null>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const meldenRef = useRef<HTMLButtonElement>(null)
-  const rueckfokus = useRueckfokus()
+  const fokusDanach = useFokusDanach()
 
   // Once loaded, the period as the UVA reports it; before that, as the list of quarters has it.
   const zeitraum = uva.data?.meldezeitraum.id === ausListe.id ? uva.data.meldezeitraum : ausListe
@@ -113,14 +113,9 @@ function Quartal({ zeitraum: ausListe }: { zeitraum: Meldezeitraum }) {
   const offeneBelege = belege.data ? belegeImZeitraum(belege.data, zeitraum).length : 0
   const ohneBeleg = offenePunkte.data ? postenImZeitraum(offenePunkte.data.ohneBeleg, zeitraum) : []
 
-  function zeigePosten(ansicht: PostenAnsicht) {
-    rueckfokus.merken()
-    setPostenAnsicht(ansicht)
-  }
-
   function zeigeKennzahl(kennzahl: UvaKennzahl) {
     const steuer = kennzahl.steuer ? ` Die Steuer daneben, ${formatEuro(kennzahl.steuer)}, ist die Umsatzsteuer auf diese Posten.` : ''
-    zeigePosten({
+    setPostenAnsicht({
       title: `KZ ${kennzahl.nummer} – ${kennzahl.label}, ${zeitraum.bezeichnung}`,
       description: `${kennzahl.erklaerung}${steuer} Ein Posten öffnet seine Buchung.`,
       posten: kennzahl.posten,
@@ -166,7 +161,7 @@ function Quartal({ zeitraum: ausListe }: { zeitraum: Meldezeitraum }) {
               ohneBeleg={ohneBeleg}
               fehler={Boolean(eingang.error || belege.error || offenePunkte.error)}
               onOhneBeleg={() =>
-                zeigePosten({
+                setPostenAnsicht({
                   title: `Buchungen ohne Beleg, ${zeitraum.bezeichnung}`,
                   description: 'Sie zählen in der UVA mit; der Beleg dazu fehlt noch. Ein Posten öffnet seine Buchung, dort lässt sich der Beleg anfügen.',
                   posten: ohneBeleg,
@@ -194,19 +189,14 @@ function Quartal({ zeitraum: ausListe }: { zeitraum: Meldezeitraum }) {
               wartend={{ vorgaenge, belege: offeneBelege }}
               buttonRef={meldenRef}
               // The button that had the focus is gone; the heading with the new state takes it.
-              onGemeldet={() => setTimeout(() => headingRef.current?.focus(), 100)}
+              onGemeldet={() => fokusDanach(() => headingRef.current?.focus())}
             />
           }
         />
       )}
 
       {postenAnsicht ? (
-        <EinzelpostenDialog title={postenAnsicht.title} description={postenAnsicht.description} posten={postenAnsicht.posten}
-          onClose={() => {
-            setPostenAnsicht(null)
-            rueckfokus.zurueck()
-          }}
-        />
+        <EinzelpostenDialog title={postenAnsicht.title} description={postenAnsicht.description} posten={postenAnsicht.posten} onClose={() => setPostenAnsicht(null)} />
       ) : null}
     </div>
   )

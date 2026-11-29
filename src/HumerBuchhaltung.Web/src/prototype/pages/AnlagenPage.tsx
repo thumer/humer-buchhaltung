@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useRef, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useJahr, useMandantId } from '../../app/mandantContext.ts'
 import { cx } from '../../ui/cx.ts'
 import { Badge, Loading, Notice } from '../../ui/Feedback.tsx'
@@ -19,7 +19,8 @@ import { WirtschaftsgutDialog } from './anlagen/WirtschaftsgutDialog.tsx'
 // that matter above it. One Wirtschaftsgut opens in a wide dialog with its plan over all years:
 // the register needs the full width for its columns, as on paper, and the plan is a look into one
 // line that is opened and closed again. The address keeps it (?wirtschaftsgut=), Escape and Back
-// close it, and on a phone the dialog takes the screen.
+// close it, and on a phone the dialog takes the screen. Opened from the list behind a sum, it
+// stands on top of that list, and closing it leads back there.
 
 type Summe = 'afa' | 'buchwert'
 
@@ -33,40 +34,12 @@ export function AnlagenPage() {
   const wirtschaftsgueter = useQuery(wirtschaftsgueterQuery(mandantId))
   const stammdaten = useQuery(prototypStammdatenQuery(mandantId))
 
-  // The shared Dialog has no trigger here, so Radix does not put the focus back on closing.
-  // It goes back to where the Wirtschaftsgut was opened from, or else to its row.
-  const opener = useRef<HTMLElement | null>(null)
-  const register = useRef<HTMLDivElement>(null)
-
   function oeffnen(id: string) {
-    // Opened from the list behind a sum, that list closes: the figure that opened it takes the focus back.
-    if (summe === null) opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    setSumme(null)
     void navigate({ search: (previous) => ({ ...previous, wirtschaftsgut: id }) })
   }
 
-  function summeOeffnen(welche: Summe) {
-    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    setSumme(welche)
-  }
-
-  function summeSchliessen() {
-    setSumme(null)
-    const ziel = opener.current
-    opener.current = null
-    setTimeout(() => ziel?.focus(), 0)
-  }
-
   function schliessen() {
-    const id = offenId
-    void navigate({ search: (previous) => ({ ...previous, wirtschaftsgut: undefined }), replace: true }).then(() =>
-      setTimeout(() => {
-        const zeile = id ? register.current?.querySelector(`[data-wirtschaftsgut="${CSS.escape(id)}"]`)?.closest('tr') : null
-        const ziel = opener.current?.isConnected ? opener.current : zeile
-        ziel?.focus()
-        opener.current = null
-      }, 0),
-    )
+    void navigate({ search: (previous) => ({ ...previous, wirtschaftsgut: undefined }), replace: true })
   }
 
   const kopf = (
@@ -124,13 +97,13 @@ export function AnlagenPage() {
           label={`Abschreibung ${jahr}`}
           amount={summen.afa}
           sub={`Geht als Ausgabe in die Gewinnermittlung ${jahr}.`}
-          onOpen={() => summeOeffnen('afa')}
+          onOpen={() => setSumme('afa')}
         />
         <Stat
           label={`Buchwert Ende ${jahr}`}
           amount={summen.buchwertEnde}
           sub="Was die Anlagen am 31.12. laut Plan noch wert sind."
-          onOpen={() => summeOeffnen('buchwert')}
+          onOpen={() => setSumme('buchwert')}
         />
         <Stat
           label="Endet bald"
@@ -149,19 +122,17 @@ export function AnlagenPage() {
         title={`Anlagenverzeichnis ${jahr}`}
         lead="Eine Zeile je Wirtschaftsgut – so wie auf dem Blatt. Eine Zeile öffnen zeigt den Plan über alle Jahre."
       >
-        <div ref={register}>
-          <DataTable
-            caption={`Anlagenverzeichnis ${jahr}`}
-            // Dense like the printed sheet, so that the name keeps its width beside six figures.
-            dense
-            columns={spalten(jahr, summen, zeilen.length, partner)}
-            rows={zeilen}
-            rowKey={(zeile) => zeile.wirtschaftsgut.id}
-            onOpen={(zeile) => oeffnen(zeile.wirtschaftsgut.id)}
-            current={offen?.id}
-            empty={`${jahr} war noch kein Wirtschaftsgut in Betrieb.`}
-          />
-        </div>
+        <DataTable
+          caption={`Anlagenverzeichnis ${jahr}`}
+          // Dense like the printed sheet, so that the name keeps its width beside six figures.
+          dense
+          columns={spalten(jahr, summen, zeilen.length, partner)}
+          rows={zeilen}
+          rowKey={(zeile) => zeile.wirtschaftsgut.id}
+          onOpen={(zeile) => oeffnen(zeile.wirtschaftsgut.id)}
+          current={offen?.id}
+          empty={`${jahr} war noch kein Wirtschaftsgut in Betrieb.`}
+        />
         <Begriffe />
       </Section>
 
@@ -170,7 +141,7 @@ export function AnlagenPage() {
           {...summeTexte(summe, jahr)}
           posten={postenFuer(summe, zeilen)}
           onOpen={(zeile) => oeffnen(zeile.wirtschaftsgut.id)}
-          onClose={summeSchliessen}
+          onClose={() => setSumme(null)}
         />
       ) : null}
 
@@ -295,8 +266,7 @@ function Bezeichnung({ zeile, jahr, lieferant }: { zeile: RegisterZeile; jahr: n
   const { wirtschaftsgut } = zeile
   const abgeschrieben = zeile.verlauf === 'abgeschrieben'
   return (
-    // data-wirtschaftsgut lets the page find the row again to put the focus back on it.
-    <span className="grid justify-items-start gap-1" data-wirtschaftsgut={wirtschaftsgut.id}>
+    <span className="grid justify-items-start gap-1">
       {/* Long German words may break, so that two amounts fit beside the name on a phone. */}
       <span className={cx('hyphens-auto [overflow-wrap:anywhere]', abgeschrieben ? 'text-ink-muted' : 'font-semibold')}>{wirtschaftsgut.bezeichnung}</span>
       <span className="text-sm text-ink-muted max-sm:hidden">{lieferant?.name ?? 'Lieferant unbekannt'}</span>

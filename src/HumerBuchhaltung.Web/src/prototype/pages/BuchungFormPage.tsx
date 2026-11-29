@@ -318,8 +318,8 @@ function BestehendeBuchung({ buchungId }: { buchungId: string }) {
     setStornoOffen(false)
     const quartal = meldezeitraeume.find((entry) => entry.id === meldezeitraumIdVon(stichtag(gegenbuchung)))
     toast({ text: `Storniert. Die Gegenbuchung steht im ${quartal?.bezeichnung ?? 'laufenden Quartal'}.` })
-    // The button that opened the dialog is gone; the dialog hands the focus back on a timer, so this waits one turn longer.
-    fokusDanach(() => window.setTimeout(() => statusHinweis.current?.focus(), 0))
+    // The button that opened the dialog is gone; the notice that says what happened takes the focus.
+    fokusDanach(() => statusHinweis.current?.focus())
   }
 
   return (
