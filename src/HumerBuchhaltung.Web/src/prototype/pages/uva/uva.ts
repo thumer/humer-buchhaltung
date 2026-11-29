@@ -100,8 +100,3 @@ export function faelligkeit(zeitraum: Meldezeitraum, heute: IsoDate): { text: st
   if (tage === 0) return { text: `${am} · heute`, warnen: true }
   return { text: `${am} · seit ${tage === -1 ? 'gestern' : `${-tage} Tagen`} überfällig`, warnen: true }
 }
-
-/** "1 Vorgang", "6 Vorgänge". */
-export function anzahl(count: number, singular: string, plural: string): string {
-  return `${count} ${count === 1 ? singular : plural}`
-}

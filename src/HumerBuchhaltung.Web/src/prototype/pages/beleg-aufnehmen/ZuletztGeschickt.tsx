@@ -1,13 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { Camera } from 'lucide-react'
+import { Camera, FileText } from 'lucide-react'
 import { errorText } from '../../../api/queries.ts'
 import { useMandantId } from '../../../app/mandantContext.ts'
 import { EmptyState, Loading, Notice } from '../../../ui/Feedback.tsx'
 import { formatDate } from '../../../ui/format.ts'
 import { Row, RowButton, RowList, RowTitle, Section } from '../../../ui/Layout.tsx'
 import { StatusBadge } from '../../components/StatusBadge.tsx'
-import type { BelegStatus, EingangStatus, Eingangsvorgang } from '../../model.ts'
+import type { BelegDatei, BelegStatus, EingangStatus, Eingangsvorgang } from '../../model.ts'
 import { belegeQuery, eingangQuery } from '../../queries.ts'
 
 /** How many of the photos sent last the page lists. */
@@ -26,9 +26,9 @@ export function ZuletztGeschickt() {
   const mandantId = useMandantId()
   const navigate = useNavigate()
   const eingang = useQuery(eingangQuery(mandantId))
-  const { data: bilder } = useQuery({
+  const { data: dateien } = useQuery({
     ...belegeQuery(mandantId),
-    select: (belege) => new Map(belege.flatMap((beleg) => (beleg.bildUrl ? [[beleg.id, beleg.bildUrl] as const] : []))),
+    select: (belege) => new Map(belege.flatMap((beleg) => (beleg.datei ? [[beleg.id, beleg.datei] as const] : []))),
   })
 
   function oeffne(vorgang: Eingangsvorgang) {
@@ -46,30 +46,31 @@ export function ZuletztGeschickt() {
       ) : eingang.error ? (
         <Notice kind="error">{errorText(eingang.error)}</Notice>
       ) : (
-        <Liste vorgaenge={fotosNeuesteZuerst(eingang.data).slice(0, anzahlZuletzt)} bilder={bilder} onOpen={oeffne} />
+        <Liste vorgaenge={geschicktNeuesteZuerst(eingang.data, dateien).slice(0, anzahlZuletzt)} dateien={dateien} onOpen={oeffne} />
       )}
     </Section>
   )
 }
 
 /**
- * The store lists the Eingang newest day first, and within a day in the order things arrived.
- * Turning it round first and then sorting stably by day puts the photo sent last on top.
+ * Photos and files sent from the phone. The store lists the Eingang newest day first, and within
+ * a day in the order things arrived; turning it round first and then sorting stably by day puts
+ * the one sent last on top.
  */
-function fotosNeuesteZuerst(eingang: readonly Eingangsvorgang[]): Eingangsvorgang[] {
+function geschicktNeuesteZuerst(eingang: readonly Eingangsvorgang[], dateien: ReadonlyMap<string, BelegDatei> | undefined): Eingangsvorgang[] {
   return eingang
-    .filter((vorgang) => vorgang.quelle === 'Foto')
+    .filter((vorgang) => vorgang.quelle === 'Foto' || (vorgang.belegId !== undefined && dateien?.has(vorgang.belegId)))
     .reverse()
     .sort((a, b) => b.eingegangenAm.localeCompare(a.eingegangenAm))
 }
 
 function Liste({
   vorgaenge,
-  bilder,
+  dateien,
   onOpen,
 }: {
   vorgaenge: Eingangsvorgang[]
-  bilder?: ReadonlyMap<string, string>
+  dateien?: ReadonlyMap<string, BelegDatei>
   onOpen: (vorgang: Eingangsvorgang) => void
 }) {
   if (vorgaenge.length === 0) {
@@ -82,7 +83,7 @@ function Liste({
         const inhalt = (
           <>
             <span className="flex min-w-0 flex-1 items-center gap-3">
-              <Vorschaubild url={vorgang.belegId ? bilder?.get(vorgang.belegId) : undefined} />
+              <Vorschaubild datei={vorgang.belegId ? dateien?.get(vorgang.belegId) : undefined} />
               <RowTitle title={vorgang.titel} sub={`${formatDate(vorgang.eingegangenAm)} · ${statusSatz[vorgang.status]}`} />
             </span>
             <StatusBadge status={belegStatus[vorgang.status]} />
@@ -101,12 +102,12 @@ function Liste({
   )
 }
 
-function Vorschaubild({ url }: { url?: string }) {
-  return url ? (
-    <img src={url} alt="" className="size-12 shrink-0 rounded-control border border-line object-cover" />
-  ) : (
+function Vorschaubild({ datei }: { datei?: BelegDatei }) {
+  if (datei?.medientyp.startsWith('image/')) return <img src={datei.url} alt="" className="size-12 shrink-0 rounded-control border border-line object-cover" />
+  const Symbol = datei ? FileText : Camera
+  return (
     <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-control bg-sunken text-ink-muted">
-      <Camera className="size-5" />
+      <Symbol className="size-5" />
     </span>
   )
 }

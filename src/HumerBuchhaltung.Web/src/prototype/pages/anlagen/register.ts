@@ -25,13 +25,6 @@ export function endJahrVon(wirtschaftsgut: WirtschaftsgutMitPlan): number {
   return wirtschaftsgut.plan.at(-1)?.jahr ?? startJahrVon(wirtschaftsgut)
 }
 
-/**
- * Whether the first year counts only half (Halbjahresregel). Read from the plan calc.afaPlan made:
- * it runs one year longer than the useful life exactly then, so the rule lives in one place only.
- */
-export function halbesErstesJahr(wirtschaftsgut: WirtschaftsgutMitPlan): boolean {
-  return wirtschaftsgut.plan.length > wirtschaftsgut.nutzungsdauerJahre
-}
 
 export function verlaufIm(wirtschaftsgut: WirtschaftsgutMitPlan, jahr: number): Verlauf {
   const ende = endJahrVon(wirtschaftsgut)

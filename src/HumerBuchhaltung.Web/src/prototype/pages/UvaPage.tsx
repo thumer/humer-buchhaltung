@@ -13,11 +13,11 @@ import { useFokusDanach } from '../buchung/useFokusDanach.ts'
 import { EinzelpostenDialog } from '../components/EinzelpostenDialog.tsx'
 import { PrototypeNotice } from '../components/PrototypeNotice.tsx'
 import { StatusBadge } from '../components/StatusBadge.tsx'
-import { heute } from '../fixtures.ts'
+import { heute } from '../heute.ts'
 import type { Einzelposten, Meldezeitraum, UvaAuswertung, UvaKennzahl } from '../model.ts'
-import { belegpruefungQuery, eingangQuery, meldezeitraeumeQuery, offenePunkteQuery, uvaQuery } from '../queries.ts'
+import { belegpruefungQuery, eingangQuery, meldezeitraeumeQuery, offenePunkteQuery, useDatenstand, uvaQuery } from '../queries.ts'
 import { prototypRoutes } from '../routes.ts'
-import { KennzahlListe } from './uva/KennzahlListe.tsx'
+import { KennzahlListe, type KennzahlTeil } from './uva/KennzahlListe.tsx'
 import { Melden } from './uva/Melden.tsx'
 import { NochOffen } from './uva/NochOffen.tsx'
 import { belegeImZeitraum, faelligkeit, lageVon, postenImZeitraum, standardZeitraum, vorgaengeImZeitraum, type Lage } from './uva/uva.ts'
@@ -33,6 +33,7 @@ export function UvaPage() {
   const navigate = useNavigate()
   const { zeitraum: gewuenscht } = prototypRoutes.uva.useSearch()
   const zeitraeume = useQuery(meldezeitraeumeQuery(mandantId, jahr))
+  const datenstand = useDatenstand()
 
   // A period of another year in the address (after switching the year) gives way to the default.
   const gewaehlt = zeitraeume.data ? (zeitraeume.data.find((zeitraum) => zeitraum.id === gewuenscht) ?? standardZeitraum(zeitraeume.data, heute)) : undefined
@@ -76,7 +77,8 @@ export function UvaPage() {
               ),
             }))}
           />
-          <Quartal zeitraum={gewaehlt} />
+          {/* The ticks belong to the data they were made on: a reset of the data drops them. */}
+          <Quartal key={datenstand ?? 0} zeitraum={gewaehlt} />
         </>
       )}
     </>
@@ -113,7 +115,15 @@ function Quartal({ zeitraum: ausListe }: { zeitraum: Meldezeitraum }) {
   const offeneBelege = belege.data ? belegeImZeitraum(belege.data, zeitraum).length : 0
   const ohneBeleg = offenePunkte.data ? postenImZeitraum(offenePunkte.data.ohneBeleg, zeitraum) : []
 
-  function zeigeKennzahl(kennzahl: UvaKennzahl) {
+  function zeigeKennzahl(kennzahl: UvaKennzahl, teil: KennzahlTeil) {
+    if (teil === 'steuer') {
+      setPostenAnsicht({
+        title: `Steuer zu KZ ${kennzahl.nummer}, ${zeitraum.bezeichnung}`,
+        description: `Die Umsatzsteuer auf die Einnahmen der Kennzahl ${kennzahl.nummer}, wie sie auf den Belegen steht. Ein Posten öffnet seine Buchung.`,
+        posten: kennzahl.steuerPosten ?? [],
+      })
+      return
+    }
     const steuer = kennzahl.steuer ? ` Die Steuer daneben, ${formatEuro(kennzahl.steuer)}, ist die Umsatzsteuer auf diese Posten.` : ''
     setPostenAnsicht({
       title: `KZ ${kennzahl.nummer} – ${kennzahl.label}, ${zeitraum.bezeichnung}`,
@@ -212,7 +222,7 @@ function Auswertung({
 }: {
   auswertung: UvaAuswertung
   lage: Lage
-  onOpen: (kennzahl: UvaKennzahl) => void
+  onOpen: (kennzahl: UvaKennzahl, teil: KennzahlTeil) => void
   nochOffen: ReactNode
   abhaken: ComponentProps<typeof KennzahlListe>['abhaken']
   melden: ReactNode
@@ -250,11 +260,12 @@ function Auswertung({
       ) : (
         <Stat
           className="mt-6"
+          size="lg"
           label={ergebnis.betrag === 0 ? 'Ergebnis' : ergebnis.art}
           amount={ergebnis.betrag}
           tone={ergebnis.art === 'Guthaben' && ergebnis.betrag > 0 ? 'accent' : 'neutral'}
           sub={`${bedeutung}${stand}`}
-          onOpen={kz095 ? () => onOpen(kz095) : undefined}
+          onOpen={kz095 ? () => onOpen(kz095, 'betrag') : undefined}
           openHint="Zusammensetzung anzeigen"
         />
       )}

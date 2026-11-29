@@ -3,12 +3,12 @@ import { useMandantId } from '../../../app/mandantContext.ts'
 import { Button, TextButton } from '../../../ui/Button.tsx'
 import { Dialog, DialogActions } from '../../../ui/Dialog.tsx'
 import { Notice } from '../../../ui/Feedback.tsx'
-import { formatDate, formatEuro } from '../../../ui/format.ts'
+import { formatCount, formatDate, formatEuro } from '../../../ui/format.ts'
 import { Section } from '../../../ui/Layout.tsx'
 import { useToast } from '../../../ui/Toast.tsx'
 import type { Meldezeitraum, UvaErgebnis } from '../../model.ts'
 import { useMarkGemeldet } from '../../queries.ts'
-import { anzahl, type Lage } from './uva.ts'
+import { type Lage } from './uva.ts'
 
 /**
  * The last step: once the figures are sent in FinanzOnline, the period is marked as reported.
@@ -67,7 +67,7 @@ export function Melden({
           <li>In das Quartal lässt sich nichts mehr buchen. Fehler werden als Storno im laufenden Quartal korrigiert.</li>
           {wartend.vorgaenge + wartend.belege > 0 ? (
             <li>
-              {[wartend.vorgaenge > 0 && `${anzahl(wartend.vorgaenge, 'Vorgang', 'Vorgänge')} im Eingang`, wartend.belege > 0 && anzahl(wartend.belege, 'Beleg', 'Belege')]
+              {[wartend.vorgaenge > 0 && `${formatCount(wartend.vorgaenge, 'Vorgang', 'Vorgänge')} im Eingang`, wartend.belege > 0 && formatCount(wartend.belege, 'Beleg', 'Belege')]
                 .filter(Boolean)
                 .join(' und ')}{' '}
               mit Datum in diesem Quartal {wartend.vorgaenge + wartend.belege === 1 ? 'kann' : 'können'} dann nicht mehr hierher gebucht werden.

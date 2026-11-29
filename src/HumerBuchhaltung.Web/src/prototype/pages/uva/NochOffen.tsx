@@ -2,9 +2,9 @@ import { useNavigate } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
 import { useMandantId } from '../../../app/mandantContext.ts'
 import { Badge, Notice } from '../../../ui/Feedback.tsx'
+import { formatCount } from '../../../ui/format.ts'
 import { RowButton, RowList, RowTitle, Section } from '../../../ui/Layout.tsx'
 import type { Einzelposten } from '../../model.ts'
-import { anzahl } from './uva.ts'
 
 /**
  * What belongs to the period but does not count yet (waiting in the Eingang or the
@@ -52,7 +52,7 @@ export function NochOffen({
         {vorgaenge > 0 ? (
           <Zeile
             onClick={() => void navigate({ to: '/m/$mandantId/eingang', params: { mandantId } })}
-            title={`${anzahl(vorgaenge, 'Vorgang', 'Vorgänge')} im Eingang`}
+            title={`${formatCount(vorgaenge, 'Vorgang', 'Vorgänge')} im Eingang`}
             sub={`Mit Datum in diesem Quartal, noch nicht bestätigt – ${nichtDabei}.`}
             badge={badge}
             tone="warning"
@@ -62,7 +62,7 @@ export function NochOffen({
         {belege > 0 ? (
           <Zeile
             onClick={() => void navigate({ to: '/m/$mandantId/belege', params: { mandantId } })}
-            title={`${anzahl(belege, 'Beleg', 'Belege')} zu prüfen`}
+            title={`${formatCount(belege, 'Beleg', 'Belege')} zu prüfen`}
             sub={`Hochgeladen, aber noch nicht angesehen – ${nichtDabei}.`}
             badge={badge}
             tone="warning"
@@ -72,7 +72,7 @@ export function NochOffen({
         {ohneBeleg.length > 0 ? (
           <Zeile
             onClick={onOhneBeleg}
-            title={`${anzahl(ohneBeleg.length, 'Buchung', 'Buchungen')} ohne Beleg`}
+            title={`${formatCount(ohneBeleg.length, 'Buchung', 'Buchungen')} ohne Beleg`}
             sub="Zählen schon mit; die Rechnung dazu sollte noch nachgereicht werden."
             badge="Beleg fehlt"
             tone="neutral"

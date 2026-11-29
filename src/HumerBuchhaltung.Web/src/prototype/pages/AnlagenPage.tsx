@@ -4,7 +4,7 @@ import { useJahr, useMandantId } from '../../app/mandantContext.ts'
 import { cx } from '../../ui/cx.ts'
 import { Badge, Loading, Notice } from '../../ui/Feedback.tsx'
 import { Stat } from '../../ui/Figures.tsx'
-import { formatDate, formatEuro } from '../../ui/format.ts'
+import { formatCount, formatDate, formatEuro } from '../../ui/format.ts'
 import { Amount, PageHeader, Section } from '../../ui/Layout.tsx'
 import { DataTable, type Column } from '../../ui/Table.tsx'
 import { PrototypeNotice } from '../components/PrototypeNotice.tsx'
@@ -131,6 +131,8 @@ export function AnlagenPage() {
           rowKey={(zeile) => zeile.wirtschaftsgut.id}
           onOpen={(zeile) => oeffnen(zeile.wirtschaftsgut.id)}
           current={offen?.id}
+          // Fully depreciated lines stay on the sheet, but quiet.
+          rowTone={(zeile) => (zeile.verlauf === 'abgeschrieben' ? 'quiet' : undefined)}
           empty={`${jahr} war noch kein Wirtschaftsgut in Betrieb.`}
         />
         <Begriffe />
@@ -159,10 +161,6 @@ export function AnlagenPage() {
 }
 
 function spalten(jahr: number, summen: RegisterSummen, anzahl: number, partner: ReadonlyMap<string, Partner>): Column<RegisterZeile>[] {
-  // Fully depreciated lines stay on the sheet, but quiet.
-  const leise = (zeile: RegisterZeile) => (zeile.verlauf === 'abgeschrieben' ? 'text-ink-muted' : undefined)
-  const betrag = (zeile: RegisterZeile, value: number) => <Amount value={value} className={leise(zeile)} />
-
   return [
     {
       key: 'bezeichnung',
@@ -185,9 +183,9 @@ function spalten(jahr: number, summen: RegisterSummen, anzahl: number, partner: 
       header: <ZweiZeilen first="In Betrieb seit" second="Nutzungsdauer" />,
       hideOnPhone: true,
       cell: (zeile) => (
-        <span className={cx('grid gap-0.5', leise(zeile))}>
+        <span className="grid gap-0.5">
           <span className="tabular-nums">{formatDate(zeile.wirtschaftsgut.inbetriebnahme)}</span>
-          <span className="text-sm text-ink-muted">{jahre(zeile.wirtschaftsgut.nutzungsdauerJahre)}</span>
+          <span className="text-sm text-ink-muted">{formatCount(zeile.wirtschaftsgut.nutzungsdauerJahre, 'Jahr', 'Jahre')}</span>
         </span>
       ),
     },
@@ -196,7 +194,7 @@ function spalten(jahr: number, summen: RegisterSummen, anzahl: number, partner: 
       header: <ZweiZeilen first="Anschaffungs-" second="kosten" label="Anschaffungskosten" />,
       align: 'right',
       hideOnPhone: true,
-      cell: (zeile) => betrag(zeile, zeile.wirtschaftsgut.anschaffungskosten),
+      cell: (zeile) => <Amount value={zeile.wirtschaftsgut.anschaffungskosten} />,
       footer: <Amount value={summen.anschaffungskosten} />,
     },
     {
@@ -204,7 +202,7 @@ function spalten(jahr: number, summen: RegisterSummen, anzahl: number, partner: 
       header: <ZweiZeilen first="Buchwert" second="1.1." />,
       align: 'right',
       hideOnPhone: true,
-      cell: (zeile) => betrag(zeile, zeile.buchwertBeginn),
+      cell: (zeile) => <Amount value={zeile.buchwertBeginn} />,
       footer: <Amount value={summen.buchwertBeginn} />,
     },
     {
@@ -219,7 +217,7 @@ function spalten(jahr: number, summen: RegisterSummen, anzahl: number, partner: 
             <span className="sr-only">kein Zugang</span>
           </span>
         ) : (
-          betrag(zeile, zeile.zugang)
+          <Amount value={zeile.zugang} />
         ),
       footer: <Amount value={summen.zugang} />,
     },
@@ -227,14 +225,14 @@ function spalten(jahr: number, summen: RegisterSummen, anzahl: number, partner: 
       key: 'afa',
       header: <ZweiZeilen first="Abschreibung" second={String(jahr)} />,
       align: 'right',
-      cell: (zeile) => betrag(zeile, zeile.afa),
+      cell: (zeile) => <Amount value={zeile.afa} />,
       footer: <Amount value={summen.afa} />,
     },
     {
       key: 'buchwertEnde',
       header: <ZweiZeilen first="Buchwert" second="31.12." />,
       align: 'right',
-      cell: (zeile) => betrag(zeile, zeile.buchwertEnde),
+      cell: (zeile) => <Amount value={zeile.buchwertEnde} />,
       footer: <Amount value={summen.buchwertEnde} />,
     },
   ]
@@ -258,23 +256,19 @@ function ZweiZeilen({ first, second, label }: { first: string; second: string; l
   )
 }
 
-function jahre(anzahl: number): string {
-  return anzahl === 1 ? '1 Jahr' : `${anzahl} Jahre`
-}
-
 function Bezeichnung({ zeile, jahr, lieferant }: { zeile: RegisterZeile; jahr: number; lieferant?: Partner }) {
   const { wirtschaftsgut } = zeile
   const abgeschrieben = zeile.verlauf === 'abgeschrieben'
   return (
     <span className="grid justify-items-start gap-1">
       {/* Long German words may break, so that two amounts fit beside the name on a phone. */}
-      <span className={cx('hyphens-auto [overflow-wrap:anywhere]', abgeschrieben ? 'text-ink-muted' : 'font-semibold')}>{wirtschaftsgut.bezeichnung}</span>
+      <span className={cx('hyphens-auto [overflow-wrap:anywhere]', !abgeschrieben && 'font-semibold')}>{wirtschaftsgut.bezeichnung}</span>
       <span className="text-sm text-ink-muted max-sm:hidden">{lieferant?.name ?? 'Lieferant unbekannt'}</span>
       {/* On a phone only the essentials: the supplier stays in the opened Wirtschaftsgut. */}
       <span className="text-sm text-ink-muted sm:hidden">
         {abgeschrieben
           ? `Abgeschrieben seit Ende ${zeile.endJahr}`
-          : `seit ${formatDate(wirtschaftsgut.inbetriebnahme)}, ${jahre(wirtschaftsgut.nutzungsdauerJahre)}`}
+          : `seit ${formatDate(wirtschaftsgut.inbetriebnahme)}, ${formatCount(wirtschaftsgut.nutzungsdauerJahre, 'Jahr', 'Jahre')}`}
       </span>
       {zeile.verlauf === 'endet' ? <Badge tone="accent">Endet {jahr}</Badge> : null}
       {abgeschrieben ? (

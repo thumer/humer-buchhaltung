@@ -1,12 +1,14 @@
 import { useNavigate } from '@tanstack/react-router'
 import { useMandantId } from '../../../app/mandantContext.ts'
+import type { IsoDate } from '../../model.ts'
 
 /** Where a number or the next step on the start page leads. The year stays as chosen. */
 export type Ziel =
   | { seite: 'eingang' }
   | { seite: 'belege' }
   | { seite: 'ohneBeleg' }
-  | { seite: 'vorlage'; vorlageId: string }
+  /** A Buchung from a Vorlage; for a missing period with its last day as Leistungsdatum. */
+  | { seite: 'vorlage'; vorlageId: string; leistungsdatum?: IsoDate }
   | { seite: 'uva'; zeitraum: string }
   | { seite: 'belegAufnehmen' }
 
@@ -28,7 +30,7 @@ export function useGeheZu(): (ziel: Ziel) => void {
         void navigate({ to: '/m/$mandantId/buchungen', params, search: { ohneBeleg: true } })
         return
       case 'vorlage':
-        void navigate({ to: '/m/$mandantId/buchungen/neu', params, search: { vorlage: ziel.vorlageId } })
+        void navigate({ to: '/m/$mandantId/buchungen/neu', params, search: { vorlage: ziel.vorlageId, leistungsdatum: ziel.leistungsdatum } })
         return
       case 'uva':
         void navigate({ to: '/m/$mandantId/uva', params, search: { zeitraum: ziel.zeitraum } })

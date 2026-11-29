@@ -6,17 +6,15 @@ import { useJahr, useMandantId } from '../../app/mandantContext.ts'
 import { Button, TextButton } from '../../ui/Button.tsx'
 import { Loading, Notice } from '../../ui/Feedback.tsx'
 import { Progress, Stat } from '../../ui/Figures.tsx'
-import { formatDate } from '../../ui/format.ts'
+import { formatCount, formatDate } from '../../ui/format.ts'
 import { Amount, Card, PageHeader, RowButton, RowList, RowTitle, Section } from '../../ui/Layout.tsx'
 import { offeneVorgaenge, summeEinzelposten, tageBis } from '../calc.ts'
 import { PrototypeNotice } from '../components/PrototypeNotice.tsx'
-// The day the prototype pretends it is; the store counts open items and deadlines from it as well.
-import { heute } from '../fixtures.ts'
-import type { Frist, Meldezeitraum, OffenePunkte } from '../model.ts'
-import { buchungenQuery, eingangQuery, offenePunkteQuery, uvaQuery, vorlagenQuery } from '../queries.ts'
-import { anzahl, fristKurz, fristZiel, naechsterSchritt, type Schritt } from './start/naechsterSchritt.ts'
+import { heute } from '../heute.ts'
+import type { Frist, Meldezeitraum, OffenePunkte, VorlagenStand } from '../model.ts'
+import { eingangQuery, offenePunkteQuery, uvaQuery } from '../queries.ts'
+import { fristKurz, fristZiel, naechsterSchritt, type Schritt } from './start/naechsterSchritt.ts'
 import { NaechsterSchrittCard } from './start/NaechsterSchrittCard.tsx'
-import { quartalStand } from './start/quartalStand.ts'
 import { useGeheZu } from './start/ziele.ts'
 
 /**
@@ -65,7 +63,7 @@ function Inhalt({ punkte, schritt }: { punkte: OffenePunkte; schritt: Schritt })
       <NaechsterSchrittCard schritt={schritt} />
       <AusserdemOffen punkte={punkte} schritt={schritt} />
       {punkte.laufenderMeldezeitraum ? (
-        <LaufendesQuartal zeitraum={punkte.laufenderMeldezeitraum} frist={punkte.naechsteFrist} />
+        <LaufendesQuartal zeitraum={punkte.laufenderMeldezeitraum} stand={punkte.laufenderStand} frist={punkte.naechsteFrist} />
       ) : punkte.naechsteFrist ? (
         <Section title="Fristen">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -127,7 +125,7 @@ function AusserdemOffen({ punkte, schritt }: { punkte: OffenePunkte; schritt: Sc
           </RowButton>
         ) : null}
         {sichtbar.map((eintrag) => (
-          <RowButton key={`${eintrag.vorlageId}/${eintrag.von}`} onClick={() => gehe({ seite: 'vorlage', vorlageId: eintrag.vorlageId })}>
+          <RowButton key={`${eintrag.vorlageId}/${eintrag.von}`} onClick={() => gehe({ seite: 'vorlage', vorlageId: eintrag.vorlageId, leistungsdatum: eintrag.bis })}>
             <RowTitle
               title={`${eintrag.bezeichnung} fehlt`}
               sub={
@@ -165,14 +163,10 @@ function Anzahl({ n }: { n: number }) {
 }
 
 /** Where the running quarter stands: the UVA so far, the next deadline, and what has arrived. */
-function LaufendesQuartal({ zeitraum, frist }: { zeitraum: Meldezeitraum; frist?: Frist }) {
+function LaufendesQuartal({ zeitraum, stand, frist }: { zeitraum: Meldezeitraum; stand?: VorlagenStand; frist?: Frist }) {
   const mandantId = useMandantId()
   const gehe = useGeheZu()
   const uva = useQuery(uvaQuery(mandantId, zeitraum.id))
-  const vorlagen = useQuery(vorlagenQuery(mandantId))
-  const buchungen = useQuery(buchungenQuery(mandantId, zeitraum.jahr))
-  const eingang = useQuery(eingangQuery(mandantId))
-  const stand = vorlagen.data && buchungen.data && eingang.data ? quartalStand(zeitraum, vorlagen.data, buchungen.data, eingang.data) : undefined
 
   return (
     <Section title={zeitraum.bezeichnung} lead={`Läuft bis ${formatDate(zeitraum.bis)}. Die Zahlen zeigen, was bisher gebucht ist.`}>
@@ -219,7 +213,7 @@ function FristStat({ frist }: { frist: Frist }) {
   const ziel = fristZiel(frist)
   const sub =
     tage < 0
-      ? `${frist.titel} · war am ${formatDate(frist.faelligAm)} fällig, vor ${anzahl(-tage, 'Tag', 'Tagen')}`
+      ? `${frist.titel} · war am ${formatDate(frist.faelligAm)} fällig, vor ${formatCount(-tage, 'Tag', 'Tagen')}`
       : `${frist.titel} · bis ${formatDate(frist.faelligAm)}`
 
   return (

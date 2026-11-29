@@ -1,4 +1,4 @@
-import { formatDate, formatEuro } from '../../../ui/format.ts'
+import { formatCount, formatDate, formatEuro } from '../../../ui/format.ts'
 import { summeEinzelposten, tageBis } from '../../calc.ts'
 import type { Frist, IsoDate, OffenePunkte } from '../../model.ts'
 import type { Ziel } from './ziele.ts'
@@ -19,11 +19,6 @@ export interface Schritt {
   aktion?: { label: string; ziel: Ziel }
 }
 
-/** "1 Vorgang", "3 Vorgänge". */
-export function anzahl(n: number, eins: string, mehrere: string): string {
-  return `${n} ${n === 1 ? eins : mehrere}`
-}
-
 /** The deadline in a few words for a large figure: "in 78 Tagen", "morgen", "überfällig". */
 export function fristKurz(tage: number): string {
   if (tage < 0) return 'überfällig'
@@ -34,7 +29,7 @@ export function fristKurz(tage: number): string {
 
 /** The deadline in a sentence: "ist in 78 Tagen fällig", "ist seit 3 Tagen überfällig". */
 function fristSatz(tage: number): string {
-  if (tage < 0) return `ist seit ${anzahl(-tage, 'Tag', 'Tagen')} überfällig`
+  if (tage < 0) return `ist seit ${formatCount(-tage, 'Tag', 'Tagen')} überfällig`
   if (tage === 0) return 'ist heute fällig'
   if (tage === 1) return 'ist morgen fällig'
   return `ist in ${tage} Tagen fällig`
@@ -49,7 +44,7 @@ export function naechsterSchritt(punkte: OffenePunkte, heute: IsoDate, aeltester
   if (punkte.eingang > 0) {
     return {
       art: 'eingang',
-      titel: `${anzahl(punkte.eingang, 'Vorgang wartet', 'Vorgänge warten')} im Eingang`,
+      titel: `${formatCount(punkte.eingang, 'Vorgang wartet', 'Vorgänge warten')} im Eingang`,
       text:
         'Gutschriften, Rechnungen und Abbuchungen sind schon als Buchung vorbereitet – ansehen und bestätigen genügt.' +
         (aeltesterImEingang ? ` Der älteste ist vom ${formatDate(aeltesterImEingang)}.` : ''),
@@ -60,7 +55,7 @@ export function naechsterSchritt(punkte: OffenePunkte, heute: IsoDate, aeltester
   if (punkte.belegeZuPruefen > 0) {
     return {
       art: 'belege',
-      titel: `${anzahl(punkte.belegeZuPruefen, 'Beleg wartet', 'Belege warten')} auf die Prüfung`,
+      titel: `${formatCount(punkte.belegeZuPruefen, 'Beleg wartet', 'Belege warten')} auf die Prüfung`,
       text: 'Hochgeladene Belege, die noch zu keiner Buchung gehören. Die Felder sind schon ausgelesen; prüfen und buchen.',
       aktion: { label: 'Belege prüfen', ziel: { seite: 'belege' } },
     }
@@ -86,7 +81,7 @@ export function naechsterSchritt(punkte: OffenePunkte, heute: IsoDate, aeltester
       text:
         'Diese Buchung kommt sonst regelmäßig. Aus der Vorlage ist sie mit wenigen Angaben erfasst.' +
         (weitereFehlende.length > 0 ? ` Dazu ${weitereFehlende.length === 1 ? 'fehlt noch eine weitere' : `fehlen noch ${weitereFehlende.length} weitere`}.` : ''),
-      aktion: { label: 'Buchung erfassen', ziel: { seite: 'vorlage', vorlageId: ersteFehlende.vorlageId } },
+      aktion: { label: 'Buchung erfassen', ziel: { seite: 'vorlage', vorlageId: ersteFehlende.vorlageId, leistungsdatum: ersteFehlende.bis } },
     }
   }
 
@@ -95,7 +90,7 @@ export function naechsterSchritt(punkte: OffenePunkte, heute: IsoDate, aeltester
     const buchungen = new Set(punkte.ohneBeleg.map((posten) => posten.buchungId)).size
     return {
       art: 'ohneBeleg',
-      titel: `${anzahl(buchungen, 'Buchung hat', 'Buchungen haben')} noch keinen Beleg`,
+      titel: `${formatCount(buchungen, 'Buchung hat', 'Buchungen haben')} noch keinen Beleg`,
       text: `Zusammen ${formatEuro(summeEinzelposten(punkte.ohneBeleg))}. Kommt der Beleg nach, lässt er sich in der Belegprüfung zuordnen.`,
       aktion: { label: 'Buchungen ohne Beleg', ziel: { seite: 'ohneBeleg' } },
     }

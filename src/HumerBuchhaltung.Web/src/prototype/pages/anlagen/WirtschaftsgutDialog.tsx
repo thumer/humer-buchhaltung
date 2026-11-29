@@ -8,11 +8,11 @@ import { Dialog, DialogActions } from '../../../ui/Dialog.tsx'
 import { formatDate, formatEuro } from '../../../ui/format.ts'
 import { Amount } from '../../../ui/Layout.tsx'
 import { DataTable } from '../../../ui/Table.tsx'
-import { sumEuro } from '../../calc.ts'
+import { halbjahresregel, sumEuro } from '../../calc.ts'
 import type { AfaJahr, Partner, TechnischeAnlage, WirtschaftsgutMitPlan } from '../../model.ts'
 import { buchungQuery } from '../../queries.ts'
 import { BuchwertVerlauf } from './BuchwertVerlauf.tsx'
-import { endJahrVon, halbesErstesJahr, startJahrVon } from './register.ts'
+import { endJahrVon, startJahrVon } from './register.ts'
 
 /**
  * One Wirtschaftsgut opened from the asset register: what it is, and its depreciation plan over
@@ -33,7 +33,7 @@ export function WirtschaftsgutDialog({
 }) {
   const start = startJahrVon(wirtschaftsgut)
   const ende = endJahrVon(wirtschaftsgut)
-  const halbjahr = halbesErstesJahr(wirtschaftsgut)
+  const halbjahr = halbjahresregel(wirtschaftsgut)
   const imJahr = wirtschaftsgut.plan.find((eintrag) => eintrag.jahr === jahr)
   const planTitelId = useId()
   const angabenTitelId = useId()

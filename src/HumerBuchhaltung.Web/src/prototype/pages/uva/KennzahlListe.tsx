@@ -5,10 +5,11 @@ import { cx } from '../../../ui/cx.ts'
 import { CheckField } from '../../../ui/Field.tsx'
 import { Progress } from '../../../ui/Figures.tsx'
 import { Kbd, keyShortcuts, useHotkey } from '../../../ui/Keyboard.tsx'
+import { formatCount } from '../../../ui/format.ts'
 import { Amount } from '../../../ui/Layout.tsx'
 import { useToast } from '../../../ui/Toast.tsx'
 import type { UvaKennzahl } from '../../model.ts'
-import { anzahl, eintragKey, fuerFinanzOnline, inZwischenablage, zumEintragen } from './uva.ts'
+import { eintragKey, fuerFinanzOnline, inZwischenablage, zumEintragen } from './uva.ts'
 
 export interface Abhaken {
   /** `eintragKey` of every figure ticked as typed. */
@@ -27,7 +28,18 @@ const tickKey = 'e'
  * (an open period) every figure can be ticked once typed, the next one is marked, and the
  * focus moves on to it: K copies and E ticks the next figure.
  */
-export function KennzahlListe({ kennzahlen, abhaken, onOpen }: { kennzahlen: readonly UvaKennzahl[]; abhaken?: Abhaken; onOpen: (kennzahl: UvaKennzahl) => void }) {
+/** Which sum of a figure opens: the amount, or for 022 and 029 the tax beside it. */
+export type KennzahlTeil = 'betrag' | 'steuer'
+
+export function KennzahlListe({
+  kennzahlen,
+  abhaken,
+  onOpen,
+}: {
+  kennzahlen: readonly UvaKennzahl[]
+  abhaken?: Abhaken
+  onOpen: (kennzahl: UvaKennzahl, teil: KennzahlTeil) => void
+}) {
   const toast = useToast()
   const copyButtons = useRef(new Map<string, HTMLButtonElement>())
   const [kopiert, setKopiert] = useState<string | null>(null)
@@ -104,12 +116,13 @@ export function KennzahlListe({ kennzahlen, abhaken, onOpen }: { kennzahlen: rea
                 if (element) copyButtons.current.set(kennzahl.nummer, element)
                 else copyButtons.current.delete(kennzahl.nummer)
               }}
-              onOpen={() => onOpen(kennzahl)}
+              onOpen={() => onOpen(kennzahl, 'betrag')}
+              onSteuerOpen={() => onOpen(kennzahl, 'steuer')}
               onKopieren={(id, betrag, was) => void kopieren(id, betrag, was)}
               onGetippt={(checked) => setGetippt(kennzahl, checked)}
             />
           ) : (
-            <LeereZeile key={kennzahl.nummer} kennzahl={kennzahl} onOpen={() => onOpen(kennzahl)} />
+            <LeereZeile key={kennzahl.nummer} kennzahl={kennzahl} onOpen={() => onOpen(kennzahl, 'betrag')} />
           ),
         )}
       </ol>
@@ -141,6 +154,7 @@ function KennzahlZeile({
   kopiert,
   copyRef,
   onOpen,
+  onSteuerOpen,
   onKopieren,
   onGetippt,
 }: {
@@ -151,6 +165,7 @@ function KennzahlZeile({
   kopiert: string | null
   copyRef: (element: HTMLButtonElement | null) => void
   onOpen: () => void
+  onSteuerOpen: () => void
   onKopieren: (id: string, betrag: number, was: string) => void
   onGetippt: (checked: boolean) => void
 }) {
@@ -186,16 +201,18 @@ function KennzahlZeile({
           >
             <Amount value={betrag} emphasis className={getippt ? 'text-ink-muted' : undefined} />
             <span className="flex items-center gap-0.5 text-sm text-ink-muted group-hover:text-ink">
-              aus {anzahl(posten.length, 'Posten', 'Posten')}
+              aus {formatCount(posten.length, 'Posten', 'Posten')}
               <ChevronRight aria-hidden="true" className="size-4" />
             </span>
             <span className="sr-only">, Einzelposten anzeigen</span>
           </button>
           {nummer === '095' && betrag < 0 ? <span className="text-sm font-semibold">Mit Minuszeichen eintragen</span> : null}
           {mitSteuer ? (
-            <span className="text-sm text-ink-muted">
+            <button type="button" onClick={onSteuerOpen} className="group -mx-2 flex items-center gap-1 rounded-control px-2 py-1 text-sm text-ink-muted hover:bg-sunken">
               Steuer daneben <Amount value={steuer} className="text-base font-semibold text-ink" />
-            </span>
+              <ChevronRight aria-hidden="true" className="size-4 group-hover:text-ink" />
+              <span className="sr-only">, Einzelposten der Steuer anzeigen</span>
+            </button>
           ) : null}
         </div>
       </div>
@@ -251,7 +268,7 @@ function LeereZeile({ kennzahl, onOpen }: { kennzahl: UvaKennzahl; onOpen: () =>
         {/* A Storno and its original in the same period add up to zero; their items can still be seen. */}
         {kennzahl.posten.length > 0 ? (
           <TextButton onClick={onOpen} className="text-sm">
-            {anzahl(kennzahl.posten.length, 'Posten ergibt', 'Posten ergeben')} zusammen 0
+            {formatCount(kennzahl.posten.length, 'Posten ergibt', 'Posten ergeben')} zusammen 0
             <span className="sr-only"> – Kennzahl {kennzahl.nummer}</span>
           </TextButton>
         ) : null}

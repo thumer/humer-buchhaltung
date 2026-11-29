@@ -1,22 +1,17 @@
-import { Camera, CircleCheck, FileText, RotateCcw, Send } from 'lucide-react'
+import { Camera, CircleCheck, RotateCcw, Send } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { errorText } from '../../api/queries.ts'
 import { useMandantId } from '../../app/mandantContext.ts'
 import { Button } from '../../ui/Button.tsx'
 import { Notice } from '../../ui/Feedback.tsx'
 import { FilePicker } from '../../ui/FilePicker.tsx'
-import { formatBytes } from '../../ui/format.ts'
 import { Card, PageHeader } from '../../ui/Layout.tsx'
+import { BelegDateiPreview } from '../components/BelegPreview.tsx'
 import { PrototypeNotice } from '../components/PrototypeNotice.tsx'
-import type { Eingangsvorgang } from '../model.ts'
+import { useLokaleDatei } from '../components/useLokaleDatei.ts'
+import type { BelegDatei, Eingangsvorgang } from '../model.ts'
 import { useAddFotoBeleg } from '../queries.ts'
 import { ZuletztGeschickt } from './beleg-aufnehmen/ZuletztGeschickt.tsx'
-
-/** A file chosen and shown, not yet sent. Only a picture gets an address to show it. */
-interface Auswahl {
-  datei: File
-  bildUrl?: string
-}
 
 /**
  * Photographing a Beleg with the phone and sending it to the Eingang, in two steps: take or
@@ -25,55 +20,36 @@ interface Auswahl {
 export function BelegAufnehmenPage() {
   const mandantId = useMandantId()
   const senden = useAddFotoBeleg(mandantId)
-  const [auswahl, setAuswahl] = useState<Auswahl>()
+  const lokal = useLokaleDatei()
   const [geschickt, setGeschickt] = useState<Eingangsvorgang>()
   // Whether the picker should take the focus when it appears: only after the person came back to it.
   const [fokusAufAuswahl, setFokusAufAuswahl] = useState(false)
 
-  // The address of a picture shown but not sent. Once sent, the Eingang shows the picture by this
-  // address, so it must stay valid; until then it is freed as soon as it is no longer shown.
-  const offeneBildUrl = useRef<string | undefined>(undefined)
-  function freigeben() {
-    if (offeneBildUrl.current) URL.revokeObjectURL(offeneBildUrl.current)
-    offeneBildUrl.current = undefined
-  }
-  useEffect(
-    () => () => {
-      if (offeneBildUrl.current) URL.revokeObjectURL(offeneBildUrl.current)
-    },
-    [],
-  )
-
   function waehlen(dateien: File[]) {
     const datei = dateien[0]
     if (!datei) return
-    freigeben()
-    const bildUrl = datei.type.startsWith('image/') ? URL.createObjectURL(datei) : undefined
-    offeneBildUrl.current = bildUrl
+    lokal.waehlen(datei)
     senden.reset()
     setGeschickt(undefined)
-    setAuswahl({ datei, bildUrl })
   }
 
   function verwerfen() {
-    freigeben()
+    lokal.waehlen(null)
     senden.reset()
-    setAuswahl(undefined)
     setFokusAufAuswahl(true)
   }
 
   function abschicken() {
-    if (!auswahl || senden.isPending) return
-    // Handed over now, so that leaving the page while it is being sent does not break the picture in the Eingang.
-    offeneBildUrl.current = undefined
-    senden.mutate(auswahl.bildUrl, {
+    if (senden.isPending) return
+    // Handed over now, so that leaving the page while it is being sent does not break the file in the Eingang.
+    const datei = lokal.abgeben()
+    if (!datei) return
+    senden.mutate(datei, {
       onSuccess: (vorgang) => {
-        setAuswahl(undefined)
+        lokal.waehlen(null)
         setGeschickt(vorgang)
       },
-      onError: () => {
-        offeneBildUrl.current = auswahl.bildUrl
-      },
+      onError: lokal.zuruecknehmen,
     })
   }
 
@@ -90,8 +66,8 @@ export function BelegAufnehmenPage() {
       <div className="mt-8 max-w-xl">
         {geschickt ? (
           <Bestaetigung vorgang={geschickt} onNochEinen={nochEinen} />
-        ) : auswahl ? (
-          <Vorschau auswahl={auswahl} sendet={senden.isPending} fehler={senden.error} onAbschicken={abschicken} onVerwerfen={verwerfen} />
+        ) : lokal.datei ? (
+          <Vorschau datei={lokal.datei} sendet={senden.isPending} fehler={senden.error} onAbschicken={abschicken} onVerwerfen={verwerfen} />
         ) : (
           <Aufnahme fokus={fokusAufAuswahl} onDateien={waehlen} />
         )}
@@ -141,47 +117,36 @@ function zeigeGanz(element: HTMLElement | null) {
 }
 
 function Vorschau({
-  auswahl,
+  datei,
   sendet,
   fehler,
   onAbschicken,
   onVerwerfen,
 }: {
-  auswahl: Auswahl
+  datei: BelegDatei
   sendet: boolean
   fehler: Error | null
   onAbschicken: () => void
   onVerwerfen: () => void
 }) {
   const bereich = useRef<HTMLElement>(null)
+  const bild = datei.medientyp.startsWith('image/')
 
   // On a phone the step starts below the page heading: if the button is out of sight, show the
-  // step from the top, with picture and button in view. A picture has its height once it loaded.
+  // step from the top, with the file and the button in view. A picture has its height once it loaded.
   useEffect(() => {
-    if (!auswahl.bildUrl) zeigeGanz(bereich.current)
-  }, [auswahl.bildUrl])
+    const element = bereich.current
+    const img = element?.querySelector('img')
+    if (img && !img.complete) img.addEventListener('load', () => zeigeGanz(element), { once: true })
+    else zeigeGanz(element ?? null)
+  }, [datei.url])
 
   return (
     <section ref={bereich} className="grid scroll-mt-20 gap-4">
       <SchrittKopf nummer={2} titel="Passt es? Dann abschicken" />
-      {auswahl.bildUrl ? (
-        <img
-          src={auswahl.bildUrl}
-          alt={`Vorschau: ${auswahl.datei.name}`}
-          onLoad={() => zeigeGanz(bereich.current)}
-          className="max-h-[50dvh] w-full rounded-card border border-line bg-sunken object-contain"
-        />
-      ) : (
-        <Card className="flex items-center gap-3 px-4 py-4">
-          <FileText aria-hidden="true" className="size-8 shrink-0 text-accent" />
-          <span className="grid min-w-0">
-            <span className="truncate font-semibold">{auswahl.datei.name}</span>
-            <span className="text-sm text-ink-muted tabular-nums">PDF · {formatBytes(auswahl.datei.size)}</span>
-          </span>
-        </Card>
-      )}
+      <BelegDateiPreview datei={datei} />
       <p className="text-ink-muted">
-        {auswahl.bildUrl ? 'Sind Betrag, Datum und Aussteller lesbar? Sonst lieber noch einmal aufnehmen.' : 'Ist das der richtige Beleg? Sonst einen anderen wählen.'}
+        {bild ? 'Sind Betrag, Datum und Aussteller lesbar? Sonst lieber noch einmal aufnehmen.' : 'Ist das der richtige Beleg? Sonst einen anderen wählen.'}
       </p>
       {fehler ? <Notice kind="error">{errorText(fehler, 'Das Abschicken hat nicht funktioniert. Bitte noch einmal versuchen.')}</Notice> : null}
       {/* The main action first, so that reading, tab and thumb order agree on a phone as on a desktop. */}
@@ -194,7 +159,7 @@ function Vorschau({
         </Button>
         <Button onClick={onVerwerfen} disabled={sendet}>
           <RotateCcw aria-hidden="true" className="size-5" />
-          {auswahl.bildUrl ? 'Neu aufnehmen' : 'Anderen wählen'}
+          {bild ? 'Neu aufnehmen' : 'Anderen wählen'}
         </Button>
       </div>
     </section>

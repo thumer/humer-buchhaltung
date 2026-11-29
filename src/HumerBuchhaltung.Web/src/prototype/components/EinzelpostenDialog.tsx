@@ -29,7 +29,7 @@ export function EinzelpostenDialog({
   const navigate = useNavigate()
 
   return (
-    <Dialog title={title} description={description} onClose={onClose} wide>
+    <Dialog title={title} description={description} onClose={onClose} size="xl">
       {posten.length === 0 ? (
         <EmptyState title="Keine Posten">In dieser Summe ist nichts enthalten.</EmptyState>
       ) : (
@@ -56,7 +56,7 @@ export function EinzelpostenDialog({
               ),
               footer: `Summe aus ${posten.length} Posten`,
             },
-            { key: 'beleg', header: 'Beleg', cell: (entry) => entry.belegnummer, hideOnPhone: true },
+            { key: 'beleg', header: 'Beleg-Nr.', cell: (entry) => entry.belegnummer, hideOnPhone: true },
             {
               key: 'betrag',
               header: 'Betrag',
