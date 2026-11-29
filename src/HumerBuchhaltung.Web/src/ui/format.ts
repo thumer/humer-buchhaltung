@@ -14,6 +14,39 @@ export function formatAmount(value: number): string {
 
 export const formatEuro = (value: number) => `${formatAmount(value)} €`
 
+const decimal = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 })
+
+/** 12.5 → "12,5", 20 → "20". For rates and shares, where trailing zeros only add noise. */
+export function formatNumber(value: number): string {
+  return decimal.format(value).replace('-', '−')
+}
+
+/** 20 → "20 %". */
+export const formatPercent = (value: number) => `${formatNumber(value)} %`
+
+/**
+ * Reads a number as people here type it: "1234,5", "1.234,50", "-12", also with "€", "%"
+ * or spaces. Dots group thousands, except a single dot followed by one or two digits
+ * ("12.50"), which is taken as the decimal point typed out of habit. Returns null for empty
+ * input and for anything that is not a number.
+ */
+export function parseAmount(input: string): number | null {
+  const match = /^(-?)([\d.]*)(?:,(\d*))?$/.exec(input.replace(/[\s€%]/g, '').replace('−', '-'))
+  if (!match) return null
+  const sign = match[1] ?? ''
+  let whole = match[2] ?? ''
+  let fraction = match[3]
+  if (fraction === undefined) {
+    const dotted = /^(\d+)\.(\d{1,2})$/.exec(whole)
+    if (dotted) [, whole = '', fraction] = dotted
+  }
+  whole = whole.replace(/\./g, '')
+  if (whole === '' && !fraction) return null
+  const value = Number(`${sign}${whole || '0'}.${fraction || '0'}`)
+  // No "-0": a sign without a value means nothing.
+  return Number.isFinite(value) ? value || 0 : null
+}
+
 /** Accepts an ISO date ("2026-11-29") or date-time. A plain date is not shifted by the time zone. */
 export function formatDate(value: string | Date): string {
   if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {

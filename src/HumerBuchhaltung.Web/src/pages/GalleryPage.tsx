@@ -1,12 +1,20 @@
+import { zodResolver } from '@hookform/resolvers/zod'
 import { useState } from 'react'
+import { Controller, useForm } from 'react-hook-form'
+import { z } from 'zod'
 import { Button, TextButton } from '../ui/Button.tsx'
 import { Dialog, DialogActions } from '../ui/Dialog.tsx'
 import { Badge, EmptyState, Loading, Notice } from '../ui/Feedback.tsx'
-import { CheckField, FieldGroup, PasswordField, SelectField, TextAreaField, TextField } from '../ui/Field.tsx'
-import { formatDate } from '../ui/format.ts'
-import { Amount, Card, PageHeader, Row, RowButton, RowList, RowTitle, Section } from '../ui/Layout.tsx'
+import { CheckField, DateField, FieldGroup, MoneyField, PasswordField, PercentField, SelectField, SuggestField, TextAreaField, TextField, type Suggestion } from '../ui/Field.tsx'
+import { Progress, Stat } from '../ui/Figures.tsx'
+import { FilePicker } from '../ui/FilePicker.tsx'
+import { formatDate, formatEuro } from '../ui/format.ts'
+import { Kbd, keyShortcuts, useHotkey } from '../ui/Keyboard.tsx'
+import { Amount, Card, PageHeader, Row, RowButton, RowList, RowTitle, Section, SplitView, Toolbar } from '../ui/Layout.tsx'
 import { Menu, MenuChoice, MenuItem, MenuLabel, MenuSeparator } from '../ui/Menu.tsx'
+import { Segmented } from '../ui/Segmented.tsx'
 import { DataTable, type Column } from '../ui/Table.tsx'
+import { useToast } from '../ui/Toast.tsx'
 
 // Fictitious rows, only to show what a table looks like.
 interface SampleRow {
@@ -24,13 +32,63 @@ const sampleRows: SampleRow[] = [
   { id: '3', date: '2026-10-20', partner: 'Elektro Probe', text: 'Ersatzteil Wechselrichter', net: -1234.56, tax: -246.91 },
 ]
 
+const sum = (rows: SampleRow[], pick: (row: SampleRow) => number) => rows.reduce((total, row) => total + pick(row), 0)
+
 const sampleColumns: Column<SampleRow>[] = [
   { key: 'date', header: 'Datum', cell: (row) => formatDate(row.date), footer: 'Summe' },
   { key: 'partner', header: 'Partner', cell: (row) => row.partner },
   { key: 'text', header: 'Text', cell: (row) => row.text, hideOnPhone: true },
-  { key: 'net', header: 'Netto', align: 'right', cell: (row) => <Amount value={row.net} />, footer: <Amount value={sampleRows.reduce((sum, row) => sum + row.net, 0)} /> },
-  { key: 'tax', header: 'USt', align: 'right', hideOnPhone: true, cell: (row) => <Amount value={row.tax} />, footer: <Amount value={sampleRows.reduce((sum, row) => sum + row.tax, 0)} /> },
+  { key: 'net', header: 'Netto', align: 'right', cell: (row) => <Amount value={row.net} />, footer: <Amount value={sum(sampleRows, (row) => row.net)} /> },
+  { key: 'tax', header: 'USt', align: 'right', hideOnPhone: true, cell: (row) => <Amount value={row.tax} />, footer: <Amount value={sum(sampleRows, (row) => row.tax)} /> },
 ]
+
+// A longer fictitious list for filtering, ticking and sums.
+const listRows: SampleRow[] = [
+  ...sampleRows,
+  { id: '4', date: '2026-11-03', partner: 'Abnehmer Muster', text: 'Einspeisung Oktober', net: 587.1, tax: 0 },
+  { id: '5', date: '2026-11-07', partner: 'Versicherung Exempel', text: 'Anlagenversicherung', net: -96, tax: 0 },
+  { id: '6', date: '2026-11-14', partner: 'Netzbetreiber Beispiel', text: 'Netzkosten November', net: -14, tax: -2.8 },
+  { id: '7', date: '2026-11-21', partner: 'Bürobedarf Muster', text: 'Ordner und Papier', net: -23.25, tax: -4.65 },
+]
+
+const columnsFor = (rows: SampleRow[]): Column<SampleRow>[] => [
+  { key: 'date', header: 'Datum', cell: (row) => formatDate(row.date), footer: 'Summe' },
+  { key: 'text', header: 'Text', cell: (row) => <RowTitle title={row.text} sub={row.partner} /> },
+  { key: 'tax', header: 'USt', align: 'right', hideOnPhone: true, cell: (row) => <Amount value={row.tax} />, footer: <Amount value={sum(rows, (row) => row.tax)} /> },
+  { key: 'net', header: 'Netto', align: 'right', cell: (row) => <Amount value={row.net} />, footer: <Amount value={sum(rows, (row) => row.net)} /> },
+]
+
+type Direction = 'alle' | 'einnahmen' | 'ausgaben'
+
+const partners: Suggestion[] = [
+  { id: 'p1', text: 'Abnehmer Muster', detail: 'Zuletzt: Einspeisung, 0 %' },
+  { id: 'p2', text: 'Netzbetreiber Beispiel', detail: 'Zuletzt: Netzkosten, 20 %' },
+  { id: 'p3', text: 'Elektro Probe', detail: 'Zuletzt: Ersatzteil, 20 %' },
+  { id: 'p4', text: 'Versicherung Exempel', detail: 'Zuletzt: Versicherung, 0 %' },
+  { id: 'p5', text: 'Bürobedarf Muster', detail: 'Zuletzt: Büromaterial, 20 %' },
+  { id: 'p6', text: 'Telefonanbieter Beispiel', detail: 'Zuletzt: Telefon, 20 %' },
+]
+
+// Prepared items, as the Eingang would offer them.
+const inboxItems = [
+  { id: 'e1', text: 'Netzkosten Dezember', partner: 'Netzbetreiber Beispiel', amount: -16.8 },
+  { id: 'e2', text: 'Einspeisung November', partner: 'Abnehmer Muster', amount: 541.3 },
+  { id: 'e3', text: 'Wartung Wechselrichter', partner: 'Elektro Probe', amount: -240 },
+]
+
+const buchungSchema = z.object({
+  partner: z.string().trim().min(1, 'Bitte einen Partner angeben.'),
+  datum: z.string().min(1, 'Bitte das Datum des Belegs angeben.'),
+  betrag: z
+    .number()
+    .nullable()
+    .refine((value) => value !== null && value !== 0, 'Bitte den Betrag laut Beleg eingeben.'),
+  steuersatz: z.number().nullable(),
+})
+
+type BuchungForm = z.infer<typeof buchungSchema>
+
+const buchungDefaults: BuchungForm = { partner: '', datum: '2026-11-29', betrag: null, steuersatz: 20 }
 
 const swatches = [
   ['canvas', 'bg-canvas'],
@@ -46,10 +104,53 @@ const swatches = [
 
 /** Shows every building block of the interface in one place, in the current light or dark mode. */
 export function GalleryPage() {
+  const toast = useToast()
   const [dialog, setDialog] = useState(false)
   const [dense, setDense] = useState(false)
   const [choice, setChoice] = useState('eins')
   const [opened, setOpened] = useState<string | null>(null)
+
+  const [quarter, setQuarter] = useState<'Q1' | 'Q2' | 'Q3' | 'Q4'>('Q3')
+  const [view, setView] = useState<'offen' | 'erledigt'>('offen')
+  const [amount, setAmount] = useState<number | null>(null)
+  const [share, setShare] = useState<number | null>(20)
+  const [partner, setPartner] = useState('')
+  const [picked, setPicked] = useState<Suggestion | null>(null)
+
+  const [direction, setDirection] = useState<Direction>('alle')
+  const [search, setSearch] = useState('')
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [confirmed, setConfirmed] = useState<Set<string>>(new Set())
+  const [current, setCurrent] = useState<string | undefined>('3')
+  const [sumDialog, setSumDialog] = useState<'einnahmen' | 'ausgaben' | null>(null)
+
+  const [inbox, setInbox] = useState(inboxItems)
+  const [hotkeysOn, setHotkeysOn] = useState(true)
+  const [files, setFiles] = useState<string | null>(null)
+
+  const filtered = listRows.filter(
+    (row) =>
+      !confirmed.has(row.id) &&
+      (direction === 'alle' || (direction === 'einnahmen' ? row.net > 0 : row.net < 0)) &&
+      `${row.text} ${row.partner}`.toLocaleLowerCase('de-AT').includes(search.trim().toLocaleLowerCase('de-AT')),
+  )
+  const income = listRows.filter((row) => row.net > 0)
+  const expenses = listRows.filter((row) => row.net < 0)
+  const selectedShown = filtered.filter((row) => selected.has(row.id))
+
+  const form = useForm<BuchungForm>({ resolver: zodResolver(buchungSchema), defaultValues: buchungDefaults })
+
+  function confirm(item: (typeof inboxItems)[number]) {
+    setInbox((items) => items.filter((entry) => entry.id !== item.id))
+    toast({
+      text: `„${item.text}“ bestätigt.`,
+      // Back to where it was, between the items that are still open.
+      undo: () => setInbox((items) => inboxItems.filter((entry) => entry.id === item.id || items.some((open) => open.id === entry.id))),
+    })
+  }
+
+  const firstOpen = inbox[0]
+  useHotkey('Enter', () => firstOpen && confirm(firstOpen), { enabled: hotkeysOn && firstOpen !== undefined })
 
   return (
     <>
@@ -97,6 +198,21 @@ export function GalleryPage() {
         </Card>
       </Section>
 
+      <Section
+        title="Kennzahlen"
+        lead="Eine Zahl mit Beschriftung, groß und ruhig. Lässt sie sich öffnen, zeigt ein Pfeil das an; dahinter stehen die Einzelposten."
+      >
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Stat label="Offen im Eingang" value={7} sub="davon 2 seit über einer Woche" tone="warning" onOpen={() => setOpened('Eingang')} />
+          <Stat label="Zahllast 3. Quartal" amount={1234.5} sub="fällig am 15.11.2026" onOpen={() => setSumDialog('ausgaben')} />
+          <Stat label="Gutschrift 2. Quartal" amount={86.4} tone="accent" sub="Gemeldet am 14.08.2026" />
+        </div>
+        <Card className="mt-4 grid gap-6 px-5 py-5 sm:grid-cols-2">
+          <Progress label="Stand des Quartals" value={9} max={12} valueText="9 von 12 erwarteten Vorgängen" />
+          <Progress label="Belege geprüft" value={12} max={12} valueText="Alle 12 geprüft" />
+        </Card>
+      </Section>
+
       <Section title="Knöpfe">
         <div className="flex flex-wrap items-center gap-3">
           <Button variant="primary">Speichern</Button>
@@ -109,6 +225,42 @@ export function GalleryPage() {
           <Button size="sm">Klein</Button>
           <TextButton>Aktion als Verweis</TextButton>
         </div>
+      </Section>
+
+      <Section title="Auswahl in einer Zeile" lead="Zwei bis fünf Möglichkeiten nebeneinander. Die Pfeiltasten wechseln die Auswahl; am Handy füllt die Zeile die Breite.">
+        <Card className="grid gap-5 px-5 py-5">
+          <Segmented
+            label="Buchungen"
+            value={direction}
+            onValueChange={setDirection}
+            options={[
+              { value: 'alle', label: 'Alle', count: listRows.length },
+              { value: 'einnahmen', label: 'Einnahmen', count: income.length },
+              { value: 'ausgaben', label: 'Ausgaben', count: expenses.length },
+            ]}
+          />
+          <Segmented
+            label="Quartal"
+            value={quarter}
+            onValueChange={setQuarter}
+            options={[
+              { value: 'Q1', label: 'Q1' },
+              { value: 'Q2', label: 'Q2' },
+              { value: 'Q3', label: 'Q3' },
+              { value: 'Q4', label: 'Q4', disabled: true },
+            ]}
+          />
+          <Segmented
+            label="Gesperrt"
+            value={view}
+            onValueChange={setView}
+            disabled
+            options={[
+              { value: 'offen', label: 'Offen' },
+              { value: 'erledigt', label: 'Erledigt' },
+            ]}
+          />
+        </Card>
       </Section>
 
       <Section title="Formular">
@@ -132,6 +284,88 @@ export function GalleryPage() {
         </Card>
       </Section>
 
+      <Section
+        title="Beträge, Sätze, Daten, Partner"
+        lead="Beträge nehmen 1234,5 ebenso wie 1.234,50 oder -12 und zeigen nach dem Verlassen 1.234,50. Der Partner schlägt beim Tippen vor; Pfeil nach unten und Enter übernehmen."
+      >
+        <Card className="grid gap-4 px-5 py-5 sm:grid-cols-2">
+          <MoneyField label="Betrag laut Beleg" value={amount} onValueChange={setAmount} hint={amount === null ? 'Brutto, wie auf dem Beleg.' : `Gelesen als ${formatEuro(amount)}.`} />
+          <PercentField label="Privatanteil" value={share} onValueChange={setShare} hint="Anteil, der privat genutzt wird." />
+          <MoneyField label="Netto" value={-1234.5} onValueChange={() => undefined} error="Der Betrag passt nicht zur Summe der Positionen. Bitte prüfen." />
+          <MoneyField label="Umsatzsteuer" value={246.91} onValueChange={() => undefined} disabled hint="Wird aus Netto und Satz gerechnet." />
+          <SuggestField
+            label="Partner"
+            value={partner}
+            onValueChange={(text) => {
+              setPartner(text)
+              setPicked(null)
+            }}
+            suggestions={partners}
+            onPick={setPicked}
+            placeholder="Name eintippen"
+            hint={picked ? `Übernommen: ${picked.text} (${picked.detail})` : 'Ein neuer Name ist ebenso möglich.'}
+          />
+          <DateField label="Belegdatum" defaultValue="2026-11-29" />
+          <DateField label="Leistungsdatum" error="Bitte das Datum der Leistung angeben." />
+          <DateField label="Gemeldet am" defaultValue="2026-10-15" disabled />
+        </Card>
+      </Section>
+
+      <Section title="Formular mit React Hook Form" lead="Beträge und Partner laufen über Controller, Daten über register. Speichern meldet sich unten mit „Rückgängig“.">
+        <Card className="px-5 py-5">
+          <form
+            noValidate
+            onSubmit={(event) =>
+              void form.handleSubmit((values) => {
+                form.reset(buchungDefaults)
+                toast({
+                  text: `${values.partner}: ${formatEuro(values.betrag ?? 0)} vorgemerkt.`,
+                  undo: () => form.reset(values),
+                })
+              })(event)
+            }
+          >
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Controller
+                control={form.control}
+                name="partner"
+                render={({ field, fieldState }) => (
+                  <SuggestField
+                    label="Partner"
+                    suggestions={partners}
+                    value={field.value}
+                    onValueChange={field.onChange}
+                    onBlur={field.onBlur}
+                    ref={field.ref}
+                    error={fieldState.error?.message}
+                  />
+                )}
+              />
+              <DateField label="Belegdatum" error={form.formState.errors.datum?.message} {...form.register('datum')} />
+              <Controller
+                control={form.control}
+                name="betrag"
+                render={({ field, fieldState }) => (
+                  <MoneyField label="Betrag brutto" value={field.value} onValueChange={field.onChange} onBlur={field.onBlur} ref={field.ref} error={fieldState.error?.message} />
+                )}
+              />
+              <Controller
+                control={form.control}
+                name="steuersatz"
+                render={({ field, fieldState }) => (
+                  <PercentField label="Steuersatz" value={field.value} onValueChange={field.onChange} onBlur={field.onBlur} ref={field.ref} error={fieldState.error?.message} />
+                )}
+              />
+            </div>
+            <DialogActions>
+              <Button type="submit" variant="primary">
+                Vormerken
+              </Button>
+            </DialogActions>
+          </form>
+        </Card>
+      </Section>
+
       <Section title="Hinweise">
         <div className="grid gap-3">
           <Notice kind="success">Änderungen gespeichert.</Notice>
@@ -150,11 +384,178 @@ export function GalleryPage() {
 
       <Section
         title="Tabelle"
-        lead="Ruhig als Standard, dicht für lange Listen. Eine Zeile öffnet sich mit Klick oder Enter."
+        lead="Ruhig als Standard, dicht für lange Listen. Eine Zeile öffnet sich mit Klick oder Enter, die Pfeiltasten wechseln die Zeile."
         actions={<Button onClick={() => setDense((current) => !current)}>{dense ? 'Ruhig anzeigen' : 'Dicht anzeigen'}</Button>}
       >
         <DataTable caption="Beispielbuchungen" columns={sampleColumns} rows={sampleRows} rowKey={(row) => row.id} dense={dense} onOpen={(row) => setOpened(row.text)} />
         {opened ? <p className="mt-2 text-sm text-ink-muted">Geöffnet: {opened}</p> : null}
+      </Section>
+
+      <Section
+        title="Liste mit Filter und Auswahl"
+        lead="Summen öffnen ihre Einzelposten. Leertaste kreuzt die Zeile mit dem Fokus an, Umschalt mit Klick einen Bereich; die geöffnete Zeile ist markiert."
+      >
+        <div className="grid gap-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Stat size="sm" label="Einnahmen" amount={sum(income, (row) => row.net)} sub={`${income.length} Buchungen`} onOpen={() => setSumDialog('einnahmen')} />
+            <Stat size="sm" label="Ausgaben" amount={sum(expenses, (row) => row.net)} sub={`${expenses.length} Buchungen`} onOpen={() => setSumDialog('ausgaben')} />
+          </div>
+          <Toolbar
+            label="Filter"
+            end={
+              <Button
+                variant="primary"
+                disabled={selectedShown.length === 0}
+                onClick={() => {
+                  const ids = selectedShown.map((row) => row.id)
+                  const before = confirmed
+                  setConfirmed(new Set([...confirmed, ...ids]))
+                  setSelected(new Set())
+                  toast({
+                    text: ids.length === 1 ? 'Eine Buchung bestätigt.' : `${ids.length} Buchungen bestätigt.`,
+                    undo: () => {
+                      setConfirmed(before)
+                      setSelected(new Set(ids))
+                    },
+                  })
+                }}
+              >
+                {selectedShown.length > 0 ? `${selectedShown.length} bestätigen` : 'Bestätigen'}
+              </Button>
+            }
+          >
+            <Segmented
+              label="Art"
+              value={direction}
+              onValueChange={setDirection}
+              options={[
+                { value: 'alle', label: 'Alle' },
+                { value: 'einnahmen', label: 'Einnahmen' },
+                { value: 'ausgaben', label: 'Ausgaben' },
+              ]}
+            />
+            <TextField label="Suche" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Text oder Partner" />
+          </Toolbar>
+          <DataTable
+            caption="Buchungen mit Auswahl"
+            dense
+            columns={columnsFor(filtered)}
+            rows={filtered}
+            rowKey={(row) => row.id}
+            selection={{ selected, onSelectedChange: setSelected, rowLabel: (row) => row.text }}
+            current={current}
+            onOpen={(row) => setCurrent(row.id)}
+            empty={search ? `Nichts gefunden für „${search}“.` : 'Keine Buchungen in diesem Zeitraum.'}
+          />
+        </div>
+      </Section>
+
+      <Section
+        title="Rückgängig statt Nachfrage"
+        lead="Was sich zurücknehmen lässt, geschieht sofort und meldet sich unten mit „Rückgängig“. Enter bestätigt hier den ersten Vorschlag, außer der Fokus steht in einem Feld oder auf einem Knopf."
+        actions={
+          <Button variant="primary" disabled={!firstOpen} aria-keyshortcuts={keyShortcuts('Enter')} onClick={() => firstOpen && confirm(firstOpen)}>
+            Ersten bestätigen <Kbd combo="Enter" />
+          </Button>
+        }
+      >
+        <div className="grid gap-4">
+          {inbox.length > 0 ? (
+            <RowList>
+              {inbox.map((item) => (
+                <Row key={item.id}>
+                  <RowTitle title={item.text} sub={item.partner} />
+                  <span className="flex items-center gap-4">
+                    <Amount value={item.amount} />
+                    <Button size="sm" onClick={() => confirm(item)}>
+                      Bestätigen
+                    </Button>
+                  </span>
+                </Row>
+              ))}
+            </RowList>
+          ) : (
+            <EmptyState title="Alles bestätigt" action={<Button onClick={() => setInbox(inboxItems)}>Beispiele wiederherstellen</Button>}>
+              Jede Bestätigung ließ sich in der Meldung unten zurücknehmen.
+            </EmptyState>
+          )}
+          <CheckField label="Tastenkürzel auf dieser Seite aktiv" checked={hotkeysOn} onChange={(event) => setHotkeysOn(event.target.checked)} />
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-ink-muted pointer-coarse:hidden">
+            <span className="inline-flex items-center gap-2">
+              <Kbd combo="Enter" /> bestätigen
+            </span>
+            <span className="inline-flex items-center gap-2">
+              <Kbd combo="Escape" /> schließen
+            </span>
+            <span className="inline-flex items-center gap-2">
+              <Kbd combo="Mod+Enter" /> speichern
+            </span>
+            <span className="inline-flex items-center gap-2">
+              <Kbd combo="ArrowUp" />
+              <Kbd combo="ArrowDown" /> Zeile wechseln
+            </span>
+            <span className="inline-flex items-center gap-2">
+              <Kbd combo="j" /> nächster Beleg
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <Button onClick={() => toast({ text: 'Änderungen gespeichert.' })}>Meldung ohne Rückgängig</Button>
+          </div>
+        </div>
+      </Section>
+
+      <Section title="Zweigeteilt" lead="Ab breiten Bildschirmen nebeneinander: der Beleg bleibt stehen, während die Felder rollen. Schmäler untereinander.">
+        <SplitView
+          ratio="3:2"
+          first={
+            <div className="grid aspect-[1/1.2] content-start gap-3 rounded-card border border-line bg-sunken px-6 py-6 text-sm text-ink-muted">
+              <p className="text-base font-semibold text-ink">Elektro Probe</p>
+              <p>Rechnung Nr. 2026-0417 vom 20.10.2026</p>
+              <div className="mt-4 grid grid-cols-[1fr_auto] gap-x-6 gap-y-1 tabular-nums">
+                <span>Ersatzteil Wechselrichter</span>
+                <span className="text-right">1.234,56 €</span>
+                <span>USt 20 %</span>
+                <span className="text-right">246,91 €</span>
+                <span className="font-semibold text-ink">Gesamt</span>
+                <span className="text-right font-semibold text-ink">1.481,47 €</span>
+              </div>
+            </div>
+          }
+          second={
+            <Card className="grid gap-4 px-5 py-5">
+              <TextField label="Partner" defaultValue="Elektro Probe" />
+              <TextField label="Rechnungsnummer" defaultValue="2026-0417" />
+              <DateField label="Belegdatum" defaultValue="2026-10-20" />
+              <SelectField label="Kategorie" defaultValue="instandhaltung">
+                <option value="instandhaltung">Instandhaltung</option>
+                <option value="netz">Netzkosten</option>
+              </SelectField>
+              <MoneyField label="Netto" value={1234.56} onValueChange={() => undefined} />
+              <PercentField label="Steuersatz" value={20} onValueChange={() => undefined} />
+              <MoneyField label="Umsatzsteuer" value={246.91} onValueChange={() => undefined} />
+              <TextAreaField label="Notiz" />
+              <DialogActions className="mt-2">
+                <Button variant="primary">
+                  Weiter <Kbd combo="Mod+Enter" />
+                </Button>
+              </DialogActions>
+            </Card>
+          }
+        />
+      </Section>
+
+      <Section title="Dateien" lead="Wählen oder hierher ziehen; am Handy öffnet „Foto aufnehmen“ gleich die Kamera. Hochgeladen wird erst durch die Seite.">
+        <Card className="grid gap-5 px-5 py-5 sm:grid-cols-2">
+          <FilePicker
+            label="Belege"
+            multiple
+            hint={files ?? 'PDF oder Bild, mehrere auf einmal.'}
+            onFiles={(chosen) => setFiles(`${chosen.length === 1 ? 'Eine Datei' : `${chosen.length} Dateien`} übernommen.`)}
+          />
+          <FilePicker label="Beleg fotografieren" capture="environment" accept="image/*" acceptText="Bild" onFiles={() => undefined} />
+          <FilePicker label="Bescheid" error="Bitte den Bescheid als PDF anhängen." accept="application/pdf" acceptText="PDF" onFiles={() => undefined} />
+          <FilePicker label="Gesperrt" disabled onFiles={() => undefined} hint="Nach der Meldung lassen sich keine Belege mehr anhängen." />
+        </Card>
       </Section>
 
       <Section title="Listen">
@@ -175,9 +576,10 @@ export function GalleryPage() {
         </div>
       </Section>
 
-      <Section title="Dialog und Menü">
+      <Section title="Dialog und Menü" lead="Breite Dialoge für Listen öffnen sich zum Beispiel aus den Kennzahlen oben.">
         <div className="flex flex-wrap gap-3">
           <Button onClick={() => setDialog(true)}>Dialog öffnen</Button>
+          <Button onClick={() => setSumDialog('ausgaben')}>Liste im Dialog öffnen</Button>
           <Menu
             trigger="Menü öffnen"
             triggerClassName="inline-flex min-h-11 items-center rounded-control border border-line-strong bg-surface px-4 font-medium hover:bg-sunken"
@@ -201,6 +603,25 @@ export function GalleryPage() {
               <Button variant="danger" onClick={() => setDialog(false)}>
                 Deaktivieren
               </Button>
+            </DialogActions>
+          </Dialog>
+        ) : null}
+        {sumDialog ? (
+          <Dialog
+            size="xl"
+            title={sumDialog === 'einnahmen' ? 'Einnahmen im Quartal' : 'Ausgaben im Quartal'}
+            description="Die Buchungen hinter der Summe."
+            onClose={() => setSumDialog(null)}
+          >
+            <DataTable
+              caption={sumDialog === 'einnahmen' ? 'Einnahmen' : 'Ausgaben'}
+              dense
+              columns={columnsFor(sumDialog === 'einnahmen' ? income : expenses)}
+              rows={sumDialog === 'einnahmen' ? income : expenses}
+              rowKey={(row) => row.id}
+            />
+            <DialogActions>
+              <Button onClick={() => setSumDialog(null)}>Schließen</Button>
             </DialogActions>
           </Dialog>
         ) : null}
