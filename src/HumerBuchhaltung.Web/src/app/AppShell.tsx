@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
-import { Link, Outlet, useNavigate, useParams, useRouteContext, useSearch, type ErrorComponentProps } from '@tanstack/react-router'
-import { Building2, CalendarDays, ChevronsUpDown, FolderCog, History, Home, Menu as MenuIcon, ScrollText, Users, X } from 'lucide-react'
+import { Link, Outlet, useLocation, useNavigate, useParams, useRouteContext, useSearch, type ErrorComponentProps } from '@tanstack/react-router'
+import { Building2, CalendarDays, ChevronsUpDown, DatabaseBackup, FolderCog, History, Home, Menu as MenuIcon, ScrollText, Users, X } from 'lucide-react'
 import { Dialog as RadixDialog } from 'radix-ui'
 import { useState, type ReactNode } from 'react'
-import { ownMandantenQuery } from '../api/queries.ts'
+import { backupStatusQuery, ownMandantenQuery } from '../api/queries.ts'
 import { useSession } from '../auth/session.tsx'
 import { Button } from '../ui/Button.tsx'
 import { cx } from '../ui/cx.ts'
@@ -54,6 +54,7 @@ export function AppShell() {
         </header>
 
         <main className="mx-auto w-full max-w-5xl flex-1 px-4 pt-6 pb-16 sm:px-6 lg:px-10 lg:pt-4">
+          <BackupWarning />
           <Outlet />
         </main>
       </div>
@@ -129,11 +130,39 @@ function Sidebar({ mandantId, onNavigate }: { mandantId: string | undefined; onN
               <NavItem icon={<ScrollText />} onNavigate={onNavigate}>
                 <Link to="/verwaltung/protokoll">Protokoll</Link>
               </NavItem>
+              <NavItem icon={<DatabaseBackup />} onNavigate={onNavigate}>
+                <Link to="/verwaltung/sicherung">Sicherung</Link>
+              </NavItem>
             </ul>
           </>
         ) : null}
       </nav>
     </>
+  )
+}
+
+/**
+ * Tells administrators on every page when the backup needs attention: data without a
+ * current backup is the one thing here that cannot be repaired afterwards.
+ */
+function BackupWarning() {
+  const { user } = useRouteContext({ from: '__root__' })
+  const onBackupPage = useLocation({ select: (location) => location.pathname.startsWith('/verwaltung/sicherung') })
+  const { data: status } = useQuery({ ...backupStatusQuery, enabled: user.isAdmin })
+  if (!status || status.state === 'Current' || onBackupPage) {
+    return null
+  }
+
+  const text = {
+    Overdue: `Seit mehr als ${status.overdueAfterHours} Stunden ist keine Sicherung angekommen.`,
+    Waiting: 'Die Sicherung ist eingerichtet, aber es ist noch keine angekommen.',
+    NotSetUp: 'Die Sicherung ist noch nicht eingerichtet. Bis dahin gehören keine echten Daten in die Anwendung.',
+  }[status.state]
+
+  return (
+    <Notice kind={status.state === 'Overdue' ? 'error' : 'warning'} className="no-print mb-6">
+      {text} <Link to="/verwaltung/sicherung">Zur Sicherung</Link>
+    </Notice>
   )
 }
 

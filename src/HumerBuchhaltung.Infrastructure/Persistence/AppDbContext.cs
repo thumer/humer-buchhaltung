@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.Json;
 using HumerBuchhaltung.Application.Mandanten;
 using HumerBuchhaltung.Domain.Audit;
+using HumerBuchhaltung.Domain.Backup;
 using HumerBuchhaltung.Domain.Mandanten;
 using HumerBuchhaltung.Infrastructure.Identity;
 using Microsoft.AspNetCore.Identity;
@@ -38,6 +39,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, Mandant
     private const string AuthSchema = "auth";
     private const string CoreSchema = "core";
     private const string AuditSchema = "audit";
+    private const string OpsSchema = "ops";
 
     public DbSet<Mandant> Mandanten => Set<Mandant>();
 
@@ -119,6 +121,31 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, Mandant
         });
 
         StammdatenModel.Configure(builder);
+
+        // Setting up and recording backups (schema "ops"). Belongs to no Mandant.
+        builder.Entity<BackupKey>(key =>
+        {
+            key.ToTable("BackupKeys", OpsSchema);
+            key.Property(k => k.Id).ValueGeneratedNever();
+            key.Property(k => k.KeyId).HasMaxLength(64);
+        });
+        builder.Entity<BackupToken>(token =>
+        {
+            token.ToTable("BackupTokens", OpsSchema);
+            token.Property(t => t.Id).ValueGeneratedNever();
+            token.Property(t => t.Name).HasMaxLength(BackupToken.NameMaxLength);
+            token.Property(t => t.TokenHash).HasMaxLength(64);
+            token.HasIndex(t => t.TokenHash).IsUnique();
+        });
+        builder.Entity<BackupRun>(run =>
+        {
+            run.ToTable("BackupRuns", OpsSchema);
+            run.Property(r => r.Id).ValueGeneratedNever();
+            run.Property(r => r.SetName).HasMaxLength(BackupRun.SetNameMaxLength);
+            run.Property(r => r.KeyId).HasMaxLength(64);
+            run.Property(r => r.ClientVersion).HasMaxLength(BackupRun.ClientVersionMaxLength);
+            run.HasIndex(r => r.CompletedAt);
+        });
 
         foreach (var entityType in builder.Model.GetEntityTypes().Where(type => typeof(IMandantOwned).IsAssignableFrom(type.ClrType)).ToList())
         {

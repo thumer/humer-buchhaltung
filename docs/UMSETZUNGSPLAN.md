@@ -1,6 +1,6 @@
 # Humer Buchhaltung – Umsetzungsplan Stufe 0 und 1
 
-Stand 28.11.2026 · abgestimmt, Umsetzung begonnen.
+Stand 29.11.2026 · abgestimmt, Stufe 0 umgesetzt bis auf die Schritte, die Hardware oder Angaben von außen brauchen (siehe S0-7 und S0-9).
 
 ## Stand der Umsetzung
 
@@ -15,7 +15,7 @@ Stand 28.11.2026 · abgestimmt, Umsetzung begonnen.
 | S0-8 Design-Grundlage | erledigt | Farben, Schrift und Rundungen als Tokens für hell und dunkel; Bausteine für Knöpfe, Felder, Dialog, Tabelle, Listen, Hinweise, Menü und Beträge; Bausteinseite unter `/bausteine`. Rahmen mit Navigation, Mandanten- und Jahreswahl auf jeder Seite, am Handy als ausklappbares Menü. Router mit Adressen je Mandant (`/m/<Mandant>/…?jahr=`). Alle bisherigen Seiten sind umgestellt. Die Abstimmung des Aussehens mit der Hauptbenutzerin folgt mit dem Prototyp |
 | S0-7 Mandanten und Stammdaten | Software erledigt, echte Daten noch nicht eingespielt | Stammdaten je Mandant: Bezeichnung, Anschrift und Steuernummern, Personen, Beteiligungen mit Gültigkeit, Steuerprofil mit Gültigkeit, Bankkonten, Geschäftspartner mit Erkennungsmerkmalen, Standorte, technische Anlagen, Zählpunkte, Kategorien mit Kennzahlen je Jahr. Eingabeprüfung (IBAN, UID-Nummer, Zählpunkt, Anteile ergeben 100 %), Verweise nur innerhalb des Mandanten, alles im Änderungsprotokoll. Import ganzer Mandanten aus einer Datei mit Probelauf (`docs/STAMMDATEN-IMPORT.md`). Die private Datei mit den echten Stammdaten der drei Mandanten ist vorbereitet und im Probelauf geprüft; eingespielt wird sie erst, wenn die Sicherung (S0-9) erprobt ist. Offen bleiben Angaben, die noch fehlen: Zählpunktnummern, Beginn des Verzichts auf die Kleinunternehmerbefreiung, E-Mail-Adressen der weiteren Zugänge. Standard-Steuerschlüssel je Geschäftspartner und die Zuordnung der Kategorien zu Kennzahlen folgen mit dem Regelwerk (S1-1) |
 | S0-10 Betrieb | erledigt | Sicherheitskopfzeilen, neutrale Fehlerantworten mit Kennung, Telemetrie in Application Insights ohne Inhalte, Alarme per E-Mail bei Ausfall, Größenbegrenzung der Anfragen, Prüfung hochgeladener Dateien am Inhalt (für die Belege vorbereitet), Test gegen Adressen und Tokens im Protokoll. Checkliste und Hinweise für den Betrieb: `docs/BETRIEB.md`. Von Hand offen: Blick in Application Insights und Empfang einer Alarm-E-Mail |
-| S0-9 | offen | |
+| S0-9 Sicherung | Software erledigt und erprobt, NAS noch nicht eingerichtet | Die Anwendung gibt Datenbank und Belege nur verschlüsselt für einen hinterlegten öffentlichen Schlüssel heraus; der private Schlüssel entsteht im Browser und bleibt beim Administrator. Die NAS holt mit einem eigenen Zugang ab, der nichts anderes öffnet. Abholprogramm `hb-backup` als Container für Intel/AMD und ARM: datierte Stände mit Prüfsummen, Belege nur einmal, Staffelung 30 Tage / 12 Monate / Jahresstände, Prüfen ohne Schlüssel, Wiederherstellen in eine leere Datenbank. Seite „Sicherung“ in der Verwaltung mit Stand, Schlüssel, Zugängen und Verlauf; Hinweis auf jeder Seite, wenn 36 Stunden nichts ankam. T10 besteht als automatischer Test (jede Zeile und jede Datei verglichen, dazu Störfälle) und wurde am Entwicklungsrechner von Hand durchgespielt. Anleitung: `docs/SICHERUNG.md`. Offen: Container auf der NAS einrichten und die Probe einmal mit der NAS gegen Azure wiederholen; erst danach kommen echte Daten ins System |
 
 Erkenntnisse aus S0-1:
 - LocalDB lässt sich aus einem ARM64-Prozess nur über die Named Pipe der Instanz ansprechen; `LocalDbConnection.Resolve` erledigt das.
@@ -44,6 +44,10 @@ Erkenntnisse aus S0-1:
 - Ohne eingeschaltete Protokollierung am App Service bleiben nur Startmeldungen erhalten; sie ist deshalb in Bicep festgeschrieben.
 - Code ist englisch, österreichische Fachbegriffe bleiben deutsch (Entscheidung vom 28.11.2026); Dokumentation und Commits bleiben deutsch.
 - Die rechnerische Umsatzsteuer weicht in Einzelfällen um einen Cent vom Beleg ab. Maßgeblich ist der Betrag laut Beleg; die Rechnung dient als Vorschlag und Prüfung.
+- Entscheidungen zur Sicherung (29.11.2026), von mir ohne Rückfrage getroffen: Die NAS holt ab, die Anwendung schickt nichts (keine Portfreigabe zu Hause nötig). Verschlüsselt wird in der Anwendung für einen öffentlichen Schlüssel, damit weder die NAS noch ein gestohlener Zugang etwas lesen können. Gesichert wird über die Anwendung und nicht über einen Datenbank-Export von Azure, weil die Datenbank keine Kennwort-Anmeldung zulässt und die Sicherung unabhängig vom Anbieter lesbar sein soll.
+- Eine Sicherung passt nur in eine Datenbank mit demselben Stand der Migrationen. Der Stand steht in der Sicherung; zum Wiederherstellen wird der passende Commit ausgecheckt (`docs/SICHERUNG.md`).
+- Die Wiederherstellungsprobe von Hand hat einen Fehler gefunden, den kein Test sah: Das Abholprogramm lief mit einer Einstellung, mit der der SQL-Server-Treiber keine Verbindung öffnet. Seither startet ein Test das gebaute Programm als eigenen Prozess.
+- Ein Schlüsselobjekt (`RSA`) darf nicht von mehreren Tests gleichzeitig benutzt werden; der Schlüssel entsteht sonst zweimal. Tests halten Schlüssel deshalb als Text und bauen je Verwendung ein eigenes Objekt.
 
 Dieser Plan enthält keine echten Personen- oder Steuerdaten und darf ins Repository. Die Anforderungen mit den Kürzeln (A-01, C-14, N-05 …), die Abnahmebeispiele (T1 …) und die offenen Fragen (F-13 …) stehen in der privaten Datei `ANFORDERUNGEN.privat.md`. „M1“ ist die PV-Firma, „M2“ die Vermittlung, „M3“ die Arbeitnehmerveranlagung.
 
@@ -101,8 +105,9 @@ tests/
   HumerBuchhaltung.Api.Tests           API gegen echte Datenbank, Rechte, Mandantentrennung
   e2e/                                 Playwright-Abläufe im Browser
 infra/                             Bicep, nach Modulen wie im stockmanager
-tools/backup/                      Sicherungs-Container für die NAS
-.github/workflows/                 pr-build, deploy-infra, deploy-app, build-backup-image
+src/HumerBuchhaltung.Backup         Format der Sicherung: Verschlüsselung und Datenbank-Abzug
+tools/HumerBuchhaltung.BackupTool  Abholprogramm für die NAS (Container), prüft und stellt wieder her
+.github/workflows/                 pr-build, deploy-infra, deploy-app, backup-image
 ```
 
 ### 3.2 Festlegungen

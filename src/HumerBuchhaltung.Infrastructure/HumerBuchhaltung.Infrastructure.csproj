@@ -8,6 +8,7 @@
   <ItemGroup>
     <PackageReference Include="Azure.Communication.Email" />
     <PackageReference Include="Azure.Identity" />
+    <PackageReference Include="Azure.Storage.Blobs" />
     <PackageReference Include="ClosedXML" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
     <!-- Entra sign-in for SQL (managed identity in Azure, deployer sign-in in the workflow). -->
@@ -18,6 +19,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\HumerBuchhaltung.Application\HumerBuchhaltung.Application.csproj" />
+    <ProjectReference Include="..\HumerBuchhaltung.Backup\HumerBuchhaltung.Backup.csproj" />
   </ItemGroup>
 
   <ItemGroup>

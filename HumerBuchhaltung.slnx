@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/HumerBuchhaltung.Api/HumerBuchhaltung.Api.csproj" />
     <Project Path="src/HumerBuchhaltung.Application/HumerBuchhaltung.Application.csproj" />
+    <Project Path="src/HumerBuchhaltung.Backup/HumerBuchhaltung.Backup.csproj" />
     <Project Path="src/HumerBuchhaltung.DbMigrator/HumerBuchhaltung.DbMigrator.csproj" />
     <Project Path="src/HumerBuchhaltung.Domain/HumerBuchhaltung.Domain.csproj" />
     <Project Path="src/HumerBuchhaltung.Infrastructure/HumerBuchhaltung.Infrastructure.csproj" />
@@ -11,6 +12,9 @@
     <Project Path="tests/HumerBuchhaltung.Domain.Tests/HumerBuchhaltung.Domain.Tests.csproj" />
     <Project Path="tests/HumerBuchhaltung.Infrastructure.Tests/HumerBuchhaltung.Infrastructure.Tests.csproj" />
     <Project Path="tests/HumerBuchhaltung.Testing/HumerBuchhaltung.Testing.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/HumerBuchhaltung.BackupTool/HumerBuchhaltung.BackupTool.csproj" />
   </Folder>
   <Folder Name="/Solution Items/">
     <File Path=".editorconfig" />

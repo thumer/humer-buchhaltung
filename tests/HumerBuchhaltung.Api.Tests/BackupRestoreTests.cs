@@ -1,0 +1,566 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using HumerBuchhaltung.Application.Backup;
+using HumerBuchhaltung.Backup;
+using HumerBuchhaltung.BackupTool;
+using HumerBuchhaltung.Infrastructure.Persistence;
+using HumerBuchhaltung.Testing;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace HumerBuchhaltung.Api.Tests;
+
+/// <summary>
+/// Acceptance example T10, the restore rehearsal: an application with data and stored files is
+/// backed up by the tool that runs on the NAS, and the backup is restored into an empty
+/// database and an empty folder. Afterwards everything is there again, unchanged.
+/// </summary>
+[TestClass]
+public sealed class BackupRestoreTests
+{
+    private const string Marker = "Eingangsrechnung der Musterfirma Sonnendach";
+
+    private static ApiFactory s_factory = null!;
+    // Kept as text: a key object must not be shared by tests that run at the same time.
+    private static string s_privateKey = null!;
+    private static string s_keyId = null!;
+    private static string s_token = null!;
+    private static string s_root = null!;
+    private static BackupStore s_store = null!;
+    private static BackupRunResult s_run = null!;
+
+    /// <summary>The database of the application right after the backup was fetched.</summary>
+    private static Dictionary<string, string[]> s_before = null!;
+    private static readonly AdjustableTime s_time = new(new DateTimeOffset(2026, 11, 29, 2, 30, 0, TimeSpan.Zero));
+    private static readonly Dictionary<string, byte[]> s_documents = new(StringComparer.Ordinal)
+    {
+        ["beleg-2026-0001.pdf"] = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat(Marker + "; ", 200))),
+
+        // Larger than one frame of the encryption, and not a round number.
+        ["beleg-2026-0002.jpg"] = RandomNumberGenerator.GetBytes(700_123),
+        ["leer.txt"] = [],
+    };
+
+    [ClassInitialize]
+    public static async Task BackUpAsync(TestContext context)
+    {
+        // The demo application: fictitious people, Mandanten, master data and a change log.
+        s_factory = ApiFactory.Demo();
+        await s_factory.InitializeAsync();
+        var documents = s_factory.Services.GetRequiredService<IDocumentStore>();
+        foreach (var (name, content) in s_documents)
+        {
+            await documents.WriteAsync(name, new MemoryStream(content), CancellationToken.None);
+        }
+
+        using var key = RSA.Create(3072);
+        s_privateKey = key.ExportPkcs8PrivateKeyPem();
+        s_keyId = BackupEncryption.KeyId(key);
+        using var admin = s_factory.CreateWebClient();
+        await BackupTests.RegisterKeyAsync(admin, key);
+        s_token = (await BackupTests.CreateTokenAsync(admin)).Token;
+
+        s_root = NewFolder();
+        s_store = new BackupStore(s_root);
+        using var device = BackupTests.DeviceClient(s_factory, s_token);
+        s_run = await new BackupClient(device, s_store, s_time).RunAsync(CancellationToken.None);
+        s_before = await ReadAllTablesAsync(s_factory.ConnectionString);
+    }
+
+    [ClassCleanup]
+    public static async Task StopAsync()
+    {
+        await s_factory.DisposeAsync();
+        Directory.Delete(s_root, recursive: true);
+    }
+
+    [TestMethod]
+    public async Task T10_Backup_RestoredIntoAnEmptySystem_BringsEverythingBackUnchanged()
+    {
+        using var key = PrivateKey();
+        var target = TestDatabase.NewConnectionString();
+        var files = NewFolder();
+        try
+        {
+            await TestDatabase.MigrateAsync(target);
+            await using var connection = new SqlConnection(target);
+            await connection.OpenAsync();
+
+            var restored = await BackupRestore.RestoreAsync(s_store, s_run.SetName, key, connection, files, CancellationToken.None);
+
+            var before = s_before;
+            var after = await ReadAllTablesAsync(target);
+            CollectionAssert.AreEquivalent(before.Keys, after.Keys);
+            foreach (var (table, rows) in before)
+            {
+                // The report of this very backup arrived after the database was read; it is the one row that cannot be in it.
+                var expected = table == "[ops].[BackupRuns]"
+                    ? [.. rows.Where(row => !row.Contains(s_run.SetName, StringComparison.Ordinal))]
+                    : rows;
+                CollectionAssert.AreEqual(expected, after[table], $"{table} differs after the restore.");
+            }
+
+            Assert.IsGreaterThan(50, before.Values.Sum(rows => rows.Length), "The rehearsal must run with real amounts of data.");
+            Assert.IsNotEmpty(before["[core].[Mandanten]"]);
+            Assert.IsNotEmpty(before["[audit].[Entries]"]);
+            Assert.AreEqual(before.Sum(entry => (long)entry.Value.Length) - 1, restored.Rows);
+
+            CollectionAssert.AreEquivalent(s_documents.Keys, restored.FileHashes.Keys.ToArray());
+            foreach (var (name, content) in s_documents)
+            {
+                CollectionAssert.AreEqual(content, await File.ReadAllBytesAsync(Path.Combine(files, name)), $"{name} differs after the restore.");
+                Assert.AreEqual(Convert.ToHexStringLower(SHA256.HashData(content)), restored.FileHashes[name]);
+            }
+        }
+        finally
+        {
+            SqlConnection.ClearAllPools();
+            await TestDatabase.DropAsync(target);
+            Directory.Delete(files, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public async Task T10_RestoredApplication_Works_AndShowsTheSameData()
+    {
+        using var key = PrivateKey();
+        var target = TestDatabase.NewConnectionString();
+        var files = NewFolder();
+        try
+        {
+            await TestDatabase.MigrateAsync(target);
+            await using (var connection = new SqlConnection(target))
+            {
+                await connection.OpenAsync();
+                await BackupRestore.RestoreAsync(s_store, s_run.SetName, key, connection, files, CancellationToken.None);
+            }
+
+            // A second application on the restored database: what people see must be the same.
+            await using var restoredApp = new RestoredApplication(target);
+            using var original = s_factory.CreateWebClient();
+            using var restored = restoredApp.CreateClient();
+
+            var mandantenBefore = await original.GetStringAsync("/api/mandanten");
+            var mandantenAfter = await restored.GetStringAsync("/api/mandanten");
+            var usersBefore = await original.GetStringAsync("/api/users");
+            var usersAfter = await restored.GetStringAsync("/api/users");
+
+            Assert.AreEqual(mandantenBefore, mandantenAfter);
+            Assert.AreEqual(usersBefore, usersAfter);
+            Assert.Contains("\"id\"", mandantenAfter);
+        }
+        finally
+        {
+            SqlConnection.ClearAllPools();
+            await TestDatabase.DropAsync(target);
+            Directory.Delete(files, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public async Task WhatLiesOnTheNas_IsCompleteAndUnreadable()
+    {
+        var problems = await BackupRestore.VerifyAsync(s_store, s_run.SetName, CancellationToken.None);
+        var manifest = await BackupStore.ReadManifestAsync(s_store.SetPath(s_run.SetName), CancellationToken.None);
+        var mandantName = s_before["[core].[Mandanten]"][0];
+        using var document = System.Text.Json.JsonDocument.Parse(mandantName);
+        var name = document.RootElement.GetProperty("Name").GetString()!;
+
+        Assert.IsEmpty(problems);
+        Assert.AreEqual(s_keyId, manifest.KeyId);
+        Assert.HasCount(s_documents.Count, manifest.Files);
+        Assert.IsTrue(File.Exists(Path.Combine(s_store.SetPath(s_run.SetName), BackupStore.ChecksumFile)));
+        foreach (var file in Directory.EnumerateFiles(s_root, "*.hbk", SearchOption.AllDirectories))
+        {
+            var bytes = await File.ReadAllBytesAsync(file);
+            foreach (var clear in new[] { Marker, name, "example.invalid" })
+            {
+                Assert.IsLessThan(0, bytes.AsSpan().IndexOf(Encoding.UTF8.GetBytes(clear)), $"{Path.GetFileName(file)} contains clear text.");
+                Assert.IsLessThan(0, bytes.AsSpan().IndexOf(Encoding.Unicode.GetBytes(clear)), $"{Path.GetFileName(file)} contains clear text.");
+            }
+        }
+    }
+
+    [TestMethod]
+    public async Task ApplicationKnowsAboutTheBackup()
+    {
+        using var admin = s_factory.CreateWebClient();
+
+        var status = await admin.GetFromJsonAsync<BackupTests.StatusBody>("/api/admin/backup");
+
+        Assert.AreEqual("Current", status!.State);
+        var run = status.RecentRuns.Single(candidate => candidate.SetName == s_run.SetName);
+        Assert.AreEqual(s_run.DatabaseBytes, run.DatabaseBytes);
+        Assert.AreEqual(s_documents.Count, run.FileCount);
+    }
+
+    [TestMethod]
+    public async Task NextBackup_FetchesOnlyWhatIsNew_AndKeepsBothBackupsComplete()
+    {
+        using var copy = CopyOfTheNas();
+        var documents = s_factory.Services.GetRequiredService<IDocumentStore>();
+        var added = $"beleg-{Guid.NewGuid():N}.pdf";
+        await documents.WriteAsync(added, new MemoryStream(RandomNumberGenerator.GetBytes(3000)), CancellationToken.None);
+        var requests = new RecordingHandler(s_factory.Server.CreateHandler());
+        using var device = new HttpClient(requests) { BaseAddress = s_factory.Server.BaseAddress };
+        device.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", s_token);
+
+        var second = await new BackupClient(device, copy.Store, new AdjustableTime(s_time.GetUtcNow().AddDays(1))).RunAsync(CancellationToken.None);
+
+        // Other tests of this class add files of their own at the same time; what counts is which ones travelled.
+        Assert.Contains($"/api/backup/files/{added}", requests.Paths);
+        foreach (var known in s_documents.Keys)
+        {
+            Assert.DoesNotContain($"/api/backup/files/{known}", requests.Paths, "A file that is already there must not travel again.");
+        }
+
+        Assert.AreEqual(requests.Paths.Count(path => path.StartsWith("/api/backup/files/", StringComparison.Ordinal)), second.NewFiles);
+        Assert.IsGreaterThanOrEqualTo(s_documents.Count + 1, second.FileCount);
+        Assert.HasCount(2, copy.Store.ListSets());
+        Assert.IsEmpty(await BackupRestore.VerifyAsync(copy.Store, s_run.SetName, CancellationToken.None));
+        Assert.IsEmpty(await BackupRestore.VerifyAsync(copy.Store, second.SetName, CancellationToken.None));
+        Assert.IsFalse(Directory.Exists(copy.Store.Incoming));
+    }
+
+    [TestMethod]
+    [DataRow("/api/backup/database")]
+    [DataRow("/api/backup/files/")]
+    [DataRow("/api/backup/completed")]
+    public async Task InterruptedBackup_LeavesTheEarlierOneUntouched(string failingPath)
+    {
+        using var copy = CopyOfTheNas();
+        var documents = s_factory.Services.GetRequiredService<IDocumentStore>();
+        await documents.WriteAsync($"beleg-{Guid.NewGuid():N}.pdf", new MemoryStream(RandomNumberGenerator.GetBytes(600_000)), CancellationToken.None);
+        using var device = new HttpClient(new CutOffHandler(s_factory.Server.CreateHandler(), failingPath)) { BaseAddress = s_factory.Server.BaseAddress };
+        device.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", s_token);
+        var client = new BackupClient(device, copy.Store, new AdjustableTime(s_time.GetUtcNow().AddDays(1)));
+
+        if (failingPath.EndsWith("completed", StringComparison.Ordinal))
+        {
+            // Everything is stored; only the report did not get through. The backup exists, the application will warn.
+            await Assert.ThrowsExactlyAsync<BackupFailedException>(() => client.RunAsync(CancellationToken.None));
+            Assert.HasCount(2, copy.Store.ListSets());
+        }
+        else
+        {
+            await Assert.ThrowsExactlyAsync<BackupFailedException>(() => client.RunAsync(CancellationToken.None));
+            Assert.HasCount(1, copy.Store.ListSets(), "A backup that was not fetched completely must not count as one.");
+        }
+
+        Assert.IsEmpty(await BackupRestore.VerifyAsync(copy.Store, s_run.SetName, CancellationToken.None), "The earlier backup was damaged.");
+        Assert.IsEmpty(Directory.EnumerateFiles(copy.Store.Files, "*.part"));
+
+        // The next run starts clean and succeeds.
+        using var retryDevice = BackupTests.DeviceClient(s_factory, s_token);
+        var retry = await new BackupClient(retryDevice, copy.Store, new AdjustableTime(s_time.GetUtcNow().AddDays(2))).RunAsync(CancellationToken.None);
+        Assert.IsEmpty(await BackupRestore.VerifyAsync(copy.Store, retry.SetName, CancellationToken.None));
+    }
+
+    [TestMethod]
+    public async Task ChangedFileOnTheNas_IsFound_AndNothingIsRestoredFromIt()
+    {
+        using var key = PrivateKey();
+        using var copy = CopyOfTheNas();
+        var victim = copy.Store.StoredFilePath("beleg-2026-0002.jpg");
+        var bytes = await File.ReadAllBytesAsync(victim);
+        bytes[bytes.Length / 2] ^= 0x40;
+        await File.WriteAllBytesAsync(victim, bytes);
+        var target = TestDatabase.NewConnectionString();
+        var files = NewFolder();
+        try
+        {
+            await TestDatabase.MigrateAsync(target);
+            await using var connection = new SqlConnection(target);
+            await connection.OpenAsync();
+
+            var problems = await BackupRestore.VerifyAsync(copy.Store, s_run.SetName, CancellationToken.None);
+            var exception = await Assert.ThrowsExactlyAsync<BackupFormatException>(
+                () => BackupRestore.RestoreAsync(copy.Store, s_run.SetName, key, connection, files, CancellationToken.None));
+
+            Assert.HasCount(1, problems);
+            Assert.Contains("beleg-2026-0002.jpg", problems[0].File);
+            Assert.Contains("nothing was restored", exception.Message);
+            Assert.AreEqual(0, (await ReadAllTablesAsync(target)).Where(entry => entry.Key != "[dbo].[__EFMigrationsHistory]").Sum(entry => entry.Value.Length));
+        }
+        finally
+        {
+            SqlConnection.ClearAllPools();
+            await TestDatabase.DropAsync(target);
+            Directory.Delete(files, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public async Task Restore_IntoADatabaseThatHasData_IsRefused()
+    {
+        using var key = PrivateKey();
+        var files = NewFolder();
+        try
+        {
+            await using var connection = new SqlConnection(s_factory.ConnectionString);
+            await connection.OpenAsync();
+
+            var exception = await Assert.ThrowsExactlyAsync<BackupFormatException>(
+                () => BackupRestore.RestoreAsync(s_store, s_run.SetName, key, connection, files, CancellationToken.None));
+
+            Assert.Contains("not empty", exception.Message);
+            CollectionAssert.AreEqual(s_before["[core].[Mandanten]"], (await ReadAllTablesAsync(s_factory.ConnectionString))["[core].[Mandanten]"]);
+        }
+        finally
+        {
+            Directory.Delete(files, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public async Task Restore_IntoADatabaseOfAnotherVersion_IsRefused_AndSaysWhichVersionIsNeeded()
+    {
+        using var key = PrivateKey();
+        var target = TestDatabase.NewConnectionString();
+        var files = NewFolder();
+        try
+        {
+            string newest;
+            await using (var context = StandaloneAppDbContext.Create(target))
+            {
+                var migrations = context.Database.GetMigrations().ToList();
+                newest = migrations[^1];
+                await context.GetInfrastructure().GetRequiredService<IMigrator>().MigrateAsync(migrations[^2]);
+            }
+
+            await using var connection = new SqlConnection(target);
+            await connection.OpenAsync();
+
+            var exception = await Assert.ThrowsExactlyAsync<BackupFormatException>(
+                () => BackupRestore.RestoreAsync(s_store, s_run.SetName, key, connection, files, CancellationToken.None));
+
+            Assert.Contains(newest, exception.Message);
+        }
+        finally
+        {
+            SqlConnection.ClearAllPools();
+            await TestDatabase.DropAsync(target);
+            Directory.Delete(files, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public async Task Restore_WithAnotherPrivateKey_Fails_AndLeavesTheDatabaseEmpty()
+    {
+        using var otherKey = RSA.Create(3072);
+        var target = TestDatabase.NewConnectionString();
+        var files = NewFolder();
+        try
+        {
+            await TestDatabase.MigrateAsync(target);
+            await using var connection = new SqlConnection(target);
+            await connection.OpenAsync();
+
+            await Assert.ThrowsExactlyAsync<BackupFormatException>(
+                () => BackupRestore.RestoreAsync(s_store, s_run.SetName, otherKey, connection, files, CancellationToken.None));
+
+            Assert.AreEqual(0, (await ReadAllTablesAsync(target)).Where(entry => entry.Key != "[dbo].[__EFMigrationsHistory]").Sum(entry => entry.Value.Length));
+        }
+        finally
+        {
+            SqlConnection.ClearAllPools();
+            await TestDatabase.DropAsync(target);
+            Directory.Delete(files, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public async Task CommandLine_ListsAndVerifies_AndReportsDamageByItsExitCode()
+    {
+        using var copy = CopyOfTheNas();
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        var list = await Cli.RunAsync(["list", "--dir", copy.Root], output, error, CancellationToken.None);
+        var verify = await Cli.RunAsync(["verify", "--dir", copy.Root], output, error, CancellationToken.None);
+        File.Delete(copy.Store.StoredFilePath("leer.txt"));
+        var verifyDamaged = await Cli.RunAsync(["verify", "--dir", copy.Root], output, error, CancellationToken.None);
+        var unknownSet = await Cli.RunAsync(["verify", "--dir", copy.Root, "--set", "2020-01-01T00-00-00Z"], output, error, CancellationToken.None);
+        var unknownCommand = await Cli.RunAsync(["delete-everything"], output, error, CancellationToken.None);
+
+        Assert.AreEqual(0, list);
+        Assert.AreEqual(0, verify);
+        Assert.AreEqual(1, verifyDamaged);
+        Assert.AreEqual(2, unknownSet);
+        Assert.AreEqual(2, unknownCommand);
+        Assert.Contains(s_run.SetName, output.ToString());
+        Assert.Contains("leer.txt.hbk is missing", output.ToString());
+    }
+
+    [TestMethod]
+    public async Task BuiltTool_RestoresABackup_WhenStartedAsItsOwnProgram()
+    {
+        // The other tests call the tool's code inside the test process. This one starts the tool as
+        // it is shipped, with its own settings: a setting that keeps it from reaching a database shows only here.
+        var target = TestDatabase.NewConnectionString();
+        var folder = NewFolder();
+        try
+        {
+            await TestDatabase.MigrateAsync(target);
+            var keyFile = Path.Combine(folder, "key.pem");
+            await File.WriteAllTextAsync(keyFile, s_privateKey);
+            var start = new System.Diagnostics.ProcessStartInfo("dotnet")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            };
+            foreach (var argument in new[]
+                     {
+                         Path.Combine(AppContext.BaseDirectory, "hb-backup.dll"), "restore", "--dir", s_root, "--set", s_run.SetName,
+                         "--key", keyFile, "--database", target, "--files", Path.Combine(folder, "files"),
+                     })
+            {
+                start.ArgumentList.Add(argument);
+            }
+
+            using var process = System.Diagnostics.Process.Start(start)!;
+            var output = await process.StandardOutput.ReadToEndAsync();
+            var error = await process.StandardError.ReadToEndAsync();
+            await process.WaitForExitAsync();
+
+            Assert.AreEqual(0, process.ExitCode, $"{output}{error}");
+            Assert.Contains("Restored:", output);
+            CollectionAssert.AreEqual(s_before["[core].[Mandanten]"], (await ReadAllTablesAsync(target))["[core].[Mandanten]"]);
+            Assert.IsTrue(File.Exists(Path.Combine(folder, "files", "beleg-2026-0001.pdf")));
+        }
+        finally
+        {
+            SqlConnection.ClearAllPools();
+            await TestDatabase.DropAsync(target);
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    /// <summary>Every table with every row as text, read by the database itself and independent of the backup code.</summary>
+    private static async Task<Dictionary<string, string[]>> ReadAllTablesAsync(string connectionString)
+    {
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync();
+        var tables = new List<string>();
+        await using (var list = connection.CreateCommand())
+        {
+            list.CommandText = "SELECT QUOTENAME(s.name) + '.' + QUOTENAME(t.name) FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id WHERE t.is_ms_shipped = 0";
+            await using var reader = await list.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                tables.Add(reader.GetString(0));
+            }
+        }
+
+        var result = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        foreach (var table in tables)
+        {
+            var rows = new List<string>();
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"SELECT (SELECT t.* FOR JSON PATH, INCLUDE_NULL_VALUES, WITHOUT_ARRAY_WRAPPER) FROM {table} t";
+            await using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                rows.Add(reader.GetString(0));
+            }
+
+            rows.Sort(StringComparer.Ordinal);
+            result[table] = [.. rows];
+        }
+
+        return result;
+    }
+
+    private static RSA PrivateKey()
+    {
+        var key = RSA.Create();
+        key.ImportFromPem(s_privateKey);
+        return key;
+    }
+
+    private static string NewFolder()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), $"hb-nas-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(folder);
+        return folder;
+    }
+
+    private static NasCopy CopyOfTheNas()
+    {
+        var root = NewFolder();
+        foreach (var file in Directory.EnumerateFiles(s_root, "*", SearchOption.AllDirectories))
+        {
+            var target = Path.Combine(root, Path.GetRelativePath(s_root, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target);
+        }
+
+        return new NasCopy(root);
+    }
+
+    /// <summary>A copy of the backup folder for tests that change it.</summary>
+    private sealed class NasCopy(string root) : IDisposable
+    {
+        public string Root { get; } = root;
+
+        public BackupStore Store { get; } = new(root);
+
+        public void Dispose() => Directory.Delete(Root, recursive: true);
+    }
+
+    private sealed class AdjustableTime(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    /// <summary>Notes which paths the device asked for.</summary>
+    private sealed class RecordingHandler(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<string> Paths { get; } = new();
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Paths.Enqueue(request.RequestUri!.AbsolutePath);
+            return base.SendAsync(request, cancellationToken);
+        }
+    }
+
+    /// <summary>Lets the connection break in the middle of one kind of request, like a line that drops.</summary>
+    private sealed class CutOffHandler(HttpMessageHandler inner, string failingPath) : DelegatingHandler(inner)
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (!path.StartsWith(failingPath, StringComparison.Ordinal))
+            {
+                return await base.SendAsync(request, cancellationToken);
+            }
+
+            if (request.Method == HttpMethod.Post)
+            {
+                return new HttpResponseMessage(HttpStatusCode.BadGateway);
+            }
+
+            // The answer starts well and then simply ends: half of the file arrives.
+            using var complete = await base.SendAsync(request, cancellationToken);
+            var bytes = await complete.Content.ReadAsByteArrayAsync(cancellationToken);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes[..(bytes.Length / 2)]) };
+        }
+    }
+
+    /// <summary>The application started on a restored database.</summary>
+    private sealed class RestoredApplication(string connectionString) : Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program>
+    {
+        protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
+        {
+            builder.UseSetting("ConnectionStrings:Database", connectionString);
+            builder.UseSetting("App:Mode", "Demo");
+        }
+    }
+}

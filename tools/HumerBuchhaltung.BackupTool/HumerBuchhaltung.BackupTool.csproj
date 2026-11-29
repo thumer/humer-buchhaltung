@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Runs on the NAS (as a container) and on a PC: fetches backups from the application,
+    keeps and thins them out, checks them, and restores one into an empty database.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>hb-backup</AssemblyName>
+    <RootNamespace>HumerBuchhaltung.BackupTool</RootNamespace>
+    <!-- No InvariantGlobalization: the SQL Server client refuses to open a connection with it. A test runs the built tool to keep it that way. -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Only "restore" talks to a database; signing in to Azure SQL needs the Entra provider. -->
+    <PackageReference Include="Microsoft.Data.SqlClient" />
+    <PackageReference Include="Microsoft.Data.SqlClient.Extensions.Azure" />
+    <!-- Comes with Microsoft.Data.SqlClient in a version with known vulnerabilities; this lifts it. -->
+    <PackageReference Include="System.Security.Cryptography.Pkcs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\HumerBuchhaltung.Backup\HumerBuchhaltung.Backup.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The same helper the application uses to reach LocalDB on an ARM64 development machine. -->
+    <Compile Include="..\..\src\HumerBuchhaltung.Infrastructure\Persistence\LocalDbConnection.cs" Link="LocalDbConnection.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HumerBuchhaltung.Api.Tests" />
+  </ItemGroup>
+
+</Project>

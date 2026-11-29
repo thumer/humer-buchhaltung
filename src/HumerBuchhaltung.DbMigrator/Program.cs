@@ -1,5 +1,8 @@
 using HumerBuchhaltung.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.DependencyInjection;
 
 // Brings a database to the current schema and, when asked, gives the application's
 // managed identity access to it. Run by the deployment workflow with the deployer's
@@ -8,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 //   dotnet run --project src/HumerBuchhaltung.DbMigrator -- --connection "<connection string>"
 //       [--app-identity-name <name> --app-identity-client-id <guid>]
 //       [--recreate true]   (local *_Demo and *_Dev databases only: delete first, then create anew)
+//       [--target-migration <name>]   (stop at this migration instead of the newest; for restoring a backup)
 //
 // The connection string may also come from the environment variable HB_MIGRATE_SQL.
 
@@ -47,10 +51,31 @@ if (string.Equals(arguments.GetValueOrDefault("recreate"), "true", StringCompari
 }
 
 var pending = (await context.Database.GetPendingMigrationsAsync()).ToList();
-Console.WriteLine(pending.Count == 0
-    ? "Schema is up to date."
-    : $"Applying {pending.Count} migration(s): {string.Join(", ", pending)}");
-await context.Database.MigrateAsync();
+if (arguments.GetValueOrDefault("target-migration") is { Length: > 0 } target)
+{
+    // For restoring a backup: it goes into a database at exactly the migration it was written at.
+    if (!context.Database.GetMigrations().Contains(target, StringComparer.Ordinal))
+    {
+        Console.Error.WriteLine($"Unknown migration '{target}'.");
+        return 2;
+    }
+
+    if ((await context.Database.GetAppliedMigrationsAsync()).Any(applied => string.CompareOrdinal(applied, target) > 0))
+    {
+        Console.Error.WriteLine($"The database is already beyond '{target}'. Going back would delete data; use an empty database.");
+        return 2;
+    }
+
+    Console.WriteLine($"Bringing the schema to '{target}'.");
+    await context.GetInfrastructure().GetRequiredService<IMigrator>().MigrateAsync(target);
+}
+else
+{
+    Console.WriteLine(pending.Count == 0
+        ? "Schema is up to date."
+        : $"Applying {pending.Count} migration(s): {string.Join(", ", pending)}");
+    await context.Database.MigrateAsync();
+}
 
 if (!string.IsNullOrWhiteSpace(identityName))
 {

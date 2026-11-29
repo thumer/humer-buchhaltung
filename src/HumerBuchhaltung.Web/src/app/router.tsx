@@ -11,6 +11,7 @@ import type { CurrentUser } from '../api/auth.ts'
 import { ownMandantenQuery } from '../api/queries.ts'
 import { AccountPage } from '../pages/AccountPage.tsx'
 import { AdminAuditPage, MandantAuditPage } from '../pages/AuditPages.tsx'
+import { BackupPage } from '../pages/BackupPage.tsx'
 import { GalleryPage } from '../pages/GalleryPage.tsx'
 import { MandantChooserPage, MandantHomePage, MandantLayout } from '../pages/MandantPages.tsx'
 import { MandantenAdminPage } from '../pages/MandantenAdminPage.tsx'
@@ -98,6 +99,7 @@ const adminRoute = createRoute({
 const adminUsersRoute = createRoute({ getParentRoute: () => adminRoute, path: 'benutzer', component: UsersPage })
 const adminMandantenRoute = createRoute({ getParentRoute: () => adminRoute, path: 'mandanten', component: MandantenAdminPage })
 const adminAuditRoute = createRoute({ getParentRoute: () => adminRoute, path: 'protokoll', component: AdminAuditPage })
+const adminBackupRoute = createRoute({ getParentRoute: () => adminRoute, path: 'sicherung', component: BackupPage })
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
@@ -105,7 +107,7 @@ const routeTree = rootRoute.addChildren([
   mandantRoute.addChildren([mandantHomeRoute, mandantAuditRoute, stammdatenIndexRoute, stammdatenRoute]),
   accountRoute,
   galleryRoute,
-  adminRoute.addChildren([adminUsersRoute, adminMandantenRoute, adminAuditRoute]),
+  adminRoute.addChildren([adminUsersRoute, adminMandantenRoute, adminAuditRoute, adminBackupRoute]),
 ])
 
 export function createAppRouter(context: RouterContext) {

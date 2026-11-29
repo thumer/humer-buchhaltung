@@ -1,9 +1,11 @@
 using HumerBuchhaltung.Application.Audit;
+using HumerBuchhaltung.Application.Backup;
 using HumerBuchhaltung.Application.Diagnostics;
 using HumerBuchhaltung.Application.Email;
 using HumerBuchhaltung.Application.Mandanten;
 using HumerBuchhaltung.Application.Stammdaten;
 using HumerBuchhaltung.Infrastructure.Audit;
+using HumerBuchhaltung.Infrastructure.Backup;
 using HumerBuchhaltung.Infrastructure.Email;
 using HumerBuchhaltung.Infrastructure.Identity;
 using HumerBuchhaltung.Infrastructure.Mandanten;
@@ -58,6 +60,22 @@ public static class DependencyInjection
         services.AddScoped<IAuditLog, AuditLog>();
         services.AddScoped<IStammdatenStore, StammdatenStore>();
         services.AddScoped<IStammdatenImport, StammdatenImport>();
+
+        // Files live in the storage account when one is configured (Azure), otherwise in a folder.
+        var storageSection = configuration.GetSection(StorageOptions.SectionName);
+        services.Configure<StorageOptions>(storageSection);
+        if (string.IsNullOrWhiteSpace(storageSection.Get<StorageOptions>()?.BlobEndpoint))
+        {
+            services.AddSingleton<IDocumentStore, FileSystemDocumentStore>();
+        }
+        else
+        {
+            services.AddSingleton<IDocumentStore, BlobDocumentStore>();
+        }
+
+        services.AddSingleton(new DatabaseConnectionString(LocalDbConnection.Resolve(connectionString)));
+        services.AddScoped<IBackupService, BackupService>();
+        services.AddScoped<IBackupAdministration, BackupAdministration>();
         services.AddAppIdentity(requireSecureCookies);
         services.AddHostedService<InitialAdminSeeder>();
         return true;

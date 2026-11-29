@@ -1,7 +1,12 @@
+using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using HumerBuchhaltung.Application.Backup;
 using HumerBuchhaltung.Application.Identity;
 using HumerBuchhaltung.Application.Stammdaten;
+using HumerBuchhaltung.Backup;
+using HumerBuchhaltung.Domain.Backup;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -63,6 +68,46 @@ internal sealed partial class DemoDataSeeder(
         {
             LogSeeded(logger);
         }
+
+        await SeedBackupAsync(scope.ServiceProvider, context, timeProvider.GetUtcNow(), cancellationToken);
+    }
+
+    /// <summary>
+    /// Shows a backup that is set up and arrives every night. Runs at every start and adds the
+    /// nights that are missing, so that the demo looks like a system in use whenever it is opened.
+    /// </summary>
+    private static async Task SeedBackupAsync(IServiceProvider services, AppDbContext context, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var administration = services.GetRequiredService<IBackupAdministration>();
+        var status = await administration.GetStatusAsync(cancellationToken);
+        if (status.Key is null)
+        {
+            // The private key is thrown away at once: nothing the demo hands out can ever be read.
+            using var key = RSA.Create(BackupEncryption.MinimumKeyBits);
+            await administration.SetKeyAsync(key.ExportSubjectPublicKeyInfoPem(), cancellationToken);
+        }
+
+        if (status.Tokens.Count == 0)
+        {
+            await administration.CreateTokenAsync("NAS im Keller", cancellationToken);
+        }
+
+        status = await administration.GetStatusAsync(cancellationToken);
+        for (var nightsAgo = 4; nightsAgo >= 0; nightsAgo--)
+        {
+            var completedAt = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero).AddDays(-nightsAgo).AddHours(1).AddMinutes(30).AddSeconds(41 + nightsAgo);
+            var name = completedAt.ToString("yyyy-MM-dd'T'HH-mm-ss'Z'", CultureInfo.InvariantCulture);
+            if (completedAt > now || await context.Set<BackupRun>().AnyAsync(run => run.SetName == name, cancellationToken))
+            {
+                continue;
+            }
+
+            var files = 14 - nightsAgo;
+            context.Add(BackupRun.Record(
+                Guid.CreateVersion7(), status.Tokens[0].Id, completedAt, name, status.Key!.KeyId, 184_320 + (files * 1_217), files, files * 412_331L, "0.1.0"));
+        }
+
+        await context.SaveChangesAsync(cancellationToken);
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;

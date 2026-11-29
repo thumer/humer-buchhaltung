@@ -188,6 +188,12 @@ internal sealed class HttpActorProvider(IHttpContextAccessor accessor) : IActorP
                 return Actor.System;
             }
 
+            // The device that fetches backups is signed in, but it is not a person.
+            if (principal.HasClaim(claim => claim.Type == Backup.BackupEndpoints.TokenClaim))
+            {
+                return Actor.System;
+            }
+
             var user = principal.ToCurrentUser();
             return new Actor(
                 Domain.Audit.AuditActorKind.User,
