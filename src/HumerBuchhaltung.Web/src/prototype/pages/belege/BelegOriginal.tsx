@@ -1,17 +1,8 @@
 import { ZoomIn, ZoomOut } from 'lucide-react'
 import type { Ref } from 'react'
 import { Button } from '../../../ui/Button.tsx'
-import { formatDate } from '../../../ui/format.ts'
-import { BelegPreview } from '../../components/BelegPreview.tsx'
-import type { Beleg, Herkunft } from '../../model.ts'
-
-const quellTexte: Record<Herkunft, string> = {
-  Manuell: 'Von Hand erfasst',
-  Email: 'Per E-Mail gekommen',
-  Bank: 'Von der Bank gekommen',
-  Upload: 'Hochgeladen',
-  Foto: 'Mit dem Handy fotografiert',
-}
+import { belegHerkunft, BelegPreview } from '../../components/BelegPreview.tsx'
+import type { Beleg } from '../../model.ts'
 
 /**
  * The original, as large as the column allows. „Vergrößern“ draws it wider than the column, to
@@ -38,7 +29,7 @@ export function BelegOriginal({
             Original
           </h3>
           <p className="text-sm text-ink-muted">
-            {quellTexte[beleg.quelle]} am {formatDate(beleg.eingegangenAm)}
+            {belegHerkunft(beleg)}
           </p>
         </div>
         <Button size="sm" variant="ghost" aria-pressed={gross} onClick={() => onGrossChange(!gross)}>

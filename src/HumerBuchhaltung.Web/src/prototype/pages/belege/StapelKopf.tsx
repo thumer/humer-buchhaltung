@@ -5,14 +5,13 @@ import { useMandantId } from '../../../app/mandantContext.ts'
 import { Button } from '../../../ui/Button.tsx'
 import { formatDate } from '../../../ui/format.ts'
 import { Kbd, keyShortcuts } from '../../../ui/Keyboard.tsx'
+import { belegArtText } from '../../components/BelegPreview.tsx'
 import type { Beleg } from '../../model.ts'
 import { tastenWeiter, tastenZurueck, type Zuletzt } from './stapel.ts'
 
-const artTexte: Record<Beleg['art'], string> = { Rechnung: 'Rechnung', Gutschrift: 'Gutschrift', Foto: 'Kassenbon' }
-
 /** „Rechnung RE-2026-0275 vom 30.10.2026“; a number that already names the kind („Kassenbon 4411-2111“) is not doubled. */
 function beschreibung(beleg: Beleg): string {
-  const art = artTexte[beleg.art]
+  const art = belegArtText(beleg)
   const nummer = beleg.nummer.trim()
   const was = nummer === '' ? art : nummer.toLocaleLowerCase('de-AT').startsWith(art.toLocaleLowerCase('de-AT')) ? nummer : `${art} ${nummer}`
   return `${was} vom ${formatDate(beleg.datum)}`
@@ -60,9 +59,11 @@ export function StapelKopf({
         {zuletzt ? (
           <p role="status" className="mt-2 text-sm text-ink-muted">
             {zuletzt.text}{' '}
-            <Link to="/m/$mandantId/buchungen/$buchungId" params={{ mandantId, buchungId: zuletzt.buchungId }}>
-              Buchung ansehen
-            </Link>
+            {zuletzt.buchungId ? (
+              <Link to="/m/$mandantId/buchungen/$buchungId" params={{ mandantId, buchungId: zuletzt.buchungId }}>
+                Buchung ansehen
+              </Link>
+            ) : null}
           </p>
         ) : null}
       </div>

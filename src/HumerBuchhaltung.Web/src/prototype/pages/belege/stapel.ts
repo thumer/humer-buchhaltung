@@ -7,10 +7,10 @@ import type { Beleg, BuchungEingabe, PrototypStammdaten } from '../../model.ts'
 export const tastenWeiter = ['j', 'Alt+j'] as const
 export const tastenZurueck = ['k', 'Alt+k'] as const
 
-/** What was just done, with the way to the Buchung it became. */
+/** What was just done, with the way to the Buchung it became, if it became one. */
 export interface Zuletzt {
   text: string
-  buchungId: string
+  buchungId?: string
 }
 
 /**

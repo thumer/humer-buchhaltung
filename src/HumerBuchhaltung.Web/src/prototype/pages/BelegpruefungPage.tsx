@@ -7,16 +7,16 @@ import { Button, TextButton } from '../../ui/Button.tsx'
 import { Loading, Notice } from '../../ui/Feedback.tsx'
 import { formatEuro } from '../../ui/format.ts'
 import { Kbd, useHotkey } from '../../ui/Keyboard.tsx'
-import { PageHeader, SplitView } from '../../ui/Layout.tsx'
+import { PageHeader, SplitView, WidePage } from '../../ui/Layout.tsx'
 import { useToast } from '../../ui/Toast.tsx'
 import { BuchungForm } from '../buchung/BuchungForm.tsx'
-import { summe } from '../buchung/werte.ts'
-import { jahrVon } from '../calc.ts'
+import type { BuchungEntwurf } from '../buchung/werte.ts'
+import { jahrVon, summeBuchung } from '../calc.ts'
 import { PrototypeNotice } from '../components/PrototypeNotice.tsx'
 import { SicherheitBadge } from '../components/StatusBadge.tsx'
-import { heute } from '../fixtures.ts'
-import type { Beleg, BuchungEingabe, Meldezeitraum, PrototypStammdaten } from '../model.ts'
-import { belegpruefungQuery, meldezeitraeumeQuery, prototypStammdatenQuery, useBookBeleg } from '../queries.ts'
+import { heute } from '../heute.ts'
+import type { Beleg, BuchungEingabe, Meldezeitraum, PrototypStammdaten, Rueckgaengig } from '../model.ts'
+import { belegpruefungQuery, meldezeitraeumeQuery, prototypStammdatenQuery, useBookBeleg, useDatenstand, useRejectBeleg, useUndo } from '../queries.ts'
 import { prototypRoutes } from '../routes.ts'
 import { AllesGeprueft } from './belege/AllesGeprueft.tsx'
 import { BelegOriginal } from './belege/BelegOriginal.tsx'
@@ -25,7 +25,7 @@ import { StapelKopf } from './belege/StapelKopf.tsx'
 import { belegName, naechster, startVon, tastenWeiter, tastenZurueck, type Zuletzt } from './belege/stapel.ts'
 import { ZuordnenDialog } from './belege/ZuordnenDialog.tsx'
 
-/** The Beleg being booked or attached, kept on screen with its place until the next one is chosen. */
+/** The Beleg being booked, laid to a Buchung or discarded, kept on screen with its place until the next one is chosen. */
 interface Laufend {
   beleg: Beleg
   nummer: number
@@ -37,9 +37,14 @@ interface Laufend {
  * first. The original stands large on the left, the Buchung form pre-filled from the recognition
  * on the right; „Buchen und weiter“ (Mod+Enter) books and brings up the next one, J and K move
  * through the pile without booking. On a phone the original comes first and the fields below.
- * The Beleg shown lives in the address (`?beleg=`), so that reload and back work.
+ * The Beleg shown lives in the address (`?beleg=`), so that reload and back work. What was
+ * changed in a form is kept per Beleg until it is booked; „Daten zurücksetzen“ drops it all.
  */
 export function BelegpruefungPage() {
+  return <Belegpruefung key={useDatenstand() ?? 0} />
+}
+
+function Belegpruefung() {
   const mandantId = useMandantId()
   const { beleg: gewaehltId } = prototypRoutes.belege.useSearch()
   const navigate = prototypRoutes.belege.useNavigate()
@@ -48,26 +53,19 @@ export function BelegpruefungPage() {
   const pruefung = useQuery(belegpruefungQuery(mandantId))
   const stammdaten = useQuery(prototypStammdatenQuery(mandantId))
   const book = useBookBeleg(mandantId)
+  const reject = useRejectBeleg(mandantId)
+  const undo = useUndo(mandantId)
 
   const [laufend, setLaufend] = useState<Laufend>()
   // Done in this visit, so that „2 von 5“ keeps counting while the pile gets smaller.
   const [erledigtIds, setErledigtIds] = useState<readonly string[]>([])
-  // Belege looked at before: their forms stay (hidden), so corrections survive skipping and coming back.
-  const [besucht, setBesucht] = useState<readonly string[]>([])
-  // Part of every form's key: a new round (after the data were reset) starts every form afresh.
-  const [runde, setRunde] = useState(0)
+  // What was changed in the form of each Beleg looked at, so that skipping and coming back keeps it.
+  const [entwuerfe, setEntwuerfe] = useState<Readonly<Record<string, BuchungEntwurf>>>({})
   const [gross, setGross] = useState(false)
   const [zuletzt, setZuletzt] = useState<Zuletzt | null>(null)
   const [zuordnen, setZuordnen] = useState(false)
 
   const order = pruefung.data ?? []
-  // A Beleg done in this visit waits again: the data were reset. The visit starts over.
-  if (erledigtIds.some((id) => order.some((beleg) => beleg.id === id))) {
-    setErledigtIds([])
-    setBesucht([])
-    setZuletzt(null)
-    setRunde((alt) => alt + 1)
-  }
   const erledigt = erledigtIds.length
   const imStapel = gewaehltId ? order.find((beleg) => beleg.id === gewaehltId) : order[0]
   const aktuell = imStapel ?? (laufend && laufend.beleg.id === gewaehltId ? laufend.beleg : undefined)
@@ -77,13 +75,8 @@ export function BelegpruefungPage() {
   const nichtOffen = gewaehltId !== undefined && aktuell === undefined && !laufend
   const beschaeftigt = laufend !== undefined
 
-  // The forms on the page: the current one and those looked at before that still wait.
-  const formBelege = [...new Set([...besucht, ...(aktuell ? [aktuell.id] : [])])].flatMap((id) => {
-    const beleg = order.find((entry) => entry.id === id) ?? (laufend?.beleg.id === id ? laufend.beleg : undefined)
-    return beleg ? [beleg] : []
-  })
-  // For the form's early warning about reported periods: this year and every year a Beleg on the page falls into.
-  const jahre = [...new Set([jahrVon(heute), ...formBelege.map((beleg) => jahrVon(startVon(beleg).eingabe.belegdatum))])]
+  // For the form's early warning about reported periods: this year and the year the Beleg falls into.
+  const jahre = [...new Set([jahrVon(heute), ...(aktuell ? [jahrVon(startVon(aktuell).eingabe.belegdatum)] : [])])]
   const meldezeitraeume = useQueries({
     queries: jahre.map((jahr) => meldezeitraeumeQuery(mandantId, jahr)),
     combine: (results) => results.flatMap((result) => result.data ?? []),
@@ -100,6 +93,14 @@ export function BelegpruefungPage() {
   // What the page shows; when back or forward replaces it, the focus must not be left on nothing.
   const ansicht = pruefung.data === undefined ? 'laden' : nichtOffen ? `nicht-offen-${gewaehltId}` : aktuell ? 'beleg' : 'fertig'
   const vorherigeAnsicht = useRef(ansicht)
+  const gemountet = useRef(false)
+
+  useEffect(() => {
+    gemountet.current = true
+    return () => {
+      gemountet.current = false
+    }
+  }, [])
 
   useEffect(() => {
     if (vorherigeAnsicht.current !== ansicht) {
@@ -112,11 +113,8 @@ export function BelegpruefungPage() {
     if (!ziel) return
     const scrollen = fokus.current === 'wechsel'
     fokus.current = null
-    // One turn later: a closing dialog hands the focus back on a timer of its own.
-    window.setTimeout(() => {
-      ziel.focus({ preventScroll: true })
-      if (scrollen) ziel.scrollIntoView({ block: 'start' })
-    }, 0)
+    ziel.focus({ preventScroll: true })
+    if (scrollen) ziel.scrollIntoView({ block: 'start' })
   })
 
   function zuAbschnitt(heading: HTMLHeadingElement | null) {
@@ -126,15 +124,10 @@ export function BelegpruefungPage() {
 
   // --- Moving through the pile --------------------------------------------------------------------
 
-  function merkeBesucht(id: string | undefined) {
-    if (id) setBesucht((alt) => (alt.includes(id) ? alt : [...alt, id]))
-  }
-
   function blaettern(schritt: 1 | -1) {
     if (!aktuell || beschaeftigt) return
     const ziel = naechster(order, aktuell.id, schritt)
     if (!ziel) return
-    merkeBesucht(aktuell.id)
     fokus.current = 'wechsel'
     void navigate({ search: (previous) => ({ ...previous, beleg: ziel.id }) })
   }
@@ -144,23 +137,39 @@ export function BelegpruefungPage() {
     void navigate({ search: (previous) => ({ ...previous, beleg: undefined }) })
   }
 
-  /** After booking or attaching: count it, say so, and bring up the next Beleg in its place. */
-  async function weiter(beleg: Beleg, ziel: Beleg | undefined, text: string, buchungId: string) {
+  function partnerName(eingabe: Pick<BuchungEingabe, 'partnerId'>) {
+    return stammdaten.data?.partner.find((entry) => entry.id === eingabe.partnerId)?.name ?? ''
+  }
+
+  /** After booking, laying to a Buchung or discarding: count it, say so with „Rückgängig“, and bring up the next Beleg. */
+  async function weiter(beleg: Beleg, text: string, rueckgaengig: Rueckgaengig, buchungId?: string) {
+    const ziel = naechster(order, beleg.id)
     setErledigtIds((alt) => [...alt, beleg.id])
-    setBesucht((alt) => alt.filter((id) => id !== beleg.id))
+    setEntwuerfe((alt) => Object.fromEntries(Object.entries(alt).filter(([id]) => id !== beleg.id)))
     setZuletzt({ text, buchungId })
-    toast({ text })
+    toast({ text, undo: () => void zuruecknehmen(beleg, rueckgaengig) })
     fokus.current = 'wechsel'
     await navigate({ search: (previous) => ({ ...previous, beleg: ziel?.id }), replace: true })
     setLaufend(undefined)
   }
 
-  function partnerName(eingabe: Pick<BuchungEingabe, 'partnerId'>) {
-    return stammdaten.data?.partner.find((entry) => entry.id === eingabe.partnerId)?.name ?? ''
+  /** Takes back what was done to a Beleg: it waits in the pile again and comes up. */
+  async function zuruecknehmen(beleg: Beleg, rueckgaengig: Rueckgaengig) {
+    try {
+      await undo.mutateAsync(rueckgaengig)
+    } catch (error) {
+      toast({ text: errorText(error) })
+      return
+    }
+    toast({ text: 'Rückgängig gemacht – der Beleg wartet wieder.' })
+    if (!gemountet.current) return
+    setErledigtIds((alt) => alt.filter((id) => id !== beleg.id))
+    setZuletzt(null)
+    fokus.current = 'wechsel'
+    await navigate({ search: (previous) => ({ ...previous, beleg: beleg.id }) })
   }
 
   async function buchen(beleg: Beleg, eingabe: BuchungEingabe) {
-    const ziel = naechster(order, beleg.id)
     setLaufend({ beleg, nummer, anzahl })
     let buchungId: string
     try {
@@ -170,7 +179,19 @@ export function BelegpruefungPage() {
       setLaufend(undefined)
       throw error
     }
-    await weiter(beleg, ziel, `Gebucht: ${partnerName(eingabe)}, ${formatEuro(summe(eingabe.positionen).brutto)}.`, buchungId)
+    await weiter(beleg, `Gebucht: ${partnerName(eingabe)}, ${formatEuro(summeBuchung(eingabe).brutto)}.`, { aktion: 'Gebucht', buchungId }, buchungId)
+  }
+
+  async function verwerfen(beleg: Beleg) {
+    if (beschaeftigt || !stammdaten.data) return
+    const name = belegName(beleg, stammdaten.data)
+    setLaufend({ beleg, nummer, anzahl })
+    try {
+      await weiter(beleg, `Verworfen: ${name}. Er wird nicht gebucht.`, await reject.mutateAsync(beleg.id))
+    } catch (error) {
+      setLaufend(undefined)
+      toast({ text: errorText(error) })
+    }
   }
 
   // --- Keys ---------------------------------------------------------------------------------------
@@ -185,7 +206,7 @@ export function BelegpruefungPage() {
   const fehler = pruefung.error ?? stammdaten.error
 
   return (
-    <>
+    <WidePage>
       <PrototypeNotice />
       <PageHeader
         title="Belegprüfung"
@@ -242,19 +263,18 @@ export function BelegpruefungPage() {
               first={<BelegOriginal beleg={aktuell} gross={gross} onGrossChange={setGross} headingRef={originalHeading} />}
               second={
                 <div className="grid gap-6">
-                  {formBelege.map((beleg) => (
-                    <div key={`${runde}-${beleg.id}`} hidden={beleg.id !== aktuell.id}>
-                      <Angaben
-                        beleg={beleg}
-                        aktiv={beleg.id === aktuell.id && !zuordnen}
-                        stammdaten={stammdaten.data}
-                        meldezeitraeume={meldezeitraeume}
-                        submitLabel={order.length > 1 ? 'Buchen und weiter' : 'Buchen'}
-                        headingRef={beleg.id === aktuell.id ? angabenHeading : undefined}
-                        onBuchen={(eingabe) => buchen(beleg, eingabe)}
-                      />
-                    </div>
-                  ))}
+                  <Angaben
+                    key={aktuell.id}
+                    beleg={aktuell}
+                    aktiv={!zuordnen}
+                    stammdaten={stammdaten.data}
+                    meldezeitraeume={meldezeitraeume}
+                    submitLabel={order.length > 1 ? 'Buchen und weiter' : 'Buchen'}
+                    headingRef={angabenHeading}
+                    entwurf={entwuerfe[aktuell.id]}
+                    onEntwurfChange={(entwurf) => setEntwuerfe((alt) => ({ ...alt, [aktuell.id]: entwurf }))}
+                    onBuchen={(eingabe) => buchen(aktuell, eingabe)}
+                  />
 
                   <div className="grid gap-2 border-t border-line pt-5 text-ink-muted">
                     <h3 className="text-base text-ink">Kein Beleg zum Buchen?</h3>
@@ -266,7 +286,11 @@ export function BelegpruefungPage() {
                       .
                     </p>
                     <p>
-                      Privat, doppelt oder gar nicht von diesem Betrieb? Verwerfen lässt sich ein Beleg im Entwurf noch nicht; bis dahin mit „Überspringen“ liegen lassen.
+                      Privat, doppelt oder gar nicht von diesem Betrieb?{' '}
+                      <TextButton disabled={beschaeftigt} onClick={() => void verwerfen(aktuell)}>
+                        Kein Beleg für diese Firma – verwerfen
+                      </TextButton>
+                      . Er wird nicht gebucht; gleich danach lässt sich das rückgängig machen.
                     </p>
                   </div>
                 </div>
@@ -274,24 +298,20 @@ export function BelegpruefungPage() {
             />
           </div>
 
-          <p className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-ink-muted pointer-coarse:hidden" aria-hidden="true">
-            <span className="inline-flex items-center gap-2">
-              <Kbd combo="Mod+Enter" /> {order.length > 1 ? 'buchen und weiter' : 'buchen'}
-            </span>
-            {order.length > 1 ? (
-              <>
-                <span className="inline-flex items-center gap-2">
-                  <Kbd combo="j" /> nächster Beleg
-                </span>
-                <span className="inline-flex items-center gap-2">
-                  <Kbd combo="k" /> vorheriger
-                </span>
-                <span className="inline-flex items-center gap-2">
-                  in einem Feld mit <Kbd combo="Alt" />
-                </span>
-              </>
-            ) : null}
-          </p>
+          {/* Mod+Enter stands in the form's own legend. */}
+          {order.length > 1 ? (
+            <p className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-ink-muted pointer-coarse:hidden" aria-hidden="true">
+              <span className="inline-flex items-center gap-2">
+                <Kbd combo="j" /> nächster Beleg
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <Kbd combo="k" /> vorheriger
+              </span>
+              <span className="inline-flex items-center gap-2">
+                in einem Feld mit <Kbd combo="Alt" />
+              </span>
+            </p>
+          ) : null}
 
           {zuordnen ? (
             <ZuordnenDialog
@@ -300,22 +320,26 @@ export function BelegpruefungPage() {
               onClose={() => setZuordnen(false)}
               onZugeordnet={(buchung) => {
                 const beleg = aktuell
-                const ziel = naechster(order, beleg.id)
                 setLaufend({ beleg, nummer, anzahl })
                 setZuordnen(false)
-                void weiter(beleg, ziel, `Beleg zur Buchung ${buchung.belegnummer} von ${partnerName(buchung)} gelegt.`, buchung.id)
+                void weiter(
+                  beleg,
+                  `Beleg zur Buchung ${buchung.belegnummer} von ${partnerName(buchung)} gelegt.`,
+                  { aktion: 'Zugeordnet', buchungId: buchung.id, belegId: beleg.id },
+                  buchung.id,
+                )
               }}
             />
           ) : null}
         </section>
       )}
-    </>
+    </WidePage>
   )
 }
 
 /**
  * The fields of one Beleg: what the marks mean, then the Buchung form pre-filled from the
- * recognition. Only the form of the Beleg shown listens to the keys.
+ * recognition, or as it was left when the Beleg comes up again.
  */
 function Angaben({
   beleg,
@@ -324,6 +348,8 @@ function Angaben({
   meldezeitraeume,
   submitLabel,
   headingRef,
+  entwurf,
+  onEntwurfChange,
   onBuchen,
 }: {
   beleg: Beleg
@@ -332,6 +358,8 @@ function Angaben({
   meldezeitraeume: readonly Meldezeitraum[]
   submitLabel: string
   headingRef?: Ref<HTMLHeadingElement>
+  entwurf?: BuchungEntwurf
+  onEntwurfChange: (entwurf: BuchungEntwurf) => void
   onBuchen: (eingabe: BuchungEingabe) => Promise<void>
 }) {
   const { eingabe, sicherheit } = startVon(beleg)
@@ -367,13 +395,14 @@ function Angaben({
         </div>
       </div>
       <BuchungForm
-        key={beleg.id}
         initial={eingabe}
         stammdaten={stammdaten}
         sicherheit={sicherheit}
         meldezeitraeume={meldezeitraeume}
         hotkeys={aktiv}
         submitLabel={submitLabel}
+        entwurf={entwurf}
+        onEntwurfChange={onEntwurfChange}
         onSubmit={(werte) => onBuchen(werte)}
       />
     </div>
