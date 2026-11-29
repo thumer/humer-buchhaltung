@@ -7,6 +7,10 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Metadata;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Abstractions;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
@@ -30,16 +34,21 @@ internal static class EndpointInventory
     private const char Separator = '|';
     private const string None = "-";
 
-    /// <summary>Every check the application implements as an endpoint filter, in the order the CHECKS column lists them.</summary>
-    private static readonly (Type Filter, string Label)[] KnownChecks =
+    /// <summary>Every check the application implements, in the order the CHECKS column lists them.</summary>
+    private static readonly Check[] KnownChecks =
     [
-        (typeof(WebClientHeaderFilter), "client-header"),
-        (typeof(ActiveAdminFilter), "admin-recheck"),
-        (typeof(MandantAccessFilter), "mandant-access"),
+        // A middleware leaves no trace on the endpoint, so the cell follows the rule the middleware
+        // itself applies. ClientHeaderTests proves on the real route table that the rule holds.
+        new("client-header", endpoint => WebClientHeaderCheck.Covers(Route(endpoint.RoutePattern))),
+        Filter<ActiveAdminFilter>("admin-recheck"),
+        Filter<MandantAccessFilter>("mandant-access"),
     ];
 
     /// <summary>One line per endpoint, sorted by route and method, cells separated by <c>|</c>.</summary>
-    public static IReadOnlyList<string> Describe(IServiceProvider services)
+    public static IReadOnlyList<string> Describe(IServiceProvider services) => [.. Rows(services).Select(row => row.Line)];
+
+    /// <summary>Every endpoint the application serves, sorted by route and method.</summary>
+    public static IReadOnlyList<EndpointRow> Rows(IServiceProvider services)
     {
         var source = services.GetRequiredService<EndpointDataSource>();
 
@@ -61,9 +70,8 @@ internal static class EndpointInventory
         CollectionAssert.AreEqual(served.ToList(), rebuilt.ToList(), "Rebuilding the endpoints as a group gave a different set.");
 
         return [.. rows
-            .OrderBy(row => row[1], StringComparer.Ordinal)
-            .ThenBy(row => row[0], StringComparer.Ordinal)
-            .Select(row => string.Join($" {Separator} ", row))];
+            .OrderBy(row => row.Route, StringComparer.Ordinal)
+            .ThenBy(row => row.Method, StringComparer.Ordinal)];
     }
 
     /// <summary>Reads a checked-in listing; blank lines and lines starting with <c>#</c> are comments.</summary>
@@ -107,12 +115,11 @@ internal static class EndpointInventory
 
     private static string Key(RouteEndpoint endpoint) => $"{Methods(endpoint)} {Route(endpoint.RoutePattern)}";
 
-    private static string[] Describe(RouteEndpoint endpoint)
+    private static EndpointRow Describe(RouteEndpoint endpoint)
     {
         var metadata = endpoint.Metadata;
         var sizeLimit = metadata.GetMetadata<IRequestSizeLimitMetadata>();
-        return
-        [
+        return new EndpointRow(
             Methods(endpoint),
             Route(endpoint.RoutePattern),
             Access(metadata),
@@ -121,8 +128,11 @@ internal static class EndpointInventory
             sizeLimit is null ? None : sizeLimit.MaxRequestBodySize?.ToString(CultureInfo.InvariantCulture) ?? "unlimited",
             Cell(metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName),
             Cell(metadata.GetMetadata<IEndpointSummaryMetadata>()?.Summary),
-        ];
+            endpoint.RoutePattern,
+            metadata.GetMetadata<ControllerActionDescriptor>()?.ControllerTypeInfo.AsType());
     }
+
+    private static string Cell(IReadOnlyList<string> values) => values.Count == 0 ? None : string.Join(',', values);
 
     private static string Methods(RouteEndpoint endpoint) =>
         endpoint.Metadata.GetMetadata<IHttpMethodMetadata>() is { HttpMethods.Count: > 0 } methods
@@ -133,7 +143,7 @@ internal static class EndpointInventory
     /// Rebuilt from the parsed segments, so that "/a/b/", "a/b" and a group prefix joined with
     /// "/" all read the same. Names, constraints and case stay as written.
     /// </summary>
-    private static string Route(RoutePattern pattern)
+    public static string Route(RoutePattern pattern)
     {
         var segments = pattern.PathSegments.Select(segment => string.Concat(segment.Parts.Select(Part)));
         return "/" + string.Join('/', segments);
@@ -178,11 +188,11 @@ internal static class EndpointInventory
     /// "anonymous" wins over everything, as in the authorization middleware. Without any
     /// authorization metadata the fallback policy applies (session with second factor).
     /// </summary>
-    private static string Access(EndpointMetadataCollection metadata)
+    private static IReadOnlyList<string> Access(EndpointMetadataCollection metadata)
     {
         if (metadata.GetMetadata<IAllowAnonymous>() is not null)
         {
-            return "anonymous";
+            return ["anonymous"];
         }
 
         var rules = new SortedSet<string>(StringComparer.Ordinal);
@@ -205,35 +215,49 @@ internal static class EndpointInventory
             rules.Add("inline-policy");
         }
 
-        return rules.Count == 0 ? "fallback" : string.Join(',', rules);
+        return rules.Count == 0 ? ["fallback"] : [.. rules];
     }
 
-    private static string Checks(RouteEndpoint endpoint)
+    private static IReadOnlyList<string> Checks(RouteEndpoint endpoint)
     {
         // A filter nobody gave a label would silently drop out of the listing.
-        var unknown = endpoint.Metadata.GetMetadata<EndpointFilterTypes>()?.Types
-            .FirstOrDefault(type => !KnownChecks.Any(check => check.Filter == type));
+        var unknown = FilterTypes(endpoint).FirstOrDefault(type => !KnownChecks.Any(check => check.Filter == type));
         if (unknown is not null)
         {
             throw new InvalidOperationException(
-                $"The endpoint filter {unknown.Name} has no label in {nameof(KnownChecks)}; add one so that the listing shows it.");
+                $"The filter {unknown.Name} has no label in {nameof(KnownChecks)}; add one so that the listing shows it.");
         }
 
-        var checks = KnownChecks.Where(check => RunsCheck(endpoint, check.Filter)).Select(check => check.Label).ToList();
-        return checks.Count == 0 ? None : string.Join(',', checks);
+        return [.. KnownChecks.Where(check => check.Runs(endpoint)).Select(check => check.Label)];
     }
 
     /// <summary>
-    /// Whether the check implemented by <paramref name="filterType"/> runs for the endpoint.
-    /// Today all checks are minimal-API endpoint filters, recorded by <see cref="RecordEndpointFilters"/>.
-    /// To adapt in step 3, when they become MVC filters: also look for them in the endpoint metadata
-    /// as <c>IFilterMetadata</c> (the filter itself, <c>ServiceFilterAttribute.ServiceType</c> or
-    /// <c>TypeFilterAttribute.ImplementationType</c>), mapped to the same check; the listing stays as it is.
-    /// A check that becomes a global MVC filter, middleware or an authorization requirement leaves no
-    /// trace on the endpoint and is invisible here: it must then be pinned by a different test.
+    /// The filters of the application that run for the endpoint, in both forms: minimal-API endpoint
+    /// filters, recorded by <see cref="RecordEndpointFilters"/>, and MVC filters of a controller
+    /// action, read from its action descriptor. That descriptor lists the filters of every scope
+    /// (global, controller, action), so a check stays visible whether it is set on the action, on
+    /// the controller or for all of MVC. The framework's own MVC filters (model state, formatters,
+    /// request size) are not checks of the application and are left out.
     /// </summary>
-    private static bool RunsCheck(RouteEndpoint endpoint, Type filterType) =>
-        endpoint.Metadata.GetMetadata<EndpointFilterTypes>()?.Types.Contains(filterType) == true;
+    private static IEnumerable<Type> FilterTypes(RouteEndpoint endpoint)
+    {
+        var endpointFilters = endpoint.Metadata.GetMetadata<EndpointFilterTypes>()?.Types ?? [];
+        var mvcFilters = endpoint.Metadata.GetMetadata<ActionDescriptor>()?.FilterDescriptors
+            .Select(descriptor => IdentifyFilter(descriptor.Filter))
+            .Where(type => type.Assembly == typeof(Program).Assembly) ?? [];
+        return endpointFilters.Concat(mvcFilters);
+    }
+
+    /// <summary>A filter applied through an attribute is known by the type the attribute creates.</summary>
+    private static Type IdentifyFilter(IFilterMetadata filter) => filter switch
+    {
+        ServiceFilterAttribute service => service.ServiceType,
+        TypeFilterAttribute type => type.ImplementationType,
+        _ => filter.GetType(),
+    };
+
+    private static Check Filter<TFilter>(string label) =>
+        new(label, endpoint => FilterTypes(endpoint).Contains(typeof(TFilter)), typeof(TFilter));
 
     /// <summary>
     /// The last attribute wins, as in the rate-limiting middleware; switching it off beats any policy.
@@ -270,4 +294,28 @@ internal static class EndpointInventory
     }
 
     private sealed record EndpointFilterTypes(IReadOnlyList<Type> Types);
+
+    /// <summary>A check, how to tell that it runs for an endpoint, and the filter that implements it, if it is one.</summary>
+    private sealed record Check(string Label, Func<RouteEndpoint, bool> Runs, Type? Filter = null);
+
+    /// <summary>
+    /// One endpoint with the cells of its line in the listing (<see cref="Line"/>), for rules that
+    /// look at single cells. <see cref="Pattern"/> and <see cref="Controller"/> are not in the
+    /// listing; the controller is null for a minimal-API endpoint.
+    /// </summary>
+    public sealed record EndpointRow(
+        string Method,
+        string Route,
+        IReadOnlyList<string> Access,
+        IReadOnlyList<string> Checks,
+        string RateLimit,
+        string BodyLimit,
+        string Name,
+        string Summary,
+        RoutePattern Pattern,
+        Type? Controller)
+    {
+        public string Line =>
+            string.Join($" {Separator} ", Method, Route, Cell(Access), Cell(Checks), RateLimit, BodyLimit, Name, Summary);
+    }
 }

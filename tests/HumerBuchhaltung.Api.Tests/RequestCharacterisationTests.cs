@@ -20,6 +20,9 @@ public sealed class RequestCharacterisationTests
     private const string LoginPath = "/api/auth/login";
     private const string ProblemJson = "application/problem+json";
 
+    /// <summary>An endpoint served by a controller that reads a JSON body.</summary>
+    private const string ControllerPath = "/api/admin/mandanten";
+
     private static ApiFactory s_development = null!;
     private static ApiFactory s_production = null!;
     private static ApiFactory s_demo = null!;
@@ -115,16 +118,98 @@ public sealed class RequestCharacterisationTests
     }
 
     // Today 400. Another 4xx would be acceptable in step 3; running the import (and storing it,
-    // because the value was not read as "trial run") would not.
+    // because the value was not read as "trial run") would not. An empty, blank or repeated
+    // value is as unreadable as a wrong one.
     [TestMethod]
-    public async Task UnparsableTrialRunFlag_IsRefused()
+    [DataRow("x")]
+    [DataRow("")]
+    [DataRow("%20")]
+    [DataRow("false&trialRun=true")]
+    public async Task UnparsableTrialRunFlag_IsRefused(string value)
     {
         var (client, _) = await SignInAdministratorWithMandantAsync();
         using var admin = client;
 
-        using var response = await admin.PostAsync("/api/admin/stammdaten-import?trialRun=x", Json("""{ "mandanten": [] }"""));
+        using var response = await admin.PostAsync($"/api/admin/stammdaten-import?trialRun={value}", Json("""{ "mandanten": [] }"""));
 
         Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    // Contract: 400 for a query value that cannot be read, also when it is empty, blank or given
+    // twice; a missing value means the default.
+    [TestMethod]
+    [DataRow("take=abc")]
+    [DataRow("take=")]
+    [DataRow("take=%20")]
+    [DataRow("before=")]
+    [DataRow("take=1&take=2")]
+    public async Task UnreadableAuditQueryValue_IsRefused(string query)
+    {
+        var (client, _) = await SignInAdministratorWithMandantAsync();
+        using var admin = client;
+
+        using var refused = await admin.GetAsync($"/api/admin/audit?{query}");
+        using var defaults = await admin.GetAsync("/api/admin/audit");
+
+        Assert.AreEqual(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.AreEqual(HttpStatusCode.OK, defaults.StatusCode);
+    }
+
+    // Contract for controllers, which read bodies with MVC: what cannot be read as the expected
+    // JSON is a validation problem under its JSON path, as a minimal-API endpoint reports it.
+    [TestMethod]
+    [DataRow("{", "$")]
+    [DataRow("""{ "name": "Probe", "type": "Unsinn" }""", "$.type")]
+    [DataRow("""{ "name": 5, "type": "Personengemeinschaft" }""", "$.name")]
+    public async Task UnreadableBody_OfAController_IsAValidationProblemUnderTheJsonPath(string body, string key)
+    {
+        using var client = await SignInAdministratorAsync();
+
+        using var response = await client.PostAsync(ControllerPath, Json(body));
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+
+        AssertProblem(HttpStatusCode.BadRequest, response);
+        var errors = problem.RootElement.GetProperty("errors").EnumerateObject().Select(error => error.Name).ToList();
+        CollectionAssert.AreEqual(new[] { key }, errors);
+    }
+
+    // Contract for controllers: a body that is no object at all is a plain 400 problem, no error list.
+    [TestMethod]
+    [DataRow("null")]
+    [DataRow("")]
+    public async Task MissingBody_OfAController_IsAPlainBadRequest(string body)
+    {
+        using var client = await SignInAdministratorAsync();
+
+        using var response = await client.PostAsync(ControllerPath, Json(body));
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+
+        Assert.AreEqual("400 application/problem+json Bad Request", await OutcomeAsync(response));
+        Assert.IsFalse(problem.RootElement.TryGetProperty("errors", out _));
+    }
+
+    // Contract for controllers: no JSON content type is 415. (A minimal-API endpoint does not match
+    // at all, and the /api fallback answers 404.)
+    [TestMethod]
+    public async Task NoBodyAtAll_OfAController_IsUnsupportedMediaType()
+    {
+        using var client = await SignInAdministratorAsync();
+
+        using var response = await client.PostAsync(ControllerPath, null);
+
+        Assert.AreEqual("415 application/problem+json Format nicht unterstützt", await OutcomeAsync(response));
+    }
+
+    // Contract: controllers accept JSON as deeply nested as minimal-API endpoints do (64 levels).
+    [TestMethod]
+    public async Task DeeplyNestedBody_OfAController_IsReadLikeByAMinimalApiEndpoint()
+    {
+        using var client = await SignInAdministratorAsync();
+        var nested = new string('[', 40) + new string(']', 40);
+
+        using var response = await client.PostAsync(ControllerPath, Json($$"""{ "name": "Tief", "type": "Personengemeinschaft", "ignored": {{nested}} }"""));
+
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
     }
 
     // Contract: the swallowed exception of the passkey ceremony stays a clean refusal, never a 500.
@@ -197,12 +282,12 @@ public sealed class RequestCharacterisationTests
         Assert.AreEqual("demo@example.invalid", session?.User.Email);
     }
 
-    /// <summary>A signed-in administrator in the Production environment, with access to a new Mandant.</summary>
-    private static async Task<(HttpClient Client, Guid MandantId)> SignInAdministratorWithMandantAsync()
+    /// <summary>A signed-in administrator in the Production environment.</summary>
+    private static Task<HttpClient> SignInAdministratorAsync() => SignInAdministratorAsync(ApiFactory.NewEmail());
+
+    private static async Task<HttpClient> SignInAdministratorAsync(string email)
     {
-        var email = ApiFactory.NewEmail();
         var (key, _) = await s_production.CreateUserWithSecondFactorAsync(email, isAdmin: true);
-        var user = (await s_production.FindUserAsync(email))!;
 
         // Real operation issues secure cookies only; over plain http the client would not send them back.
         var client = s_production.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
@@ -210,6 +295,15 @@ public sealed class RequestCharacterisationTests
         using var login = await ApiFactory.LoginAsync(client, email, ApiFactory.GoodPassword);
         using var code = await ApiFactory.SendCodeAsync(client, Totp.Compute(key));
         Assert.IsTrue(code.IsSuccessStatusCode, "The administrator could not sign in.");
+        return client;
+    }
+
+    /// <summary>A signed-in administrator in the Production environment, with access to a new Mandant.</summary>
+    private static async Task<(HttpClient Client, Guid MandantId)> SignInAdministratorWithMandantAsync()
+    {
+        var email = ApiFactory.NewEmail();
+        var client = await SignInAdministratorAsync(email);
+        var user = (await s_production.FindUserAsync(email))!;
 
         using var create = await client.PostAsJsonAsync("/api/admin/mandanten", new { name = "Probe GesbR", type = "Personengemeinschaft" });
         Assert.AreEqual(HttpStatusCode.OK, create.StatusCode);

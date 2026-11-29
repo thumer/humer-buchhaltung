@@ -1,15 +1,11 @@
-using System.Reflection;
-using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using HumerBuchhaltung.Api.Auth;
 using HumerBuchhaltung.Api.Backup;
 using HumerBuchhaltung.Api.Mandanten;
 using HumerBuchhaltung.Api.Operations;
 using HumerBuchhaltung.Api.Stammdaten;
-using HumerBuchhaltung.Api.Users;
 using HumerBuchhaltung.Application;
 using HumerBuchhaltung.Application.Audit;
-using HumerBuchhaltung.Application.Diagnostics;
 using HumerBuchhaltung.Application.Identity;
 using HumerBuchhaltung.Infrastructure;
 using HumerBuchhaltung.Infrastructure.Identity;
@@ -40,8 +36,8 @@ builder.Services.AddHsts(hsts =>
 
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails(problems => problems.CustomizeProblemDetails = ErrorResponses.Customize);
-builder.Services.ConfigureHttpJsonOptions(options =>
-    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+builder.Services.AddApiControllers();
+
 builder.Services
     .AddOptions<AppOptions>()
     .Bind(builder.Configuration.GetSection(AppOptions.SectionName));
@@ -90,12 +86,12 @@ builder.Services.AddAuthorizationBuilder()
         .RequireClaim(IdentitySetup.AuthenticationMethodClaim, IdentitySetup.MultiFactor)
         .RequireClaim(AppClaimTypes.IsAdmin, "true"))
     .AddPolicy(AuthPolicies.Backup, policy => policy
-        .AddAuthenticationSchemes(BackupEndpoints.TokenScheme)
-        .RequireClaim(BackupEndpoints.TokenClaim));
+        .AddAuthenticationSchemes(BackupTokenHandler.SchemeName)
+        .RequireClaim(BackupTokenHandler.TokenClaim));
 
 // The token of the device that fetches backups; an addition to, never a replacement for, the sign-in of people.
 builder.Services.AddAuthentication()
-    .AddScheme<AuthenticationSchemeOptions, BackupTokenHandler>(BackupEndpoints.TokenScheme, null);
+    .AddScheme<AuthenticationSchemeOptions, BackupTokenHandler>(BackupTokenHandler.SchemeName, null);
 
 // Slows down guessing of passwords and flooding of the mailbox with reset links.
 builder.Services.AddRateLimiter(limiter =>
@@ -138,19 +134,12 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
-var api = app.MapGroup("/api").AddEndpointFilter<WebClientHeaderFilter>();
+// After authorization, so that a request without a session first learns that it has to sign in.
+app.UseWebClientHeaderCheck();
 
-// Public on purpose: used by the App Service health check and the deployment workflow.
-// It reveals only whether the application works and which build is running.
-api.MapGet("/health", async (IDatabaseStatus database, CancellationToken cancellationToken) =>
-    {
-        var healthy = await database.CheckAsync(cancellationToken) == DatabaseState.Reachable;
-        return new HealthResponse(healthy ? "ok" : "degraded", AppVersion.Current);
-    })
-    .AllowAnonymous()
-    .WithName("GetHealth")
-    .WithSummary("Reports whether the application and its database work, and which version is running.");
+app.MapControllers();
 
+var api = app.MapGroup("/api");
 api.MapSessionEndpoints();
 if (!isDemo)
 {
@@ -164,11 +153,6 @@ api.MapOwnSecondEmailEndpoints();
 api.MapOwnPasswordEndpoints();
 api.MapMandantEndpoints();
 api.MapStammdatenEndpoints();
-api.MapMandantAdminEndpoints();
-api.MapBackupEndpoints();
-api.MapBackupAdminEndpoints();
-
-api.MapUserEndpoints();
 
 // Unknown API paths return 404 instead of the web app.
 api.MapFallback(() => Results.Problem(statusCode: StatusCodes.Status404NotFound)).AllowAnonymous();
@@ -177,16 +161,6 @@ api.MapFallback(() => Results.Problem(statusCode: StatusCodes.Status404NotFound)
 app.MapFallbackToFile("index.html", WebAppFiles.Options).AllowAnonymous();
 
 app.Run();
-
-internal sealed record HealthResponse(string Status, string Version);
-
-internal static class AppVersion
-{
-    public static string Current { get; } =
-        typeof(AppVersion).Assembly
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-        ?? "unknown";
-}
 
 /// <summary>Entry point, visible to the integration tests.</summary>
 public partial class Program;
