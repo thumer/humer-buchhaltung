@@ -1,3 +1,4 @@
+using HumerBuchhaltung.Domain.Anlagen;
 using static HumerBuchhaltung.Domain.Regelwerk.RegelwerkBausteine;
 
 namespace HumerBuchhaltung.Domain.Regelwerk;
@@ -10,6 +11,7 @@ namespace HumerBuchhaltung.Domain.Regelwerk;
 /// somewhere. Steuerberater: confirm that no 0 % rate is needed for this business in 2026.</item>
 /// <item>Kilometergeld unchanged as far as known (0,50 € per km, 0,15 € per passenger and km, 30.000 km); fairly sure, but
 /// to be confirmed for 2026.</item>
+/// <item>Abschreibung unchanged (<see cref="Abschreibungsregeln.Standard"/>).</item>
 /// <item>Geringwertige Wirtschaftsgüter unchanged at 1.000 € as far as known; to be confirmed for 2026.</item>
 /// </list>
 /// </summary>
@@ -22,5 +24,6 @@ internal static class Regelwerk2026
         new EinnahmenAusgabenGliederung(Auswertungszeilen()),
         NichtAnsetzbareKostenarten(),
         new Kilometergeld(ratePerKm: 0.50m, mitfahrerSurchargePerKm: 0.15m, maxKmPerJahr: 30_000),
-        new AbschreibungsRegeln(geringwertigeWirtschaftsgueterGrenze: 1_000m));
+        Abschreibungsregeln.Standard,
+        new GeringwertigeWirtschaftsgueter(grenze: 1_000m));
 }
