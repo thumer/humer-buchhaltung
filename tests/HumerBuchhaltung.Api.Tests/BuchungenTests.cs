@@ -561,6 +561,26 @@ public sealed class BuchungenTests
     }
 
     [TestMethod]
+    public async Task DemoMode_GivesTheDemoMandantABusinessYear_ThroughTheSameService()
+    {
+        await using var factory = ApiFactory.Demo();
+        await factory.InitializeAsync();
+        using var demo = factory.CreateWebClient();
+        var own = await demo.GetFromJsonAsync<MandantRow[]>("/api/mandanten");
+        var sonnenstrom = own!.Single(mandant => mandant.Name == "Sonnenstrom Muster GesbR");
+
+        var list = await demo.GetFromJsonAsync<JsonElement>($"/api/mandanten/{sonnenstrom.Id}/buchungen?jahr=2026");
+        var rows = list.GetProperty("buchungen").EnumerateArray().ToList();
+
+        Assert.HasCount(49, rows);
+        Assert.IsTrue(rows.All(row => row.GetProperty("status").GetString() == "Geprueft"));
+        var storno = rows.Single(row => row.GetProperty("stornoVonId").ValueKind == JsonValueKind.String);
+        Assert.AreEqual("RE-2026-0231", storno.GetProperty("original").GetProperty("belegnummer").GetString());
+        Assert.AreEqual(1, rows.Count(row => row.GetProperty("stichtagVorlaeufig").GetBoolean()), "One phone bill is still unpaid.");
+        Assert.IsTrue(rows.Any(row => row.GetProperty("positionen").GetArrayLength() == 2 && row.GetProperty("belegnummer").GetString() == "Bon 2026-1008-17"));
+    }
+
+    [TestMethod]
     public async Task Regelwerk_GivesTheSteuerschluesselOfTheYear_AndRefusesAYearWithoutOne()
     {
         var (client, _) = await s_factory.SignInNewUserAsync();

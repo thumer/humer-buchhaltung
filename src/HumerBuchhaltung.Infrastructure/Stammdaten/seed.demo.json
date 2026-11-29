@@ -36,12 +36,32 @@
         { "key": "eigenverbrauch", "data": { "name": "Eigenverbrauch", "kind": "Einnahme", "isActive": true, "sortOrder": 20, "kennzahlen": [ { "jahr": 2026, "formular": "E 6a", "kennzahl": "9040" } ] } },
         { "key": "netzkosten", "data": { "name": "Netzkosten", "kind": "Ausgabe", "isActive": true, "sortOrder": 10, "kennzahlen": [ { "jahr": 2026, "formular": "E 6a", "kennzahl": "9230" } ] } },
         { "key": "instandhaltung", "data": { "name": "Instandhaltung", "kind": "Ausgabe", "isActive": true, "sortOrder": 20, "kennzahlen": [ { "jahr": 2026, "formular": "E 6a", "kennzahl": "9150" } ] } },
-        { "key": "versicherung", "data": { "name": "Versicherung", "kind": "Ausgabe", "isActive": true, "sortOrder": 30, "kennzahlen": [ { "jahr": 2026, "formular": "E 6a", "kennzahl": "9220" } ] } }
+        { "key": "versicherung", "data": { "name": "Versicherung", "kind": "Ausgabe", "isActive": true, "sortOrder": 30, "kennzahlen": [ { "jahr": 2026, "formular": "E 6a", "kennzahl": "9220" } ] } },
+        { "key": "erloese", "data": { "name": "Sonstige Erlöse", "kind": "Einnahme", "isActive": true, "sortOrder": 30 } },
+        { "key": "wartung", "data": { "name": "Wartung und Reinigung", "kind": "Ausgabe", "isActive": true, "sortOrder": 25 } },
+        { "key": "kleinmaterial", "data": { "name": "Kleinmaterial", "kind": "Ausgabe", "isActive": true, "sortOrder": 27 } },
+        { "key": "anlagenzugang", "data": { "name": "Anlagenzugang", "kind": "Ausgabe", "isActive": true, "sortOrder": 28, "hinweis": "Wird nicht sofort als Ausgabe angesetzt, sondern über die Nutzungsdauer abgeschrieben. Das Wirtschaftsgut erscheint im Anlagenverzeichnis." } },
+        { "key": "beratung", "data": { "name": "Steuerberatung", "kind": "Ausgabe", "isActive": true, "sortOrder": 40 } },
+        { "key": "buero", "data": { "name": "Büro und Verwaltung", "kind": "Ausgabe", "isActive": true, "sortOrder": 50 } },
+        { "key": "telefon", "data": { "name": "Telefon und Internet", "kind": "Ausgabe", "isActive": true, "sortOrder": 60 } },
+        { "key": "bank", "data": { "name": "Bankspesen", "kind": "Ausgabe", "isActive": true, "sortOrder": 70 } },
+        { "key": "bewirtung", "data": { "name": "Bewirtung", "kind": "Ausgabe", "isActive": true, "sortOrder": 80, "hinweis": "Bewirtung von Geschäftspartnern ist nur zur Hälfte ansetzbar. Bitte unter „Begründung“ Anlass und Gäste angeben." } },
+        { "key": "eigenleistung", "data": { "name": "Eigenleistung der Beteiligten", "kind": "Ausgabe", "isActive": true, "sortOrder": 900, "nichtAnsetzbar": true, "hinweis": "Eigene Arbeit der Beteiligten wird in diesen Büchern nicht erfasst: Dafür wird nichts bezahlt, also entsteht auch keine Ausgabe." } },
+        { "key": "grund", "data": { "name": "Grund und Boden", "kind": "Ausgabe", "isActive": true, "sortOrder": 910, "nichtAnsetzbar": true, "hinweis": "Kosten für Grund und Boden werden in diesen Büchern nicht erfasst: Sie hängen nicht unmittelbar mit der Photovoltaikanlage zusammen." } }
       ],
       "geschaeftspartner": [
-        { "defaultKategorie": "einspeisung", "data": { "name": "Stromabnehmer Muster AG", "uid": "ATU87654321", "street": "Abnehmerstraße 5", "postalCode": "1010", "city": "Wien", "country": "AT", "isCustomer": true, "isSupplier": false, "senderAddresses": ["abrechnung@abnehmer.example.invalid"] } },
-        { "defaultKategorie": "netzkosten", "data": { "name": "Netzbetreiber Beispiel GmbH", "city": "Linz", "country": "AT", "isCustomer": false, "isSupplier": true, "ibans": ["DE89 3704 0044 0532 0130 00"] } },
-        { "defaultKategorie": "instandhaltung", "data": { "name": "Elektro Probe", "city": "Wels", "country": "AT", "isCustomer": false, "isSupplier": true } }
+        { "defaultKategorie": "einspeisung", "data": { "name": "Stromabnehmer Muster AG", "uid": "ATU87654321", "street": "Abnehmerstraße 5", "postalCode": "1010", "city": "Wien", "country": "AT", "isCustomer": true, "isSupplier": false, "senderAddresses": ["abrechnung@abnehmer.example.invalid"], "defaultSteuerschluessel": "RC" } },
+        { "defaultKategorie": "netzkosten", "data": { "name": "Netzbetreiber Beispiel GmbH", "city": "Linz", "country": "AT", "isCustomer": false, "isSupplier": true, "ibans": ["DE89 3704 0044 0532 0130 00"], "defaultSteuerschluessel": "VSt20" } },
+        { "defaultKategorie": "instandhaltung", "data": { "name": "Elektro Probe", "city": "Wels", "country": "AT", "isCustomer": true, "isSupplier": true, "defaultSteuerschluessel": "VSt20" } },
+        { "defaultKategorie": "anlagenzugang", "data": { "name": "Solartechnik Muster GmbH", "street": "Sonnenallee 9", "postalCode": "4600", "city": "Wels", "country": "AT", "isCustomer": false, "isSupplier": true, "defaultSteuerschluessel": "VSt20" } },
+        { "defaultKategorie": "versicherung", "data": { "name": "Versicherung Muster AG", "street": "Polizzenplatz 1", "postalCode": "1030", "city": "Wien", "country": "AT", "isCustomer": false, "isSupplier": true, "defaultSteuerschluessel": "VSt0" } },
+        { "defaultKategorie": "wartung", "data": { "name": "Modulreinigung Beispiel e.U.", "street": "Glanzweg 4", "postalCode": "4070", "city": "Musterau", "country": "AT", "isCustomer": false, "isSupplier": true, "defaultSteuerschluessel": "VSt20" } },
+        { "defaultKategorie": "buero", "data": { "name": "Monitoring Muster GmbH", "street": "Datenweg 4", "postalCode": "8010", "city": "Graz", "country": "AT", "isCustomer": false, "isSupplier": true, "defaultSteuerschluessel": "VSt20" } },
+        { "defaultKategorie": "telefon", "data": { "name": "Mobilfunk Muster AG", "street": "Funkstraße 1", "postalCode": "1100", "city": "Wien", "country": "AT", "isCustomer": false, "isSupplier": true, "defaultSteuerschluessel": "VSt20" } },
+        { "defaultKategorie": "bank", "data": { "name": "Musterbank AG", "street": "Bankplatz 1", "postalCode": "4020", "city": "Linz", "country": "AT", "isCustomer": false, "isSupplier": true, "defaultSteuerschluessel": "VSt0" } },
+        { "defaultKategorie": "beratung", "data": { "name": "Steuerberatung Muster KG", "street": "Kanzleigasse 8", "postalCode": "4020", "city": "Linz", "country": "AT", "isCustomer": false, "isSupplier": true, "defaultSteuerschluessel": "VSt20" } },
+        { "defaultKategorie": "bewirtung", "data": { "name": "Gasthaus Zur Musterlinde", "street": "Dorfplatz 2", "postalCode": "4001", "city": "Beispielort", "country": "AT", "isCustomer": false, "isSupplier": true, "defaultSteuerschluessel": "VSt10" } },
+        { "defaultKategorie": "kleinmaterial", "data": { "name": "Baumarkt Beispiel GmbH", "street": "Gewerbepark 7", "postalCode": "4050", "city": "Musterhausen", "country": "AT", "isCustomer": false, "isSupplier": true, "defaultSteuerschluessel": "VSt20" } }
       ],
       "standorte": [
         { "key": "wiese", "data": { "name": "Musterwiese", "street": "Feldweg", "postalCode": "4001", "city": "Beispielort", "note": "Zwei Tracker, Volleinspeisung." } },
