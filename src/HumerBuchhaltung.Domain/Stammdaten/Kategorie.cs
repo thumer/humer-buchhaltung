@@ -12,6 +12,19 @@ public sealed record KennzahlZuordnung(int Jahr, string Formular, string Kennzah
     public override string ToString() => $"{Jahr}: {Formular} {Kennzahl}";
 }
 
+/// <summary>
+/// The line of the Einnahmen-Ausgaben-Rechnung a Kategorie feeds in one year, by the stable code of an
+/// <see cref="Regelwerk.Auswertungszeile"/> of that year's rule set, for example 2026: Erloese.
+/// </summary>
+public sealed record AuswertungszeileZuordnung(int Jahr, string Zeile)
+{
+    public override string ToString() => $"{Jahr}: {Zeile}";
+}
+
+/// <summary>
+/// A Kategorie as entered. The fields after <see cref="Note"/> came later and are optional, so that
+/// older seed files and callers stay valid; omitted, they mean "no line", "not entered" and so on.
+/// </summary>
 public sealed record KategorieData(
     string? Name,
     KategorieKind? Kind,
@@ -20,14 +33,21 @@ public sealed record KategorieData(
     IReadOnlyList<KennzahlZuordnung>? Kennzahlen,
     string? Note,
     bool NichtAnsetzbar = false,
-    string? Hinweis = null);
+    string? Hinweis = null,
+    IReadOnlyList<AuswertungszeileZuordnung>? Auswertungszeilen = null,
+    bool RegelmaessigWiederkehrend = false,
+    string? NichtAnsetzbareKostenart = null);
 
 /// <summary>
 /// What an Einnahme or Ausgabe is about ("Netzkosten", "Einspeisung"). Buchungen are sorted
-/// by Kategorie, and each Kategorie says into which Kennzahl of which form it goes per year.
+/// by Kategorie, and each Kategorie says into which Kennzahl of which form, and into which line
+/// of the Einnahmen-Ausgaben-Rechnung, it goes per year.
 /// </summary>
 public sealed class Kategorie : IStammdaten<Kategorie, KategorieData>
 {
+    /// <summary>Longest code of a <see cref="Regelwerk.NichtAnsetzbareKostenart"/> that can be stored.</summary>
+    public const int KostenartCodeMaxLength = 40;
+
     private Kategorie()
     {
     }
@@ -58,6 +78,33 @@ public sealed class Kategorie : IStammdaten<Kategorie, KategorieData>
     /// <summary>Shown when the Kategorie is chosen, for example why it is not entered.</summary>
     public string? Hinweis { get; private set; }
 
+    /// <summary>
+    /// The line of the Einnahmen-Ausgaben-Rechnung per year, at most one per year. A year without an
+    /// entry is allowed; the evaluation reports such a Kategorie as „nicht zugeordnet“.
+    /// </summary>
+    public IReadOnlyList<AuswertungszeileZuordnung> Auswertungszeilen { get; private set; } = [];
+
+    /// <summary>
+    /// Regelmäßig wiederkehrende Einnahmen or Ausgaben (§ 19 Abs. 1 Z 1 and Abs. 2 EStG): paid within
+    /// <see cref="Regelwerk.Periodenzuordnung.KurzeZeitTage"/> days around the turn of the year, they count in
+    /// the year they belong to (<see cref="Regelwerk.Periodenzuordnung.EinnahmenAusgabenJahr"/>). Off by default,
+    /// which is how these books are kept: every payment counts in the year it is made.
+    /// </summary>
+    /// <remarks>
+    /// On the Kategorie and not on the Vorlage, because the Einnahmen-Ausgaben-Rechnung works on the
+    /// Positionen of Buchungen, each of which has a Kategorie, while a Buchung does not remember the
+    /// Vorlage it came from (and many regular payments are entered without one).
+    /// </remarks>
+    public bool RegelmaessigWiederkehrend { get; private set; }
+
+    /// <summary>
+    /// For a Kategorie that is <see cref="NichtAnsetzbar"/>: the general kind of cost from the rule set it
+    /// stands for (<see cref="Regelwerk.NichtAnsetzbareKostenart.Code"/>), whose hint is shown when
+    /// <see cref="Hinweis"/> is empty. Null for a kind of cost the Mandant keeps a list of on its own; such a
+    /// Kategorie brings its own <see cref="Hinweis"/>.
+    /// </summary>
+    public string? NichtAnsetzbareKostenart { get; private set; }
+
     public string DisplayLabel => Name;
 
     /// <summary>Einnahmen before Ausgaben, then by the chosen order, then by name.</summary>
@@ -87,8 +134,78 @@ public sealed class Kategorie : IStammdaten<Kategorie, KategorieData>
             check.Add("kennzahlen", FieldErrorCode.Duplicate);
         }
 
+        CheckAuswertungszeilen(data, check);
+        CheckNichtAnsetzbar(data, check);
         return check.Errors;
     }
+
+    /// <summary>Each entry names a year with a rule set and a line of that year on the same side as the Kategorie.</summary>
+    private static void CheckAuswertungszeilen(KategorieData data, Checker check)
+    {
+        const string Field = "auswertungszeilen";
+        var zeilen = data.Auswertungszeilen ?? [];
+        foreach (var entry in zeilen)
+        {
+            if (entry is null || Checker.Clean(entry.Zeile) is not { } code)
+            {
+                check.Add(Field, FieldErrorCode.Required);
+            }
+            else if (!Regelwerk.Regelwerke.Exists(entry.Jahr))
+            {
+                check.Add(Field, FieldErrorCode.NoRegelwerk);
+            }
+            else if (data.Kind is { } kind && !Regelwerk.Regelwerke.ForJahr(entry.Jahr).Gliederung.Accepts(kind, code))
+            {
+                check.Add(Field, FieldErrorCode.NotInRegelwerk);
+            }
+        }
+
+        if (zeilen.Where(entry => entry is not null).GroupBy(entry => entry.Jahr).Any(group => group.Count() > 1))
+        {
+            check.Add(Field, FieldErrorCode.Duplicate);
+        }
+
+        // Nothing is booked on a Kategorie that is not entered, so it feeds no line.
+        if (data.NichtAnsetzbar && zeilen.Count > 0)
+        {
+            check.Add(Field, FieldErrorCode.Inconsistent);
+        }
+    }
+
+    private static void CheckNichtAnsetzbar(KategorieData data, Checker check)
+    {
+        var code = Checker.Clean(data.NichtAnsetzbareKostenart);
+        if (code is not null && !data.NichtAnsetzbar)
+        {
+            check.Add("nichtAnsetzbareKostenart", FieldErrorCode.Inconsistent);
+        }
+        else if (code is not null && !IsKnownKostenart(code))
+        {
+            check.Add("nichtAnsetzbareKostenart", FieldErrorCode.NotInRegelwerk);
+        }
+
+        if (!data.NichtAnsetzbar)
+        {
+            return;
+        }
+
+        // Kinds of cost that are not entered are costs; an Einnahme is always entered.
+        if (data.Kind is KategorieKind.Einnahme)
+        {
+            check.Add("nichtAnsetzbar", FieldErrorCode.Inconsistent);
+        }
+
+        // Whoever looks for such a Kategorie must learn why it is not entered: from the rule set or from the hint.
+        if (code is null && Checker.Clean(data.Hinweis) is null)
+        {
+            check.Add("hinweis", FieldErrorCode.Required);
+        }
+    }
+
+    /// <summary>Codes are stable across years; one known in any year's rule set is accepted.</summary>
+    private static bool IsKnownKostenart(string code) =>
+        code.Length <= KostenartCodeMaxLength
+        && Regelwerk.Regelwerke.Jahre.Any(jahr => Regelwerk.Regelwerke.ForJahr(jahr).TryGetNichtAnsetzbareKostenart(code, out _));
 
     public static IReadOnlyList<Reference> References(KategorieData data) => [];
 
@@ -116,7 +233,19 @@ public sealed class Kategorie : IStammdaten<Kategorie, KategorieData>
         Note = Checker.Clean(data.Note);
         NichtAnsetzbar = data.NichtAnsetzbar;
         Hinweis = Checker.Clean(data.Hinweis);
+        Auswertungszeilen =
+        [
+            .. (data.Auswertungszeilen ?? [])
+                .Select(entry => new AuswertungszeileZuordnung(entry.Jahr, entry.Zeile.Trim()))
+                .OrderBy(entry => entry.Jahr),
+        ];
+        RegelmaessigWiederkehrend = data.RegelmaessigWiederkehrend;
+        NichtAnsetzbareKostenart = Checker.Clean(data.NichtAnsetzbareKostenart);
     }
 
-    public KategorieData ToData() => new(Name, Kind, IsActive, SortOrder, Kennzahlen, Note, NichtAnsetzbar, Hinweis);
+    /// <summary>The line this Kategorie feeds in <paramref name="jahr"/>, or null when it is not assigned for that year.</summary>
+    public string? AuswertungszeileFor(int jahr) => Auswertungszeilen.FirstOrDefault(entry => entry.Jahr == jahr)?.Zeile;
+
+    public KategorieData ToData() =>
+        new(Name, Kind, IsActive, SortOrder, Kennzahlen, Note, NichtAnsetzbar, Hinweis, Auswertungszeilen, RegelmaessigWiederkehrend, NichtAnsetzbareKostenart);
 }

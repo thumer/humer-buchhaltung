@@ -53,6 +53,7 @@ internal static class StammdatenModel
             entity.Property(e => e.Gewinnermittlung).HasConversion<string>().HasMaxLength(40);
             entity.Property(e => e.Umsatzsteuer).HasConversion<string>().HasMaxLength(40);
             entity.Property(e => e.UvaZeitraum).HasConversion<string>().HasMaxLength(20);
+            entity.Property(e => e.Versteuerungsart).HasConversion<string>().HasMaxLength(20);
             entity.HasIndex(e => new { e.MandantId, e.ValidFrom }).IsUnique();
         });
 
@@ -73,6 +74,10 @@ internal static class StammdatenModel
             entity.Property(e => e.Kind).HasConversion<string>().HasMaxLength(20);
             JsonList(entity.Property(e => e.Kennzahlen));
             entity.Property(e => e.Hinweis).HasMaxLength(Limits.Note);
+
+            // Like the Kennzahlen: a few entries, always read with the Kategorie, never searched by themselves.
+            JsonList(entity.Property(e => e.Auswertungszeilen));
+            entity.Property(e => e.NichtAnsetzbareKostenart).HasMaxLength(Kategorie.KostenartCodeMaxLength);
         });
 
         builder.Entity<Geschaeftspartner>(entity =>

@@ -43,6 +43,12 @@ public enum FieldErrorCode
 
     /// <summary>Netto and Umsatzsteuer do not add up to Brutto, to the cent.</summary>
     AmountsDoNotAddUp,
+
+    /// <summary>There is no rule set (Regelwerk) for the year given.</summary>
+    NoRegelwerk,
+
+    /// <summary>The rule set of the year has no such entry, or none that fits (an Ausgabe line for an Einnahme).</summary>
+    NotInRegelwerk,
 }
 
 /// <summary>Something an input refers to; it must exist within the same Mandant.</summary>
