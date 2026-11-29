@@ -43,8 +43,9 @@ export const logout = () => api('/auth/logout', { method: 'POST' })
 export const requestPasswordLink = (email: string) =>
   api('/auth/password/forgot', { body: { email } })
 
-export const setPassword = (email: string, token: string, newPassword: string) =>
-  api('/auth/password/set', { body: { email, token, newPassword } })
+/** `resetSecondFactor` also removes authenticator app, recovery codes and passkeys: for someone who lost the phone. */
+export const setPassword = (email: string, token: string, newPassword: string, resetSecondFactor = false) =>
+  api('/auth/password/set', { body: { email, token, newPassword, resetSecondFactor } })
 
 export const getSecondFactorSetup = (signal?: AbortSignal) =>
   api<SecondFactorSetup>('/auth/second-factor/setup', { signal })

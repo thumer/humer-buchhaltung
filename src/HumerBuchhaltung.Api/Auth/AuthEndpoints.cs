@@ -17,7 +17,10 @@ internal sealed record EnableSecondFactorRequest(string? Code);
 
 internal sealed record ForgotPasswordRequest(string? Email);
 
-internal sealed record SetPasswordRequest(string? Email, string? Token, string? NewPassword);
+/// <param name="ResetSecondFactor">
+/// Also removes authenticator app, recovery codes and passkeys: for someone who lost the phone.
+/// </param>
+internal sealed record SetPasswordRequest(string? Email, string? Token, string? NewPassword, bool ResetSecondFactor = false);
 
 /// <summary>The session as the web app needs it: who is signed in and whether the second factor was presented.</summary>
 internal sealed record SessionInfo(CurrentUser User, bool SecondFactorVerified);
@@ -310,7 +313,10 @@ internal static class AuthEndpoints
     private static async Task<Results<NoContent, ProblemHttpResult, ValidationProblem>> SetPasswordAsync(
         SetPasswordRequest request,
         UserManager<AppUser> users,
-        TimeProvider time)
+        AccountMailer mailer,
+        TimeProvider time,
+        ILoggerFactory loggerFactory,
+        CancellationToken cancellationToken)
     {
         var user = string.IsNullOrWhiteSpace(request.Email)
             ? null
@@ -335,11 +341,29 @@ internal static class AuthEndpoints
         }
 
         // Following the link proved control of the mailbox; earlier failed attempts no longer count.
-        // The second factor stays as it is: a new password never replaces it.
         user.EmailConfirmed = true;
         await users.UpdateAsync(user);
         await users.ResetAccessFailedCountAsync(user);
         await users.SetLockoutEndDateAsync(user, null);
+
+        // The second factor stays unless the person asks for it to go, too: the way back in after
+        // losing the phone. It means that the mailbox alone opens the account (decision of 29.11.2026).
+        if (request.ResetSecondFactor && await SecondFactorReset.HasSecondFactorAsync(users, user))
+        {
+            await SecondFactorReset.ApplyAsync(users, user);
+            var logger = loggerFactory.CreateLogger(typeof(AuthEndpoints));
+            AuthLog.SecondFactorResetByLink(logger, user.Id);
+            try
+            {
+                await mailer.SendSecondFactorResetNoticeAsync(user, byAdministrator: false, cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                // The reset happened; a failing e-mail service must not turn the answer into an error.
+                AuthLog.ResetNoticeFailed(logger, user.Id, exception);
+            }
+        }
+
         return TypedResults.NoContent();
     }
 
@@ -400,6 +424,12 @@ internal static partial class AuthLog
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The notice about a new passkey could not be sent to user {UserId}.")]
     public static partial void NoticeFailed(ILogger logger, Guid userId, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId}: second factor reset through the password link.")]
+    public static partial void SecondFactorResetByLink(ILogger logger, Guid userId);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The notice about the reset second factor could not be sent to user {UserId}.")]
+    public static partial void ResetNoticeFailed(ILogger logger, Guid userId, Exception exception);
 }
 
 internal static class AuthPolicies

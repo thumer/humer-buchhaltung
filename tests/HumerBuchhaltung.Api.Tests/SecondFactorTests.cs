@@ -243,6 +243,70 @@ public sealed class SecondFactorTests
         var next = await login.Content.ReadFromJsonAsync<LoginBody>();
 
         Assert.AreEqual(HttpStatusCode.NoContent, set.StatusCode);
-        Assert.AreEqual("Code", next?.Next, "Whoever controls the mailbox must still present the second factor.");
+        Assert.AreEqual("Code", next?.Next, "Without asking for it, a new password must leave the second factor alone.");
+    }
+
+    [TestMethod]
+    public async Task NewPassword_WithResetOfTheSecondFactor_IsTheWayBackInAfterLosingThePhone()
+    {
+        var email = ApiFactory.NewEmail();
+        var (oldKey, recoveryCodes) = await s_factory.CreateUserWithSecondFactorAsync(email);
+        using var client = s_factory.CreateWebClient();
+        var token = await RequestLinkAsync(client, email);
+        const string newPassword = "ein ganz neues langes Passwort";
+
+        using var set = await client.PostAsJsonAsync("/api/auth/password/set", new { email, token, newPassword, resetSecondFactor = true });
+        using var login = await ApiFactory.LoginAsync(client, email, newPassword);
+        var next = await login.Content.ReadFromJsonAsync<LoginBody>();
+        using var beforeSetup = await client.GetAsync(ProtectedPath);
+        var setup = await client.GetFromJsonAsync<SetupBody>("/api/auth/second-factor/setup");
+        using var enable = await client.PostAsJsonAsync("/api/auth/second-factor/enable", new { code = Totp.Compute(setup!.SharedKey) });
+        using var afterSetup = await client.GetAsync(ProtectedPath);
+
+        Assert.AreEqual(HttpStatusCode.NoContent, set.StatusCode);
+        Assert.AreEqual("Setup", next?.Next, "After the reset the person sets up a second factor anew.");
+        Assert.AreEqual(HttpStatusCode.Forbidden, beforeSetup.StatusCode, "Still no data without a second factor.");
+        Assert.AreNotEqual(oldKey, setup.SharedKey.Replace(" ", string.Empty, StringComparison.Ordinal).ToUpperInvariant(), "The lost phone's key must not come back.");
+        Assert.AreEqual(HttpStatusCode.OK, enable.StatusCode);
+        Assert.AreEqual(HttpStatusCode.OK, afterSetup.StatusCode);
+        var notice = s_factory.Emails.Messages.Single(message => message.To == email && message.Subject.Contains("zurückgesetzt", StringComparison.Ordinal));
+        Assert.Contains("über den Link aus der E-Mail", notice.Body);
+
+        // The recovery codes of the lost phone are worth nothing anymore.
+        using var other = s_factory.CreateWebClient();
+        using var again = await ApiFactory.LoginAsync(other, email, newPassword);
+        using var oldRecoveryCode = await ApiFactory.SendCodeAsync(other, recoveryCodes[0], useRecoveryCode: true);
+        Assert.AreNotEqual(HttpStatusCode.OK, oldRecoveryCode.StatusCode);
+    }
+
+    [TestMethod]
+    public async Task ResetOfTheSecondFactor_NeedsAValidLink()
+    {
+        var email = ApiFactory.NewEmail();
+        var (key, _) = await s_factory.CreateUserWithSecondFactorAsync(email);
+        using var client = s_factory.CreateWebClient();
+        var token = await RequestLinkAsync(client, email);
+
+        using var invented = await client.PostAsJsonAsync(
+            "/api/auth/password/set", new { email, token = token + "x", newPassword = "ein ganz neues langes Passwort", resetSecondFactor = true });
+        using var tooShort = await client.PostAsJsonAsync(
+            "/api/auth/password/set", new { email, token, newPassword = "kurz", resetSecondFactor = true });
+        using var login = await ApiFactory.LoginAsync(client, email, ApiFactory.GoodPassword);
+        var next = await login.Content.ReadFromJsonAsync<LoginBody>();
+        using var code = await ApiFactory.SendCodeAsync(client, Totp.Compute(key));
+
+        Assert.AreEqual(HttpStatusCode.BadRequest, invented.StatusCode);
+        Assert.AreEqual(HttpStatusCode.BadRequest, tooShort.StatusCode);
+        Assert.AreEqual("Code", next?.Next, "A request that was refused must not have reset anything.");
+        Assert.AreEqual(HttpStatusCode.OK, code.StatusCode);
+    }
+
+    /// <summary>Asks for a password link like on the sign-in page and returns the token from the e-mail.</summary>
+    private static async Task<string> RequestLinkAsync(HttpClient client, string email)
+    {
+        using var forgot = await client.PostAsJsonAsync("/api/auth/password/forgot", new { email });
+        var body = s_factory.Emails.SingleTo(email).Body;
+        var link = body.Split('\n').Select(line => line.Trim()).Single(line => line.Contains("/passwort-setzen#", StringComparison.Ordinal));
+        return Uri.UnescapeDataString(link[(link.IndexOf("token=", StringComparison.Ordinal) + "token=".Length)..]);
     }
 }

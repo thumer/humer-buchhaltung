@@ -5,13 +5,15 @@ import { AppLink, AuthCard } from '../components/AuthCard.tsx'
 import { paths } from '../routing.ts'
 import { Button } from '../ui/Button.tsx'
 import { Notice } from '../ui/Feedback.tsx'
-import { PasswordField } from '../ui/Field.tsx'
+import { CheckField, PasswordField } from '../ui/Field.tsx'
 
 const minimumLength = 12
 
 interface LinkData {
   email: string
   token: string
+  /** The link of an invitation: the first password of a new account, with nothing to reset yet. */
+  firstPassword: boolean
 }
 
 /**
@@ -24,13 +26,14 @@ function takeLinkData(): LinkData | null {
   const token = fragment.get('token')
   if (!email || !token) return null
   window.history.replaceState(null, '', window.location.pathname)
-  return { email, token }
+  return { email, token, firstPassword: fragment.get('neu') === '1' }
 }
 
 export function SetPasswordPage() {
   const [link] = useState(takeLinkData)
   const [password, setPasswordValue] = useState('')
   const [repeat, setRepeat] = useState('')
+  const [resetSecondFactor, setResetSecondFactor] = useState(false)
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -53,7 +56,10 @@ export function SetPasswordPage() {
   if (done) {
     return (
       <AuthCard title="Passwort gespeichert">
-        <Notice kind="success">Das neue Passwort gilt ab sofort.</Notice>
+        <Notice kind="success">
+          Das neue Passwort gilt ab sofort.
+          {resetSecondFactor ? ' Bei der nächsten Anmeldung wird die Authenticator-App neu eingerichtet.' : null}
+        </Notice>
         <p className="text-[0.9375rem]">
           <AppLink to={paths.home}>Zur Anmeldung</AppLink>
         </p>
@@ -71,7 +77,7 @@ export function SetPasswordPage() {
     setError(null)
     setPasswordError(undefined)
     try {
-      await setPassword(link.email, link.token, password)
+      await setPassword(link.email, link.token, password, resetSecondFactor)
       setDone(true)
     } catch (failure) {
       const fieldMessage = failure instanceof ApiError ? failure.fieldErrors['newPassword']?.[0] : undefined
@@ -113,6 +119,15 @@ export function SetPasswordPage() {
           error={mismatch ? 'Die beiden Eingaben stimmen nicht überein.' : undefined}
           required
         />
+
+        {link.firstPassword ? null : (
+          <CheckField
+            label="Ich habe mein Handy nicht mehr: auch den zweiten Faktor zurücksetzen"
+            hint="Entfernt Authenticator-App, Wiederherstellungscodes und Passkeys dieses Zugangs. Bei der nächsten Anmeldung wird die Authenticator-App neu eingerichtet."
+            checked={resetSecondFactor}
+            onChange={(event) => setResetSecondFactor(event.target.checked)}
+          />
+        )}
 
         {error ? (
           <Notice kind="error">
