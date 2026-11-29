@@ -35,9 +35,6 @@ import {
   type FeldSicherheit,
 } from './werte.ts'
 
-/** "Mod" is ⌘ on Apple devices, as in ui/Keyboard.tsx. */
-const apple = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/.test(navigator.userAgent)
-
 /** Which of the two save actions was chosen: save, or save and start the next one. */
 export type SpeicherWeise = 'speichern' | 'weiter'
 
@@ -284,27 +281,15 @@ function Formular({
     }, beiFehlern)()
   }
 
-  // Outside the fields (focus on the page). Inside, useHotkey leaves Enter combinations to the
-  // field, also with Mod; the form's own key handler below takes them there.
+  // From anywhere on the page, also from the fields and buttons of the form.
   useHotkey('Mod+Enter', () => senden('speichern'), { enabled: hotkeys })
   useHotkey('Mod+Shift+Enter', () => senden('weiter'), { enabled: hotkeys && weiterLabel !== undefined })
   useHotkey('Alt+n', neuePosition, { enabled: hotkeys })
 
-  /**
-   * Mod+Enter saves from every field and button of the form. Enter alone in a field does not
-   * send the form: saving half a Buchung by accident costs more than pressing Mod+Enter.
-   */
+  /** Enter alone in a field does not send the form: saving half a Buchung by accident costs more than pressing Mod+Enter. */
   function tasten(event: KeyboardEvent<HTMLFormElement>) {
-    if (event.key !== 'Enter' || event.altKey || event.defaultPrevented || event.nativeEvent.isComposing) return
-    const mod = apple ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey
-    if (mod && hotkeys) {
-      if (event.shiftKey && weiterLabel === undefined) return
-      event.preventDefault()
-      if (!event.repeat) senden(event.shiftKey ? 'weiter' : 'speichern')
-      return
-    }
+    if (event.key !== 'Enter' || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.nativeEvent.isComposing) return
     const ziel = event.target
-    if (event.ctrlKey || event.metaKey || event.shiftKey) return
     if (ziel instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'file', 'reset'].includes(ziel.type)) event.preventDefault()
   }
 

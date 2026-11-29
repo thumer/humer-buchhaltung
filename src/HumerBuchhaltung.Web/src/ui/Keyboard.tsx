@@ -94,8 +94,9 @@ export interface HotkeyOptions {
  * - Modifiers must match exactly: "Enter" does not fire on Ctrl+Enter.
  * - Plain keys (without Ctrl, Alt or ⌘) do not fire while the person types in a text field,
  *   select, textarea or editable text, or moves through an open menu or list (`inFields`).
- * - Enter and Space do not fire while the focus is on something that handles them itself
- *   (button, link, checkbox, table row …), so that one key press never does two things.
+ * - Enter and Space without Ctrl, Alt or ⌘ do not fire while the focus is on something that
+ *   handles them itself (button, link, checkbox, table row …), so that one key press never does
+ *   two things. Combinations such as Mod+Enter fire there too: no element handles them.
  * - Nothing fires while the focus is in a dialog, unless the key belongs to it (`inDialog`).
  * - Holding a key fires once (`repeat`). Keys already handled elsewhere (`defaultPrevented`)
  *   and keys of an input method still composing a character are left alone.
@@ -119,9 +120,10 @@ export function useHotkey(combo: string | readonly string[], onKey: (event: Keyb
       if (!combo) return
       const target = event.target instanceof Element ? event.target : null
       if (target && target !== document.body) {
+        // Shift alone does not make a command: Shift+Enter still belongs to the field or button.
         const plain = !combo.ctrl && !combo.alt && !combo.meta
         if (plain && !inFields && isTyping(target)) return
-        if ((combo.key === 'Enter' || combo.key === ' ') && target.matches(activating)) return
+        if (plain && (combo.key === 'Enter' || combo.key === ' ') && target.matches(activating)) return
         if (!inDialog && target.closest('[role="dialog"], [role="alertdialog"]')) return
       }
       event.preventDefault()
