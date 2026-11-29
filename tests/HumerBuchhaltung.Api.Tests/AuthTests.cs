@@ -205,7 +205,23 @@ public sealed class AuthTests
 
         Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
-        Assert.Contains("mindestens 12 Zeichen", problem!.Errors["newPassword"][0]);
+        Assert.Contains("mindestens 10 Zeichen", problem!.Errors["newPassword"][0]);
+    }
+
+    [TestMethod]
+    public async Task SetPassword_AcceptsTenCharacters_AndRefusesNine()
+    {
+        var email = NewEmail();
+        await s_factory.CreateUserAsync(email, password: null);
+        using var client = s_factory.CreateWebClient();
+        using var forgot = await client.PostAsJsonAsync("/api/auth/password/forgot", new { email });
+        var (_, token) = ReadLink(s_factory.Emails.SingleTo(email).Body);
+
+        using var nine = await client.PostAsJsonAsync("/api/auth/password/set", new { email, token, newPassword = "neun-lang" });
+        using var ten = await client.PostAsJsonAsync("/api/auth/password/set", new { email, token, newPassword = "zehn-lang!" });
+
+        Assert.AreEqual(HttpStatusCode.BadRequest, nine.StatusCode);
+        Assert.AreEqual(HttpStatusCode.NoContent, ten.StatusCode);
     }
 
     [TestMethod]
