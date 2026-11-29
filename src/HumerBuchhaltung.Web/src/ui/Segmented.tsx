@@ -18,6 +18,7 @@ export interface SegmentedOption<Value extends string> {
 export function Segmented<Value extends string>({
   label,
   hideLabel,
+  hint,
   value,
   onValueChange,
   options,
@@ -28,6 +29,8 @@ export function Segmented<Value extends string>({
   label: string
   /** Only where the options explain themselves, for example quarters under the heading of the UVA. */
   hideLabel?: boolean
+  /** A sentence below the row, such as what the chosen option means; read with the group. */
+  hint?: ReactNode
   value: Value
   onValueChange: (value: Value) => void
   options: readonly SegmentedOption<Value>[]
@@ -35,6 +38,7 @@ export function Segmented<Value extends string>({
   className?: string
 }) {
   const labelId = useId()
+  const hintId = useId()
   return (
     <div className={cx('grid min-w-0 gap-1.5', className)}>
       <span id={labelId} className={hideLabel ? 'sr-only' : 'text-[0.9375rem] font-semibold'}>
@@ -42,6 +46,7 @@ export function Segmented<Value extends string>({
       </span>
       <RadioGroup.Root
         aria-labelledby={labelId}
+        aria-describedby={hint ? hintId : undefined}
         value={value}
         onValueChange={(next) => onValueChange(next as Value)}
         disabled={disabled}
@@ -65,8 +70,9 @@ export function Segmented<Value extends string>({
             value={option.value}
             disabled={option.disabled}
             className={cx(
-              // The same weight in both states, so that choosing does not shift the row.
-              'flex min-h-9 flex-1 shrink-0 items-center justify-center gap-1.5 rounded-[0.4375rem] px-2.5 font-medium whitespace-nowrap sm:px-3.5',
+              // The same weight in both states, so that choosing does not shift the row. `relative`
+              // keeps text hidden for screen readers inside the scrolling row instead of widening the page.
+              'relative flex min-h-9 flex-1 shrink-0 items-center justify-center gap-1.5 rounded-[0.4375rem] px-2.5 font-medium whitespace-nowrap sm:px-3.5',
               'text-ink-muted transition-colors enabled:hover:text-ink disabled:cursor-not-allowed disabled:opacity-55',
               'data-[state=checked]:bg-surface data-[state=checked]:text-ink data-[state=checked]:shadow-sm data-[state=checked]:ring-1 data-[state=checked]:ring-line-strong',
             )}
@@ -76,6 +82,11 @@ export function Segmented<Value extends string>({
           </RadioGroup.Item>
         ))}
       </RadioGroup.Root>
+      {hint ? (
+        <p id={hintId} className="text-sm text-ink-muted">
+          {hint}
+        </p>
+      ) : null}
     </div>
   )
 }

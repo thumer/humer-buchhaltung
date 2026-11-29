@@ -106,11 +106,10 @@ export function BuchungenFilter({
             ...options.zeitraeume.map((zeitraum) => ({
               value: zeitraum.id,
               label: (
-                // relative: keeps the hidden full name inside the scrolling row instead of widening the page.
-                <span className="relative">
+                <>
                   <span aria-hidden="true">Q{zeitraum.quartal}</span>
                   <span className="sr-only">{zeitraum.bezeichnung}</span>
-                </span>
+                </>
               ),
               count: counts.zeitraum[zeitraum.id],
             })),

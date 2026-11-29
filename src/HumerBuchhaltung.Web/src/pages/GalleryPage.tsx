@@ -112,6 +112,7 @@ export function GalleryPage() {
 
   const [quarter, setQuarter] = useState<'Q1' | 'Q2' | 'Q3' | 'Q4'>('Q3')
   const [view, setView] = useState<'offen' | 'erledigt'>('offen')
+  const [paid, setPaid] = useState<'bank' | 'bar'>('bank')
   const [amount, setAmount] = useState<number | null>(null)
   const [share, setShare] = useState<number | null>(20)
   const [partner, setPartner] = useState('')
@@ -248,6 +249,16 @@ export function GalleryPage() {
               { value: 'Q2', label: 'Q2' },
               { value: 'Q3', label: 'Q3' },
               { value: 'Q4', label: 'Q4', disabled: true },
+            ]}
+          />
+          <Segmented
+            label="Bezahlt"
+            hint={paid === 'bank' ? 'Vom Betriebskonto überwiesen oder abgebucht.' : 'Bar aus der Kassa des Betriebs bezahlt.'}
+            value={paid}
+            onValueChange={setPaid}
+            options={[
+              { value: 'bank', label: 'Bank' },
+              { value: 'bar', label: 'Bar' },
             ]}
           />
           <Segmented

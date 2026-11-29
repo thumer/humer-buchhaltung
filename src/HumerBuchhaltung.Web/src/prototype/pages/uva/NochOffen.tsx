@@ -101,10 +101,7 @@ function Zeile({
 }) {
   return (
     <RowButton onClick={onClick}>
-      {/* Takes the free width, so that the badge stays on the line beside it while there is room. */}
-      <span className="min-w-0 flex-[1_1_16rem]">
-        <RowTitle title={title} sub={sub} />
-      </span>
+      <RowTitle title={title} sub={sub} />
       <span className="ml-auto flex shrink-0 items-center gap-2 text-ink-muted">
         <Badge tone={tone}>{badge}</Badge>
         <span className="max-sm:sr-only">{text}</span>

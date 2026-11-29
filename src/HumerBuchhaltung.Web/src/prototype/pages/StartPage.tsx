@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Camera, ChevronRight } from 'lucide-react'
-import { useState, type ComponentProps } from 'react'
+import { useState } from 'react'
 import { errorText, mandantQuery } from '../../api/queries.ts'
 import { useJahr, useMandantId } from '../../app/mandantContext.ts'
 import { Button, TextButton } from '../../ui/Button.tsx'
@@ -103,19 +103,19 @@ function AusserdemOffen({ punkte, schritt }: { punkte: OffenePunkte; schritt: Sc
       <RowList>
         {zeigeEingang ? (
           <RowButton onClick={() => gehe({ seite: 'eingang' })}>
-            <ZeilenTitel title="Im Eingang" sub="Vorbereitete Buchungen, die auf eine Bestätigung warten" />
+            <RowTitle title="Im Eingang" sub="Vorbereitete Buchungen, die auf eine Bestätigung warten" />
             <Anzahl n={punkte.eingang} />
           </RowButton>
         ) : null}
         {zeigeBelege ? (
           <RowButton onClick={() => gehe({ seite: 'belege' })}>
-            <ZeilenTitel title="Belege zu prüfen" sub="Hochgeladen, aber noch keiner Buchung zugeordnet" />
+            <RowTitle title="Belege zu prüfen" sub="Hochgeladen, aber noch keiner Buchung zugeordnet" />
             <Anzahl n={punkte.belegeZuPruefen} />
           </RowButton>
         ) : null}
         {zeigeOhneBeleg ? (
           <RowButton onClick={() => gehe({ seite: 'ohneBeleg' })}>
-            <ZeilenTitel
+            <RowTitle
               title="Buchungen ohne Beleg"
               sub={
                 <>
@@ -128,7 +128,7 @@ function AusserdemOffen({ punkte, schritt }: { punkte: OffenePunkte; schritt: Sc
         ) : null}
         {sichtbar.map((eintrag) => (
           <RowButton key={`${eintrag.vorlageId}/${eintrag.von}`} onClick={() => gehe({ seite: 'vorlage', vorlageId: eintrag.vorlageId })}>
-            <ZeilenTitel
+            <RowTitle
               title={`${eintrag.bezeichnung} fehlt`}
               sub={
                 <>
@@ -153,14 +153,6 @@ function AusserdemOffen({ punkte, schritt }: { punkte: OffenePunkte; schritt: Sc
   )
 }
 
-/** The text of a row; it takes the room, so that the count stays on the right also on a phone. */
-function ZeilenTitel(props: ComponentProps<typeof RowTitle>) {
-  return (
-    <span className="min-w-0 flex-1">
-      <RowTitle {...props} />
-    </span>
-  )
-}
 
 /** A count at the end of a row, with the arrow that says the row opens something. */
 function Anzahl({ n }: { n: number }) {

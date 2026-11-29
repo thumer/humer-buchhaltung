@@ -132,7 +132,6 @@ function Formular({
 
   const art = useWatch({ control, name: 'art' })
   const betragsart = useWatch({ control, name: 'betragsart' })
-  const zahlungsweg = useWatch({ control, name: 'zahlungsweg' })
   const belegdatum = useWatch({ control, name: 'belegdatum' })
   const leistungsdatum = useWatch({ control, name: 'leistungsdatum' })
   const zahlungsdatum = useWatch({ control, name: 'zahlungsdatum' })
@@ -403,21 +402,19 @@ function Formular({
             </div>
           </Aufklapper>
 
-          <div className="grid gap-1.5">
-            <Controller
-              control={control}
-              name="zahlungsweg"
-              render={({ field }) => (
-                <Segmented<Zahlungsweg>
-                  label="Bezahlt"
-                  value={field.value}
-                  onValueChange={field.onChange}
-                  options={(Object.keys(zahlungswege) as Zahlungsweg[]).map((weg) => ({ value: weg, label: zahlungswege[weg].label }))}
-                />
-              )}
-            />
-            <p className="text-sm text-ink-muted">{zahlungswege[zahlungsweg].erklaerung}</p>
-          </div>
+          <Controller
+            control={control}
+            name="zahlungsweg"
+            render={({ field }) => (
+              <Segmented<Zahlungsweg>
+                label="Bezahlt"
+                hint={zahlungswege[field.value].erklaerung}
+                value={field.value}
+                onValueChange={field.onChange}
+                options={(Object.keys(zahlungswege) as Zahlungsweg[]).map((weg) => ({ value: weg, label: zahlungswege[weg].label }))}
+              />
+            )}
+          />
 
           <div className="grid items-start gap-5 sm:grid-cols-2">
             <SelectField label="Technische Anlage" hint="Optional, für die Auswertung je Anlage." {...register('anlageId')}>

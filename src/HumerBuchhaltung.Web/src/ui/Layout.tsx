@@ -119,10 +119,13 @@ export function Row({ children }: { children: ReactNode }) {
   return <li className={row}>{children}</li>
 }
 
-/** Name and second line of a row. */
+/**
+ * Name and second line of a row. It takes the free width and wraps within it, so that what
+ * stands at the end of the row (a count, a badge, a button) stays beside it also on a phone.
+ */
 export function RowTitle({ title, sub }: { title: ReactNode; sub?: ReactNode }) {
   return (
-    <span className="grid min-w-0 gap-0.5">
+    <span className="grid min-w-0 flex-[1_1_10rem] gap-0.5">
       <span className="font-semibold [overflow-wrap:anywhere]">{title}</span>
       {sub ? <span className="text-sm text-ink-muted [overflow-wrap:anywhere]">{sub}</span> : null}
     </span>
