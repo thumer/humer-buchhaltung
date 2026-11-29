@@ -19,9 +19,17 @@ export function Shell({ user, children }: { user: CurrentUser; children: ReactNo
 
         <nav className="shell-nav" aria-label="Bereiche">
           {user.isAdmin ? (
-            <span aria-current={path === paths.users ? 'page' : undefined}>
-              <AppLink to={paths.users}>Benutzer</AppLink>
-            </span>
+            <>
+              <span aria-current={path === paths.users ? 'page' : undefined}>
+                <AppLink to={paths.users}>Benutzer</AppLink>
+              </span>
+              <span aria-current={path === paths.mandantenAdmin ? 'page' : undefined}>
+                <AppLink to={paths.mandantenAdmin}>Mandanten</AppLink>
+              </span>
+              <span aria-current={path === paths.adminAudit ? 'page' : undefined}>
+                <AppLink to={paths.adminAudit}>Protokoll</AppLink>
+              </span>
+            </>
           ) : null}
           <span aria-current={path === paths.account ? 'page' : undefined}>
             <AppLink to={paths.account}>Mein Zugang</AppLink>

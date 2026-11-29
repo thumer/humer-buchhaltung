@@ -249,8 +249,8 @@ internal sealed partial class UserAdministration(
         }
     }
 
-    // Until the audit log exists (work package S0-6) these lines are the record of who did what.
-    // They carry IDs only, never addresses or names.
+    // For operations: the same events also appear in the change log, with names. These lines
+    // go to the application log and carry IDs only, never addresses or names.
     [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} invited (administrator: {IsAdmin}).")]
     private static partial void LogInvited(ILogger logger, Guid userId, bool isAdmin);
 

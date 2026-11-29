@@ -2,8 +2,10 @@ using System.Reflection;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using HumerBuchhaltung.Api.Auth;
+using HumerBuchhaltung.Api.Mandanten;
 using HumerBuchhaltung.Api.Users;
 using HumerBuchhaltung.Application;
+using HumerBuchhaltung.Application.Audit;
 using HumerBuchhaltung.Application.Diagnostics;
 using HumerBuchhaltung.Application.Identity;
 using HumerBuchhaltung.Infrastructure;
@@ -32,6 +34,10 @@ builder.Services
 var hasDatabase = builder.Services.AddInfrastructure(
     builder.Configuration,
     requireSecureCookies: !builder.Environment.IsDevelopment());
+
+// Changes are recorded under the name of the signed-in user.
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<IActorProvider, HttpActorProvider>();
 
 if (!hasDatabase)
 {
@@ -125,6 +131,8 @@ if (!isDemo)
 }
 
 api.MapOwnPasskeyEndpoints();
+api.MapMandantEndpoints();
+api.MapMandantAdminEndpoints();
 
 api.MapUserEndpoints();
 

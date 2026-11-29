@@ -19,11 +19,14 @@ public static class StandaloneAppDbContext
             .Configure<IdentityOptions>(IdentitySetup.ConfigureIdentity)
             .BuildServiceProvider());
 
-    public static AppDbContext Create(string connectionString)
+    public static AppDbContext Create(string connectionString) => Create(connectionString, MandantScope.Unrestricted);
+
+    /// <summary>For tests of the Mandantentrennung: a context that sees what the given scope allows.</summary>
+    public static AppDbContext Create(string connectionString, MandantScope scope)
     {
         var options = new DbContextOptionsBuilder<AppDbContext>();
         options.UseAppSqlServer(connectionString);
         options.UseApplicationServiceProvider(ModelServices.Value);
-        return new AppDbContext(options.Options, MandantScope.Unrestricted);
+        return new AppDbContext(options.Options, scope);
     }
 }

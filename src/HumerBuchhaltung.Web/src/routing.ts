@@ -9,7 +9,16 @@ export const paths = {
   setPassword: '/passwort-setzen',
   users: '/benutzer',
   account: '/zugang',
+  mandantenAdmin: '/verwaltung/mandanten',
+  adminAudit: '/verwaltung/protokoll',
 } as const
+
+export const mandantAuditPath = (mandantId: string) => `/mandanten/${mandantId}/protokoll`
+
+/** Returns the Mandant's ID when the path is that Mandant's change log. */
+export function matchMandantAudit(path: string): string | null {
+  return /^\/mandanten\/([0-9a-f-]{36})\/protokoll$/i.exec(path)?.[1] ?? null
+}
 
 function subscribe(onChange: () => void) {
   window.addEventListener('popstate', onChange)

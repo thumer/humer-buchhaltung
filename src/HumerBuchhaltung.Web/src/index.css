@@ -583,6 +583,76 @@ button.user-row:focus-visible {
   background: var(--surface);
 }
 
+/* ----- Change log ----- */
+
+.audit-list {
+  list-style: none;
+  margin: 24px 0 0;
+  padding: 0;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.audit-list > li {
+  padding: 12px 16px;
+}
+
+.audit-list > li + li {
+  border-top: 1px solid var(--border);
+}
+
+.audit-what {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.audit-who {
+  margin: 2px 0 0;
+  font-size: 0.875rem;
+  color: var(--text-muted);
+}
+
+.audit-changes {
+  margin: 6px 0 0;
+  padding-left: 1.1rem;
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+
+.breadcrumb {
+  margin: 0 0 8px;
+  font-size: 0.9375rem;
+}
+
+/* ----- Further form elements ----- */
+
+select {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  font: inherit;
+  color: inherit;
+  background: var(--card);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+}
+
+fieldset.choices {
+  margin: 0;
+  padding: 0;
+  border: none;
+  gap: 10px;
+}
+
+fieldset.choices legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font-weight: 600;
+  font-size: 0.9375rem;
+}
+
 /* ----- Own account ----- */
 
 .panel {
@@ -680,6 +750,25 @@ button.dialog-close {
   justify-items: start;
 }
 
+/* Where the navigation no longer fits beside brand and sign-out it gets its own row. */
+@media (max-width: 60rem) {
+  .shell-header {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .shell-nav {
+    order: 3;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    margin: 4px -12px 0;
+  }
+
+  .shell-user {
+    margin-left: auto;
+  }
+}
+
 @media (max-width: 30rem) {
   .card {
     padding: 24px 20px;
@@ -702,16 +791,7 @@ button.dialog-close {
   }
 
   .shell-header {
-    flex-wrap: wrap;
     padding: 8px 16px;
-    row-gap: 0;
-  }
-
-  /* On a phone the navigation gets its own row below brand and sign-out. */
-  .shell-nav {
-    order: 3;
-    flex-basis: 100%;
-    margin: 4px -12px 0;
   }
 
   /* On a phone the name gives way to the brand; it is still available as a tooltip on larger screens. */
