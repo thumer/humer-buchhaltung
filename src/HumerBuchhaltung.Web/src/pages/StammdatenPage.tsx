@@ -1,7 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { getRouteApi, Link } from '@tanstack/react-router'
+import { getRouteApi, Link, useNavigate } from '@tanstack/react-router'
+import { ChevronRight } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { ApiError } from '../api/client.ts'
+import { fehlendeBuchungenQuery } from '../api/vorlagen.ts'
 import { errorText } from '../api/queries.ts'
 import {
   deleteVerteilung,
@@ -13,7 +15,7 @@ import {
   verteilungenQuery,
   type Verteilung,
 } from '../api/stammdaten.ts'
-import { useMandantId } from '../app/mandantContext.ts'
+import { useJahr, useMandantId } from '../app/mandantContext.ts'
 import { RecordForm } from '../stammdaten/RecordForm.tsx'
 import { RecordSection } from '../stammdaten/RecordSection.tsx'
 import * as resources from '../stammdaten/resources.ts'
@@ -23,7 +25,7 @@ import { Dialog, DialogActions } from '../ui/Dialog.tsx'
 import { EmptyState, Loading, Notice } from '../ui/Feedback.tsx'
 import { TextField } from '../ui/Field.tsx'
 import { formatAmount, formatDate } from '../ui/format.ts'
-import { Card, PageHeader, RowButton, RowList, RowTitle, Section } from '../ui/Layout.tsx'
+import { Amount, Card, PageHeader, RowButton, RowList, RowTitle, Section } from '../ui/Layout.tsx'
 
 export const stammdatenSections = [
   { key: 'allgemein', label: 'Allgemein' },
@@ -33,6 +35,7 @@ export const stammdatenSections = [
   { key: 'partner', label: 'Geschäftspartner' },
   { key: 'standorte', label: 'Standorte und Anlagen' },
   { key: 'kategorien', label: 'Kategorien' },
+  { key: 'vorlagen', label: 'Vorlagen' },
 ] as const
 
 export type StammdatenSectionKey = (typeof stammdatenSections)[number]['key']
@@ -86,9 +89,70 @@ export function StammdatenPage() {
         </>
       ) : null}
       {section === 'kategorien' ? <RecordSection mandantId={mandantId} resource={resources.kategorien} /> : null}
+      {section === 'vorlagen' ? (
+        <>
+          <RecordSection mandantId={mandantId} resource={resources.vorlagen} />
+          <FehltNochSection mandantId={mandantId} />
+        </>
+      ) : null}
     </>
   )
 }
+
+/** Which Buchungen the Vorlagen expect in the chosen year and are not there, each with the way to enter it. */
+function FehltNochSection({ mandantId }: { mandantId: string }) {
+  const jahr = useJahr()
+  const navigate = useNavigate()
+  const { data, isPending, error } = useQuery(fehlendeBuchungenQuery(mandantId, jahr))
+  const [alle, setAlle] = useState(false)
+  const sichtbar = alle ? (data ?? []) : (data ?? []).slice(0, fehlendSichtbar)
+
+  return (
+    <Section title={`Fehlt noch ${jahr}`} lead="Zeiträume, für die eine Vorlage eine Buchung erwartet und keine da ist. Gezählt wird 20 Tage nach dem Ende des Zeitraums, weil Rechnungen und Gutschriften später kommen.">
+      {isPending ? (
+        <Loading />
+      ) : error ? (
+        <Notice kind="error">{errorText(error)}</Notice>
+      ) : data.length === 0 ? (
+        <EmptyState title="Nichts fehlt">Für {jahr} ist jede erwartete Buchung da oder ihr Zeitraum noch nicht vorbei.</EmptyState>
+      ) : (
+        <>
+          <RowList>
+            {sichtbar.map((eintrag) => (
+              <RowButton
+                key={`${eintrag.vorlageId}/${eintrag.von}`}
+                // The Buchung form takes the Vorlage and the last day of the period from the address.
+                onClick={() => void navigate({ to: '/m/$mandantId/buchungen/neu', params: { mandantId }, search: { vorlage: eintrag.vorlageId, leistungsdatum: eintrag.leistungsdatum } })}
+              >
+                <RowTitle
+                  title={`${eintrag.bezeichnung} fehlt`}
+                  sub={
+                    <>
+                      {eintrag.zeitraum} · sonst etwa <Amount value={eintrag.erwartetBrutto} />
+                    </>
+                  }
+                />
+                <span className="flex shrink-0 items-center gap-1 font-semibold text-accent">
+                  Erfassen
+                  <ChevronRight aria-hidden="true" className="size-5" />
+                </span>
+              </RowButton>
+            ))}
+          </RowList>
+          {data.length > fehlendSichtbar ? (
+            // Stays in place when the list opens, so the focus does not get lost.
+            <TextButton className="mt-3" aria-expanded={alle} onClick={() => setAlle(!alle)}>
+              {alle ? 'Weniger anzeigen' : `Alle ${data.length} fehlenden Buchungen anzeigen`}
+            </TextButton>
+          ) : null}
+        </>
+      )}
+    </Section>
+  )
+}
+
+/** How many missing Buchungen show before "Alle anzeigen". */
+const fehlendSichtbar = 5
 
 /** Name, address and tax numbers of the Mandant. One record; it is simply filled in and saved. */
 function GeneralSection({ mandantId }: { mandantId: string }) {

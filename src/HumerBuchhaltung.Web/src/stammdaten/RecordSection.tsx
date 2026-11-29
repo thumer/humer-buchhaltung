@@ -1,6 +1,7 @@
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { errorText } from '../api/queries.ts'
+import { regelwerkeQuery } from '../api/regelwerke.ts'
 import {
   createRecord,
   deleteRecord,
@@ -15,7 +16,7 @@ import { Dialog } from '../ui/Dialog.tsx'
 import { Badge, EmptyState, Loading, Notice } from '../ui/Feedback.tsx'
 import { RowButton, RowList, RowTitle, Section } from '../ui/Layout.tsx'
 import { RecordForm } from './RecordForm.tsx'
-import type { Lookup, ResourceDef } from './resources.ts'
+import type { Lookup, RegelLabels, ResourceDef } from './resources.ts'
 import * as resources from './resources.ts'
 
 const labelOf: Partial<Record<StammdatenPath, ResourceDef['label']>> = {
@@ -23,6 +24,7 @@ const labelOf: Partial<Record<StammdatenPath, ResourceDef['label']>> = {
   standorte: resources.standorte.label,
   anlagen: resources.anlagen.label,
   personen: resources.personen.label,
+  geschaeftspartner: resources.geschaeftspartner.label,
 }
 
 /** Names of the records other records point to, for showing "Standort: Musterwiese" instead of an ID. */
@@ -41,6 +43,10 @@ export function RecordSection({ mandantId, resource }: { mandantId: string; reso
   const { data: records, isPending, error, refetch } = useQuery(stammdatenQuery(mandantId, resource.path))
   const references = [...new Set(resource.fields.flatMap((field) => (field.reference ? [field.reference] : [])))]
   const lookup = useLookup(mandantId, references)
+  const { data: regelwerke } = useQuery(regelwerkeQuery)
+  const regeln: RegelLabels = {
+    zeile: (jahr, code) => regelwerke?.find((regelwerk) => regelwerk.jahr === jahr)?.auswertungszeilen.find((zeile) => zeile.code === code)?.label ?? code,
+  }
   const [creating, setCreating] = useState(false)
   const [selected, setSelected] = useState<StoredRecord | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -78,7 +84,7 @@ export function RecordSection({ mandantId, resource }: { mandantId: string; reso
           <RowList>
             {records.map((record) => (
               <RowButton key={record.id} onClick={() => setSelected(record)}>
-                <RowTitle title={resource.label(record.data)} sub={resource.sub?.(record.data, lookup)} />
+                <RowTitle title={resource.label(record.data)} sub={resource.sub?.(record.data, lookup, regeln)} />
                 <span className="flex flex-wrap gap-1.5 empty:hidden">
                   {(resource.badges?.(record.data) ?? []).map((badge) => (
                     <Badge key={badge}>{badge}</Badge>
