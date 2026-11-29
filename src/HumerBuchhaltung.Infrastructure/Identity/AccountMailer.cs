@@ -13,6 +13,12 @@ public sealed class AccountMailer(UserManager<AppUser> users, IEmailSender email
     /// <summary>Path of the page in the web app where a password is set; the token travels in the URL fragment.</summary>
     public const string SetPasswordPath = "/passwort-setzen";
 
+    /// <summary>
+    /// Part of the link of an invitation. It only tells the page that there is nothing to reset yet,
+    /// so that it does not offer to; the server decides by the account, never by this mark.
+    /// </summary>
+    public const string FirstPasswordMark = "&neu=1";
+
     private const string AppName = "Humer Buchhaltung";
 
     private static int LinkHours => (int)IdentitySetup.PasswordLinkLifetime.TotalHours;
@@ -20,7 +26,7 @@ public sealed class AccountMailer(UserManager<AppUser> users, IEmailSender email
     /// <summary>For "forgot password": someone asked for a link on the sign-in page.</summary>
     public async Task SendPasswordLinkAsync(AppUser user, Uri baseUrl, CancellationToken cancellationToken)
     {
-        var link = await CreateLinkAsync(user, baseUrl);
+        var link = await CreateLinkAsync(user, baseUrl, firstPassword: false);
         var body =
             $"""
              Guten Tag,
@@ -31,6 +37,7 @@ public sealed class AccountMailer(UserManager<AppUser> users, IEmailSender email
              {link}
 
              Der Link gilt {LinkHours} Stunden und nur einmal.
+             Ist das Handy mit der Authenticator-App verloren, lässt sich dort auch der zweite Faktor zurücksetzen.
              Wer das nicht angefordert hat, kann diese Nachricht ignorieren; es ändert sich nichts.
              """;
 
@@ -42,7 +49,7 @@ public sealed class AccountMailer(UserManager<AppUser> users, IEmailSender email
     /// <summary>For a new account: an administrator created it, the person sets the first password.</summary>
     public async Task SendInvitationAsync(AppUser user, Uri baseUrl, CancellationToken cancellationToken)
     {
-        var link = await CreateLinkAsync(user, baseUrl);
+        var link = await CreateLinkAsync(user, baseUrl, firstPassword: true);
         var body =
             $"""
              Guten Tag {user.DisplayName},
@@ -63,13 +70,20 @@ public sealed class AccountMailer(UserManager<AppUser> users, IEmailSender email
             cancellationToken);
     }
 
-    public Task SendSecondFactorResetNoticeAsync(AppUser user, CancellationToken cancellationToken)
+    /// <summary>
+    /// The second factor was reset, either by an administrator or by the person through the
+    /// password link. The owner of the account should know in both cases.
+    /// </summary>
+    public Task SendSecondFactorResetNoticeAsync(AppUser user, bool byAdministrator, CancellationToken cancellationToken)
     {
+        var how = byAdministrator
+            ? "von einem Administrator"
+            : "zusammen mit dem Passwort über den Link aus der E-Mail";
         var body =
             $"""
              Guten Tag {user.DisplayName},
 
-             der zweite Faktor für diesen Zugang zur {AppName} wurde von einem Administrator zurückgesetzt.
+             der zweite Faktor für diesen Zugang zur {AppName} wurde {how} zurückgesetzt.
              Bei der nächsten Anmeldung wird die Authenticator-App neu eingerichtet; die bisherigen
              Wiederherstellungscodes und Passkeys gelten nicht mehr.
 
@@ -100,12 +114,12 @@ public sealed class AccountMailer(UserManager<AppUser> users, IEmailSender email
             cancellationToken);
     }
 
-    private async Task<string> CreateLinkAsync(AppUser user, Uri baseUrl)
+    private async Task<string> CreateLinkAsync(AppUser user, Uri baseUrl, bool firstPassword)
     {
         var token = await users.GeneratePasswordResetTokenAsync(user);
         var root = baseUrl.AbsoluteUri.TrimEnd('/');
 
         // The token is placed in the fragment so that it never reaches server or proxy logs.
-        return $"{root}{SetPasswordPath}#email={Uri.EscapeDataString(user.Email!)}&token={Uri.EscapeDataString(token)}";
+        return $"{root}{SetPasswordPath}#email={Uri.EscapeDataString(user.Email!)}{(firstPassword ? FirstPasswordMark : string.Empty)}&token={Uri.EscapeDataString(token)}";
     }
 }

@@ -184,21 +184,10 @@ internal sealed partial class UserAdministration(
             return UserAdminResult.Failed(UserAdminError.NotFound);
         }
 
-        // Each of these calls also renews the security stamp, which ends the user's sessions
-        // and the trust in devices that skipped the code.
-        await SaveAsync(users.SetTwoFactorEnabledAsync(user, false));
-        await SaveAsync(users.ResetAuthenticatorKeyAsync(user));
-        await users.GenerateNewTwoFactorRecoveryCodesAsync(user, 0);
-
-        // A passkey signs in without password and code. A lost phone may carry one, so they go too.
-        foreach (var passkey in await users.GetPasskeysAsync(user))
-        {
-            await SaveAsync(users.RemovePasskeyAsync(user, passkey.CredentialId));
-        }
-
+        await SecondFactorReset.ApplyAsync(users, user);
         LogSecondFactorReset(logger, user.Id, actingUserId);
 
-        var sent = await TrySendAsync(user.Id, () => mailer.SendSecondFactorResetNoticeAsync(user, cancellationToken));
+        var sent = await TrySendAsync(user.Id, () => mailer.SendSecondFactorResetNoticeAsync(user, byAdministrator: true, cancellationToken));
         return Done(user, sent);
     }
 

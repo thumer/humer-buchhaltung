@@ -367,7 +367,7 @@ function TokenDialog({ onClose, onDone }: { onClose: () => void; onDone: () => v
   if (token) {
     return (
       // Closing counts as done: the access exists from the moment it was shown.
-      <Dialog title="Zugang angelegt" description="Dieser Zugangsschlüssel wird nur jetzt angezeigt. Er kommt auf der NAS in die Einstellung HB_TOKEN." onClose={onDone}>
+      <Dialog title="Zugang angelegt" description="Dieser Zugangsschlüssel wird nur jetzt angezeigt. Auf der NAS wird er mit set-token.sh hinterlegt." onClose={onDone}>
         <div className="grid gap-4">
           <TextField
             label="Zugangsschlüssel"
