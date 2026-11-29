@@ -56,7 +56,8 @@ export function SecondFactorSetupPage({ user }: { user: CurrentUser }) {
   }
 
   if (recoveryCodes) {
-    return <RecoveryCodesStep codes={recoveryCodes} onDone={() => established({ user, secondFactorVerified: true })} />
+    // Demo mode signs everyone in completely, so this step only ever happens in real operation.
+    return <RecoveryCodesStep codes={recoveryCodes} onDone={() => established({ user, secondFactorVerified: true, demoMode: false })} />
   }
 
   if (loadError) {

@@ -8,7 +8,7 @@ export type Session =
   | { status: 'signedOut' }
   /** Password accepted, but the second factor still has to be set up. No data is available yet. */
   | { status: 'setupRequired'; user: CurrentUser }
-  | { status: 'signedIn'; user: CurrentUser }
+  | { status: 'signedIn'; user: CurrentUser; demoMode: boolean }
   | { status: 'unavailable'; message: string }
 
 interface SessionContextValue {
@@ -23,7 +23,7 @@ const SessionContext = createContext<SessionContextValue | null>(null)
 
 function toSession(info: SessionInfo): Session {
   return info.secondFactorVerified
-    ? { status: 'signedIn', user: info.user }
+    ? { status: 'signedIn', user: info.user, demoMode: info.demoMode }
     : { status: 'setupRequired', user: info.user }
 }
 
