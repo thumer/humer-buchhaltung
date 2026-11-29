@@ -82,6 +82,20 @@ export function SplitView({
 }
 
 /**
+ * For a work screen with a document next to its fields: the page leaves the calm reading width
+ * of all other pages and takes the width of the window, so that the document beside the fields
+ * is readable without zooming. Put it around the whole page; `wide={false}` keeps the reading
+ * width while there is no document, without changing what is mounted below.
+ */
+export function WidePage({ wide = true, children }: { wide?: boolean; children: ReactNode }) {
+  return (
+    <div data-wide-page={wide ? '' : undefined} className="contents">
+      {children}
+    </div>
+  )
+}
+
+/**
  * A row of filters and actions above a list: choices and fields first, actions at the end.
  * Wraps when it does not fit; on a phone each part takes the full width.
  */

@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { BottomBar } from '../ui/BottomBar.tsx'
 import { Button, TextButton } from '../ui/Button.tsx'
 import { Dialog, DialogActions } from '../ui/Dialog.tsx'
+import { Disclosure } from '../ui/Disclosure.tsx'
 import { Badge, EmptyState, Loading, Notice } from '../ui/Feedback.tsx'
 import { CheckField, DateField, FieldGroup, MoneyField, PasswordField, PercentField, SelectField, SuggestField, TextAreaField, TextField, type Suggestion } from '../ui/Field.tsx'
 import { Progress, Stat } from '../ui/Figures.tsx'
@@ -57,6 +58,13 @@ const columnsFor = (rows: SampleRow[]): Column<SampleRow>[] => [
   { key: 'text', header: 'Text', cell: (row) => <RowTitle title={row.text} sub={row.partner} /> },
   { key: 'tax', header: 'USt', align: 'right', hideOnPhone: true, cell: (row) => <Amount value={row.tax} />, footer: <Amount value={sum(rows, (row) => row.tax)} /> },
   { key: 'net', header: 'Netto', align: 'right', cell: (row) => <Amount value={row.net} />, footer: <Amount value={sum(rows, (row) => row.net)} /> },
+]
+
+// Sortable by date and by size of the amount; rows without tax are drawn quiet.
+const sortableColumns: Column<SampleRow>[] = [
+  { key: 'date', header: 'Datum', cell: (row) => formatDate(row.date), compare: (a, b) => a.date.localeCompare(b.date) },
+  { key: 'text', header: 'Text', cell: (row) => <RowTitle title={row.text} sub={row.partner} /> },
+  { key: 'net', header: 'Netto', align: 'right', cell: (row) => <Amount value={row.net} />, compare: (a, b) => Math.abs(a.net) - Math.abs(b.net), firstDescending: true },
 ]
 
 type Direction = 'alle' | 'einnahmen' | 'ausgaben'
@@ -130,6 +138,7 @@ export function GalleryPage() {
   const [hotkeysOn, setHotkeysOn] = useState(true)
   const [files, setFiles] = useState<string | null>(null)
   const [bottomBar, setBottomBar] = useState(false)
+  const [disclosureOpen, setDisclosureOpen] = useState(false)
 
   const filtered = listRows.filter(
     (row) =>
@@ -210,6 +219,12 @@ export function GalleryPage() {
           <Stat label="Zahllast 3. Quartal" amount={1234.5} sub="fällig am 15.11.2026" onOpen={() => setSumDialog('ausgaben')} />
           <Stat label="Gutschrift 2. Quartal" amount={86.4} tone="accent" sub="Gemeldet am 14.08.2026" />
         </div>
+        <div className="mt-4 grid gap-3 sm:grid-cols-3">
+          <Stat size="sm" label="Einnahmen netto" amount={1199.5} sub="2 Buchungen" onOpen={() => setSumDialog('einnahmen')} />
+          <Stat size="sm" label="Ausgaben netto" amount={-1381.81} sub="5 Buchungen" onOpen={() => setSumDialog('ausgaben')} />
+          <Stat size="sm" label="Differenz netto" amount={-182.31} sub="Klein: am Handy stehen Beschriftung und Zahl in einer Zeile." />
+        </div>
+        <Stat className="mt-4" size="lg" label="Zahllast" amount={1234.5} sub="Groß: das eine Ergebnis, um das es in einer Ansicht geht." />
         <Card className="mt-4 grid gap-6 px-5 py-5 sm:grid-cols-2">
           <Progress label="Stand des Quartals" value={9} max={12} valueText="9 von 12 erwarteten Vorgängen" />
           <Progress label="Belege geprüft" value={12} max={12} valueText="Alle 12 geprüft" />
@@ -379,6 +394,22 @@ export function GalleryPage() {
         </Card>
       </Section>
 
+      <Section title="Aufklappen" lead="Was selten gebraucht wird, bleibt zu; zugeklappt sagt eine Zeile, was darin steht oder was gilt.">
+        <Card className="px-5 py-5">
+          <Disclosure
+            label="Leistungs- und Zahlungsdatum"
+            summary="Leistung: wie Belegdatum · Zahlung: nicht angegeben"
+            open={disclosureOpen}
+            onOpenChange={setDisclosureOpen}
+          >
+            <div className="grid gap-4 sm:grid-cols-2">
+              <DateField label="Leistungsdatum" hint="Leer: Es gilt das Belegdatum." />
+              <DateField label="Zahlungsdatum" hint="Leer, solange offen." />
+            </div>
+          </Disclosure>
+        </Card>
+      </Section>
+
       <Section title="Hinweise">
         <div className="grid gap-3">
           <Notice kind="success">Änderungen gespeichert.</Notice>
@@ -402,6 +433,20 @@ export function GalleryPage() {
       >
         <DataTable caption="Beispielbuchungen" columns={sampleColumns} rows={sampleRows} rowKey={(row) => row.id} dense={dense} onOpen={(row) => setOpened(row.text)} />
         {opened ? <p className="mt-2 text-sm text-ink-muted">Geöffnet: {opened}</p> : null}
+      </Section>
+
+      <Section
+        title="Sortieren und leise Zeilen"
+        lead="Spalten mit Sortierung tragen einen Pfeil; ein Klick oder Enter sortiert, ein zweiter dreht die Richtung. Erledigtes bleibt in der Liste, aber leise."
+      >
+        <DataTable
+          caption="Beispielbuchungen, sortierbar"
+          columns={sortableColumns}
+          rows={listRows}
+          rowKey={(row) => row.id}
+          dense
+          rowTone={(row) => (row.tax === 0 ? 'quiet' : undefined)}
+        />
       </Section>
 
       <Section
@@ -536,7 +581,7 @@ export function GalleryPage() {
         ) : null}
       </Section>
 
-      <Section title="Zweigeteilt" lead="Ab breiten Bildschirmen nebeneinander: der Beleg bleibt stehen, während die Felder rollen. Schmäler untereinander.">
+      <Section title="Zweigeteilt" lead="Ab breiten Bildschirmen nebeneinander: der Beleg bleibt stehen, während die Felder rollen. Schmäler untereinander. Eine Arbeitsseite mit Beleg (WidePage) nimmt dafür die ganze Fensterbreite statt der ruhigen Lesebreite.">
         <SplitView
           ratio="3:2"
           first={
@@ -598,7 +643,7 @@ export function GalleryPage() {
               <Badge tone="accent">Administrator</Badge>
             </RowButton>
             <Row>
-              <RowTitle title="Handy" sub="Hinzugefügt am 29.11.2026" />
+              <RowTitle title="Handy" sub="Hinzugefügt am 29.11.2026. Auch eine lange zweite Zeile bricht neben dem Knopf um, statt ihn darunter zu schieben." />
               <Button size="sm">Entfernen</Button>
             </Row>
           </RowList>

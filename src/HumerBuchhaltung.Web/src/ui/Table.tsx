@@ -1,4 +1,5 @@
-import { useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react'
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { cx } from './cx.ts'
 
 export interface Column<Row> {
@@ -12,7 +13,22 @@ export interface Column<Row> {
   footer?: ReactNode
   /** Left out on a phone, where only the essential columns fit. */
   hideOnPhone?: boolean
+  /** Makes the column sortable: its header becomes a button. Ascending order; equal rows keep their order. */
+  compare?: (a: Row, b: Row) => number
+  /** Sorted first with the largest on top, as one looks for large amounts when checking. */
+  firstDescending?: boolean
+  /** Said instead of the header when it is not plain text: "Netto", "Belegdatum". */
+  sortLabel?: string
 }
+
+/** The column the rows are sorted by; without one they keep the order they were given in. */
+export interface TableSort {
+  key: string
+  descending: boolean
+}
+
+/** A row drawn quieter than the others, for example a fully depreciated Wirtschaftsgut. */
+export type RowTone = 'quiet'
 
 /** Rows that can be ticked, to act on several at once. */
 export interface RowSelection<Row> {
@@ -34,7 +50,11 @@ const ownClick = 'a, button, input, select, textarea, label, summary'
  * move between them. With `selection` a checkbox column appears; Space ticks the row with
  * the focus, Shift with a click or Space ticks everything up to the row ticked last, and
  * „Alle auswählen“ ticks exactly the rows shown (or clears the selection). `current` marks
- * the row that is open next to the table.
+ * the row that is open next to the table, or the one just saved.
+ *
+ * Columns with `compare` sort: their header is a button (Tab, Enter), chosen again it turns
+ * the direction, and `aria-sort` tells screen readers. Pass `sort` and `onSortChange` to keep
+ * the order elsewhere, for example in the address; otherwise the table keeps it itself.
  */
 export function DataTable<Row>({
   columns,
@@ -45,6 +65,10 @@ export function DataTable<Row>({
   onOpen,
   selection,
   current,
+  revealCurrent,
+  rowTone,
+  sort: sortGiven,
+  onSortChange,
   empty = 'Keine Einträge.',
 }: {
   columns: Column<Row>[]
@@ -57,9 +81,28 @@ export function DataTable<Row>({
   selection?: RowSelection<Row>
   /** Key of the row that is shown or worked on right now. */
   current?: string
+  /** Scrolls the `current` row into view and gives it the focus when it appears, for a row just saved. */
+  revealCurrent?: boolean
+  rowTone?: (row: Row) => RowTone | undefined
+  sort?: TableSort | null
+  onSortChange?: (sort: TableSort) => void
   /** Shown instead of rows when there are none. */
   empty?: ReactNode
 }) {
+  const [sortOwn, setSortOwn] = useState<TableSort | null>(null)
+  const sort = onSortChange ? (sortGiven ?? null) : sortOwn
+  const sortColumn = sort ? columns.find((column) => column.key === sort.key && column.compare) : undefined
+  if (sortColumn?.compare && sort) {
+    const compare = sortColumn.compare
+    rows = [...rows].sort((a, b) => (sort.descending ? -compare(a, b) : compare(a, b)))
+  }
+
+  function sortBy(column: Column<Row>) {
+    const next = sort?.key === column.key ? { key: column.key, descending: !sort.descending } : { key: column.key, descending: column.firstDescending ?? false }
+    if (onSortChange) onSortChange(next)
+    else setSortOwn(next)
+  }
+
   const pad = dense ? 'px-3 py-1.5' : 'px-4 py-3'
   const hasFooter = columns.some((column) => column.footer !== undefined)
   const cellClass = (column: Column<Row>) =>
@@ -81,6 +124,14 @@ export function DataTable<Row>({
     setFocusKey(null)
   }
   const tabStop = focusKey !== null && keys.includes(focusKey) ? focusKey : current !== undefined && keys.includes(current) ? current : keys[0]
+
+  const currentShown = current !== undefined && keys.includes(current)
+  useEffect(() => {
+    if (!revealCurrent || !currentShown || current === undefined) return
+    const element = rowElements.current.get(current)
+    element?.scrollIntoView({ block: 'center' })
+    element?.focus({ preventScroll: true })
+  }, [revealCurrent, current, currentShown])
 
   const allSelected = selection !== undefined && keys.length > 0 && keys.every((key) => selection.selected.has(key))
   const someSelected = selection !== undefined && keys.some((key) => selection.selected.has(key))
@@ -174,11 +225,39 @@ export function DataTable<Row>({
                 />
               </th>
             ) : null}
-            {columns.map((column) => (
-              <th key={column.key} scope="col" className={cx(cellClass(column), 'font-medium whitespace-nowrap')}>
-                {column.header}
-              </th>
-            ))}
+            {columns.map((column) => {
+              if (!column.compare) {
+                return (
+                  <th key={column.key} scope="col" className={cx(cellClass(column), 'font-medium whitespace-nowrap')}>
+                    {column.header}
+                  </th>
+                )
+              }
+              const active = sort?.key === column.key
+              const Icon = !active ? ArrowUpDown : sort.descending ? ArrowDown : ArrowUp
+              return (
+                <th
+                  key={column.key}
+                  scope="col"
+                  aria-sort={active ? (sort.descending ? 'descending' : 'ascending') : 'none'}
+                  className={cx(cellClass(column), 'font-medium whitespace-nowrap')}
+                >
+                  <button
+                    type="button"
+                    onClick={() => sortBy(column)}
+                    className={cx(
+                      '-mx-1.5 inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-medium hover:bg-sunken hover:text-ink',
+                      column.align === 'right' && 'flex-row-reverse',
+                      active && 'text-ink',
+                    )}
+                  >
+                    {column.header}
+                    <Icon aria-hidden="true" className={cx('size-3.5 shrink-0', !active && 'text-ink-faint')} />
+                    <span className="sr-only">{active ? '' : `, nach ${column.sortLabel ?? (typeof column.header === 'string' ? column.header : 'dieser Spalte')} sortieren`}</span>
+                  </button>
+                </th>
+              )
+            })}
           </tr>
         </thead>
         <tbody className="divide-y divide-line">
@@ -202,6 +281,7 @@ export function DataTable<Row>({
                 }}
                 aria-current={isCurrent ? 'true' : undefined}
                 className={cx(
+                  rowTone?.(row) === 'quiet' && 'text-ink-muted',
                   selected ? 'bg-accent-soft' : isCurrent ? 'bg-sunken' : navigable && 'hover:bg-sunken',
                   isCurrent && 'shadow-[inset_3px_0_0_var(--color-accent)]',
                   navigable && 'cursor-pointer focus-visible:-outline-offset-2',

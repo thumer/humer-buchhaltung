@@ -21,7 +21,7 @@ function accepts(file: File, accept: string): boolean {
  * Choose files, or drop them onto the area. Reports what was chosen through `onFiles` and
  * shows only its own state: dragging over, and the names of the files chosen last. Uploading
  * is up to the page; to empty the picker afterwards, give it a new `key`. With `capture` a
- * phone opens the camera straight away.
+ * phone opens the camera straight away, and a link below offers a file that is already on it.
  */
 export function FilePicker({
   label,
@@ -132,6 +132,33 @@ export function FilePicker({
         )}
         <span className="text-sm text-ink-muted pointer-coarse:hidden">{dragging ? 'Zum Übernehmen loslassen' : 'oder hierher ziehen'}</span>
       </label>
+
+      {capture ? (
+        // The camera opens at once on a phone; a file already on it (a PDF from the mail, an older photo) is chosen here.
+        <label
+          htmlFor={`${inputId}-vorhanden`}
+          className={cx(
+            'hidden justify-self-start rounded py-1 text-accent underline underline-offset-[3px] pointer-coarse:inline-block',
+            'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus',
+            disabled ? 'cursor-not-allowed opacity-55' : 'cursor-pointer',
+          )}
+        >
+          {multiple ? 'Oder vorhandene Dateien wählen' : 'Oder eine vorhandene Datei wählen'}
+          <input
+            id={`${inputId}-vorhanden`}
+            type="file"
+            className="sr-only"
+            accept={accept}
+            multiple={multiple}
+            disabled={disabled}
+            aria-describedby={describedBy}
+            onChange={(event) => {
+              take(event.target.files)
+              event.target.value = ''
+            }}
+          />
+        </label>
+      ) : null}
 
       <div id={`${inputId}-files`} aria-live="polite">
         {chosen.length > 0 ? (

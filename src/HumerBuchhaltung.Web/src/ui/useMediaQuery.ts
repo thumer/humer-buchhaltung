@@ -13,5 +13,5 @@ export function useMediaQuery(query: string): boolean {
   return useSyncExternalStore(subscribe, () => window.matchMedia(query).matches)
 }
 
-/** The `lg` breakpoint of Tailwind, where list and Vorgang stand on one page. */
-export const breitQuery = '(min-width: 64rem)'
+/** The `lg` breakpoint of Tailwind: from here two panes stand side by side (SplitView). */
+export const wideScreen = '(min-width: 64rem)'

@@ -72,4 +72,9 @@ export function formatBytes(bytes: number): string {
   return `${size.format(value)} ${units[unit]}`
 }
 
-export const formatTime =(value: string | Date) => time.format(typeof value === 'string' ? new Date(value) : value)
+/** 1 → "1 Buchung", 3 → "3 Buchungen": a count with the word in the right number. */
+export function formatCount(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`
+}
+
+export const formatTime = (value: string | Date) => time.format(typeof value === 'string' ? new Date(value) : value)

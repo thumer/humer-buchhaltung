@@ -13,6 +13,9 @@ const tones: Record<Tone, string> = {
   danger: 'text-danger',
 }
 
+const figureSizes = { sm: 'text-xl', md: 'text-3xl', lg: 'text-4xl sm:text-5xl' } as const
+const euroSizes = { sm: 'text-base', md: 'text-xl', lg: 'text-2xl' } as const
+
 /** Either an amount in euro, set like `Amount`, or anything else such as a count. */
 type StatValue = { amount: number; value?: never } | { value: ReactNode; amount?: never }
 
@@ -22,8 +25,11 @@ export type StatProps = StatValue & {
   sub?: ReactNode
   /** Colours the figure. The colour never says something alone; `sub` says it in words. */
   tone?: Tone
-  /** `sm` for several sums in a row, such as above the Buchungsliste. */
-  size?: 'md' | 'sm'
+  /**
+   * `sm` for several sums in a row, such as above the Buchungsliste; on a phone, where they stand
+   * one below the other, label and figure share a line. `lg` for the one result a view is about.
+   */
+  size?: 'sm' | 'md' | 'lg'
   /** Makes the figure a button that opens the items behind it. */
   onOpen?: () => void
   /** Read by screen readers after the figure when it can be opened. */
@@ -36,24 +42,26 @@ export type StatProps = StatValue & {
  * chosen. With `onOpen` the whole figure is one button, marked with an arrow.
  */
 export function Stat({ label, sub, tone = 'neutral', size = 'md', onOpen, openHint = 'Einzelposten anzeigen', className, ...figure }: StatProps) {
+  const klein = size === 'sm'
   const content = (
-    <>
+    // Small on a phone: label and figure on one line, the explanation below both.
+    <span className={cx('block', klein && 'max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:items-baseline max-sm:gap-x-3')}>
       <span className="block text-[0.9375rem] text-ink-muted">{label}</span>
-      <span className={cx('mt-1 block leading-tight font-semibold tracking-tight tabular-nums', size === 'sm' ? 'text-xl' : 'text-3xl', tones[tone])}>
+      <span className={cx('mt-1 block leading-tight font-semibold tracking-tight tabular-nums', figureSizes[size], klein && 'max-sm:mt-0', tones[tone])}>
         {figure.amount !== undefined ? (
           <>
             <span className="whitespace-nowrap">{formatAmount(figure.amount)}</span>{' '}
-            <span className={cx('font-medium text-ink-muted', size === 'sm' ? 'text-base' : 'text-xl')}>€</span>
+            <span className={cx('font-medium text-ink-muted', euroSizes[size])}>€</span>
           </>
         ) : (
           figure.value
         )}
       </span>
-      {sub ? <span className="mt-1 block text-sm text-ink-muted">{sub}</span> : null}
-    </>
+      {sub ? <span className={cx('mt-1 block text-sm text-ink-muted', klein && 'max-sm:col-span-2 max-sm:mt-0.5')}>{sub}</span> : null}
+    </span>
   )
 
-  const frame = cx('block w-full rounded-card border border-line bg-surface text-left', size === 'sm' ? 'px-4 py-3' : 'px-5 py-4', className)
+  const frame = cx('block w-full rounded-card border border-line bg-surface text-left', klein ? 'px-4 py-3 max-sm:py-2.5' : size === 'lg' ? 'px-6 py-5' : 'px-5 py-4', className)
 
   if (!onOpen) {
     return <div className={frame}>{content}</div>
@@ -65,7 +73,7 @@ export function Stat({ label, sub, tone = 'neutral', size = 'md', onOpen, openHi
       <span className="sr-only">, {openHint}</span>
       <ChevronRight
         aria-hidden="true"
-        className={cx('absolute right-3 size-5 text-ink-faint transition-colors group-hover:text-ink', size === 'sm' ? 'top-3' : 'top-4')}
+        className={cx('absolute right-3 size-5 text-ink-faint transition-colors group-hover:text-ink', klein ? 'top-3' : size === 'lg' ? 'top-5' : 'top-4')}
       />
     </button>
   )

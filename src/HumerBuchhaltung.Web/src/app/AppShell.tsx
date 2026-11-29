@@ -78,7 +78,8 @@ export function AppShell() {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-5xl flex-1 px-4 pt-6 pb-16 sm:px-6 lg:px-10 lg:pt-4">
+        {/* The calm reading width; a work screen with a document beside its fields asks for more (WidePage). */}
+        <main className="mx-auto w-full max-w-5xl flex-1 px-4 pt-6 pb-16 sm:px-6 lg:px-10 lg:pt-4 has-[[data-wide-page]]:max-w-[110rem]">
           <BackupWarning />
           <Outlet />
         </main>
