@@ -46,6 +46,10 @@ public sealed class BackupRestoreTests
         ["leer.txt"] = [],
     };
 
+    /// <summary>Every stored file when the backup ran, by name.</summary>
+    private static Dictionary<string, byte[]> s_files = null!;
+    private static BelegeTests.BelegBody s_uploaded = null!;
+
     [ClassInitialize]
     public static async Task BackUpAsync(TestContext context)
     {
@@ -66,6 +70,25 @@ public sealed class BackupRestoreTests
         foreach (var (name, content) in s_documents)
         {
             await documents.WriteAsync(name, new MemoryStream(content), CancellationToken.None);
+        }
+
+        // A Beleg uploaded the way a person does it; the demo Belege are there already.
+        using (var person = s_factory.CreateWebClient())
+        {
+            var mandant = (await person.GetFromJsonAsync<System.Text.Json.JsonElement[]>("/api/mandanten"))![0].GetProperty("id").GetGuid();
+            using var upload = await BelegeTests.UploadAsync(person, $"/api/mandanten/{mandant}", TestFiles.Pdf(Marker), "Eingangsrechnung.pdf");
+            Assert.AreEqual(HttpStatusCode.OK, upload.StatusCode, await upload.Content.ReadAsStringAsync());
+            s_uploaded = (await upload.Content.ReadFromJsonAsync<BelegeTests.UploadBody>())!.Beleg;
+        }
+
+        // Every file in the store when the backup runs: the ones written above, the uploaded and the demo Belege.
+        s_files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        await foreach (var stored in documents.ListAsync(CancellationToken.None))
+        {
+            await using var stream = (await documents.OpenReadAsync(stored.Name, CancellationToken.None))!;
+            using var copy = new MemoryStream();
+            await stream.CopyToAsync(copy);
+            s_files[stored.Name] = copy.ToArray();
         }
 
         using var key = RSA.Create(3072);
@@ -124,12 +147,28 @@ public sealed class BackupRestoreTests
             }
             Assert.AreEqual(before.Sum(entry => (long)entry.Value.Length) - 1, restored.Rows);
 
-            CollectionAssert.AreEquivalent(s_documents.Keys, restored.FileHashes.Keys.ToArray());
-            foreach (var (name, content) in s_documents)
+            CollectionAssert.AreEquivalent(s_files.Keys, restored.FileHashes.Keys.ToArray());
+            CollectionAssert.IsSubsetOf(s_documents.Keys, s_files.Keys);
+            foreach (var (name, content) in s_files)
             {
                 CollectionAssert.AreEqual(content, await File.ReadAllBytesAsync(Path.Combine(files, name)), $"{name} differs after the restore.");
                 Assert.AreEqual(Convert.ToHexStringLower(SHA256.HashData(content)), restored.FileHashes[name]);
             }
+
+            // Every Beleg that had its file has it again, and the file is the one its fingerprint names.
+            var belege = after["[core].[Belege]"].Select(row => System.Text.Json.JsonDocument.Parse(row).RootElement)
+                .Select(row => (Id: row.GetProperty("Id").GetGuid(), DocumentId: row.GetProperty("DocumentId").GetString()!, Sha256: row.GetProperty("Sha256").GetString()!))
+                .Where(beleg => s_files.ContainsKey(beleg.DocumentId))
+                .ToList();
+            Assert.IsGreaterThanOrEqualTo(2, belege.Count, "The uploaded Beleg and the demo Belege.");
+            Assert.IsTrue(belege.Any(beleg => beleg.Id == s_uploaded.Id), "The uploaded Beleg must be in the rehearsal.");
+            foreach (var beleg in belege)
+            {
+                var restoredFile = await File.ReadAllBytesAsync(Path.Combine(files, beleg.DocumentId));
+                Assert.AreEqual(beleg.Sha256, Convert.ToHexStringLower(SHA256.HashData(restoredFile)), $"The file of Beleg {beleg.Id} differs after the restore.");
+            }
+
+            Assert.AreEqual(s_uploaded.Sha256, Convert.ToHexStringLower(SHA256.HashData(TestFiles.Pdf(Marker))));
         }
         finally
         {
@@ -187,7 +226,7 @@ public sealed class BackupRestoreTests
 
         Assert.IsEmpty(problems);
         Assert.AreEqual(s_keyId, manifest.KeyId);
-        Assert.HasCount(s_documents.Count, manifest.Files);
+        Assert.HasCount(s_files.Count, manifest.Files);
         Assert.IsTrue(File.Exists(Path.Combine(s_store.SetPath(s_run.SetName), BackupStore.ChecksumFile)));
         foreach (var file in Directory.EnumerateFiles(s_root, "*.hbk", SearchOption.AllDirectories))
         {
@@ -210,7 +249,7 @@ public sealed class BackupRestoreTests
         Assert.AreEqual("Current", status!.State);
         var run = status.RecentRuns.Single(candidate => candidate.SetName == s_run.SetName);
         Assert.AreEqual(s_run.DatabaseBytes, run.DatabaseBytes);
-        Assert.AreEqual(s_documents.Count, run.FileCount);
+        Assert.AreEqual(s_files.Count, run.FileCount);
     }
 
     [TestMethod]
@@ -228,13 +267,13 @@ public sealed class BackupRestoreTests
 
         // Other tests of this class add files of their own at the same time; what counts is which ones travelled.
         Assert.Contains($"/api/backup/files/{added}", requests.Paths);
-        foreach (var known in s_documents.Keys)
+        foreach (var known in s_files.Keys)
         {
             Assert.DoesNotContain($"/api/backup/files/{known}", requests.Paths, "A file that is already there must not travel again.");
         }
 
         Assert.AreEqual(requests.Paths.Count(path => path.StartsWith("/api/backup/files/", StringComparison.Ordinal)), second.NewFiles);
-        Assert.IsGreaterThanOrEqualTo(s_documents.Count + 1, second.FileCount);
+        Assert.IsGreaterThanOrEqualTo(s_files.Count + 1, second.FileCount);
         Assert.HasCount(2, copy.Store.ListSets());
         Assert.IsEmpty(await BackupRestore.VerifyAsync(copy.Store, s_run.SetName, CancellationToken.None));
         Assert.IsEmpty(await BackupRestore.VerifyAsync(copy.Store, second.SetName, CancellationToken.None));

@@ -21,6 +21,7 @@ Schlüssel ─┘
 - **Die NAS kann nichts lesen.** Wird sie gestohlen oder der Zugangsschlüssel bekannt, sind nur verschlüsselte Dateien betroffen.
 - **Die Datenbank wird als Ganzes zu einem Zeitpunkt gesichert**, auch wenn währenddessen jemand arbeitet.
 - **Belege werden nur einmal übertragen.** Eine abgelegte Datei ändert sich nie; jede Nacht kommen nur die neuen dazu.
+- **Jeder Beleg kommt mit seiner Datei zurück.** In der Datenbank steht zu jedem Beleg der Name seiner Datei (eine Kennung wie `beleg-0193….pdf`, nie der ursprüngliche Dateiname) und ihre Prüfsumme; nach der Wiederherstellung passen beide zusammen (Test T10). Verworfene Belege bleiben mit ihrer Datei erhalten und werden mitgesichert. Ganz selten liegt eine Datei ohne Beleg im Speicher, etwa wenn dieselbe Datei im selben Augenblick zweimal hochgeladen wurde; sie wird mitgesichert, in der Anwendung aber nirgends angeboten.
 - **Eine Sicherung gilt erst, wenn sie vollständig da ist.** Bricht die Verbindung ab, bleibt die vorige Sicherung unberührt, und eine halbe taucht nie als Sicherung auf.
 - **Die Anwendung merkt, wenn nichts ankommt.** Nach 36 Stunden ohne gemeldete Sicherung sehen Administratoren auf jeder Seite einen Hinweis.
 
