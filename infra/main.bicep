@@ -57,6 +57,7 @@ module monitoring 'modules/monitoring.bicep' = {
     environmentName: environmentName
     location: location
     tags: tags
+    appPrincipalId: appIdentity.properties.principalId
   }
 }
 
@@ -110,6 +111,17 @@ module app'modules/app-service.bicep' = {
     emailEndpoint: deployEmail ? email!.outputs.endpoint : ''
     emailSender: deployEmail ? email!.outputs.sender : ''
     initialAdminEmail: initialAdminEmail
+  }
+}
+
+// The first administrator is also the one who is told when the application is down.
+module alerts 'modules/alerts.bicep' = if (!empty(initialAdminEmail)) {
+  name: 'alerts'
+  params: {
+    environmentName: environmentName
+    tags: tags
+    appId: app.outputs.id
+    alertEmail: initialAdminEmail
   }
 }
 

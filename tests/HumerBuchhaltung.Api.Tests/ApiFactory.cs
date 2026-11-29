@@ -33,6 +33,9 @@ internal sealed class ApiFactory(params (string Key, string Value)[] settings) :
     /// <summary>Extra service registrations for a single test class.</summary>
     public Action<IServiceCollection>? ConfigureTestServices { get; init; }
 
+    /// <summary>The hosting environment; "Development" unless a test needs the behaviour of real operation.</summary>
+    public string? Environment { get; init; }
+
     public async Task InitializeAsync()
     {
         await TestDatabase.MigrateAsync(_connectionString);
@@ -120,6 +123,11 @@ internal sealed class ApiFactory(params (string Key, string Value)[] settings) :
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        if (Environment is not null)
+        {
+            builder.UseEnvironment(Environment);
+        }
+
         builder.UseSetting("ConnectionStrings:Database", _connectionString);
         builder.UseSetting("App:AuthRequestsPerMinute", "100000");
         foreach (var (key, value) in settings)

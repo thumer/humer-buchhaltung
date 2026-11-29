@@ -134,5 +134,6 @@ resource noScmCredentials 'Microsoft.Web/sites/basicPublishingCredentialsPolicie
   }
 }
 
+output id string = app.id
 output name string = app.name
 output url string = 'https://${app.properties.defaultHostName}'

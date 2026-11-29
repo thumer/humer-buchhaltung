@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using HumerBuchhaltung.Api.Auth;
+using HumerBuchhaltung.Api.Operations;
 using HumerBuchhaltung.Api.Stammdaten;
 using HumerBuchhaltung.Api.Users;
 using HumerBuchhaltung.Application.Audit;
@@ -102,6 +103,7 @@ internal static class MandantEndpoints
 
         admin.MapPost("/stammdaten-import", async (bool? trialRun, [FromBody] SeedFile file, IStammdatenImport import, CancellationToken cancellationToken) =>
                 TypedResults.Ok(ImportResponse.From(await import.ImportAsync(file, trialRun ?? false, cancellationToken))))
+            .WithBodyLimit(RequestLimits.ImportBodyBytes)
             .WithName("ImportStammdaten")
             .WithSummary("Creates whole Mandanten with their master data from an uploaded file. Existing Mandanten are never touched.");
 

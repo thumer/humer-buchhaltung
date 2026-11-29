@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using HumerBuchhaltung.Api.Auth;
 using HumerBuchhaltung.Api.Mandanten;
+using HumerBuchhaltung.Api.Operations;
 using HumerBuchhaltung.Api.Stammdaten;
 using HumerBuchhaltung.Api.Users;
 using HumerBuchhaltung.Application;
@@ -24,8 +25,19 @@ if (isDemo && builder.Environment.IsProduction())
     throw new InvalidOperationException("The demo mode signs everyone in automatically and must not run in the Production environment.");
 }
 
+// Requests carry JSON of a few kilobytes. A small default limit keeps anyone from filling memory;
+// endpoints that take files raise it for themselves.
+builder.WebHost.ConfigureKestrel(kestrel => kestrel.Limits.MaxRequestBodySize = RequestLimits.DefaultBodyBytes);
+
+builder.Services.AddTelemetry(builder.Configuration);
+builder.Services.AddHsts(hsts =>
+{
+    hsts.MaxAge = TimeSpan.FromDays(365);
+    hsts.IncludeSubDomains = true;
+});
+
 builder.Services.AddOpenApi();
-builder.Services.AddProblemDetails();
+builder.Services.AddProblemDetails(problems => problems.CustomizeProblemDetails = ErrorResponses.Customize);
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services
@@ -98,13 +110,20 @@ if (app.Environment.IsDevelopment())
 }
 else
 {
+    // Unexpected errors answer with a neutral message; details go to the log only.
     app.UseExceptionHandler();
+    app.UseHsts();
     app.UseHttpsRedirection();
 }
 
+app.UseSecurityHeaders();
+
+// Answers without a body (wrong method, wrong content type) still say in a uniform way what happened.
+app.UseStatusCodePages();
+
 // After publishing, the built React app lives in wwwroot.
 app.UseDefaultFiles();
-app.UseStaticFiles();
+app.UseStaticFiles(WebAppFiles.Options);
 
 app.UseRateLimiter();
 app.UseAuthentication();
@@ -142,7 +161,7 @@ api.MapUserEndpoints();
 api.MapFallback(() => Results.Problem(statusCode: StatusCodes.Status404NotFound)).AllowAnonymous();
 
 // Every other path belongs to the web app (client-side routing).
-app.MapFallbackToFile("index.html").AllowAnonymous();
+app.MapFallbackToFile("index.html", WebAppFiles.Options).AllowAnonymous();
 
 app.Run();
 
