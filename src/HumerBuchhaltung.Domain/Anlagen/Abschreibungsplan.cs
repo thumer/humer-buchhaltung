@@ -188,6 +188,13 @@ public sealed class Abschreibungsplan
         return jahr < LetztesJahr ? AnlageVerlauf.Laufend : jahr == LetztesJahr ? AnlageVerlauf.EndetImJahr : AnlageVerlauf.Abgeschrieben;
     }
 
+    /// <summary>
+    /// Whether the depreciation ends in <paramref name="jahr"/> or the year after, for a Wirtschaftsgut
+    /// on the sheet of <paramref name="jahr"/>: what changes soon. One that leaves with an Abgang does not end, it leaves.
+    /// </summary>
+    public bool EndetBald(int jahr) =>
+        !EndetDurchAbgang && (VerlaufIm(jahr) is AnlageVerlauf.Laufend or AnlageVerlauf.EndetImJahr) && LetztesJahr <= jahr + 1;
+
     /// <summary>The line of the asset register for <paramref name="jahr"/>; all zero when it is not on that year's sheet.</summary>
     public AnlagenverzeichnisZeile ZeileIm(int jahr)
     {

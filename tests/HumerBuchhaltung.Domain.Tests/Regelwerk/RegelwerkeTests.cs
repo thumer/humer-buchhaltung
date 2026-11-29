@@ -190,6 +190,7 @@ public sealed class RegelwerkeTests
             template.Gliederung,
             template.NichtAnsetzbareKostenarten,
             template.Kilometergeld,
-            template.Abschreibung);
+            template.Abschreibung,
+            template.GeringwertigeWirtschaftsgueter);
     }
 }

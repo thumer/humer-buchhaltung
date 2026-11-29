@@ -1,13 +1,18 @@
+using HumerBuchhaltung.Domain.Anlagen;
 using HumerBuchhaltung.Domain.Stammdaten;
 
 namespace HumerBuchhaltung.Domain.Regelwerk;
 
 /// <summary>
 /// The rules of one Veranlagungsjahr: Steuerschluessel, the UVA form, the lines of the
-/// Einnahmen-Ausgaben-Rechnung, the kinds of cost that are not entered, Kilometergeld and the
-/// yearly parameters of the Abschreibung. Immutable; the parts are checked against each other
-/// when it is built. Obtained through <see cref="Regelwerke.ForJahr"/>.
+/// Einnahmen-Ausgaben-Rechnung, the kinds of cost that are not entered, Kilometergeld, the rules a
+/// depreciation plan is calculated with and the limit for Geringwertige Wirtschaftsgüter. Immutable;
+/// the parts are checked against each other when it is built. Obtained through <see cref="Regelwerke.ForJahr"/>.
 /// </summary>
+/// <remarks>
+/// The rule set refers to the arithmetic of the Anlagen, never the other way round: the plan
+/// takes its <see cref="Abschreibungsregeln"/> as a parameter and knows nothing of years.
+/// </remarks>
 public sealed class Jahresregelwerk
 {
     private readonly Dictionary<string, Steuerschluessel> _steuerschluessel;
@@ -20,7 +25,8 @@ public sealed class Jahresregelwerk
         EinnahmenAusgabenGliederung gliederung,
         IReadOnlyList<NichtAnsetzbareKostenart> nichtAnsetzbareKostenarten,
         Kilometergeld kilometergeld,
-        AbschreibungsRegeln abschreibung)
+        Abschreibungsregeln abschreibung,
+        GeringwertigeWirtschaftsgueter geringwertigeWirtschaftsgueter)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(jahr, 2000);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(jahr, 2100);
@@ -30,6 +36,7 @@ public sealed class Jahresregelwerk
         ArgumentNullException.ThrowIfNull(nichtAnsetzbareKostenarten);
         ArgumentNullException.ThrowIfNull(kilometergeld);
         ArgumentNullException.ThrowIfNull(abschreibung);
+        ArgumentNullException.ThrowIfNull(geringwertigeWirtschaftsgueter);
 
         Jahr = jahr;
         Steuerschluessel = [.. steuerschluessel];
@@ -38,6 +45,7 @@ public sealed class Jahresregelwerk
         NichtAnsetzbareKostenarten = [.. nichtAnsetzbareKostenarten];
         Kilometergeld = kilometergeld;
         Abschreibung = abschreibung;
+        GeringwertigeWirtschaftsgueter = geringwertigeWirtschaftsgueter;
 
         _steuerschluessel = UniqueByCode(Steuerschluessel, key => key.Code, "Steuerschluessel", nameof(steuerschluessel));
         _nichtAnsetzbar = UniqueByCode(NichtAnsetzbareKostenarten, kostenart => kostenart.Code, "NichtAnsetzbareKostenart", nameof(nichtAnsetzbareKostenarten));
@@ -63,7 +71,13 @@ public sealed class Jahresregelwerk
 
     public Kilometergeld Kilometergeld { get; }
 
-    public AbschreibungsRegeln Abschreibung { get; }
+    /// <summary>
+    /// The rules every depreciation plan of this year is calculated with: the Halbjahresregel and what
+    /// the year of an Abgang gets. The asset register of the year uses exactly these.
+    /// </summary>
+    public Abschreibungsregeln Abschreibung { get; }
+
+    public GeringwertigeWirtschaftsgueter GeringwertigeWirtschaftsgueter { get; }
 
     public bool TryGetSteuerschluessel(string code, out Steuerschluessel steuerschluessel)
     {

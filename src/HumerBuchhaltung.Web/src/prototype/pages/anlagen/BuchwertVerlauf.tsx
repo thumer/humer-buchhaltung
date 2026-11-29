@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from 'react'
+import type { AbschreibungsJahr } from '../../../api/anlagenverzeichnis.ts'
 import { cx } from '../../../ui/cx.ts'
 import { formatEuro } from '../../../ui/format.ts'
-import type { AfaJahr } from '../../model.ts'
 
 /**
  * The falling book value of one Wirtschaftsgut as a calm row of bars, one per year of the plan:
@@ -9,7 +9,7 @@ import type { AfaJahr } from '../../model.ts'
  * only outlined, because they are still plan. A picture to grasp the course at a glance; the plan
  * table next to it is the source of truth, and the caption says the same in words.
  */
-export function BuchwertVerlauf({ plan, anschaffungskosten, jahr }: { plan: readonly AfaJahr[]; anschaffungskosten: number; jahr: number }) {
+export function BuchwertVerlauf({ plan, anschaffungskosten, jahr }: { plan: readonly AbschreibungsJahr[]; anschaffungskosten: number; jahr: number }) {
   const captionId = useId()
   const erstes = plan[0]
   const letztes = plan.at(-1)
@@ -25,7 +25,7 @@ export function BuchwertVerlauf({ plan, anschaffungskosten, jahr }: { plan: read
           {plan.map((eintrag) => (
             <div
               key={eintrag.jahr}
-              // Only a share of the height for drawing; the amounts themselves stay with calc.ts.
+              // Only a share of the height for drawing; the amounts themselves come from the server.
               style={{ height: `${Math.max((eintrag.buchwertEnde / anschaffungskosten) * 100, 0)}%` }}
               className={cx(
                 'min-w-0 flex-1 rounded-t-[3px]',

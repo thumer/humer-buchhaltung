@@ -1,3 +1,4 @@
+using HumerBuchhaltung.Domain.Anlagen;
 using HumerBuchhaltung.Domain.Buchhaltung;
 using HumerBuchhaltung.Domain.Stammdaten;
 
@@ -5,10 +6,19 @@ namespace HumerBuchhaltung.Domain.Anlagenverzeichnis;
 
 /// <summary>
 /// How a Wirtschaftsgut taken over from earlier books starts in these: its book value on the
-/// cut-off day and the depreciation used up to then. Book value plus depreciation used is the
-/// cost of acquisition, to the cent.
+/// cut-off day (always a 31.12.) and the depreciation used up to then. Book value plus
+/// depreciation used is the cost of acquisition, to the cent.
 /// </summary>
-public sealed record UebernahmeData(DateOnly? Stichtag, decimal? Buchwert, decimal? AfaBisher);
+public sealed record UebernahmeData(DateOnly? Stichtag, decimal? Buchwert, decimal? AfaBisher)
+{
+    /// <summary>
+    /// A takeover from what the old sheet shows: the book value on the cut-off day. The depreciation
+    /// used up to then is what is missing to the cost; it stays empty while cost or book value is
+    /// missing, so that the check names the field that is.
+    /// </summary>
+    public static UebernahmeData MitBuchwert(DateOnly? stichtag, decimal? buchwert, decimal? anschaffungskosten) =>
+        new(stichtag, buchwert, buchwert is { } wert && anschaffungskosten is { } kosten ? kosten - wert : null);
+}
 
 public sealed record WirtschaftsgutData(
     string? Bezeichnung,
@@ -151,6 +161,11 @@ public sealed class Wirtschaftsgut : IBuchhaltungsdaten
             {
                 check.Add("uebernahme.stichtag", FieldErrorCode.Inconsistent);
             }
+            else if (uebernahme.Stichtag is { } tag && (tag.Month != 12 || tag.Day != 31))
+            {
+                // The books close with the calendar year; the plan continues from a year's end.
+                check.Add("uebernahme.stichtag", FieldErrorCode.InvalidValue);
+            }
         }
 
         return check.Errors;
@@ -266,6 +281,21 @@ public sealed class Wirtschaftsgut : IBuchhaltungsdaten
         AbgangErloes = null;
         AbgangBuchungId = null;
         Version++;
+    }
+
+    /// <summary>What the depreciation plan of this Wirtschaftsgut is calculated from.</summary>
+    public AbschreibungInput ToAbschreibungInput() => AbschreibungInputFor(ToData(), AbgangDatum);
+
+    /// <summary>
+    /// What the depreciation plan is calculated from, for data that passed <see cref="Validate"/> and
+    /// an Abgang on <paramref name="abgangDatum"/>, if any: the plan of a change before it is made.
+    /// </summary>
+    public static AbschreibungInput AbschreibungInputFor(WirtschaftsgutData data, DateOnly? abgangDatum)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        ThrowIfInvalid(Validate(data));
+        var bestand = data.Uebernahme is { Stichtag: { } stichtag, Buchwert: { } buchwert } ? new Anfangsbestand(stichtag.Year, buchwert) : null;
+        return new AbschreibungInput(data.Anschaffungskosten!.Value, data.Inbetriebnahme!.Value, data.NutzungsdauerJahre!.Value, bestand, abgangDatum);
     }
 
     public WirtschaftsgutData ToData() =>

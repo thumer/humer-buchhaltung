@@ -54,8 +54,9 @@ public enum AbgangsAbschreibung
 }
 
 /// <summary>
-/// The decisions a depreciation plan depends on. <see cref="Standard"/> is today's rule; the rule
-/// set of a year may hand in another one.
+/// The decisions a depreciation plan depends on. <see cref="Standard"/> is today's rule. Which
+/// rules apply in a year is said by the rule set of that year (<c>Jahresregelwerk.Abschreibung</c>);
+/// this type is the one implementation of them.
 /// </summary>
 public sealed record Abschreibungsregeln(Halbjahresregel Halbjahresregel, AbgangsAbschreibung Abgang)
 {
