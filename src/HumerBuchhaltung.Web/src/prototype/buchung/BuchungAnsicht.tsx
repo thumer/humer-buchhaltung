@@ -4,7 +4,8 @@ import { Amount } from '../../ui/Layout.tsx'
 import type { BuchungEingabe, PrototypStammdaten } from '../model.ts'
 import { steuerschluesselVon } from '../regelwerk.ts'
 import { Summen } from './Teile.tsx'
-import { kategorieVon, summe, zahlungswege } from './werte.ts'
+import { summeBuchung } from '../calc.ts'
+import { kategorieVon, zahlungswege } from './werte.ts'
 
 /**
  * A Buchung that can no longer be changed, shown calmly like a receipt instead of as a form
@@ -65,7 +66,7 @@ export function BuchungAnsicht({ eingabe, stammdaten }: { eingabe: BuchungEingab
         </ul>
       </section>
 
-      <Summen betraege={summe(eingabe.positionen)} />
+      <Summen betraege={summeBuchung(eingabe)} />
     </div>
   )
 }

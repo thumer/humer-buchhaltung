@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { betraegeAusBrutto, betraegeAusNetto, sumEuro, toCents, toEuro, type Betraege } from '../calc.ts'
+import { betraegeAusBrutto, betraegeAusNetto, sumEuro, toCents, type Betraege } from '../calc.ts'
 import type {
   BuchungArt,
   BuchungEingabe,
@@ -49,6 +49,13 @@ export interface BuchungWerte {
   begruendung: string
   betragsart: Betragsart
   positionen: PositionWerte[]
+}
+
+/** What a page keeps of a form it does not show right now, to bring it back as it was left. */
+export interface BuchungEntwurf {
+  werte: BuchungWerte
+  /** Fields changed since, whose recognition marks no longer show. */
+  bearbeitet: readonly string[]
 }
 
 /** How a Zahlungsweg is named and, in one sentence, what it means. */
@@ -127,24 +134,6 @@ export function betraegeVon(position: PositionWerte, betragsart: Betragsart): Be
 export function ustWeichtAb(position: PositionWerte, betragsart: Betragsart): boolean {
   const berechnet = berechneteBetraege(position, betragsart)
   return Boolean(berechnet && position.ustManuell && position.ust !== null && toCents(position.ust) !== toCents(berechnet.ust))
-}
-
-/** Netto, USt and Brutto of several positions, added as cents like calc.summeBuchung. */
-export function summe(betraege: readonly Betraege[]): Betraege {
-  return {
-    netto: sumEuro(betraege.map((entry) => entry.netto)),
-    ust: sumEuro(betraege.map((entry) => entry.ust)),
-    brutto: sumEuro(betraege.map((entry) => entry.brutto)),
-  }
-}
-
-/**
- * The business part of an amount when `privatProzent` of it is private, rounded to the cent half
- * away from zero. TODO(shared): belongs into calc.ts next to abziehbareVorsteuer; until then here.
- */
-export function betrieblicherAnteil(betrag: number, privatProzent: number): number {
-  const cents = (toCents(betrag) * (100 - privatProzent)) / 100
-  return toEuro(Math.sign(cents) * Math.round(Math.abs(cents)))
 }
 
 // --- From and to BuchungEingabe ------------------------------------------------------------------

@@ -7,12 +7,12 @@ import { Notice } from '../../ui/Feedback.tsx'
 import { MoneyField, PercentField, SelectField, TextField } from '../../ui/Field.tsx'
 import { formatEuro, formatPercent } from '../../ui/format.ts'
 import { Amount } from '../../ui/Layout.tsx'
-import { abziehbareVorsteuer } from '../calc.ts'
+import { abziehbareVorsteuer, betrieblicherAnteil } from '../calc.ts'
 import type { PrototypStammdaten, Sicherheit, SteuerschluesselKey } from '../model.ts'
 import { steuerschluesselVon } from '../regelwerk.ts'
 import { mitMarke } from './Teile.tsx'
 import { useFokusDanach } from './useFokusDanach.ts'
-import { berechneteBetraege, betraegeVon, betrieblicherAnteil, kategorieVon, ustWeichtAb, type BuchungWerte, type FeldSicherheit } from './werte.ts'
+import { berechneteBetraege, betraegeVon, kategorieVon, ustWeichtAb, type BuchungWerte, type FeldSicherheit } from './werte.ts'
 
 type MarkierbaresFeld = 'bezeichnung' | 'kategorieId' | 'steuerschluessel' | 'betrag' | 'ust'
 
@@ -229,8 +229,7 @@ export function PositionFelder({
 
       {kategorie?.nichtAnsetzbar ? (
         <Notice kind="warning">
-          <span className="font-semibold">Nicht als Ausgabe ansetzbar.</span> {kategorie.hinweis} Was tun: Privat bezahlt? Dann hier nicht erfassen. Vom Betrieb
-          bezahlt? So erfassen und unter „Begründung“ den Anlass notieren.
+          <span className="font-semibold">Wird hier nicht erfasst.</span> {kategorie.hinweis} Bitte eine andere Kategorie wählen oder die Position entfernen.
         </Notice>
       ) : kategorie?.hinweis ? (
         <Notice>

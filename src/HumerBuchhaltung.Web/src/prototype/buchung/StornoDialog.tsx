@@ -4,7 +4,7 @@ import { Dialog, DialogActions } from '../../ui/Dialog.tsx'
 import { Notice } from '../../ui/Feedback.tsx'
 import { TextAreaField } from '../../ui/Field.tsx'
 import { formatDate } from '../../ui/format.ts'
-import { heute } from '../fixtures.ts'
+import { heute } from '../heute.ts'
 
 /**
  * Asks before cancelling: a Storno cannot be taken back, so here a question is right where

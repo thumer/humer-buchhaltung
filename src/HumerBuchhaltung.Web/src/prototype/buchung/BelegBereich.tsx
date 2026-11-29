@@ -1,26 +1,14 @@
 import { Link } from '@tanstack/react-router'
-import { FileText } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useMandantId } from '../../app/mandantContext.ts'
 import { Button, TextButton } from '../../ui/Button.tsx'
-import { Notice } from '../../ui/Feedback.tsx'
 import { SelectField } from '../../ui/Field.tsx'
 import { FilePicker } from '../../ui/FilePicker.tsx'
-import { formatBytes, formatDate } from '../../ui/format.ts'
-import { BelegPreview } from '../components/BelegPreview.tsx'
-import type { Beleg, Herkunft } from '../model.ts'
+import { formatDate } from '../../ui/format.ts'
+import { BelegDateiPreview, belegHerkunft, BelegPreview } from '../components/BelegPreview.tsx'
+import type { Beleg, BelegDatei } from '../model.ts'
 import { useFokusDanach } from './useFokusDanach.ts'
 
-/** A file chosen in this browser: shown through a blob: address, never uploaded. */
-export interface LokaleDatei {
-  url: string
-  name: string
-  groesse: number
-  bild: boolean
-}
-
-const artTexte: Record<Beleg['art'], string> = { Rechnung: 'Rechnung', Gutschrift: 'Gutschrift', Foto: 'Kassenbon' }
-const quellTexte: Record<Herkunft, string> = { Manuell: 'von Hand', Email: 'per E-Mail', Bank: 'von der Bank', Upload: 'hochgeladen', Foto: 'fotografiert' }
 
 /**
  * The document beside the form: a stored Beleg, a file just chosen, a place to choose one, or,
@@ -30,7 +18,7 @@ const quellTexte: Record<Herkunft, string> = { Manuell: 'von Hand', Email: 'per 
 export function BelegBereich(
   props:
     | { art: 'beleg'; beleg: Beleg; fokus?: boolean }
-    | { art: 'neu'; lokal: LokaleDatei | null; onLokal: (datei: File | null) => void }
+    | { art: 'neu'; datei: BelegDatei | null; onDatei: (datei: File | null) => void }
     | { art: 'zuordnen'; belege: readonly Beleg[] | undefined; onZuordnen: (belegId: string) => Promise<void> },
 ) {
   return (
@@ -38,7 +26,7 @@ export function BelegBereich(
       {props.art === 'beleg' ? (
         <GespeicherterBeleg beleg={props.beleg} fokus={props.fokus} />
       ) : props.art === 'neu' ? (
-        <NeuerBeleg lokal={props.lokal} onLokal={props.onLokal} />
+        <NeuerBeleg datei={props.datei} onDatei={props.onDatei} />
       ) : (
         <Zuordnen belege={props.belege} onZuordnen={props.onZuordnen} />
       )}
@@ -62,7 +50,7 @@ function GespeicherterBeleg({ beleg, fokus }: { beleg: Beleg; fokus?: boolean })
           Beleg
         </h2>
         <p className="text-sm text-ink-muted">
-          {artTexte[beleg.art]} · {quellTexte[beleg.quelle]} am {formatDate(beleg.eingegangenAm)}
+          {belegHerkunft(beleg)}
         </p>
       </div>
       <div className="lg:hidden">
@@ -77,20 +65,20 @@ function GespeicherterBeleg({ beleg, fokus }: { beleg: Beleg; fokus?: boolean })
   )
 }
 
-function NeuerBeleg({ lokal, onLokal }: { lokal: LokaleDatei | null; onLokal: (datei: File | null) => void }) {
+function NeuerBeleg({ datei, onDatei }: { datei: BelegDatei | null; onDatei: (datei: File | null) => void }) {
   const mandantId = useMandantId()
   const pickerId = useId()
   const fokusDanach = useFokusDanach()
 
-  if (!lokal) {
+  if (!datei) {
     return (
       <>
         <FilePicker
           id={pickerId}
           label="Beleg"
           prompt="Beleg wählen"
-          hint="PDF oder Foto. Im Entwurf nur zur Ansicht – abgelegt wird die Datei noch nicht."
-          onFiles={(files) => onLokal(files[0] ?? null)}
+          hint="PDF oder Foto; beim Speichern wird die Datei zum Beleg der Buchung."
+          onFiles={(files) => onDatei(files[0] ?? null)}
         />
         <p className="text-sm text-ink-muted">
           Liegt der Beleg schon in der Anwendung?{' '}
@@ -108,7 +96,7 @@ function NeuerBeleg({ lokal, onLokal }: { lokal: LokaleDatei | null; onLokal: (d
         <h2 className="text-xl">Beleg</h2>
         <TextButton
           onClick={() => {
-            onLokal(null)
+            onDatei(null)
             // The button disappears with the file; the picker takes its place.
             fokusDanach(() => document.getElementById(pickerId)?.focus())
           }}
@@ -116,26 +104,7 @@ function NeuerBeleg({ lokal, onLokal }: { lokal: LokaleDatei | null; onLokal: (d
           Datei entfernen
         </TextButton>
       </div>
-      {lokal.bild ? (
-        <img src={lokal.url} alt={`Gewählter Beleg ${lokal.name}`} className="max-h-[70dvh] w-full rounded-card border border-line object-contain" />
-      ) : (
-        <div className="flex items-center gap-3 rounded-card border border-line bg-surface px-4 py-4">
-          <FileText aria-hidden="true" className="size-7 shrink-0 text-accent" />
-          <span className="grid min-w-0">
-            <span className="truncate font-semibold">{lokal.name}</span>
-            <span className="text-sm text-ink-muted">
-              {formatBytes(lokal.groesse)} ·{' '}
-              <a href={lokal.url} target="_blank" rel="noopener">
-                in neuem Tab öffnen
-              </a>
-            </span>
-          </span>
-        </div>
-      )}
-      <Notice>
-        Nur in diesem Browserfenster zu sehen: Der Entwurf legt noch keine Dateien ab. Gespeichert wird die Buchung deshalb ohne Beleg; sie erscheint dann unter
-        „ohne Beleg“.
-      </Notice>
+      <BelegDateiPreview datei={datei} />
     </>
   )
 }

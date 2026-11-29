@@ -1,22 +1,23 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Plus } from 'lucide-react'
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Controller, FormProvider, useFieldArray, useForm, useWatch, type FieldErrors, type FieldPath } from 'react-hook-form'
 import { ApiError } from '../../api/client.ts'
 import { errorText } from '../../api/queries.ts'
 import { Button, TextButton } from '../../ui/Button.tsx'
 import { Notice } from '../../ui/Feedback.tsx'
+import { Disclosure } from '../../ui/Disclosure.tsx'
 import { DateField, SelectField, SuggestField, TextAreaField, TextField, type Suggestion } from '../../ui/Field.tsx'
 import { formatDate } from '../../ui/format.ts'
 import { Kbd, keyShortcuts, useHotkey } from '../../ui/Keyboard.tsx'
 import { Segmented } from '../../ui/Segmented.tsx'
 import { useToast } from '../../ui/Toast.tsx'
-import { inZeitraum, stichtag } from '../calc.ts'
+import { inZeitraum, stichtag, summeBetraege } from '../calc.ts'
 import type { BuchungArt, BuchungEingabe, Meldezeitraum, PrototypStammdaten, Sicherheit, Zahlungsweg } from '../model.ts'
 import { steuerschluesselVon } from '../regelwerk.ts'
 import { BuchungAnsicht } from './BuchungAnsicht.tsx'
 import { PositionFelder } from './PositionFelder.tsx'
-import { Aufklapper, Summen, mitMarke } from './Teile.tsx'
+import { Summen, mitMarke } from './Teile.tsx'
 import { useFokusDanach } from './useFokusDanach.ts'
 import {
   betraegeVon,
@@ -25,11 +26,11 @@ import {
   kategorieVon,
   leerePosition,
   passenderSchluessel,
-  summe,
   zahlungswege,
   zuEingabe,
   zuWerte,
   type Betragsart,
+  type BuchungEntwurf,
   type BuchungFeld,
   type BuchungWerte,
   type FeldSicherheit,
@@ -73,6 +74,14 @@ interface Bearbeiten extends Gemeinsam {
   autoFocus?: boolean
   /** false switches the keys off, when another part of the page owns them. Default true. */
   hotkeys?: boolean
+  /**
+   * What the form held when it was left, to go on from there instead of from `initial`; the page
+   * keeps it from `onEntwurfChange`. So a page can move between several Belege without keeping
+   * a hidden form for each.
+   */
+  entwurf?: BuchungEntwurf
+  /** Called with every change, with what `entwurf` takes to bring the form back as it is now. */
+  onEntwurfChange?: (entwurf: BuchungEntwurf) => void
 }
 
 interface Lesen extends Gemeinsam {
@@ -108,9 +117,11 @@ function Formular({
   nurWennGeaendert,
   autoFocus,
   hotkeys = true,
+  entwurf,
+  onEntwurfChange,
 }: Bearbeiten) {
   const schema = useMemo(() => buchungSchema(stammdaten.partner), [stammdaten.partner])
-  const [startwerte] = useState(() => zuWerte(initial, stammdaten))
+  const [startwerte] = useState(() => entwurf?.werte ?? zuWerte(initial, stammdaten))
   // The focus goes to the first error on the page (fokusAufErstenFehler), not in the order fields registered.
   const form = useForm<BuchungWerte>({ defaultValues: startwerte, resolver: zodResolver(schema), shouldFocusError: false })
   const formular = useRef<HTMLFormElement>(null)
@@ -122,10 +133,10 @@ function Formular({
   const id = useId()
 
   const [fehlschlag, setFehlschlag] = useState<string | null>(null)
-  const [datenOffen, setDatenOffen] = useState(Boolean(initial.leistungsdatum || initial.zahlungsdatum))
-  const [begruendungOffen, setBegruendungOffen] = useState(Boolean(initial.begruendung))
+  const [datenOffen, setDatenOffen] = useState(Boolean(startwerte.leistungsdatum || startwerte.zahlungsdatum))
+  const [begruendungOffen, setBegruendungOffen] = useState(Boolean(startwerte.begruendung))
   const [begruendungFokus, setBegruendungFokus] = useState(false)
-  const [bearbeitet, setBearbeitet] = useState<ReadonlySet<string>>(() => new Set())
+  const [bearbeitet, setBearbeitet] = useState<ReadonlySet<string>>(() => new Set(entwurf?.bearbeitet))
   const [uebernommen, setUebernommen] = useState<string | null>(null)
   // What choosing a partner put into the first position, so that choosing another one may replace it.
   const vorbelegung = useRef<Pick<BuchungWerte['positionen'][number], 'kategorieId' | 'steuerschluessel'> | null>(null)
@@ -137,7 +148,12 @@ function Formular({
   const zahlungsdatum = useWatch({ control, name: 'zahlungsdatum' })
   const begruendung = useWatch({ control, name: 'begruendung' })
   const alleWerte = useWatch({ control, name: 'positionen' })
-  const summen = summe(alleWerte.flatMap((position) => betraegeVon(position, betragsart) ?? []))
+  const summen = summeBetraege(alleWerte.flatMap((position) => betraegeVon(position, betragsart) ?? []))
+
+  // The page keeps the draft, so that the form comes back as it was left.
+  const alles = useWatch({ control })
+  const meldeEntwurf = useEffectEvent(() => onEntwurfChange?.({ werte: getValues(), bearbeitet: [...bearbeitet] }))
+  useEffect(() => meldeEntwurf(), [alles, bearbeitet])
 
   // --- Recognition marks ---
 
@@ -380,11 +396,11 @@ function Formular({
             </Notice>
           ) : null}
 
-          <Aufklapper
+          <Disclosure
             label="Leistungs- und Zahlungsdatum"
-            offen={datenOffen}
-            onOffenChange={setDatenOffen}
-            zusammenfassung={`Leistung: ${leistungsdatum ? formatDate(leistungsdatum) : 'wie Belegdatum'} · Zahlung: ${zahlungsdatum ? formatDate(zahlungsdatum) : 'nicht angegeben'}`}
+            open={datenOffen}
+            onOpenChange={setDatenOffen}
+            summary={`Leistung: ${leistungsdatum ? formatDate(leistungsdatum) : 'wie Belegdatum'} · Zahlung: ${zahlungsdatum ? formatDate(zahlungsdatum) : 'nicht angegeben'}`}
           >
             <div className="grid items-start gap-5 sm:grid-cols-2">
               <DateField
@@ -400,7 +416,7 @@ function Formular({
                 {...register('zahlungsdatum')}
               />
             </div>
-          </Aufklapper>
+          </Disclosure>
 
           <Controller
             control={control}
@@ -483,14 +499,14 @@ function Formular({
           <Summen betraege={summen} />
         </section>
 
-        <Aufklapper
+        <Disclosure
           label={begruendung.trim() ? 'Begründung' : 'Begründung hinzufügen'}
-          offen={begruendungOffen}
-          onOffenChange={(offen) => {
+          open={begruendungOffen}
+          onOpenChange={(offen) => {
             setBegruendungOffen(offen)
             setBegruendungFokus(offen)
           }}
-          zusammenfassung={begruendung.trim() ? begruendung.trim() : 'Für den Fall einer Prüfung: warum die Ausgabe betrieblich ist, Anlass, Gäste.'}
+          summary={begruendung.trim() ? begruendung.trim() : 'Für den Fall einer Prüfung: warum die Ausgabe betrieblich ist, Anlass, Gäste.'}
         >
           <TextAreaField
             label="Begründung"
@@ -499,7 +515,7 @@ function Formular({
             hint="Hilft, wenn das Finanzamt Jahre später nachfragt."
             {...register('begruendung')}
           />
-        </Aufklapper>
+        </Disclosure>
 
         <div className="grid gap-4 border-t border-line pt-6">
           {fehlschlag ? <Notice kind="error">{fehlschlag}</Notice> : null}
@@ -519,11 +535,11 @@ function Formular({
           </div>
           <p className="flex flex-wrap justify-end gap-x-5 gap-y-1 text-sm text-ink-muted pointer-coarse:hidden" aria-hidden="true">
             <span className="inline-flex items-center gap-1.5">
-              <Kbd combo="Mod+Enter" /> speichern
+              <Kbd combo="Mod+Enter" /> {submitLabel}
             </span>
             {weiterLabel ? (
               <span className="inline-flex items-center gap-1.5">
-                <Kbd combo="Mod+Shift+Enter" /> speichern und nächste
+                <Kbd combo="Mod+Shift+Enter" /> {weiterLabel}
               </span>
             ) : null}
             <span className="inline-flex items-center gap-1.5">
