@@ -4,24 +4,24 @@ import { useEffect, useRef, useState } from 'react'
 import { useJahr, useMandantId } from '../../app/mandantContext.ts'
 import { Loading, Notice } from '../../ui/Feedback.tsx'
 import { useHotkey } from '../../ui/Keyboard.tsx'
-import { PageHeader } from '../../ui/Layout.tsx'
+import { PageHeader, WidePage } from '../../ui/Layout.tsx'
 import { useToast } from '../../ui/Toast.tsx'
+import { useMediaQuery, wideScreen } from '../../ui/useMediaQuery.ts'
 import { jahrVon, offeneVorgaenge, stichtag } from '../calc.ts'
 import { PrototypeNotice } from '../components/PrototypeNotice.tsx'
 import type { BuchungEingabe, Eingangsvorgang, EingangRueckgaengig } from '../model.ts'
 import {
-  buchungenQuery,
   eingangQuery,
   meldezeitraeumeQuery,
   prototypStammdatenQuery,
   useConfirmEingang,
+  useDatenstand,
   useRejectEingang,
   useUndoEingang,
 } from '../queries.ts'
 import { prototypRoutes } from '../routes.ts'
 import { AllesErledigt } from './eingang/AllesErledigt.tsx'
 import type { BetragFokus } from './eingang/BuchungAnsicht.tsx'
-import { breitQuery, useMediaQuery } from './eingang/useMediaQuery.ts'
 import { VorgangDetail, type Aktion } from './eingang/VorgangDetail.tsx'
 import { VorgangListe } from './eingang/VorgangListe.tsx'
 import {
@@ -52,14 +52,19 @@ function ohne<T>(record: Readonly<Record<string, T>>, keys: readonly string[]): 
  * The Eingang: what came in and was prepared as a Buchung waits here until a person confirms
  * or rejects it. Wide screens show the next Vorgang with its Beleg on top and all waiting ones
  * below; on a phone the list comes first and a Vorgang opens in its place. The opened Vorgang
- * lives in the address (`?vorgang=`), so that reload and back work.
+ * lives in the address (`?vorgang=`), so that reload and back work. Corrections and the selection
+ * belong to the data they were made on: „Daten zurücksetzen“ drops them.
  */
 export function EingangPage() {
+  return <Eingang key={useDatenstand() ?? 0} />
+}
+
+function Eingang() {
   const mandantId = useMandantId()
   const jahrDerSeite = useJahr()
   const { vorgang: gewaehltId } = prototypRoutes.eingang.useSearch()
   const navigate = prototypRoutes.eingang.useNavigate()
-  const breit = useMediaQuery(breitQuery)
+  const breit = useMediaQuery(wideScreen)
   const toast = useToast()
 
   const eingang = useQuery(eingangQuery(mandantId))
@@ -85,9 +90,8 @@ export function EingangPage() {
   const gruppeSicher = gruppe.every((vorgang) => !brauchtBlick(vorgang)) ? gruppe : []
   const beschaeftigt = laufend !== undefined
 
-  // Buchungen and periods of the year the Vorgang belongs to, which need not be the year chosen.
+  // The periods of the year the Vorgang belongs to, which need not be the year chosen.
   const jahr = aktuell ? jahrVon(stichtag(aktuell.vorschlag)) : jahrDerSeite
-  const buchungen = useQuery({ ...buchungenQuery(mandantId, jahr), enabled: aktuell !== undefined })
   const meldezeitraeume = useQuery({ ...meldezeitraeumeQuery(mandantId, jahr), enabled: aktuell !== undefined })
 
   // --- Focus --------------------------------------------------------------------------------------
@@ -192,7 +196,7 @@ export function EingangPage() {
         if (!korrigiert) {
           setFehler((current) => ({
             ...current,
-            [fehlerKey]: { status: 400, message: `Die Korrektur von „${vorgang.titel}“ ist unvollständig. Bitte diesen Vorgang öffnen und ergänzen.`, details: [] },
+            [fehlerKey]: { status: 400, message: `Die Korrektur von „${vorgang.titel}“ ist unvollständig. Bitte diesen Vorgang öffnen und ergänzen.`, details: [], vorgangIds: [id] },
           }))
           return
         }
@@ -289,7 +293,6 @@ export function EingangPage() {
         breit={breit}
         stammdaten={stammdaten.data}
         meldezeitraeume={meldezeitraeume.data ?? []}
-        buchungen={buchungen.data ?? []}
         gruppe={gruppeSicher}
         korrektur={korrekturen[aktuell.id]}
         betragFokus={betragFokus}
@@ -347,10 +350,11 @@ export function EingangPage() {
       ) : order.length === 0 && !laufend ? (
         <AllesErledigt headingRef={fertigHeading} />
       ) : breit ? (
-        <>
+        // The Beleg beside the prepared Buchung needs the width to be read.
+        <WidePage>
           <div className="mt-8">{detail}</div>
           <div className="mt-16 border-t border-line pt-10">{liste}</div>
-        </>
+        </WidePage>
       ) : (
         <div className={vorgangAufHandy ? undefined : 'mt-8'}>{vorgangAufHandy ? detail : liste}</div>
       )}

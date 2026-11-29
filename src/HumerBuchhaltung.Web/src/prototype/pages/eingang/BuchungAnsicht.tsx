@@ -5,11 +5,12 @@ import { TextButton } from '../../../ui/Button.tsx'
 import { DateField, MoneyField, SelectField, TextField } from '../../../ui/Field.tsx'
 import { formatDate, formatEuro } from '../../../ui/format.ts'
 import { Amount, Card } from '../../../ui/Layout.tsx'
-import { betraegeAusBrutto, meldezeitraumIdVon, stichtag, toCents } from '../../calc.ts'
+import { zahlungswege } from '../../buchung/werte.ts'
+import { betraegeAusBrutto, meldezeitraumIdVon, stichtag, summeBuchung, toCents } from '../../calc.ts'
 import { SicherheitBadge } from '../../components/StatusBadge.tsx'
 import type { Beleg, BuchungEingabe, Eingangsvorgang, Meldezeitraum, PositionEingabe, PrototypStammdaten, Sicherheit } from '../../model.ts'
 import { steuerschluesselVon } from '../../regelwerk.ts'
-import { eingabeMitKorrektur, feldSicherheit, korrekturSchema, summeEingabe, zahlungswege, type GepruefteKorrektur, type Korrektur } from './vorgang.ts'
+import { eingabeMitKorrektur, feldSicherheit, korrekturSchema, type GepruefteKorrektur, type Korrektur } from './vorgang.ts'
 
 /** Asks the open correction form to put the cursor into the first amount. */
 export interface BetragFokus {
@@ -88,9 +89,9 @@ export function BuchungAnsicht({
             ) : null}
           </>
         )}
-        <Angabe label="Zahlung">
-          {zahlungswege[vorschlag.zahlungsweg]}
-          {vorschlag.zahlungsdatum ? `, am ${formatDate(vorschlag.zahlungsdatum)}` : ''}
+        <Angabe label="Bezahlt">
+          {zahlungswege[vorschlag.zahlungsweg].label}
+          {vorschlag.zahlungsdatum ? ` am ${formatDate(vorschlag.zahlungsdatum)}` : ''}
         </Angabe>
         {anlage ? <Angabe label="Anlage">{anlage.name}</Angabe> : null}
         {zeitraum ? (
@@ -173,7 +174,7 @@ function PositionZeile({ position, stammdaten, betragSicherheit }: { position: P
 }
 
 function Summen({ eingabe }: { eingabe: Pick<BuchungEingabe, 'positionen'> }) {
-  const summe = summeEingabe(eingabe)
+  const summe = summeBuchung(eingabe)
   return (
     <dl className="mt-4 ml-auto grid max-w-xs grid-cols-[1fr_auto] gap-x-6 gap-y-1">
       <dt className="text-ink-muted">Netto</dt>

@@ -12,10 +12,11 @@ import { Kbd, keyShortcuts } from '../../../ui/Keyboard.tsx'
 import { Amount, SplitView } from '../../../ui/Layout.tsx'
 import { BelegPreview } from '../../components/BelegPreview.tsx'
 import { SicherheitBadge } from '../../components/StatusBadge.tsx'
-import type { Buchung, BuchungEingabe, Eingangsvorgang, Meldezeitraum, PrototypStammdaten } from '../../model.ts'
+import { summeBuchung } from '../../calc.ts'
+import type { BuchungEingabe, Eingangsvorgang, Meldezeitraum, PrototypStammdaten } from '../../model.ts'
 import { belegQuery } from '../../queries.ts'
 import { BuchungAnsicht, type BetragFokus } from './BuchungAnsicht.tsx'
-import { bestehendeBuchung, eingabeMitKorrektur, feldSicherheit, quellen, summeEingabe, type Fehler, type Korrektur } from './vorgang.ts'
+import { eingabeMitKorrektur, feldSicherheit, quellen, type Fehler, type Korrektur } from './vorgang.ts'
 
 export type Aktion = 'bestaetigen' | 'gruppe' | 'ablehnen'
 
@@ -31,7 +32,6 @@ export function VorgangDetail({
   breit,
   stammdaten,
   meldezeitraeume,
-  buchungen,
   gruppe,
   korrektur,
   betragFokus,
@@ -53,8 +53,6 @@ export function VorgangDetail({
   breit: boolean
   stammdaten: PrototypStammdaten
   meldezeitraeume: readonly Meldezeitraum[]
-  /** Buchungen of the year of the Vorgang, to find the one it may duplicate. */
-  buchungen: readonly Buchung[]
   /** The alike Vorgänge that can be confirmed together with this one, itself included. */
   gruppe: readonly Eingangsvorgang[]
   korrektur?: Korrektur
@@ -81,15 +79,20 @@ export function VorgangDetail({
   const QuelleIcon = quelle.icon
   const gezeigt = (korrektur && eingabeMitKorrektur(vorschlag, korrektur)) || vorschlag
   const betragUnsicher = feldSicherheit(beleg.data).betrag !== 'Hoch'
-  const vorhanden = bestehendeBuchung(vorschlag, buchungen)
+  const vorhanden = vorgang.dublette
   const formId = `korrektur-${vorgang.id}`
   const beschaeftigt = laufend !== undefined
 
   const zurBuchung = vorhanden ? (
     <Link to="/m/$mandantId/buchungen/$buchungId" params={{ mandantId, buchungId: vorhanden.id }}>
-      Gebuchte Rechnung {vorhanden.belegnummer} ansehen
+      Buchung {vorhanden.belegnummer} vom {formatDate(vorhanden.datum)} ansehen
     </Link>
   ) : null
+  const imFormular = (
+    <Link to="/m/$mandantId/buchungen/neu" params={{ mandantId }} search={{ vorgang: vorgang.id }}>
+      Im vollständigen Formular bearbeiten
+    </Link>
+  )
 
   const bestaetigen = (
     <Button
@@ -123,9 +126,13 @@ export function VorgangDetail({
   return (
     <section aria-labelledby={`${vorgang.id}-titel`}>
       {breit ? null : (
-        <Button variant="ghost" size="sm" className="-ml-3 mb-3" onClick={onZurListe}>
-          <ChevronLeft aria-hidden="true" className="size-4" /> Alle wartenden Vorgänge
-        </Button>
+        // Looks like the way back on the other pages; a button, because it stays on this page.
+        <p className="mb-3">
+          <TextButton onClick={onZurListe} className="-ml-1 inline-flex min-h-11 items-center gap-1 pr-2 no-underline hover:underline">
+            <ChevronLeft aria-hidden="true" className="size-5" />
+            Alle wartenden Vorgänge
+          </TextButton>
+        </p>
       )}
 
       <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
@@ -153,11 +160,11 @@ export function VorgangDetail({
           <span className="text-sm text-ink-muted">
             {vorschlag.art} vom {formatDate(gezeigt.belegdatum)}
           </span>
-          <Amount value={summeEingabe(gezeigt).brutto} emphasis />
+          <Amount value={summeBuchung(gezeigt).brutto} emphasis />
         </div>
       </div>
 
-      {vorgang.hinweise.length > 0 || vorhanden ? (
+      {vorgang.hinweise.length > 0 || (vorhanden && !fehler) || (betragUnsicher && !korrektur) ? (
         <div className="mt-5 grid gap-2">
           {vorgang.hinweise.map((hinweis) => (
             <Notice key={hinweis} kind="warning">
@@ -165,9 +172,10 @@ export function VorgangDetail({
             </Notice>
           ))}
           {vorhanden && !fehler ? (
-            <p className="text-ink-muted">
-              Eine Dublette ist derselbe Beleg ein zweites Mal. Zum Vergleich: {zurBuchung}. Ist es dieselbe, diesen Vorgang ablehnen.
-            </p>
+            <Notice kind="warning">
+              Mögliche Dublette: Die Belegnummer {vorhanden.belegnummer} dieses Partners ist schon gebucht. {zurBuchung}. Ist es derselbe Beleg, diesen
+              Vorgang ablehnen.
+            </Notice>
           ) : null}
           {betragUnsicher && !korrektur ? (
             <p>
@@ -186,7 +194,7 @@ export function VorgangDetail({
               {detail}
             </span>
           ))}
-          <WasTun fehler={fehler} vorhanden={zurBuchung} art={vorschlag.art} korrektur={korrektur !== undefined} onAblehnen={onAblehnen} onKorrigieren={() => onKorrigieren()} />
+          <WasTun fehler={fehler} vorhanden={zurBuchung} imFormular={imFormular} korrektur={korrektur !== undefined} onAblehnen={onAblehnen} onKorrigieren={() => onKorrigieren()} />
         </Notice>
       ) : null}
 
@@ -233,13 +241,7 @@ export function VorgangDetail({
                 onVerwerfen={onVerwerfen}
                 onBestaetigen={(eingabe) => onBestaetigen(eingabe)}
               />
-              <p className="text-sm text-ink-muted">
-                Stimmt mehr nicht als Betrag, Datum, Nummer oder Kategorie? Dann den Vorgang ablehnen und die Buchung selbst{' '}
-                <Link to="/m/$mandantId/buchungen/neu" params={{ mandantId }} search={{ art: vorschlag.art }}>
-                  erfassen
-                </Link>
-                .
-              </p>
+              <p className="text-sm text-ink-muted">Stimmt mehr nicht als Betrag, Datum, Nummer oder Kategorie? {imFormular}; gespeichert ist der Vorgang damit gebucht.</p>
             </div>
           }
         />
@@ -279,19 +281,19 @@ export function VorgangDetail({
 function WasTun({
   fehler,
   vorhanden,
-  art,
+  imFormular,
   korrektur,
   onAblehnen,
   onKorrigieren,
 }: {
   fehler: Fehler
+  /** The way to the Buchung that books the document already, for a duplicate. */
   vorhanden: ReactNode
-  art: Eingangsvorgang['vorschlag']['art']
+  imFormular: ReactNode
   korrektur: boolean
   onAblehnen: () => void
   onKorrigieren: () => void
 }) {
-  const mandantId = useMandantId()
   if (fehler.status === 400) {
     return (
       <span className="mt-2 block">
@@ -309,16 +311,12 @@ function WasTun({
     return (
       <span className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
         <span className="basis-full">
-          {vorhanden
-            ? 'Was tun: Ist es dieselbe Rechnung wie die schon gebuchte, diesen Vorgang ablehnen.'
-            : 'Was tun: Diesen Vorgang ablehnen und die Buchung, falls nötig, im laufenden Zeitraum neu erfassen.'}
+          {fehler.buchungId
+            ? 'Was tun: Ist es derselbe Beleg wie der schon gebuchte, diesen Vorgang ablehnen.'
+            : 'Was tun: Im Formular mit einem Datum im laufenden Zeitraum buchen, oder den Vorgang ablehnen.'}
         </span>
         <TextButton onClick={onAblehnen}>Vorgang ablehnen</TextButton>
-        {vorhanden ?? (
-          <Link to="/m/$mandantId/buchungen/neu" params={{ mandantId }} search={{ art }}>
-            Buchung erfassen
-          </Link>
-        )}
+        {fehler.buchungId ? vorhanden : imFormular}
       </span>
     )
   }

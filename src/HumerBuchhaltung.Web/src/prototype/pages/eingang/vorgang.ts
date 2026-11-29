@@ -1,8 +1,9 @@
 import { Camera, Landmark, Mail, Upload, type LucideIcon } from 'lucide-react'
 import { z } from 'zod'
 import { ApiError } from '../../../api/client.ts'
-import { betraegeAusBrutto, summeBuchung, toCents, type Betraege } from '../../calc.ts'
-import type { Beleg, Buchung, BuchungEingabe, Eingangsvorgang, ErkanntesFeldKey, Quelle, Sicherheit, Zahlungsweg } from '../../model.ts'
+import { betraegeAusBrutto, toCents } from '../../calc.ts'
+import type { Beleg, BuchungEingabe, Eingangsvorgang, ErkanntesFeldKey, Quelle, Sicherheit } from '../../model.ts'
+import { EingangFehler } from '../../queries.ts'
 
 // Rules of the Eingang screen that are not calculations: in which order the waiting Vorgänge
 // are offered, which of them need a person's look, and the small correction a person can make
@@ -16,19 +17,14 @@ export const quellen: Record<Quelle, { label: string; kurz: string; icon: Lucide
   Foto: { label: 'als Foto vom Handy', kurz: 'Foto', icon: Camera },
 }
 
-export const zahlungswege: Record<Zahlungsweg, string> = {
-  Bank: 'Über das Bankkonto',
-  Bar: 'Bar bezahlt',
-  PrivatAusgelegt: 'Privat ausgelegt',
-}
 
 /**
  * Whether a person should look at a Vorgang before it is booked: the recognition was not sure,
- * or it left a hint. Such Vorgänge are never confirmed in a bulk action unless the person
- * explicitly includes them after reading the hints.
+ * it left a hint, or the document is booked already. Such Vorgänge are never confirmed in a bulk
+ * action unless the person explicitly includes them after reading the hints.
  */
 export function brauchtBlick(vorgang: Eingangsvorgang): boolean {
-  return vorgang.sicherheit !== 'Hoch' || vorgang.hinweise.length > 0
+  return vorgang.sicherheit !== 'Hoch' || vorgang.hinweise.length > 0 || vorgang.dublette !== undefined
 }
 
 /**
@@ -63,22 +59,6 @@ export function gleichartige(order: readonly Eingangsvorgang[], vorgang: Eingang
   return gruppe.length > 1 ? gruppe : []
 }
 
-/**
- * A Buchung already booked from the same document (same partner and Belegnummer), which makes
- * the Vorgang a likely duplicate. Storno Buchungen do not count.
- */
-export function bestehendeBuchung(vorschlag: BuchungEingabe, buchungen: readonly Buchung[]): Buchung | undefined {
-  if (vorschlag.belegnummer.trim() === '') return undefined
-  return buchungen.find((buchung) => !buchung.stornoVonId && buchung.partnerId === vorschlag.partnerId && buchung.belegnummer === vorschlag.belegnummer)
-}
-
-/**
- * calc.summeBuchung for a Buchung not yet booked. It asks for positions with IDs, which a
- * proposal does not have yet; the sum does not depend on them.
- */
-export function summeEingabe(eingabe: Pick<BuchungEingabe, 'positionen'>): Betraege {
-  return summeBuchung({ positionen: eingabe.positionen.map((position, index) => ({ ...position, id: String(index) })) })
-}
 
 const rang: Record<Sicherheit, number> = { Hoch: 0, Mittel: 1, Niedrig: 2 }
 
@@ -162,11 +142,16 @@ export interface Fehler {
   message: string
   /** Field errors in words, for a refused correction. */
   details: string[]
+  /** The Vorgänge it is about: with several selected, the one that stopped them all. */
+  vorgangIds: readonly string[]
+  /** For a duplicate: the Buchung that books the document already. */
+  buchungId?: string
 }
 
 export function alsFehler(error: unknown): Fehler {
   if (error instanceof ApiError) {
-    return { status: error.status, message: error.message, details: Object.values(error.fieldErrors).flat() }
+    const eingang = error instanceof EingangFehler ? error : undefined
+    return { status: error.status, message: error.message, details: Object.values(error.fieldErrors).flat(), vorgangIds: eingang?.vorgangIds ?? [], buchungId: eingang?.buchungId }
   }
-  return { status: 0, message: 'Das hat nicht geklappt. Bitte noch einmal versuchen.', details: [] }
+  return { status: 0, message: 'Das hat nicht geklappt. Bitte noch einmal versuchen.', details: [], vorgangIds: [] }
 }

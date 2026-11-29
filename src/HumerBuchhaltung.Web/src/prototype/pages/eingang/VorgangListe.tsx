@@ -10,7 +10,8 @@ import { Amount } from '../../../ui/Layout.tsx'
 import { DataTable, type Column } from '../../../ui/Table.tsx'
 import { SicherheitBadge } from '../../components/StatusBadge.tsx'
 import type { Eingangsvorgang, PrototypStammdaten, Sicherheit } from '../../model.ts'
-import { brauchtBlick, eingabeMitKorrektur, quellen, summeEingabe, type Fehler, type Korrektur } from './vorgang.ts'
+import { summeBuchung } from '../../calc.ts'
+import { brauchtBlick, eingabeMitKorrektur, quellen, type Fehler, type Korrektur } from './vorgang.ts'
 
 const unsicher: Record<Sicherheit, string> = {
   Hoch: '',
@@ -63,7 +64,7 @@ export function VorgangListe({
   const mitHinweis = ausgewaehlt.filter(brauchtBlick)
   const zuBestaetigen = mitBlick ? ausgewaehlt : ausgewaehlt.filter((vorgang) => !brauchtBlick(vorgang))
   // With several at once the store names the Vorgang it refused; offer to leave that one out.
-  const abgelehnterVorgang = fehler ? ausgewaehlt.find((vorgang) => fehler.message.includes(`„${vorgang.titel}“`)) : undefined
+  const abgelehnterVorgang = fehler ? ausgewaehlt.find((vorgang) => fehler.vorgangIds.includes(vorgang.id)) : undefined
   const beschaeftigt = laufend !== undefined
   const bestaetigenButton = useRef<HTMLButtonElement>(null)
 
@@ -104,7 +105,7 @@ export function VorgangListe({
         const eingabe = gezeigteEingabe(vorgang, korrekturen)
         return (
           <span className="grid justify-items-end">
-            <Amount value={summeEingabe(eingabe).brutto} className="font-semibold" />
+            <Amount value={summeBuchung(eingabe).brutto} className="font-semibold" />
             <span className="text-sm text-ink-muted">{eingabe.art}</span>
           </span>
         )
