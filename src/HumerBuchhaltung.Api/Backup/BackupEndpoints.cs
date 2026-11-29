@@ -42,7 +42,8 @@ internal static class BackupEndpoints
 
         backup.MapGet("/database", async (HttpContext context, IBackupService service, CancellationToken cancellationToken) =>
             {
-                if (await service.GetPlanAsync(AppVersion.Current, cancellationToken) is null)
+                // Checked before the answer starts: afterwards the status can no longer be changed.
+                if (!await service.HasKeyAsync(cancellationToken))
                 {
                     return (IResult)NoKey();
                 }
@@ -54,20 +55,20 @@ internal static class BackupEndpoints
             .WithName("GetBackupDatabase")
             .WithSummary("Streams the whole database as of one moment, encrypted.");
 
-        backup.MapGet("/files/{name}", async (string name, HttpContext context, IBackupService service, IDocumentStore documents, CancellationToken cancellationToken) =>
+        backup.MapGet("/files/{name}", async (string name, HttpContext context, IBackupService service, CancellationToken cancellationToken) =>
             {
-                if (await service.GetPlanAsync(AppVersion.Current, cancellationToken) is null)
-                {
-                    return (IResult)NoKey();
-                }
-
                 // Checked before the answer starts: afterwards the status can no longer be changed.
-                await using (var probe = DocumentNames.IsValid(name) ? await documents.OpenReadAsync(name, cancellationToken) : null)
+                var status = await service.CheckFileAsync(name, cancellationToken);
+                switch (status)
                 {
-                    if (probe is null)
-                    {
+                    case BackupFileStatus.Available:
+                        break;
+                    case BackupFileStatus.NoKey:
+                        return (IResult)NoKey();
+                    case BackupFileStatus.NotFound:
                         return TypedResults.Problem(statusCode: StatusCodes.Status404NotFound);
-                    }
+                    default:
+                        throw UnexpectedOutcome.Of(status);
                 }
 
                 Streamed(context);

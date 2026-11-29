@@ -1,10 +1,6 @@
 using System.Security.Claims;
-using HumerBuchhaltung.Application;
-using HumerBuchhaltung.Infrastructure.Identity;
-using Microsoft.AspNetCore.Authentication;
+using HumerBuchhaltung.Application.Identity;
 using Microsoft.AspNetCore.Http.HttpResults;
-using Microsoft.AspNetCore.Identity;
-using Microsoft.Extensions.Options;
 
 namespace HumerBuchhaltung.Api.Auth;
 
@@ -26,76 +22,33 @@ internal static class OwnPasswordEndpoints
 
     private static async Task<Results<NoContent, ValidationProblem, ProblemHttpResult, UnauthorizedHttpResult>> ChangeAsync(
         ChangePasswordRequest request,
-        HttpContext context,
         ClaimsPrincipal principal,
-        UserManager<AppUser> users,
-        SignInManager<AppUser> signIn,
-        AccountMailer mailer,
-        IOptions<AppOptions> options,
-        ILoggerFactory loggerFactory,
+        IOwnAccountService account,
         CancellationToken cancellationToken)
     {
-        var user = await users.GetUserAsync(principal);
-        if (user is null)
+        if (principal.FindUserId() is not { } userId)
         {
             return TypedResults.Unauthorized();
         }
 
-        // Everyone in the demo is the same fictitious person, whose password is written into the
-        // demo itself; changing it would lock every visitor out of the confirmations.
-        if (options.Value.Mode == OperatingMode.Demo)
+        var result = await account.ChangePasswordAsync(userId, request.CurrentPassword, request.NewPassword, cancellationToken);
+        return result.Error switch
         {
-            return TypedResults.Problem(
+            null => TypedResults.NoContent(),
+            OwnAccountError.NotAllowedInDemoMode => TypedResults.Problem(
                 statusCode: StatusCodes.Status409Conflict,
                 title: "Im Demo-Modus nicht möglich",
-                detail: "Das Passwort der Demo-Benutzerin bleibt, wie es ist.");
-        }
-
-        // Counts as a failed sign-in, so that the current password cannot be guessed here.
-        var check = await signIn.CheckPasswordSignInAsync(user, request.CurrentPassword ?? string.Empty, lockoutOnFailure: true);
-        if (check.IsLockedOut)
-        {
-            return TypedResults.Problem(
+                detail: "Das Passwort der Demo-Benutzerin bleibt, wie es ist."),
+            OwnAccountError.LockedOut => TypedResults.Problem(
                 statusCode: StatusCodes.Status409Conflict,
                 title: "Vorübergehend gesperrt",
-                detail: "Zu viele Fehlversuche. Bitte später erneut versuchen.");
-        }
-
-        if (!check.Succeeded)
-        {
-            return Invalid("currentPassword", "Das aktuelle Passwort stimmt nicht.");
-        }
-
-        if (string.Equals(request.CurrentPassword, request.NewPassword, StringComparison.Ordinal))
-        {
-            return Invalid("newPassword", "Das neue Passwort ist dasselbe wie das aktuelle.");
-        }
-
-        var result = await users.ChangePasswordAsync(user, request.CurrentPassword!, request.NewPassword ?? string.Empty);
-        if (!result.Succeeded)
-        {
-            return Invalid("newPassword", [.. result.Errors.Select(AuthEndpoints.PasswordMessage).Distinct()]);
-        }
-
-        // The new password ends every session of this user at its next check. This one goes on:
-        // it is issued anew, as complete as it was and for as long as it was meant to last.
-        var current = await context.AuthenticateAsync(IdentityConstants.ApplicationScheme);
-        var persistent = current.Properties?.IsPersistent ?? false;
-        await signIn.SignInWithClaimsAsync(user, persistent, [AuthEndpoints.MultiFactorClaim()]);
-
-        var logger = loggerFactory.CreateLogger(typeof(OwnPasswordEndpoints));
-        AuthLog.PasswordChanged(logger, user.Id);
-        try
-        {
-            await mailer.SendPasswordChangedNoticeAsync(user, cancellationToken);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            // The change happened; a failing e-mail service must not turn the answer into an error.
-            AuthLog.NoticeFailed(logger, user.Id, exception);
-        }
-
-        return TypedResults.NoContent();
+                detail: "Zu viele Fehlversuche. Bitte später erneut versuchen."),
+            OwnAccountError.WrongPassword => Invalid("currentPassword", "Das aktuelle Passwort stimmt nicht."),
+            OwnAccountError.SamePassword => Invalid("newPassword", "Das neue Passwort ist dasselbe wie das aktuelle."),
+            OwnAccountError.PasswordRejected => Invalid("newPassword", [.. result.Problems.Select(AuthEndpoints.PasswordMessage).Distinct()]),
+            OwnAccountError.UnknownUser => TypedResults.Unauthorized(),
+            _ => throw UnexpectedOutcome.Of(result.Error),
+        };
     }
 
     private static ValidationProblem Invalid(string field, params string[] messages) =>

@@ -1,9 +1,7 @@
-using System.Buffers.Text;
 using System.Security.Claims;
 using System.Text.Json;
-using HumerBuchhaltung.Infrastructure.Identity;
+using HumerBuchhaltung.Application.Identity;
 using Microsoft.AspNetCore.Http.HttpResults;
-using Microsoft.AspNetCore.Identity;
 
 namespace HumerBuchhaltung.Api.Auth;
 
@@ -25,18 +23,13 @@ internal sealed record PasskeyLoginRequest(JsonElement Credential, bool Remember
 /// </summary>
 internal static class PasskeyEndpoints
 {
-    public const int MaxPasskeysPerUser = 10;
-    public const int NameMaxLength = 60;
-
-    private const string DefaultName = "Passkey";
-
     /// <summary>Signing in with a passkey.</summary>
     public static RouteGroupBuilder MapPasskeyLoginEndpoints(this RouteGroupBuilder api)
     {
         var open = api.MapGroup("/auth/passkey").AllowAnonymous().RequireRateLimiting(AuthEndpoints.RateLimitPolicy);
 
-        open.MapPost("/options", async (SignInManager<AppUser> signIn) =>
-                Json(await signIn.MakePasskeyRequestOptionsAsync(null)))
+        open.MapPost("/options", async (ISignInService signIn) =>
+                Json(await signIn.CreatePasskeyChallengeAsync()))
             .WithName("GetPasskeyLoginOptions")
             .WithSummary("Starts a sign-in with a passkey: returns the challenge for the browser.");
 
@@ -53,12 +46,12 @@ internal static class PasskeyEndpoints
         // No explicit policy: managing passkeys needs a complete session like all data.
         var own = api.MapGroup("/account/passkeys");
 
-        own.MapGet("/", async (ClaimsPrincipal principal, UserManager<AppUser> users) =>
+        own.MapGet("/", async (ClaimsPrincipal principal, IOwnAccountService account) =>
             {
-                var user = await users.GetUserAsync(principal);
-                return user is null
+                var passkeys = principal.FindUserId() is { } userId ? await account.ListPasskeysAsync(userId) : null;
+                return passkeys is null
                     ? Results.Unauthorized()
-                    : TypedResults.Ok(await ListAsync(users, user));
+                    : TypedResults.Ok(passkeys.Select(ToSummary).ToArray());
             })
             .WithName("ListPasskeys")
             .WithSummary("Lists the passkeys of the signed-in user.");
@@ -79,189 +72,106 @@ internal static class PasskeyEndpoints
         return api;
     }
 
-    private static async Task<Results<Ok<LoginResponse>, ProblemHttpResult>> LoginAsync(
-        PasskeyLoginRequest request,
-        UserManager<AppUser> users,
-        SignInManager<AppUser> signIn,
-        TimeProvider time)
+    private static async Task<Results<Ok<LoginResponse>, ProblemHttpResult>> LoginAsync(PasskeyLoginRequest request, ISignInService signIn)
     {
-        var assertion = await TryAsync(() => signIn.PerformPasskeyAssertionAsync(request.Credential.GetRawText()));
-        if (assertion is not { Succeeded: true })
+        var outcome = await signIn.SignInWithPasskeyAsync(CredentialJson(request.Credential), request.RememberMe);
+        return outcome.Status switch
         {
-            return Failed();
-        }
-
-        var user = assertion.User;
-
-        // The handler already insists on user verification; this guards the rule "a passkey
-        // counts as two factors" against a changed configuration.
-        if (!assertion.Passkey.IsUserVerified)
-        {
-            return Failed();
-        }
-
-        // A deactivated account stays closed. A lock after wrong passwords does not apply:
-        // otherwise anyone could keep the owner out by typing wrong passwords.
-        if (user.IsDeactivatedAt(time.GetUtcNow()))
-        {
-            return TypedResults.Problem(
+            SignInStatus.Done => TypedResults.Ok(new LoginResponse(LoginNextStep.Done, new SessionInfo(outcome.User!, true))),
+            SignInStatus.Deactivated => TypedResults.Problem(
                 statusCode: StatusCodes.Status401Unauthorized,
                 title: "Anmeldung gesperrt",
-                detail: "Der Zugang ist deaktiviert.");
-        }
-
-        // Stores the new signature counter, which exposes a copied passkey.
-        await users.AddOrUpdatePasskeyAsync(user, assertion.Passkey);
-        await signIn.SignInWithClaimsAsync(user, request.RememberMe, [AuthEndpoints.MultiFactorClaim()]);
-        await AuthEndpoints.RecordSignInAsync(users, user, time);
-        return TypedResults.Ok(new LoginResponse(LoginNextStep.Done, new SessionInfo(AuthEndpoints.ToCurrentUser(user), true)));
-
-        static ProblemHttpResult Failed() => TypedResults.Problem(
-            statusCode: StatusCodes.Status401Unauthorized,
-            title: "Anmeldung fehlgeschlagen",
-            detail: "Dieser Passkey wurde nicht erkannt. Bitte erneut versuchen oder mit Passwort anmelden.");
+                detail: "Der Zugang ist deaktiviert."),
+            SignInStatus.Failed => TypedResults.Problem(
+                statusCode: StatusCodes.Status401Unauthorized,
+                title: "Anmeldung fehlgeschlagen",
+                detail: "Dieser Passkey wurde nicht erkannt. Bitte erneut versuchen oder mit Passwort anmelden."),
+            _ => throw UnexpectedOutcome.Of(outcome.Status),
+        };
     }
 
     private static async Task<IResult> CreateOptionsAsync(
         PasskeyOptionsRequest request,
         ClaimsPrincipal principal,
-        UserManager<AppUser> users,
-        SignInManager<AppUser> signIn)
+        IOwnAccountService account)
     {
-        var user = await users.GetUserAsync(principal);
-        if (user is null)
+        if (principal.FindUserId() is not { } userId)
         {
             return Results.Unauthorized();
         }
 
-        // Without the password, anyone at an unlocked computer could add their own passkey
-        // and keep access for good.
-        var check = await signIn.CheckPasswordSignInAsync(user, request.Password ?? string.Empty, lockoutOnFailure: true);
-        if (check.IsLockedOut)
+        var result = await account.BeginAddPasskeyAsync(userId, request.Password);
+        return result.Error switch
         {
-            return TypedResults.Problem(
+            null => Json(result.OptionsJson!),
+            OwnAccountError.LockedOut => TypedResults.Problem(
                 statusCode: StatusCodes.Status409Conflict,
                 title: "Vorübergehend gesperrt",
-                detail: "Zu viele Fehlversuche. Bitte später erneut versuchen.");
-        }
-
-        if (!check.Succeeded)
-        {
-            return TypedResults.ValidationProblem(
+                detail: "Zu viele Fehlversuche. Bitte später erneut versuchen."),
+            OwnAccountError.WrongPassword => TypedResults.ValidationProblem(
                 new Dictionary<string, string[]> { ["password"] = ["Das Passwort stimmt nicht."] },
-                title: "Der Passkey wurde nicht angelegt.");
-        }
-
-        if ((await users.GetPasskeysAsync(user)).Count >= MaxPasskeysPerUser)
-        {
-            return TypedResults.Problem(
+                title: "Der Passkey wurde nicht angelegt."),
+            OwnAccountError.TooManyPasskeys => TypedResults.Problem(
                 statusCode: StatusCodes.Status409Conflict,
                 title: "Zu viele Passkeys",
-                detail: $"Es sind höchstens {MaxPasskeysPerUser} Passkeys möglich. Bitte zuerst einen entfernen.");
-        }
-
-        var options = await signIn.MakePasskeyCreationOptionsAsync(new PasskeyUserEntity
-        {
-            Id = user.Id.ToString(),
-            Name = user.Email ?? user.UserName ?? string.Empty,
-            DisplayName = user.DisplayName,
-        });
-        return Json(options);
+                detail: $"Es sind höchstens {PasskeyRules.MaxPasskeysPerUser} Passkeys möglich. Bitte zuerst einen entfernen."),
+            OwnAccountError.UnknownUser => Results.Unauthorized(),
+            _ => throw UnexpectedOutcome.Of(result.Error),
+        };
     }
 
     private static async Task<Results<Ok<PasskeySummary>, ProblemHttpResult, UnauthorizedHttpResult>> AddAsync(
         AddPasskeyRequest request,
         ClaimsPrincipal principal,
-        UserManager<AppUser> users,
-        SignInManager<AppUser> signIn,
-        AccountMailer mailer,
-        ILoggerFactory loggerFactory,
+        IOwnAccountService account,
         CancellationToken cancellationToken)
     {
-        var user = await users.GetUserAsync(principal);
-        if (user is null)
+        if (principal.FindUserId() is not { } userId)
         {
             return TypedResults.Unauthorized();
         }
 
-        var attestation = await TryAsync(() => signIn.PerformPasskeyAttestationAsync(request.Credential.GetRawText()));
-
-        // The challenge was issued for exactly one user; a passkey for anyone else is refused.
-        if (attestation is not { Succeeded: true } || attestation.UserEntity.Id != user.Id.ToString())
+        var result = await account.AddPasskeyAsync(userId, CredentialJson(request.Credential), request.Name, cancellationToken);
+        return result.Error switch
         {
-            return TypedResults.Problem(
+            null => TypedResults.Ok(ToSummary(result.Passkey!)),
+            OwnAccountError.PasskeyRejected => TypedResults.Problem(
                 statusCode: StatusCodes.Status400BadRequest,
                 title: "Passkey nicht angelegt",
-                detail: "Der Passkey konnte nicht angelegt werden. Bitte den Vorgang neu beginnen.");
-        }
-
-        var passkey = attestation.Passkey;
-        var name = request.Name?.Trim();
-        passkey.Name = string.IsNullOrEmpty(name) ? DefaultName : name[..Math.Min(name.Length, NameMaxLength)];
-
-        var result = await users.AddOrUpdatePasskeyAsync(user, passkey);
-        if (!result.Succeeded)
-        {
-            throw new InvalidOperationException(
-                $"The passkey could not be stored: {string.Join(", ", result.Errors.Select(error => error.Code))}");
-        }
-
-        try
-        {
-            await mailer.SendPasskeyAddedNoticeAsync(user, passkey.Name, cancellationToken);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            // The passkey exists; a failing e-mail service must not undo that.
-            AuthLog.NoticeFailed(loggerFactory.CreateLogger(typeof(PasskeyEndpoints)), user.Id, exception);
-        }
-
-        return TypedResults.Ok(ToSummary(passkey));
+                detail: "Der Passkey konnte nicht angelegt werden. Bitte den Vorgang neu beginnen."),
+            OwnAccountError.UnknownUser => TypedResults.Unauthorized(),
+            _ => throw UnexpectedOutcome.Of(result.Error),
+        };
     }
 
     private static async Task<Results<NoContent, NotFound, UnauthorizedHttpResult>> RemoveAsync(
         string id,
         ClaimsPrincipal principal,
-        UserManager<AppUser> users)
+        IOwnAccountService account)
     {
-        var user = await users.GetUserAsync(principal);
-        if (user is null)
+        if (principal.FindUserId() is not { } userId)
         {
             return TypedResults.Unauthorized();
         }
 
-        // Looked up within the signed-in user's passkeys only: nobody removes someone else's.
-        if (!Base64Url.IsValid(id) || await users.GetPasskeyAsync(user, Base64Url.DecodeFromChars(id)) is not { } passkey)
+        var error = await account.RemovePasskeyAsync(userId, id);
+        return error switch
         {
-            return TypedResults.NotFound();
-        }
-
-        await users.RemovePasskeyAsync(user, passkey.CredentialId);
-        return TypedResults.NoContent();
+            null => TypedResults.NoContent(),
+            OwnAccountError.PasskeyNotFound => TypedResults.NotFound(),
+            OwnAccountError.UnknownUser => TypedResults.Unauthorized(),
+            _ => throw UnexpectedOutcome.Of(error),
+        };
     }
-
-    private static async Task<PasskeySummary[]> ListAsync(UserManager<AppUser> users, AppUser user) =>
-        [.. (await users.GetPasskeysAsync(user)).OrderBy(passkey => passkey.CreatedAt).Select(ToSummary)];
-
-    private static PasskeySummary ToSummary(UserPasskeyInfo passkey) =>
-        new(Base64Url.EncodeToString(passkey.CredentialId), passkey.Name ?? DefaultName, passkey.CreatedAt);
-
-    private static ContentHttpResult Json(string json) => TypedResults.Content(json, "application/json");
 
     /// <summary>
-    /// Runs a passkey ceremony step. Identity throws when the step has no challenge to answer
-    /// (expired, already used, or never requested); for the caller that is simply a failure.
+    /// What the browser sent, as text. A request without the property binds to an empty element,
+    /// whose text cannot be read: that is passed on as "nothing sent", which the service refuses.
     /// </summary>
-    private static async Task<T?> TryAsync<T>(Func<Task<T>> step)
-        where T : class
-    {
-        try
-        {
-            return await step();
-        }
-        catch (Exception exception) when (exception is InvalidOperationException or PasskeyException or JsonException)
-        {
-            return null;
-        }
-    }
+    private static string? CredentialJson(JsonElement credential) =>
+        credential.ValueKind == JsonValueKind.Undefined ? null : credential.GetRawText();
+
+    private static PasskeySummary ToSummary(PasskeyInfo passkey) => new(passkey.Id, passkey.Name, passkey.CreatedAt);
+
+    private static ContentHttpResult Json(string json) => TypedResults.Content(json, "application/json");
 }

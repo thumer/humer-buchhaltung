@@ -29,21 +29,18 @@ internal sealed class BackupAdministrationService(AppDbContext context, TimeProv
             .Take(14)
             .ToListAsync(cancellationToken);
 
-        var now = time.GetUtcNow();
-        var state = key is null || !tokens.Any(token => token.RevokedAt is null)
-            ? BackupState.NotSetUp
-            : runs.Count == 0
-                ? BackupState.Waiting
-                : now - runs[0].CompletedAt > TimeSpan.FromHours(IBackupAdministrationService.OverdueAfterHours)
-                    ? BackupState.Overdue
-                    : BackupState.Current;
+        var state = BackupRules.StateOf(
+            hasKey: key is not null,
+            hasActiveToken: tokens.Any(token => token.RevokedAt is null),
+            lastCompletedAt: runs.Count == 0 ? null : runs[0].CompletedAt,
+            now: time.GetUtcNow());
 
         return new BackupStatus(
             state,
             key is null ? null : new BackupKeyInfo(key.KeyId, key.CreatedAt),
             [.. tokens.Select(ToInfo)],
             [.. runs.Select(run => new BackupRunInfo(run.CompletedAt, run.SetName, run.DatabaseBytes, run.FileCount, run.FileBytes, run.ClientVersion))],
-            IBackupAdministrationService.OverdueAfterHours);
+            BackupRules.OverdueAfterHours);
     }
 
     public async Task<BackupKeyProblem?> SetKeyAsync(string? publicKeyPem, CancellationToken cancellationToken)

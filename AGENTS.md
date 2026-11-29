@@ -51,7 +51,7 @@ Humer Buchhaltung ist eine österreichische Finanz- und Steuersoftware für drei
 - `Domain` kennt nichts außer sich selbst. Keine Pakete, keine Datenbank, keine Uhrzeit aus dem System (Zeit wird hereingereicht).
 - `Application` kennt `Domain` und definiert Schnittstellen für alles Äußere.
 - `Infrastructure` setzt diese Schnittstellen um (EF Core, Dateien, E-Mail, später KI).
-- `Api` verdrahtet und stellt HTTP bereit. Keine Fachlogik in Endpunkten.
+- `Api` verdrahtet und stellt HTTP bereit. Keine Fachlogik in Endpunkten. Die `Api` verwendet weder `UserManager`, `SignInManager` und `AppUser` noch den Datenbankkontext, sondern ruft Services auf; `ArchitectureTests` prüft das.
 - `Backup` (Format der Sicherung) kennt nur sich selbst; die Anwendung und das Abholprogramm `tools/HumerBuchhaltung.BackupTool` verwenden es beide. Das Abholprogramm kennt die Anwendung nur über `/api/backup`.
 - `Web` spricht ausschließlich mit `/api`.
 - **Services:** Ein Ablauf, den die `Api` aufruft und der Datenbank, Anmeldung oder E-Mail braucht, ist ein Service: die Schnittstelle `I<Gegenstand>Service` in `Application`, die Umsetzung `<Gegenstand>Service` (`internal sealed`) in `Infrastructure`, zum Beispiel `IStammdatenService` und `StammdatenService`. Jede Service-Schnittstelle und jede Service-Klasse steht in einer eigenen Datei, die heißt wie sie; kleine Datentypen (Records, Enums), die dazugehören, dürfen in derselben Datei stehen.

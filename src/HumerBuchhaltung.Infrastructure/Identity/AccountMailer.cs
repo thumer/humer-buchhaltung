@@ -9,7 +9,7 @@ namespace HumerBuchhaltung.Infrastructure.Identity;
 /// and the notice about a reset second factor. Failures of the e-mail service are thrown; each
 /// caller decides whether its answer may reveal them.
 /// </summary>
-public sealed class AccountMailer(UserManager<AppUser> users, IEmailSender email)
+internal sealed class AccountMailer(UserManager<AppUser> users, IEmailSender email)
 {
     /// <summary>Path of the page in the web app where a password is set; the token travels in the URL fragment.</summary>
     public const string SetPasswordPath = "/passwort-setzen";

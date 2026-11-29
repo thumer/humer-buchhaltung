@@ -52,6 +52,10 @@ public static class IdentitySetup
 
         services.AddScoped<AccountMailer>();
         services.AddScoped<IUserAdministrationService, UserAdministrationService>();
+        services.AddScoped<ISignInService, SignInService>();
+        services.AddScoped<IPasswordLinkService, PasswordLinkService>();
+        services.AddScoped<ISecondFactorService, SecondFactorService>();
+        services.AddScoped<IOwnAccountService, OwnAccountService>();
 
         // The session is rebuilt from the database at this interval, so that a deactivated
         // account or a changed right takes effect soon. That rebuild must not forget that a

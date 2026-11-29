@@ -125,14 +125,7 @@ internal sealed class StammdatenService(AppDbContext context, MandantScope scope
     {
         _ = MandantId;
         var all = await context.Set<Beteiligung>().AsNoTracking().ToListAsync(cancellationToken);
-        return
-        [
-            .. all.GroupBy(beteiligung => beteiligung.ValidFrom)
-                .OrderByDescending(group => group.Key)
-                .Select(group => new VerteilungData(
-                    group.Key,
-                    [.. group.OrderByDescending(beteiligung => beteiligung.SharePercent).Select(beteiligung => new Anteil(beteiligung.PersonId, beteiligung.SharePercent))])),
-        ];
+        return Beteiligung.GroupIntoVerteilungen(all);
     }
 
     public async Task<StammdatenResult<VerteilungData>> SaveVerteilungAsync(VerteilungData data, CancellationToken cancellationToken)

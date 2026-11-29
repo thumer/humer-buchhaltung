@@ -6,7 +6,7 @@ namespace HumerBuchhaltung.Infrastructure.Identity;
 /// Removes everything a lost phone may carry: the authenticator app, the recovery codes and
 /// the passkeys. At the next sign-in the person sets up a second factor anew.
 /// </summary>
-public static class SecondFactorReset
+internal static class SecondFactorReset
 {
     /// <summary>Whether there is anything to reset.</summary>
     public static async Task<bool> HasSecondFactorAsync(UserManager<AppUser> users, AppUser user)
