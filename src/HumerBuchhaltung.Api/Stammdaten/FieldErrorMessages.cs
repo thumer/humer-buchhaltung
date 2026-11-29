@@ -25,6 +25,8 @@ internal static class FieldErrorMessages
         FieldErrorCode.Duplicate => "Dazu gibt es schon einen Eintrag.",
         FieldErrorCode.SharesNotComplete => "Die Anteile müssen zusammen 100 % ergeben.",
         FieldErrorCode.Inconsistent => "Das passt nicht zu den anderen Angaben.",
+        FieldErrorCode.NotWholeCents => "Bitte den Betrag auf den Cent genau angeben, mit höchstens zwei Nachkommastellen.",
+        FieldErrorCode.AmountsDoNotAddUp => "Netto und Umsatzsteuer ergeben nicht den Bruttobetrag. Bitte die Beträge laut Beleg prüfen.",
         _ => "Dieser Wert ist nicht möglich.",
     };
 }

@@ -72,6 +72,7 @@ internal static class StammdatenModel
             entity.Property(e => e.Name).HasMaxLength(Limits.Name);
             entity.Property(e => e.Kind).HasConversion<string>().HasMaxLength(20);
             JsonList(entity.Property(e => e.Kennzahlen));
+            entity.Property(e => e.Hinweis).HasMaxLength(Limits.Note);
         });
 
         builder.Entity<Geschaeftspartner>(entity =>
@@ -84,6 +85,7 @@ internal static class StammdatenModel
             entity.Property(e => e.Email).HasMaxLength(256);
             JsonList(entity.Property(e => e.Ibans));
             JsonList(entity.Property(e => e.SenderAddresses));
+            entity.Property(e => e.DefaultSteuerschluessel).HasMaxLength(Domain.Buchhaltung.SteuerschluesselCode.MaxLength);
             entity.HasOne<Kategorie>().WithMany().HasForeignKey(e => e.DefaultKategorieId).OnDelete(DeleteBehavior.Restrict);
         });
 
@@ -118,7 +120,7 @@ internal static class StammdatenModel
     }
 
     /// <summary>What all master data share: the table, a key chosen by the application, and the tie to the Mandant.</summary>
-    private static void Table<TEntity>(EntityTypeBuilder<TEntity> entity, string name)
+    internal static void Table<TEntity>(EntityTypeBuilder<TEntity> entity, string name)
         where TEntity : class, IStammdaten
     {
         entity.ToTable(name, Schema);
@@ -140,7 +142,7 @@ internal static class StammdatenModel
     }
 
     /// <summary>Stores a short list inside the record as JSON text.</summary>
-    private static void JsonList<TItem>(PropertyBuilder<IReadOnlyList<TItem>> property) =>
+    internal static void JsonList<TItem>(PropertyBuilder<IReadOnlyList<TItem>> property) =>
         property.HasConversion(
             list => JsonSerializer.Serialize(list, JsonSerializerOptions.Web),
             json => JsonSerializer.Deserialize<List<TItem>>(json, JsonSerializerOptions.Web) ?? new List<TItem>(),

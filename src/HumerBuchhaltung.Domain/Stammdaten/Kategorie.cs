@@ -18,7 +18,9 @@ public sealed record KategorieData(
     bool IsActive,
     int SortOrder,
     IReadOnlyList<KennzahlZuordnung>? Kennzahlen,
-    string? Note);
+    string? Note,
+    bool NichtAnsetzbar = false,
+    string? Hinweis = null);
 
 /// <summary>
 /// What an Einnahme or Ausgabe is about ("Netzkosten", "Einspeisung"). Buchungen are sorted
@@ -46,6 +48,16 @@ public sealed class Kategorie : IStammdaten<Kategorie, KategorieData>
 
     public string? Note { get; private set; }
 
+    /// <summary>
+    /// Such costs are not entered in these books at all, for example own work of the partners.
+    /// The Kategorie exists so that whoever looks for it learns why (<see cref="Hinweis"/>); a
+    /// Buchung with it is refused by the service.
+    /// </summary>
+    public bool NichtAnsetzbar { get; private set; }
+
+    /// <summary>Shown when the Kategorie is chosen, for example why it is not entered.</summary>
+    public string? Hinweis { get; private set; }
+
     public string DisplayLabel => Name;
 
     /// <summary>Einnahmen before Ausgaben, then by the chosen order, then by name.</summary>
@@ -58,7 +70,8 @@ public sealed class Kategorie : IStammdaten<Kategorie, KategorieData>
             .Required("name", data.Name, Limits.Name)
             .Defined("kind", data.Kind)
             .Range("sortOrder", data.SortOrder, 0, 100_000)
-            .Optional("note", data.Note, Limits.Note);
+            .Optional("note", data.Note, Limits.Note)
+            .Optional("hinweis", data.Hinweis, Limits.Note);
 
         var kennzahlen = data.Kennzahlen ?? [];
         foreach (var kennzahl in kennzahlen)
@@ -101,7 +114,9 @@ public sealed class Kategorie : IStammdaten<Kategorie, KategorieData>
                 .ThenBy(kennzahl => kennzahl.Formular, StringComparer.Ordinal),
         ];
         Note = Checker.Clean(data.Note);
+        NichtAnsetzbar = data.NichtAnsetzbar;
+        Hinweis = Checker.Clean(data.Hinweis);
     }
 
-    public KategorieData ToData() => new(Name, Kind, IsActive, SortOrder, Kennzahlen, Note);
+    public KategorieData ToData() => new(Name, Kind, IsActive, SortOrder, Kennzahlen, Note, NichtAnsetzbar, Hinweis);
 }

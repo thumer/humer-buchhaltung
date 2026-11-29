@@ -1,0 +1,321 @@
+using HumerBuchhaltung.Domain.Buchhaltung;
+using HumerBuchhaltung.Domain.Stammdaten;
+
+namespace HumerBuchhaltung.Domain.Tests.Buchhaltung;
+
+[TestClass]
+public sealed class BuchungTests
+{
+    private static readonly Guid Mandant = Guid.NewGuid();
+    private static readonly Guid Partner = Guid.NewGuid();
+    private static readonly Guid Kategorie = Guid.NewGuid();
+    private static readonly Guid Meldung = Guid.NewGuid();
+    private static readonly Confirmation ByAnna = new(Guid.NewGuid(), new DateTimeOffset(2026, 11, 2, 9, 0, 0, TimeSpan.Zero));
+    private static readonly Confirmation ByBernd = new(Guid.NewGuid(), new DateTimeOffset(2026, 11, 3, 9, 0, 0, TimeSpan.Zero));
+
+    /// <summary>A fictitious invoice for maintenance with two tax rates.</summary>
+    private static BuchungData Wartung(params BuchungPositionData[] positionen) =>
+        new(
+            BuchungArt.Ausgabe,
+            Partner,
+            " WR-2026-117 ",
+            new DateOnly(2026, 10, 14),
+            new DateOnly(2026, 10, 10),
+            null,
+            Zahlungsweg.Bank,
+            null,
+            null,
+            positionen.Length > 0 ? positionen : [Line(250.00m, 50.00m, 300.00m), Line(40.00m, 4.00m, 44.00m, "VSt10")]);
+
+    private static BuchungPositionData Line(decimal netto, decimal ust, decimal brutto, string code = "VSt20") =>
+        new("Wartung Wechselrichter", Kategorie, code, netto, ust, brutto, null);
+
+    private static FieldErrorCode[] Codes(IReadOnlyList<FieldError> errors, string field) =>
+        [.. errors.Where(error => error.Field == field).Select(error => error.Code)];
+
+    private static Buchung Recorded() => Buchung.Record(Guid.NewGuid(), Mandant, Wartung(), Herkunft.Manuell, ByAnna);
+
+    private static Buchung Reported()
+    {
+        var buchung = Recorded();
+        buchung.MarkGemeldet(Meldung);
+        return buchung;
+    }
+
+    [TestMethod]
+    public void Validate_CompleteBuchung_HasNoErrors()
+    {
+        Assert.IsEmpty(Buchung.Validate(Wartung()));
+    }
+
+    [TestMethod]
+    public void Validate_NettoAndUmsatzsteuerNotAddingUpToBrutto_IsRefusedForThatPosition()
+    {
+        var errors = Buchung.Validate(Wartung(Line(100.00m, 20.00m, 120.00m), Line(250.00m, 50.00m, 300.01m)));
+
+        Assert.IsEmpty(Codes(errors, "positionen.0.brutto"));
+        CollectionAssert.AreEqual(new[] { FieldErrorCode.AmountsDoNotAddUp }, Codes(errors, "positionen.1.brutto"));
+    }
+
+    [TestMethod]
+    public void Validate_AmountWithMoreThanTwoDecimals_IsRefused()
+    {
+        var errors = Buchung.Validate(Wartung(Line(100.004m, 20.00m, 120.004m)));
+
+        CollectionAssert.Contains(Codes(errors, "positionen.0.netto"), FieldErrorCode.NotWholeCents);
+        CollectionAssert.Contains(Codes(errors, "positionen.0.brutto"), FieldErrorCode.NotWholeCents);
+    }
+
+    [TestMethod]
+    public void Validate_WithoutPositions_IsRefused()
+    {
+        var errors = Buchung.Validate(Wartung() with { Positionen = [] });
+
+        CollectionAssert.AreEqual(new[] { FieldErrorCode.Required }, Codes(errors, "positionen"));
+    }
+
+    [TestMethod]
+    public void Validate_MissingPartnerBelegnummerDateAndZahlungsweg_AreEachNamed()
+    {
+        var errors = Buchung.Validate(new BuchungData(null, null, " ", null, null, null, null, null, null, [Line(1m, 0m, 1m)]));
+
+        CollectionAssert.AreEquivalent(
+            new[] { "art", "geschaeftspartnerId", "belegnummer", "belegdatum", "zahlungsweg" },
+            errors.Select(error => error.Field).ToArray());
+    }
+
+    [TestMethod]
+    [DataRow("USt 20", DisplayName = "blank")]
+    [DataRow("VSt20-neu", DisplayName = "hyphen")]
+    [DataRow("SteuerschluesselZuLang", DisplayName = "too long")]
+    public void Validate_SteuerschluesselOfAnotherShape_IsRefused(string code)
+    {
+        var errors = Buchung.Validate(Wartung(Line(10m, 2m, 12m, code)));
+
+        CollectionAssert.AreEqual(new[] { FieldErrorCode.InvalidValue }, Codes(errors, "positionen.0.steuerschluessel"));
+    }
+
+    [TestMethod]
+    [DataRow("-1")]
+    [DataRow("100.01")]
+    [DataRow("33.333")]
+    public void Validate_PrivatanteilOutsideZeroToHundred_IsRefused(string percent)
+    {
+        var errors = Buchung.Validate(Wartung(Line(10m, 2m, 12m) with { PrivatanteilProzent = decimal.Parse(percent, System.Globalization.CultureInfo.InvariantCulture) }));
+
+        CollectionAssert.AreEqual(new[] { FieldErrorCode.OutOfRange }, Codes(errors, "positionen.0.privatanteilProzent"));
+    }
+
+    [TestMethod]
+    public void References_NamePartnerAndEveryKategorie()
+    {
+        var references = Buchung.References(Wartung());
+
+        CollectionAssert.AreEqual(
+            new[] { "geschaeftspartnerId", "positionen.0.kategorieId", "positionen.1.kategorieId" },
+            references.Select(reference => reference.Field).ToArray());
+    }
+
+    [TestMethod]
+    public void Record_InvalidInput_IsRefused()
+    {
+        Assert.ThrowsExactly<ArgumentException>(() =>
+            Buchung.Record(Guid.NewGuid(), Mandant, Wartung(Line(100m, 20m, 121m)), Herkunft.Manuell, ByAnna));
+        Assert.ThrowsExactly<ArgumentException>(() =>
+            Buchung.Record(Guid.NewGuid(), Mandant, Wartung() with { Positionen = [] }, Herkunft.Manuell, ByAnna));
+    }
+
+    [TestMethod]
+    public void Record_IsGeprueft_AndNamesWhoConfirmedItAndWhen()
+    {
+        var buchung = Recorded();
+
+        Assert.AreEqual(BuchungStatus.Geprueft, buchung.Status);
+        Assert.AreEqual(ByAnna.UserId, buchung.ConfirmedBy);
+        Assert.AreEqual(ByAnna.At, buchung.ConfirmedAt);
+        Assert.AreEqual("WR-2026-117", buchung.Belegnummer);
+        CollectionAssert.AreEqual(new[] { 1, 2 }, buchung.Positionen.Select(position => position.Nr).ToArray());
+    }
+
+    [TestMethod]
+    public void Record_WithoutAPerson_IsRefused()
+    {
+        Assert.ThrowsExactly<ArgumentException>(() =>
+            Buchung.Record(Guid.NewGuid(), Mandant, Wartung(), Herkunft.Manuell, new Confirmation(Guid.Empty, ByAnna.At)));
+    }
+
+    [TestMethod]
+    public void Propose_IsAVorschlag_WithoutConfirmation_UntilAPersonConfirmsIt()
+    {
+        var buchung = Buchung.Propose(Guid.NewGuid(), Mandant, Wartung(), Herkunft.Email, "Postfach-Import", ByAnna.At);
+        Assert.AreEqual(BuchungStatus.Vorschlag, buchung.Status);
+        Assert.IsNull(buchung.ConfirmedBy);
+
+        buchung.Confirm(ByBernd);
+
+        Assert.AreEqual(BuchungStatus.Geprueft, buchung.Status);
+        Assert.AreEqual(ByBernd.UserId, buchung.ConfirmedBy);
+        Assert.AreEqual("Postfach-Import", buchung.Urheber);
+    }
+
+    [TestMethod]
+    public void Confirm_AConfirmedBuchung_IsRefused()
+    {
+        var buchung = Recorded();
+
+        var refused = Assert.ThrowsExactly<RuleViolationException>(() => buchung.Confirm(ByBernd));
+
+        Assert.AreEqual(RuleViolation.InvalidStatusTransition, refused.Violation);
+        Assert.AreEqual(ByAnna.UserId, buchung.ConfirmedBy);
+    }
+
+    [TestMethod]
+    public void ChangeVorschlag_OnAConfirmedBuchung_IsRefused()
+    {
+        var buchung = Recorded();
+
+        Assert.ThrowsExactly<RuleViolationException>(() => buchung.ChangeVorschlag(Wartung(Line(1m, 0.2m, 1.2m))));
+    }
+
+    [TestMethod]
+    public void Change_ChangesLinesInPlace_ConfirmsAgain_AndRaisesTheVersion()
+    {
+        var buchung = Recorded();
+        var version = buchung.Version;
+
+        buchung.Change(Wartung(Line(300.00m, 60.00m, 360.00m)), ByBernd);
+
+        var line = buchung.Positionen.Single();
+        Assert.AreEqual(1, line.Nr);
+        Assert.AreEqual(360.00m, line.Brutto);
+        Assert.AreEqual(ByBernd.UserId, buchung.ConfirmedBy);
+        Assert.IsGreaterThan(version, buchung.Version);
+    }
+
+    [TestMethod]
+    public void Change_ReportedBuchung_IsRefused_AndChangesNothing()
+    {
+        var buchung = Reported();
+
+        var refused = Assert.ThrowsExactly<RuleViolationException>(() => buchung.Change(Wartung(Line(1m, 0.2m, 1.2m)), ByBernd));
+
+        Assert.AreEqual(RuleViolation.BuchungLocked, refused.Violation);
+        Assert.HasCount(2, buchung.Positionen);
+        Assert.AreEqual(300.00m, buchung.Positionen[0].Brutto);
+    }
+
+    [TestMethod]
+    public void Change_FestgeschriebeneBuchung_IsRefused()
+    {
+        var buchung = Reported();
+        buchung.Festschreiben();
+
+        var refused = Assert.ThrowsExactly<RuleViolationException>(() => buchung.Change(Wartung(), ByBernd));
+
+        Assert.AreEqual(RuleViolation.BuchungLocked, refused.Violation);
+    }
+
+    [TestMethod]
+    public void EnsureDeletable_ReportedBuchung_IsRefused_OpenOneIsAllowed()
+    {
+        Recorded().EnsureDeletable();
+        var refused = Assert.ThrowsExactly<RuleViolationException>(() => Reported().EnsureDeletable());
+
+        Assert.AreEqual(RuleViolation.BuchungLocked, refused.Violation);
+    }
+
+    [TestMethod]
+    public void MarkGemeldet_Vorschlag_IsRefused()
+    {
+        var buchung = Buchung.Propose(Guid.NewGuid(), Mandant, Wartung(), Herkunft.Upload, null, ByAnna.At);
+
+        Assert.ThrowsExactly<RuleViolationException>(() => buchung.MarkGemeldet(Meldung));
+        Assert.IsNull(buchung.MeldungId);
+    }
+
+    [TestMethod]
+    public void MarkGemeldet_Twice_IsRefused()
+    {
+        var buchung = Reported();
+
+        var refused = Assert.ThrowsExactly<RuleViolationException>(() => buchung.MarkGemeldet(Guid.NewGuid()));
+
+        Assert.AreEqual(RuleViolation.BuchungLocked, refused.Violation);
+        Assert.AreEqual(Meldung, buchung.MeldungId);
+    }
+
+    [TestMethod]
+    public void Festschreiben_Vorschlag_IsRefused()
+    {
+        var buchung = Buchung.Propose(Guid.NewGuid(), Mandant, Wartung(), Herkunft.Upload, null, ByAnna.At);
+
+        Assert.ThrowsExactly<RuleViolationException>(buchung.Festschreiben);
+    }
+
+    [TestMethod]
+    public void Unconfirm_ReportedBuchung_IsRefused_OpenOneBecomesAVorschlagAgain()
+    {
+        var open = Recorded();
+        open.Unconfirm();
+
+        Assert.AreEqual(BuchungStatus.Vorschlag, open.Status);
+        Assert.IsNull(open.ConfirmedBy);
+        Assert.ThrowsExactly<RuleViolationException>(() => Reported().Unconfirm());
+    }
+
+    [TestMethod]
+    public void Storno_NegatesEveryAmount_RefersToTheOriginal_AndLeavesTheReportedOriginalAlone()
+    {
+        var original = Reported();
+        var versionBefore = original.Version;
+
+        var storno = Buchung.Storno(Guid.NewGuid(), original, new DateOnly(2026, 11, 20), null, "Doppelt verrechnet", ByBernd);
+
+        Assert.AreEqual(original.Id, storno.StornoVonId);
+        Assert.AreEqual(BuchungStatus.Geprueft, storno.Status);
+        Assert.AreEqual(ByBernd.UserId, storno.ConfirmedBy);
+        Assert.AreEqual(original.Belegnummer, storno.Belegnummer);
+        Assert.AreEqual(new DateOnly(2026, 11, 20), storno.Belegdatum);
+        CollectionAssert.AreEqual(original.Positionen.Select(position => -position.Brutto).ToArray(), storno.Positionen.Select(position => position.Brutto).ToArray());
+        CollectionAssert.AreEqual(original.Positionen.Select(position => -position.Umsatzsteuer).ToArray(), storno.Positionen.Select(position => position.Umsatzsteuer).ToArray());
+        Assert.IsTrue(storno.Positionen.All(position => position.Netto + position.Umsatzsteuer == position.Brutto));
+        Assert.AreEqual(BuchungStatus.Gemeldet, original.Status);
+        Assert.AreEqual(versionBefore, original.Version);
+    }
+
+    [TestMethod]
+    public void Storno_OfAStorno_IsRefused()
+    {
+        var storno = Buchung.Storno(Guid.NewGuid(), Recorded(), new DateOnly(2026, 11, 20), null, null, ByBernd);
+
+        var refused = Assert.ThrowsExactly<RuleViolationException>(() => Buchung.Storno(Guid.NewGuid(), storno, new DateOnly(2026, 11, 21), null, null, ByBernd));
+
+        Assert.AreEqual(RuleViolation.StornoOfStorno, refused.Violation);
+    }
+
+    [TestMethod]
+    public void Storno_OfAVorschlag_IsRefused()
+    {
+        var vorschlag = Buchung.Propose(Guid.NewGuid(), Mandant, Wartung(), Herkunft.Email, null, ByAnna.At);
+
+        var refused = Assert.ThrowsExactly<RuleViolationException>(() => Buchung.Storno(Guid.NewGuid(), vorschlag, new DateOnly(2026, 11, 20), null, null, ByBernd));
+
+        Assert.AreEqual(RuleViolation.StornoOfVorschlag, refused.Violation);
+    }
+
+    [TestMethod]
+    public void Change_OfAStorno_IsRefused()
+    {
+        var storno = Buchung.Storno(Guid.NewGuid(), Recorded(), new DateOnly(2026, 11, 20), null, null, ByBernd);
+
+        var refused = Assert.ThrowsExactly<RuleViolationException>(() => storno.Change(Wartung(), ByBernd));
+
+        Assert.AreEqual(RuleViolation.StornoNotEditable, refused.Violation);
+    }
+
+    [TestMethod]
+    public void DisplayLabel_NamesBelegnummerAndDate()
+    {
+        Assert.AreEqual("WR-2026-117 vom 14.10.2026", Recorded().DisplayLabel);
+    }
+}

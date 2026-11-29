@@ -13,7 +13,8 @@ public sealed record GeschaeftspartnerData(
     IReadOnlyList<string>? Ibans,
     IReadOnlyList<string>? SenderAddresses,
     Guid? DefaultKategorieId,
-    string? Note);
+    string? Note,
+    string? DefaultSteuerschluessel = null);
 
 /// <summary>
 /// Someone the Mandant buys from or sells to. IBANs and sender addresses are how incoming
@@ -57,6 +58,9 @@ public sealed class Geschaeftspartner : IStammdaten<Geschaeftspartner, Geschaeft
     /// <summary>Suggested for new Buchungen with this partner.</summary>
     public Guid? DefaultKategorieId { get; private set; }
 
+    /// <summary>Suggested for new Buchungen with this partner: the stable code of a tax key, for example "RC".</summary>
+    public string? DefaultSteuerschluessel { get; private set; }
+
     public string? Note { get; private set; }
 
     public string DisplayLabel => Name;
@@ -89,6 +93,11 @@ public sealed class Geschaeftspartner : IStammdaten<Geschaeftspartner, Geschaeft
         foreach (var iban in ibans)
         {
             check.Iban("ibans", iban, required: true);
+        }
+
+        if (Checker.Clean(data.DefaultSteuerschluessel) is { } code && !Buchhaltung.SteuerschluesselCode.IsWellFormed(code))
+        {
+            check.Add("defaultSteuerschluessel", FieldErrorCode.InvalidValue);
         }
 
         foreach (var sender in senders)
@@ -140,8 +149,9 @@ public sealed class Geschaeftspartner : IStammdaten<Geschaeftspartner, Geschaeft
         ];
         DefaultKategorieId = data.DefaultKategorieId;
         Note = Checker.Clean(data.Note);
+        DefaultSteuerschluessel = Checker.Clean(data.DefaultSteuerschluessel);
     }
 
     public GeschaeftspartnerData ToData() =>
-        new(Name, Uid, Street, PostalCode, City, Country, IsCustomer, IsSupplier, Email, Ibans, SenderAddresses, DefaultKategorieId, Note);
+        new(Name, Uid, Street, PostalCode, City, Country, IsCustomer, IsSupplier, Email, Ibans, SenderAddresses, DefaultKategorieId, Note, DefaultSteuerschluessel);
 }
