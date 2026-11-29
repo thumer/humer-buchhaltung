@@ -49,6 +49,17 @@ internal sealed class ApiFactory(params (string Key, string Value)[] settings) :
         _ = Server;
     }
 
+    /// <summary>
+    /// Like <see cref="InitializeAsync"/>, but on a real Kestrel server at a free port. For what the
+    /// in-memory test server does not do, such as enforcing the limit on the size of a body.
+    /// </summary>
+    public async Task InitializeOnKestrelAsync()
+    {
+        await TestDatabase.MigrateAsync(_connectionString);
+        UseKestrel(0);
+        StartServer();
+    }
+
     /// <summary>The application in demo mode: everyone is signed in as the fictitious demo user.</summary>
     public static ApiFactory Demo() => new(("App:Mode", "Demo"));
 

@@ -12,12 +12,6 @@ internal static class RequestLimits
 
     /// <summary>A seed file with several Mandanten and all their master data.</summary>
     public const long ImportBodyBytes = 5 * 1024 * 1024;
-
-    /// <summary>Lets one endpoint accept a larger request than the default.</summary>
-    public static TBuilder WithBodyLimit<TBuilder>(this TBuilder builder, long bytes)
-        where TBuilder : IEndpointConventionBuilder =>
-        // Read by the routing middleware as soon as the endpoint is chosen, before the body is read.
-        builder.WithMetadata(new RequestSizeLimitAttribute(bytes));
 }
 
 internal static class ErrorResponses
@@ -50,6 +44,24 @@ internal static class ErrorResponses
                 _ => problem.Title,
             };
         }
+    }
+
+    /// <summary>
+    /// The answer of a controller to a request it cannot read, the same as a minimal-API endpoint
+    /// gives: a body that is not the expected JSON is a validation problem with the parser's
+    /// finding under its JSON path (the keys starting with <c>$</c>); a missing body or an
+    /// unreadable route or query value is a plain 400 problem. Nothing in the application
+    /// validates through model state, so these errors are only ever about the form of a request.
+    /// </summary>
+    public static IActionResult InvalidRequest(ActionContext context)
+    {
+        var jsonErrors = context.ModelState
+            .Where(entry => entry.Key.StartsWith('$') && entry.Value is { Errors.Count: > 0 })
+            .ToDictionary(entry => entry.Key, entry => entry.Value!.Errors.Select(error => error.ErrorMessage).ToArray());
+
+        return new HttpResultAction(jsonErrors.Count > 0
+            ? TypedResults.ValidationProblem(jsonErrors)
+            : TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest));
     }
 }
 
