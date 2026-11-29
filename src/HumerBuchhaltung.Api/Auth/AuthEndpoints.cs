@@ -15,7 +15,17 @@ internal sealed record VerifyCodeRequest(string? Code, bool UseRecoveryCode, boo
 
 internal sealed record EnableSecondFactorRequest(string? Code);
 
-internal sealed record ForgotPasswordRequest(string? Email);
+/// <param name="Email">The address the person signs in with.</param>
+/// <param name="SendTo">
+/// Where the link should go, typed out in full: the address of the account or its second address.
+/// Without it the link goes to the address of the account.
+/// </param>
+internal sealed record ForgotPasswordRequest(string? Email, string? SendTo = null);
+
+internal sealed record PasswordLinkOptionsRequest(string? Email);
+
+/// <summary>The addresses a password link can be sent to, shortened so that only their owner recognises them.</summary>
+internal sealed record PasswordLinkOptions(IReadOnlyList<string> Addresses);
 
 /// <param name="ResetSecondFactor">
 /// Also removes authenticator app, recovery codes and passkeys: for someone who lost the phone.
@@ -85,9 +95,13 @@ internal static class AuthEndpoints
             .WithName("VerifyLoginCode")
             .WithSummary("Second sign-in step: code of the authenticator app or a recovery code.");
 
+        open.MapPost("/password/options", PasswordLinkOptionsAsync)
+            .WithName("GetPasswordLinkOptions")
+            .WithSummary("Shows, shortened, the addresses a password link for this sign-in address can be sent to.");
+
         open.MapPost("/password/forgot", ForgotPasswordAsync)
             .WithName("ForgotPassword")
-            .WithSummary("Sends a link for setting a new password, if the address belongs to an account.");
+            .WithSummary("Sends a link for setting a new password, if the address belongs to the account.");
 
         open.MapPost("/password/set", SetPasswordAsync)
             .WithName("SetPassword")
@@ -278,6 +292,29 @@ internal static class AuthEndpoints
         return TypedResults.Ok(new RecoveryCodes([.. codes]));
     }
 
+    /// <summary>
+    /// Shows, shortened, where a password link for this sign-in address can go. For an address
+    /// nobody signs in with, the answer looks like that of an account without a second address:
+    /// the typed address itself, shortened. An account with a second address shows two entries;
+    /// that much the answer gives away, as the price of the hint (decision of 29.11.2026).
+    /// </summary>
+    private static async Task<Ok<PasswordLinkOptions>> PasswordLinkOptionsAsync(
+        PasswordLinkOptionsRequest request,
+        UserManager<AppUser> users,
+        TimeProvider time)
+    {
+        var typed = request.Email?.Trim() ?? string.Empty;
+        var user = typed.Length == 0 ? null : await users.FindByEmailAsync(typed);
+        if (user?.Email is null || user.IsDeactivatedAt(time.GetUtcNow()))
+        {
+            return TypedResults.Ok(new PasswordLinkOptions([UserRules.MaskEmail(typed)]));
+        }
+
+        return TypedResults.Ok(new PasswordLinkOptions(user.SecondEmail is null
+            ? [UserRules.MaskEmail(user.Email)]
+            : [UserRules.MaskEmail(user.Email), UserRules.MaskEmail(user.SecondEmail)]));
+    }
+
     private static async Task<NoContent> ForgotPasswordAsync(
         ForgotPasswordRequest request,
         HttpContext context,
@@ -297,9 +334,19 @@ internal static class AuthEndpoints
             return TypedResults.NoContent();
         }
 
+        // The link only ever goes to an address stored with the account. What was typed chooses
+        // between them; anything else sends nothing, with the same answer.
+        var sendTo = string.IsNullOrWhiteSpace(request.SendTo) || UserRules.SameEmail(request.SendTo, user.Email)
+            ? user.Email
+            : UserRules.SameEmail(request.SendTo, user.SecondEmail) ? user.SecondEmail : null;
+        if (sendTo is null)
+        {
+            return TypedResults.NoContent();
+        }
+
         try
         {
-            await mailer.SendPasswordLinkAsync(user, context.PublicBaseUrl(options.Value), cancellationToken);
+            await mailer.SendPasswordLinkAsync(user, context.PublicBaseUrl(options.Value), cancellationToken, sendTo);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -407,7 +454,7 @@ internal static class AuthEndpoints
             title: "Link ungültig",
             detail: "Der Link ist ungültig oder abgelaufen. Bitte einen neuen Link anfordern.");
 
-    private static string PasswordMessage(IdentityError error) => error.Code switch
+    public static string PasswordMessage(IdentityError error) => error.Code switch
     {
         nameof(IdentityErrorDescriber.PasswordTooShort) =>
             $"Das Passwort muss mindestens {IdentitySetup.MinimumPasswordLength} Zeichen lang sein.",
@@ -422,8 +469,14 @@ internal static partial class AuthLog
     [LoggerMessage(Level = LogLevel.Error, Message = "The e-mail with the password link could not be sent.")]
     public static partial void EmailFailed(ILogger logger, Exception exception);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "The notice about a new passkey could not be sent to user {UserId}.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "A notice about a change of the account could not be sent to user {UserId}.")]
     public static partial void NoticeFailed(ILogger logger, Guid userId, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} changed the own password.")]
+    public static partial void PasswordChanged(ILogger logger, Guid userId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId}: second e-mail address changed (now set: {IsSet}).")]
+    public static partial void SecondEmailChanged(ILogger logger, Guid userId, bool isSet);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId}: second factor reset through the password link.")]
     public static partial void SecondFactorResetByLink(ILogger logger, Guid userId);

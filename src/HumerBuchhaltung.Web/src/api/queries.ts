@@ -1,4 +1,5 @@
 import { QueryClient, queryOptions } from '@tanstack/react-query'
+import { getSecondEmail } from './auth.ts'
 import { getBackupStatus } from './backup.ts'
 import { ApiError } from './client.ts'
 import { getMandant, listAllMandanten, listOwnMandanten } from './mandanten.ts'
@@ -23,6 +24,7 @@ export const keys = {
   allMandanten: ['admin', 'mandanten'] as const,
   users: ['admin', 'users'] as const,
   passkeys: ['account', 'passkeys'] as const,
+  secondEmail: ['account', 'second-email'] as const,
   backup: ['admin', 'backup'] as const,
 }
 
@@ -50,6 +52,11 @@ export const allMandantenQuery = queryOptions({
 export const usersQuery = queryOptions({
   queryKey: keys.users,
   queryFn: ({ signal }) => listUsers(signal),
+})
+
+export const secondEmailQuery = queryOptions({
+  queryKey: keys.secondEmail,
+  queryFn: ({ signal }) => getSecondEmail(signal),
 })
 
 export const passkeysQuery = queryOptions({

@@ -21,7 +21,8 @@ public sealed record UserSummary(
     bool SecondFactorEnabled,
     DateTimeOffset? LockedUntil,
     DateTimeOffset CreatedAt,
-    DateTimeOffset? LastSignInAt);
+    DateTimeOffset? LastSignInAt,
+    bool NeverUsed);
 
 public sealed record NewUser(string? Email, string? DisplayName, bool IsAdmin);
 
@@ -42,6 +43,9 @@ public enum UserAdminError
 
     /// <summary>The account is deactivated and must be activated first.</summary>
     Deactivated,
+
+    /// <summary>Someone set a password or signed in with the account; it can only be deactivated.</summary>
+    AlreadyUsed,
 }
 
 /// <summary>
@@ -54,8 +58,9 @@ public sealed record UserAdminResult(UserSummary? User, UserAdminError? Error, b
 }
 
 /// <summary>
-/// Managing the people who can sign in. There is no self-registration and no deletion:
-/// accounts are created by an administrator and deactivated when no longer needed.
+/// Managing the people who can sign in. There is no self-registration. Accounts are created by
+/// an administrator and deactivated when no longer needed; only an invitation nobody ever
+/// accepted can be withdrawn again.
 /// </summary>
 public interface IUserAdministration
 {
@@ -86,4 +91,10 @@ public interface IUserAdministration
     /// second factor at the next sign-in and is told about the reset by e-mail.
     /// </summary>
     Task<UserAdminResult> ResetSecondFactorAsync(Guid id, Guid actingUserId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Removes an account nobody ever used: no password was set and nobody signed in. For an
+    /// invitation sent by mistake or to a wrong address. Returns the account as it was.
+    /// </summary>
+    Task<UserAdminResult> WithdrawInvitationAsync(Guid id, Guid actingUserId, CancellationToken cancellationToken);
 }

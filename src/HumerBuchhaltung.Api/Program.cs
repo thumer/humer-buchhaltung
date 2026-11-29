@@ -160,6 +160,8 @@ if (!isDemo)
 }
 
 api.MapOwnPasskeyEndpoints();
+api.MapOwnSecondEmailEndpoints();
+api.MapOwnPasswordEndpoints();
 api.MapMandantEndpoints();
 api.MapStammdatenEndpoints();
 api.MapMandantAdminEndpoints();

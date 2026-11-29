@@ -145,6 +145,7 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
                 .. FieldChanges(
                     entry,
                     nameof(AppUser.Email),
+                    nameof(AppUser.SecondEmail),
                     nameof(AppUser.DisplayName),
                     nameof(AppUser.IsAdmin),
                     nameof(AppUser.TwoFactorEnabled),

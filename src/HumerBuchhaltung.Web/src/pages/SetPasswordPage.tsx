@@ -1,13 +1,12 @@
 import { useState, type FormEvent } from 'react'
 import { setPassword } from '../api/auth.ts'
 import { ApiError } from '../api/client.ts'
+import { minimumPasswordLength, passwordHint } from '../auth/passwordRules.ts'
 import { AppLink, AuthCard } from '../components/AuthCard.tsx'
 import { paths } from '../routing.ts'
 import { Button } from '../ui/Button.tsx'
 import { Notice } from '../ui/Feedback.tsx'
 import { CheckField, PasswordField } from '../ui/Field.tsx'
-
-const minimumLength = 10
 
 interface LinkData {
   email: string
@@ -67,7 +66,7 @@ export function SetPasswordPage() {
     )
   }
 
-  const missing = minimumLength - password.length
+  const missing = minimumPasswordLength - password.length
   const mismatch = repeat.length > 0 && repeat !== password
 
   async function submit(event: FormEvent) {
@@ -105,7 +104,7 @@ export function SetPasswordPage() {
           hint={
             password.length > 0 && missing > 0
               ? `Noch ${missing} Zeichen.`
-              : `Mindestens ${minimumLength} Zeichen. Ein Satz aus mehreren Wörtern ist gut merkbar und sicher.`
+              : passwordHint
           }
           error={passwordError}
           autoFocus

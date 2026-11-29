@@ -1,4 +1,5 @@
 using HumerBuchhaltung.Application.Email;
+using HumerBuchhaltung.Application.Identity;
 using Microsoft.AspNetCore.Identity;
 
 namespace HumerBuchhaltung.Infrastructure.Identity;
@@ -23,8 +24,11 @@ public sealed class AccountMailer(UserManager<AppUser> users, IEmailSender email
 
     private static int LinkHours => (int)IdentitySetup.PasswordLinkLifetime.TotalHours;
 
-    /// <summary>For "forgot password": someone asked for a link on the sign-in page.</summary>
-    public async Task SendPasswordLinkAsync(AppUser user, Uri baseUrl, CancellationToken cancellationToken)
+    /// <summary>
+    /// For "forgot password": someone asked for a link on the sign-in page. It goes to the address
+    /// of the account, or to its second address when <paramref name="sendTo"/> names that one.
+    /// </summary>
+    public async Task SendPasswordLinkAsync(AppUser user, Uri baseUrl, CancellationToken cancellationToken, string? sendTo = null)
     {
         var link = await CreateLinkAsync(user, baseUrl, firstPassword: false);
         var body =
@@ -42,7 +46,7 @@ public sealed class AccountMailer(UserManager<AppUser> users, IEmailSender email
              """;
 
         await email.SendAsync(
-            new EmailMessage(user.Email!, $"Passwort für die {AppName} festlegen", body),
+            new EmailMessage(sendTo ?? user.Email!, $"Passwort für die {AppName} festlegen", body),
             cancellationToken);
     }
 
@@ -92,6 +96,50 @@ public sealed class AccountMailer(UserManager<AppUser> users, IEmailSender email
 
         return email.SendAsync(
             new EmailMessage(user.Email!, $"Zweiter Faktor für die {AppName} zurückgesetzt", body),
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// The second address was set, changed or removed. Whoever reads that mailbox can get into the
+    /// account, so the first address is told every time. The new address appears shortened.
+    /// </summary>
+    public Task SendSecondEmailChangedNoticeAsync(AppUser user, CancellationToken cancellationToken)
+    {
+        var what = user.SecondEmail is null
+            ? "Die zweite E-Mail-Adresse wurde entfernt."
+            : $"Als zweite E-Mail-Adresse ist jetzt {UserRules.MaskEmail(user.SecondEmail)} hinterlegt. Auch an sie kann der Link zum Festlegen des Passworts gehen.";
+        var body =
+            $"""
+             Guten Tag {user.DisplayName},
+
+             für diesen Zugang zur {AppName} hat sich etwas geändert:
+             {what}
+
+             Wer das nicht selbst war, legt bitte sofort ein neues Passwort fest, prüft die Adresse
+             unter „Mein Zugang“ und meldet sich beim Administrator.
+             """;
+
+        return email.SendAsync(
+            new EmailMessage(user.Email!, $"Zweite E-Mail-Adresse für die {AppName} geändert", body),
+            cancellationToken);
+    }
+
+    /// <summary>The person changed the password while signed in; the owner of the account should know.</summary>
+    public Task SendPasswordChangedNoticeAsync(AppUser user, CancellationToken cancellationToken)
+    {
+        var body =
+            $"""
+             Guten Tag {user.DisplayName},
+
+             das Passwort für diesen Zugang zur {AppName} wurde soeben geändert.
+             Andere Anmeldungen mit diesem Zugang enden innerhalb weniger Minuten.
+
+             Wer das nicht selbst war, legt bitte sofort über „Passwort vergessen“ auf der Anmeldeseite
+             ein neues Passwort fest und meldet sich beim Administrator.
+             """;
+
+        return email.SendAsync(
+            new EmailMessage(user.Email!, $"Passwort für die {AppName} geändert", body),
             cancellationToken);
     }
 
