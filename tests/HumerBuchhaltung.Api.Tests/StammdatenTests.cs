@@ -239,7 +239,7 @@ public sealed class StammdatenTests
         using var admin = adminClient;
         using var anonymous = s_factory.CreateWebClient();
 
-        foreach (var resource in new[] { "stammdaten", "personen", "beteiligungen", "steuerprofile", "bankkonten", "kategorien", "geschaeftspartner", "standorte", "anlagen", "zaehlpunkte" })
+        foreach (var resource in new[] { "stammdaten", "personen", "beteiligungen", "steuerprofile", "bankkonten", "kategorien", "geschaeftspartner", "standorte", "anlagen", "zaehlpunkte", "vorlagen", "vorlagen/fehlend/2026" })
         {
             using var asMember = await member.GetAsync($"{path}/{resource}");
             using var asAdmin = await admin.GetAsync($"{path}/{resource}");

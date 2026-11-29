@@ -94,8 +94,30 @@ public sealed class Vorlage : IStammdaten<Vorlage, VorlageData>
         {
             check.Add("steuerschluessel", FieldErrorCode.InvalidValue);
         }
+        else if (data.Art is { } art && Enum.IsDefined(art) && !FitsArt(code, art))
+        {
+            check.Add("steuerschluessel", FieldErrorCode.NotInRegelwerk);
+        }
+
+        // A private share reduces an expense and its Vorsteuer; an Einnahme has none.
+        if (data.Art == BuchungArt.Einnahme && data.PrivatanteilProzent is > 0)
+        {
+            check.Add("privatanteilProzent", FieldErrorCode.Inconsistent);
+        }
 
         return check.Errors;
+    }
+
+    /// <summary>
+    /// Whether some year's rule set has a key with this code for this side (a Vorsteuer key for an
+    /// Ausgabe). Codes are stable across years, so a key that a newer year dropped stays acceptable;
+    /// whether it exists in the year of a Buchung is checked when the Buchung is made from the Vorlage.
+    /// </summary>
+    private static bool FitsArt(string code, BuchungArt art)
+    {
+        var kind = art == BuchungArt.Einnahme ? KategorieKind.Einnahme : KategorieKind.Ausgabe;
+        return Regelwerk.Regelwerke.Jahre.Any(jahr =>
+            Regelwerk.Regelwerke.ForJahr(jahr).TryGetSteuerschluessel(code, out var key) && key.Kind == kind);
     }
 
     public static IReadOnlyList<Reference> References(VorlageData data)
