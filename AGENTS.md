@@ -27,7 +27,10 @@ Humer Buchhaltung ist eine österreichische Finanz- und Steuersoftware für drei
 - Ein Passkey gilt als vollständige Anmeldung, weil das Gerät die Person prüfen muss (Fingerabdruck, Gesicht, PIN); ohne diese Prüfung wird er abgelehnt. Einen Passkey hinzufügen verlangt zusätzlich das Passwort.
 - Ändernde Anfragen brauchen den Kopf `X-HB-Client`; die Oberfläche setzt ihn in `api/client.ts`.
 - Antworten auf Anmelde- und Passwortanfragen dürfen nicht verraten, ob es eine Adresse gibt.
-- Kennwörter, Codes, Tokens und Links mit Tokens kommen nie in Protokolle.
+- Kennwörter, Codes, Tokens und Links mit Tokens kommen nie in Protokolle. Dasselbe gilt für Namen, E-Mail-Adressen, Steuerkennungen und Inhalte von Datensätzen: Protokollzeilen tragen Kennungen. Ein Test prüft das für die Abläufe rund um Zugänge.
+- Personenbezogene Angaben stehen nie in Adressen (Pfad oder Abfrage); Adressen landen in der Telemetrie.
+- Jede Antwort trägt die Sicherheitskopfzeilen aus `SecurityHeaders`. Skripte und Stile kommen nur von der eigenen Adresse; wer etwas von außen einbinden will, muss die Content-Security-Policy dort ausdrücklich ändern und begründen.
+- Anfragen sind auf 1 MB begrenzt; ein Endpunkt, der mehr braucht, sagt das mit `WithBodyLimit`. Hochgeladene Dateien werden mit `UploadCheck` am Inhalt geprüft, nie am Namen.
 
 ## Sprache
 
