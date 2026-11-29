@@ -32,7 +32,7 @@ import { Badge, Notice } from '../ui/Feedback.tsx'
 import { PageHeader } from '../ui/Layout.tsx'
 import { Menu, MenuChoice, MenuItem, MenuLabel, MenuSeparator } from '../ui/Menu.tsx'
 import { setTheme, useTheme } from '../ui/theme.ts'
-import { lastMandant, parseJahr, selectableYears } from './mandantContext.ts'
+import { jahrAus, lastMandant, selectableYears } from './mandantContext.ts'
 
 /**
  * Frame of the signed-in application. The Mandant and the year one is working in are visible
@@ -331,7 +331,7 @@ function MandantSwitcher({ mandantId, compact, onNavigate }: { mandantId: string
 /** Shows the year one is working in and switches it, staying on the same page. */
 function YearSwitcher() {
   const navigate = useNavigate()
-  const chosen = parseJahr(useSearch({ strict: false }).jahr) ?? new Date().getFullYear()
+  const chosen = jahrAus(useSearch({ strict: false }).jahr)
 
   return (
     <Menu

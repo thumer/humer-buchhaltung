@@ -16,7 +16,7 @@ export function useMandantId(): string {
 
 /** The year the current page shows: the chosen one, otherwise the current calendar year. */
 export function useJahr(): number {
-  return mandantRoute.useSearch().jahr ?? new Date().getFullYear()
+  return jahrAus(mandantRoute.useSearch().jahr)
 }
 
 /** Years offered for choosing, newest first. Next year is included for planning ahead. */
@@ -25,9 +25,18 @@ export function selectableYears(): number[] {
   return Array.from({ length: latest - firstYear + 1 }, (_, index) => latest - index)
 }
 
+/** A year from the address, if it is one that can be chosen; anything else counts as none. */
 export function parseJahr(value: unknown): number | undefined {
   const year = Number(value)
-  return Number.isInteger(year) && year >= firstYear && year <= 2100 ? year : undefined
+  return Number.isInteger(year) && selectableYears().includes(year) ? year : undefined
+}
+
+/**
+ * The year shown for a value from the address: the one rule for pages and the year switcher,
+ * so that both always name the same year.
+ */
+export function jahrAus(value: unknown): number {
+  return parseJahr(value) ?? new Date().getFullYear()
 }
 
 export function rememberMandant(id: string) {

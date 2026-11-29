@@ -67,10 +67,9 @@ const chooserRoute = createRoute({ getParentRoute: () => rootRoute, path: 'manda
 const mandantRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'm/$mandantId',
-  validateSearch: (search: Record<string, unknown>): { jahr?: number } => {
-    const jahr = parseJahr(search['jahr'])
-    return jahr === undefined ? {} : { jahr }
-  },
+  // An unknown year is set to undefined rather than left out: left out, the raw value from the
+  // address would still reach the pages below.
+  validateSearch: (search: Record<string, unknown>): { jahr?: number } => ({ jahr: parseJahr(search['jahr']) }),
   // The chosen year stays while moving between pages of a Mandant.
   search: { middlewares: [retainSearchParams(['jahr'])] },
   component: MandantLayout,
