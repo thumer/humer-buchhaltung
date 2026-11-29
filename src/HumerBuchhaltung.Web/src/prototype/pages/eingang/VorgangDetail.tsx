@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { ChevronLeft } from 'lucide-react'
 import type { ReactNode, Ref } from 'react'
 import { useMandantId } from '../../../app/mandantContext.ts'
+import { BottomBar } from '../../../ui/BottomBar.tsx'
 import { Button, TextButton } from '../../../ui/Button.tsx'
 import { cx } from '../../../ui/cx.ts'
 import { EmptyState, Loading, Notice } from '../../../ui/Feedback.tsx'
@@ -92,7 +93,6 @@ export function VorgangDetail({
 
   const bestaetigen = (
     <Button
-      key="bestaetigen"
       variant="primary"
       type={korrektur ? 'submit' : 'button'}
       form={korrektur ? formId : undefined}
@@ -106,7 +106,6 @@ export function VorgangDetail({
   const alleBestaetigen =
     gruppe.length > 1 ? (
       <Button
-        key="gruppe"
         disabled={beschaeftigt}
         aria-keyshortcuts={keyShortcuts('Shift+Enter')}
         onClick={onGruppeBestaetigen}
@@ -116,13 +115,13 @@ export function VorgangDetail({
       </Button>
     ) : null
   const ablehnen = (
-    <Button key="ablehnen" disabled={beschaeftigt} onClick={onAblehnen}>
+    <Button disabled={beschaeftigt} onClick={onAblehnen}>
       {laufend === 'ablehnen' ? 'Wird abgelehnt …' : 'Ablehnen'}
     </Button>
   )
 
   return (
-    <section aria-labelledby={`${vorgang.id}-titel`} className={cx(!breit && 'pb-40')}>
+    <section aria-labelledby={`${vorgang.id}-titel`}>
       {breit ? null : (
         <Button variant="ghost" size="sm" className="-ml-3 mb-3" onClick={onZurListe}>
           <ChevronLeft aria-hidden="true" className="size-4" /> Alle wartenden Vorgänge
@@ -191,16 +190,18 @@ export function VorgangDetail({
         </Notice>
       ) : null}
 
-      <div className={cx(breit ? 'mt-6' : 'fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-xl')}>
-        <div className={cx(breit ? 'flex flex-wrap items-center gap-2' : 'mx-auto grid max-w-lg grid-cols-2 gap-2')}>
-          {breit ? [bestaetigen, alleBestaetigen, ablehnen] : [alleBestaetigen, ablehnen, bestaetigen]}
-        </div>
-        {breit ? (
+      {breit ? (
+        <div className="mt-6">
+          <div className="flex flex-wrap items-center gap-2">
+            {bestaetigen}
+            {alleBestaetigen}
+            {ablehnen}
+          </div>
           <p className="mt-3 max-w-prose text-sm text-ink-muted">
             Bestätigen bucht den Vorgang. Ablehnen legt ihn ohne Buchung beiseite, etwa wenn er schon gebucht ist. Beides lässt sich gleich danach rückgängig machen.
           </p>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
 
       <div className="mt-8">
         <SplitView
@@ -261,7 +262,15 @@ export function VorgangDetail({
             <Kbd combo="k" /> vorheriger
           </span>
         </p>
-      ) : null}
+      ) : (
+        <BottomBar label="Aktionen zu diesem Vorgang">
+          <div className="mx-auto grid max-w-lg grid-cols-2 gap-2">
+            {alleBestaetigen}
+            {ablehnen}
+            {bestaetigen}
+          </div>
+        </BottomBar>
+      )}
     </section>
   )
 }

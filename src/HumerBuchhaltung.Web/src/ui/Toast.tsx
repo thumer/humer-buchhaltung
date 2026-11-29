@@ -44,7 +44,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         ))}
         <Radix.Viewport
           label="Meldungen ({hotkey})"
-          className="pointer-events-none fixed inset-x-0 bottom-0 z-60 mx-auto flex w-full max-w-md flex-col gap-2 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
+          // Stands above a BottomBar while one is shown, so that a message never covers its actions.
+          className="pointer-events-none fixed inset-x-0 bottom-(--bottom-bar-height,0px) z-60 mx-auto flex w-full max-w-md flex-col gap-2 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] transition-[bottom] duration-200 motion-reduce:transition-none"
         />
       </Radix.Provider>
     </ToastContext>

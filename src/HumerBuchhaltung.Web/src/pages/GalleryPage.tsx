@@ -2,6 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { z } from 'zod'
+import { BottomBar } from '../ui/BottomBar.tsx'
 import { Button, TextButton } from '../ui/Button.tsx'
 import { Dialog, DialogActions } from '../ui/Dialog.tsx'
 import { Badge, EmptyState, Loading, Notice } from '../ui/Feedback.tsx'
@@ -128,6 +129,7 @@ export function GalleryPage() {
   const [inbox, setInbox] = useState(inboxItems)
   const [hotkeysOn, setHotkeysOn] = useState(true)
   const [files, setFiles] = useState<string | null>(null)
+  const [bottomBar, setBottomBar] = useState(false)
 
   const filtered = listRows.filter(
     (row) =>
@@ -513,6 +515,25 @@ export function GalleryPage() {
             <Button onClick={() => toast({ text: 'Änderungen gespeichert.' })}>Meldung ohne Rückgängig</Button>
           </div>
         </div>
+      </Section>
+
+      <Section
+        title="Leiste unten"
+        lead="Am Handy steht die Hauptaktion einer langen Ansicht unten, in Reichweite des Daumens. Die Leiste hält Platz am Seitenende frei, und Meldungen erscheinen über ihr."
+      >
+        <Button onClick={() => setBottomBar((current) => !current)} aria-pressed={bottomBar}>
+          {bottomBar ? 'Leiste ausblenden' : 'Leiste einblenden'}
+        </Button>
+        {bottomBar ? (
+          <BottomBar label="Beispielaktionen">
+            <div className="grid grid-cols-2 gap-2">
+              <Button onClick={() => setBottomBar(false)}>Ablehnen</Button>
+              <Button variant="primary" onClick={() => toast({ text: 'Bestätigt – die Meldung steht über der Leiste.' })}>
+                Bestätigen
+              </Button>
+            </div>
+          </BottomBar>
+        ) : null}
       </Section>
 
       <Section title="Zweigeteilt" lead="Ab breiten Bildschirmen nebeneinander: der Beleg bleibt stehen, während die Felder rollen. Schmäler untereinander.">

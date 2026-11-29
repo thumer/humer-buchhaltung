@@ -1,5 +1,6 @@
 import { TriangleAlert } from 'lucide-react'
 import { useRef, type RefObject } from 'react'
+import { BottomBar } from '../../../ui/BottomBar.tsx'
 import { Button, TextButton } from '../../../ui/Button.tsx'
 import { cx } from '../../../ui/cx.ts'
 import { Badge, Notice } from '../../../ui/Feedback.tsx'
@@ -123,8 +124,74 @@ export function VorgangListe({
     />
   )
 
+  const auswahlLeiste = (
+    <div className="grid gap-3">
+      <p className="font-semibold">{ausgewaehlt.length === 1 ? '1 Vorgang ausgewählt' : `${ausgewaehlt.length} Vorgänge ausgewählt`}</p>
+
+      {mitHinweis.length > 0 ? (
+        <div className="grid gap-2 rounded-control bg-warning-soft px-3.5 py-3">
+          <p>{mitHinweis.length === 1 ? 'Einer davon braucht einen Blick:' : `${mitHinweis.length} davon brauchen einen Blick:`}</p>
+          <ul className="grid gap-1.5 pl-5 [list-style:disc]">
+            {mitHinweis.map((vorgang) => (
+              <li key={vorgang.id}>
+                <span className="font-semibold">{vorgang.titel}</span>: {vorgang.hinweise.join(' ') || unsicher[vorgang.sicherheit]}{' '}
+                <TextButton onClick={() => onOeffnen(vorgang)}>Ansehen</TextButton>
+              </li>
+            ))}
+          </ul>
+          <CheckField
+            label={mitHinweis.length === 1 ? 'Hinweis gelesen – diesen auch bestätigen' : 'Hinweise gelesen – diese auch bestätigen'}
+            checked={mitBlick}
+            onChange={(event) => onMitBlick(event.target.checked)}
+          />
+        </div>
+      ) : null}
+
+      {fehler ? (
+        <Notice kind="error">
+          <span className="block font-semibold">Nichts gebucht.</span>
+          <span className="block">{fehler.message}</span>
+          {abgelehnterVorgang ? (
+            <TextButton
+              onClick={() => {
+                const next = new Set(auswahl)
+                next.delete(abgelehnterVorgang.id)
+                onAuswahl(next)
+                // The button disappears with the refusal; the way on is confirming the rest.
+                bestaetigenButton.current?.focus()
+              }}
+            >
+              „{abgelehnterVorgang.titel}“ abwählen
+            </TextButton>
+          ) : null}
+        </Notice>
+      ) : null}
+
+      <div className={cx('flex flex-wrap items-center gap-2', !breit && 'grid grid-cols-2')}>
+        <Button ref={bestaetigenButton} variant={breit ? 'secondary' : 'primary'} disabled={zuBestaetigen.length === 0 || beschaeftigt} onClick={() => onBestaetigen(zuBestaetigen.map((vorgang) => vorgang.id))}>
+          {laufend === 'bestaetigen' ? 'Wird gebucht …' : zuBestaetigen.length > 0 ? `${zuBestaetigen.length} bestätigen` : 'Bestätigen'}
+        </Button>
+        <Button disabled={beschaeftigt} onClick={() => onAblehnen(ausgewaehlt.map((vorgang) => vorgang.id))} className={cx(!breit && '-order-1')}>
+          {laufend === 'ablehnen' ? 'Wird abgelehnt …' : `${ausgewaehlt.length} ablehnen`}
+        </Button>
+        <TextButton
+          onClick={() => {
+            onAuswahl(new Set())
+            // The whole selection bar goes away; the focus goes back to the list.
+            headingRef.current?.focus()
+          }}
+          className={cx(breit ? 'ml-2' : 'col-span-2 justify-self-center py-1')}>
+          Auswahl aufheben
+        </TextButton>
+      </div>
+      {mitHinweis.length > 0 && !mitBlick && zuBestaetigen.length > 0 ? (
+        <p className="text-sm text-ink-muted">Bestätigt werden nur die ohne Hinweis; die anderen bleiben offen.</p>
+      ) : null}
+    </div>
+  )
+
   return (
-    <section aria-labelledby="eingang-liste" className={cx(!breit && ausgewaehlt.length > 0 && 'pb-72')}>
+    <section aria-labelledby="eingang-liste">
       <h2 id="eingang-liste" ref={headingRef} tabIndex={-1} className="scroll-mt-24">
         Alle wartenden Vorgänge
       </h2>
@@ -134,79 +201,9 @@ export function VorgangListe({
           : 'Antippen zum Ansehen. Mehrere gleichzeitig erledigen: die Kästchen antippen.'}
       </p>
 
-      {ausgewaehlt.length > 0 ? (
-        <div
-          role="region"
-          aria-label="Auswahl"
-          className={cx(
-            breit
-              ? 'mt-5 rounded-card border border-line-strong bg-surface px-5 py-4'
-              : 'fixed inset-x-0 bottom-0 z-20 max-h-[70dvh] overflow-y-auto border-t border-line bg-surface px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-xl',
-          )}
-        >
-          <div className="mx-auto grid max-w-3xl gap-3">
-            <p className="font-semibold">{ausgewaehlt.length === 1 ? '1 Vorgang ausgewählt' : `${ausgewaehlt.length} Vorgänge ausgewählt`}</p>
-
-            {mitHinweis.length > 0 ? (
-              <div className="grid gap-2 rounded-control bg-warning-soft px-3.5 py-3">
-                <p>{mitHinweis.length === 1 ? 'Einer davon braucht einen Blick:' : `${mitHinweis.length} davon brauchen einen Blick:`}</p>
-                <ul className="grid gap-1.5 pl-5 [list-style:disc]">
-                  {mitHinweis.map((vorgang) => (
-                    <li key={vorgang.id}>
-                      <span className="font-semibold">{vorgang.titel}</span>: {vorgang.hinweise.join(' ') || unsicher[vorgang.sicherheit]}{' '}
-                      <TextButton onClick={() => onOeffnen(vorgang)}>Ansehen</TextButton>
-                    </li>
-                  ))}
-                </ul>
-                <CheckField
-                  label={mitHinweis.length === 1 ? 'Hinweis gelesen – diesen auch bestätigen' : 'Hinweise gelesen – diese auch bestätigen'}
-                  checked={mitBlick}
-                  onChange={(event) => onMitBlick(event.target.checked)}
-                />
-              </div>
-            ) : null}
-
-            {fehler ? (
-              <Notice kind="error">
-                <span className="block font-semibold">Nichts gebucht.</span>
-                <span className="block">{fehler.message}</span>
-                {abgelehnterVorgang ? (
-                  <TextButton
-                    onClick={() => {
-                      const next = new Set(auswahl)
-                      next.delete(abgelehnterVorgang.id)
-                      onAuswahl(next)
-                      // The button disappears with the refusal; the way on is confirming the rest.
-                      bestaetigenButton.current?.focus()
-                    }}
-                  >
-                    „{abgelehnterVorgang.titel}“ abwählen
-                  </TextButton>
-                ) : null}
-              </Notice>
-            ) : null}
-
-            <div className={cx('flex flex-wrap items-center gap-2', !breit && 'grid grid-cols-2')}>
-              <Button ref={bestaetigenButton} variant={breit ? 'secondary' : 'primary'} disabled={zuBestaetigen.length === 0 || beschaeftigt} onClick={() => onBestaetigen(zuBestaetigen.map((vorgang) => vorgang.id))}>
-                {laufend === 'bestaetigen' ? 'Wird gebucht …' : zuBestaetigen.length > 0 ? `${zuBestaetigen.length} bestätigen` : 'Bestätigen'}
-              </Button>
-              <Button disabled={beschaeftigt} onClick={() => onAblehnen(ausgewaehlt.map((vorgang) => vorgang.id))} className={cx(!breit && '-order-1')}>
-                {laufend === 'ablehnen' ? 'Wird abgelehnt …' : `${ausgewaehlt.length} ablehnen`}
-              </Button>
-              <TextButton
-                onClick={() => {
-                  onAuswahl(new Set())
-                  // The whole selection bar goes away; the focus goes back to the list.
-                  headingRef.current?.focus()
-                }}
-                className={cx(breit ? 'ml-2' : 'col-span-2 justify-self-center py-1')}>
-                Auswahl aufheben
-              </TextButton>
-            </div>
-            {mitHinweis.length > 0 && !mitBlick && zuBestaetigen.length > 0 ? (
-              <p className="text-sm text-ink-muted">Bestätigt werden nur die ohne Hinweis; die anderen bleiben offen.</p>
-            ) : null}
-          </div>
+      {ausgewaehlt.length > 0 && breit ? (
+        <div role="region" aria-label="Auswahl" className="mt-5 rounded-card border border-line-strong bg-surface px-5 py-4">
+          {auswahlLeiste}
         </div>
       ) : null}
 
@@ -224,6 +221,8 @@ export function VorgangListe({
           {tabelle(ansehen, 'Vorgänge, die einen Blick brauchen')}
         </div>
       ) : null}
+
+      {ausgewaehlt.length > 0 && !breit ? <BottomBar label="Auswahl">{auswahlLeiste}</BottomBar> : null}
     </section>
   )
 }
