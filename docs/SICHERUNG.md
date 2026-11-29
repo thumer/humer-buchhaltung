@@ -62,29 +62,65 @@ Die angezeigte **Kennung** (16 Zeichen) notieren: Sie steht auch in jeder Sicher
 
 ### 2. Zugang für die NAS anlegen
 
-„Zugang anlegen“, eine Bezeichnung vergeben. Der Zugangsschlüssel (beginnt mit `hbk_`) wird **nur dieses eine Mal** angezeigt und kommt in die Einstellungen des Containers. Ging er verloren: Zugang sperren, neuen anlegen.
+„Zugang anlegen“, eine Bezeichnung vergeben. Der Zugangsschlüssel (beginnt mit `hbk_`) wird **nur dieses eine Mal** angezeigt und wird im nächsten Schritt auf der NAS hinterlegt. Ging er verloren: Zugang sperren, neuen anlegen.
 
 ### 3. Abholprogramm auf der NAS starten
 
-Das Programm ist ein Container (`ghcr.io/thumer/humer-buchhaltung-backup`), gebaut für Intel/AMD und ARM. Auf einer Synology: Container Manager → Projekt → aus dieser Beschreibung anlegen.
+Das Programm ist ein Container (`ghcr.io/thumer/humer-buchhaltung-backup`), gebaut für Intel/AMD und ARM. Eingerichtet ist es auf der Synology DS916+ (DSM 7.2, Container Manager) über SSH; die Befehle gelten für jede Synology mit Container Manager.
+
+**Projektordner** `/volume1/docker/hb-backup/` mit drei Dateien (die ersten beiden liegen im Repository unter `tools/HumerBuchhaltung.BackupTool/nas/`):
+
+- `docker-compose.yml` – die Beschreibung des Containers (unten),
+- `token` – der Zugangsschlüssel aus Schritt 2, nur für den Besitzer lesbar,
+- `set-token.sh` – fragt den Zugangsschlüssel ab, ohne ihn anzuzeigen, und schreibt ihn in `token`.
 
 ```yaml
 services:
   hb-backup:
     image: ghcr.io/thumer/humer-buchhaltung-backup:latest
+    container_name: hb-backup
     restart: unless-stopped
+    user: "1024:100"                 # Benutzer der NAS statt root (id <Benutzer> zeigt die Nummern)
     environment:
       HB_URL: https://humer-buchhaltung.azurewebsites.net
-      HB_TOKEN: "hbk_…"            # der Zugangsschlüssel aus Schritt 2
-      HB_TIME: "02:30"             # Uhrzeit der täglichen Sicherung
+      HB_TOKEN_FILE: /run/hb/token   # der Zugangsschlüssel steht in der Datei "token"
+      HB_TIME: "02:30"               # Uhrzeit der täglichen Sicherung
       TZ: Europe/Vienna
+      HOME: /tmp
     volumes:
-      - /volume1/sicherung/humer-buchhaltung:/backup
+      - /volume2/Storage/Sicherungen/Humer-Buchhaltung:/backup
+      - ./token:/run/hb/token:ro
 ```
 
-Der Ordner links vom Doppelpunkt ist ein Ordner der NAS; dort liegen danach die Sicherungen. Das Abbild liegt in der Registry von GitHub. Solange das Repository privat ist, braucht die NAS zum Herunterladen eine Anmeldung bei `ghcr.io` (GitHub-Benutzername und ein Zugriffstoken mit dem Recht `read:packages`).
+Der Ordner links vom ersten Doppelpunkt ist der Ordner der NAS, in dem danach die Sicherungen liegen (Freigabe „Storage“, Ordner `Sicherungen\Humer-Buchhaltung`).
+
+**Einmalig auf der NAS** (als Benutzer, der zur Gruppe `docker` gehört; `docker` liegt unter `/usr/local/bin`):
+
+```sh
+# Anmeldung bei der Registry von GitHub. Das Repository ist privat, deshalb braucht die NAS
+# ein Zugriffstoken mit dem Recht read:packages (GitHub → Settings → Developer settings →
+# Personal access tokens → Tokens (classic)). Es wird als Passwort eingegeben.
+docker login ghcr.io -u <GitHub-Benutzername>
+
+# Zugangsschlüssel der Sicherung hinterlegen
+/volume1/docker/hb-backup/set-token.sh
+
+# Abbild holen und starten
+cd /volume1/docker/hb-backup && docker-compose pull && docker-compose up -d
+```
+
+Die Datei `token` muss es geben, bevor der Container startet; sonst legt Docker an ihrer Stelle einen Ordner an.
 
 Nach dem Start holt der Container sofort die erste Sicherung und danach jede Nacht zur eingestellten Zeit. Schlägt ein Abholen fehl, versucht er es alle 30 Minuten wieder.
+
+**Später:**
+
+| Wozu | Befehl im Projektordner |
+|---|---|
+| Protokoll ansehen | `docker logs hb-backup` |
+| Neue Version des Programms holen | `docker-compose pull && docker-compose up -d` |
+| Sicherungen auflisten und prüfen | `docker exec hb-backup dotnet hb-backup.dll list` und `… verify` |
+| Neuen Zugangsschlüssel hinterlegen | `./set-token.sh`, danach `docker-compose restart` |
 
 ### 4. Prüfen, dass es läuft
 

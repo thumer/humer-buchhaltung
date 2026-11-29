@@ -1,0 +1,28 @@
+# Humer Buchhaltung: fetches the encrypted backup every night.
+# How to set it up: docs/SICHERUNG.md in the repository humer-buchhaltung.
+#
+# Start:   docker-compose up -d
+# Update:  docker-compose pull && docker-compose up -d
+# Log:     docker logs hb-backup
+services:
+  hb-backup:
+    image: ghcr.io/thumer/humer-buchhaltung-backup:latest
+    container_name: hb-backup
+    restart: unless-stopped
+    # Runs as a user of the NAS instead of root, so the backups belong to that user ("id <user>" shows the numbers).
+    user: "1024:100"
+    environment:
+      HB_URL: https://humer-buchhaltung.azurewebsites.net
+      # The backup token is kept in the file "token" next to this file; set-token.sh writes it.
+      HB_TOKEN_FILE: /run/hb/token
+      HB_TIME: "02:30"
+      TZ: Europe/Vienna
+      HOME: /tmp
+    volumes:
+      - /volume2/Storage/Sicherungen/Humer-Buchhaltung:/backup
+      - ./token:/run/hb/token:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "3"

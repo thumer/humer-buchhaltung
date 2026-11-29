@@ -226,7 +226,7 @@ Zwei feste Regeln: Die Sicherung (S0-9) ist erprobt, bevor echte Daten ins Syste
 | .NET 11 ist neu | Einzelne Bibliotheken unterstützen es eventuell noch nicht; App-Service-Laufzeit muss verfügbar sein | in S0-1 und S0-3 prüfen; notfalls eigenständige Veröffentlichung |
 | Gemeinsamer App-Service-Plan | Last des stockmanager kann die Antwortzeit beeinflussen | Plan bleibt Parameter; bei Bedarf eigener Plan |
 | SQL Basic | wenig Leistung bei großen Auswertungen | Datenmenge ist klein; Auswertungen in der Anwendung rechnen und messen |
-| Prozessortyp der NAS unbekannt | Sicherungs-Image passt eventuell nicht | Image für x86 und ARM bauen; Modell erfragen (F-54) |
+| Prozessortyp der NAS | geklärt: Synology DS916+ mit Intel-Prozessor, DSM 7.2 mit Container Manager; das Abbild passt | Abbild wird weiterhin für x86 und ARM gebaut |
 | Verschlüsselung der Sicherung | Ohne Schlüssel ist sie wertlos | Schlüssel zusätzlich außerhalb der NAS hinterlegen; Wiederherstellung mit Schlüssel proben |
 | Fachliche Antworten fehlen (F-35, F-13) | Liste nicht ansetzbarer Kostenarten und Zählpunkte bleiben vorläufig | als pflegbare Stammdaten gebaut, später befüllbar |
 | Excel-Mappen sind uneinheitlich | Übernahme 2026 braucht Handarbeit | Werkzeug zeigt jede nicht zuordenbare Zeile zur Entscheidung |
