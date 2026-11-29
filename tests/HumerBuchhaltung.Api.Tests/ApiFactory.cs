@@ -27,6 +27,9 @@ internal sealed class ApiFactory(params (string Key, string Value)[] settings) :
 
     public RecordingEmailSender Emails { get; } = new();
 
+    /// <summary>For tests that prepare data directly in the database of this application.</summary>
+    public string ConnectionString => _connectionString;
+
     /// <summary>Extra service registrations for a single test class.</summary>
     public Action<IServiceCollection>? ConfigureTestServices { get; init; }
 

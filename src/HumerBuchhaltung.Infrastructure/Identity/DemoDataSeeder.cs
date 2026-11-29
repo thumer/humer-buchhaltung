@@ -1,4 +1,5 @@
 using HumerBuchhaltung.Application.Identity;
+using HumerBuchhaltung.Domain.Mandanten;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -9,7 +10,7 @@ using Microsoft.Extensions.Logging;
 namespace HumerBuchhaltung.Infrastructure.Identity;
 
 /// <summary>
-/// Demo mode only: fills an empty demo database with fictitious people, so that every page
+/// Demo mode only: fills an empty demo database with fictitious people and Mandanten, so that every page
 /// can be shown and browser-tested with the real services. Runs once; an existing demo
 /// database is left as it is. To start over, drop the database and run the DbMigrator again.
 /// </summary>
@@ -33,23 +34,60 @@ internal sealed partial class DemoDataSeeder(
         }
 
         var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
-        if (await users.FindByIdAsync(DemoUser.Id.ToString()) is not null)
+        var needsUsers = await users.FindByIdAsync(DemoUser.Id.ToString()) is null;
+        var needsMandanten = !await context.Mandanten.AnyAsync(cancellationToken);
+        if (!needsUsers && !needsMandanten)
         {
             return;
         }
 
-        // All or nothing: a half-filled demo database would never be completed, because the
-        // demo user marks it as filled.
+        // Each part all or nothing: a half-filled part would never be completed, because its
+        // first record marks it as filled.
         await context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             context.ChangeTracker.Clear();
             await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-            await SeedUsersAsync(users, timeProvider.GetUtcNow());
+            var now = timeProvider.GetUtcNow();
+            if (needsUsers)
+            {
+                await SeedUsersAsync(users, now);
+            }
+
+            if (needsMandanten)
+            {
+                await SeedMandantenAsync(context, now, cancellationToken);
+            }
+
             await transaction.CommitAsync(cancellationToken);
         });
 
         LogSeeded(logger);
     }
+
+    /// <summary>
+    /// Three fictitious Mandanten, one of each kind. The demo user works in two of them and,
+    /// although an administrator, has no access to the third: that shows the separation.
+    /// </summary>
+    private static async Task SeedMandantenAsync(AppDbContext context, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var sonnenstrom = Mandant.Create(MandantId(1), "Sonnenstrom Muster GesbR", MandantType.Personengemeinschaft, now.AddDays(-37));
+        var vermittlung = Mandant.Create(MandantId(2), "Bernd Beispiel Vermittlung", MandantType.Einzelunternehmen, now.AddDays(-37));
+        var privat = Mandant.Create(MandantId(3), "Anna Muster privat", MandantType.Privatperson, now.AddDays(-36));
+        context.AddRange(sonnenstrom, vermittlung, privat);
+
+        var anna = NewId(1);
+        var bernd = NewId(2);
+        context.AddRange(
+            MandantAccess.Grant(sonnenstrom.Id, DemoUser.Id, now.AddDays(-37)),
+            MandantAccess.Grant(sonnenstrom.Id, anna, now.AddDays(-37)),
+            MandantAccess.Grant(sonnenstrom.Id, bernd, now.AddDays(-37)),
+            MandantAccess.Grant(vermittlung.Id, DemoUser.Id, now.AddDays(-37)),
+            MandantAccess.Grant(vermittlung.Id, bernd, now.AddDays(-37)),
+            MandantAccess.Grant(privat.Id, anna, now.AddDays(-36)));
+        await context.SaveChangesAsync(cancellationToken);
+    }
+
+    private static Guid MandantId(int number) => new($"00000000-0000-7000-8000-0000000da7a{number}");
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
@@ -119,7 +157,7 @@ internal sealed partial class DemoDataSeeder(
         await users.UpdateAsync(user);
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Demo database filled with fictitious users.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Demo database filled with fictitious data.")]
     private static partial void LogSeeded(ILogger logger);
 }
 

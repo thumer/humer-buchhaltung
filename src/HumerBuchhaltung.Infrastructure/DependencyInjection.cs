@@ -1,7 +1,11 @@
+using HumerBuchhaltung.Application.Audit;
 using HumerBuchhaltung.Application.Diagnostics;
 using HumerBuchhaltung.Application.Email;
+using HumerBuchhaltung.Application.Mandanten;
+using HumerBuchhaltung.Infrastructure.Audit;
 using HumerBuchhaltung.Infrastructure.Email;
 using HumerBuchhaltung.Infrastructure.Identity;
+using HumerBuchhaltung.Infrastructure.Mandanten;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -40,7 +44,16 @@ public static class DependencyInjection
             return false;
         }
 
-        services.AddDbContext<AppDbContext>(options => options.UseAppSqlServer(connectionString));
+        // Each request gets its own scope with no Mandant open; the access check opens one.
+        services.AddScoped<MandantScope>();
+        services.TryAddScoped<IActorProvider, SystemActorProvider>();
+        services.AddScoped<AuditInterceptor>();
+        services.AddDbContext<AppDbContext>((provider, options) => options
+            .UseAppSqlServer(connectionString)
+            .AddInterceptors(provider.GetRequiredService<AuditInterceptor>()));
+        services.AddScoped<IMandantDirectory, MandantDirectory>();
+        services.AddScoped<IMandantAdministration, MandantAdministration>();
+        services.AddScoped<IAuditLog, AuditLog>();
         services.AddAppIdentity(requireSecureCookies);
         services.AddHostedService<InitialAdminSeeder>();
         return true;
