@@ -213,6 +213,10 @@ jobs:
       - name: Migrate database and grant application access
         env:
           HB_MIGRATE_SQL: Server=tcp:${{ steps.infra.outputs.sqlServerFqdn }},1433;Database=${{ steps.infra.outputs.databaseName }};Authentication=Active Directory Default;Encrypt=True;TrustServerCertificate=False;Connection Timeout=60;
+          # Use the Azure CLI sign-in from above and nothing else. Without this the sign-in library
+          # first asks the metadata service of the runner for a managed identity; when that service
+          # answers "unauthorized" instead of not at all, the sign-in fails before the CLI is tried.
+          AZURE_TOKEN_CREDENTIALS: AzureCliCredential
         run: |
           # A new firewall rule can take a moment to become effective.
           for attempt in $(seq 1 10); do
