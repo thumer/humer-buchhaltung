@@ -5,19 +5,22 @@ import { useJahr, useMandantId } from '../../app/mandantContext.ts'
 import { Button, TextButton } from '../../ui/Button.tsx'
 import { Loading, Notice } from '../../ui/Feedback.tsx'
 import { Stat } from '../../ui/Figures.tsx'
+import { formatCount } from '../../ui/format.ts'
 import { Kbd, keyShortcuts, useHotkey } from '../../ui/Keyboard.tsx'
 import { PageHeader } from '../../ui/Layout.tsx'
+import type { TableSort } from '../../ui/Table.tsx'
 import { einzelposten, inZeitraum, meldezeitraeumeDesJahres, stichtag, summeEinzelposten } from '../calc.ts'
 import { EinzelpostenDialog } from '../components/EinzelpostenDialog.tsx'
+import { statusText } from '../components/StatusBadge.tsx'
 import { PrototypeNotice } from '../components/PrototypeNotice.tsx'
 import type { Buchung, BuchungStatus, Einzelposten, Position } from '../model.ts'
 import { buchungenQuery, prototypStammdatenQuery } from '../queries.ts'
 import { prototypRoutes } from '../routes.ts'
-import type { BuchungenSuche } from '../search.ts'
+import { buchungStatus, type BuchungenSuche } from '../search.ts'
 import { BuchungenFilter, wholeYear, type FilterCounts, type FilterOptions } from './buchungen/BuchungenFilter.tsx'
 import { BuchungenLegend } from './buchungen/BuchungenLegend.tsx'
 import { BuchungenTable, type SumKey } from './buchungen/BuchungenTable.tsx'
-import { anzahlBuchungen, buildRows, defaultSort, filterRows, signed, sortLabel, sortRows, statusLabels, type BuchungRow, type FilterContext, type Sort, type SortKey } from './buchungen/list.ts'
+import { buildRows, filterRows, nachDatum, signed, sortAus, sortierungAus, type BuchungRow, type FilterContext } from './buchungen/list.ts'
 
 type StatKey = 'einnahmen' | 'ausgaben' | 'differenz'
 
@@ -37,7 +40,6 @@ export function BuchungenPage() {
   const buchungen = useQuery(buchungenQuery(mandantId, jahr))
   const stammdaten = useQuery(prototypStammdatenQuery(mandantId))
 
-  const [sort, setSort] = useState<Sort>(defaultSort)
   const [openSum, setOpenSum] = useState<SumKey | StatKey | null>(null)
   const searchField = useRef<HTMLInputElement>(null)
 
@@ -69,7 +71,8 @@ export function BuchungenPage() {
   const kategorieNamen = useMemo(() => new Map((stammdaten.data?.kategorien ?? []).map((kategorie) => [kategorie.id, kategorie.name])), [stammdaten.data])
   const context: FilterContext = useMemo(() => ({ zeitraum: shownZeitraum, kategorieNamen }), [shownZeitraum, kategorieNamen])
 
-  const shown = useMemo(() => sortRows(filterRows(allRows, shownFilter, context), sort), [allRows, shownFilter, context, sort])
+  const shown = useMemo(() => filterRows(allRows, shownFilter, context), [allRows, shownFilter, context])
+  const sort = sortAus(search.sortierung)
 
   const counts: FilterCounts = useMemo(() => {
     const ohneZeitraum = filterRows(allRows, shownFilter, context, 'zeitraum')
@@ -95,7 +98,7 @@ export function BuchungenPage() {
     if (filter.status) status.add(filter.status)
     return {
       zeitraeume,
-      status: (Object.keys(statusLabels) as BuchungStatus[]).filter((entry) => status.has(entry)),
+      status: buchungStatus.filter((entry) => status.has(entry)),
       partner: (stammdaten.data?.partner ?? []).filter((partner) => used(partnerIds, filter.partner)(partner.id)).sort((a, b) => a.name.localeCompare(b.name, 'de-AT')),
       kategorien: (stammdaten.data?.kategorien ?? []).filter((kategorie) => used(kategorieIds, filter.kategorie)(kategorie.id)),
     }
@@ -133,24 +136,24 @@ export function BuchungenPage() {
   const filterWords = [
     zeitraum?.bezeichnung,
     filter.art === 'Einnahme' ? 'nur Einnahmen' : filter.art === 'Ausgabe' ? 'nur Ausgaben' : undefined,
-    filter.status ? `Status ${statusLabels[filter.status]}` : undefined,
+    filter.status ? `Status ${statusText(filter.status)}` : undefined,
     filter.partner ? `Partner ${partnerName ?? 'unbekannt'}` : undefined,
     filter.kategorie ? `Kategorie ${kategorieName ?? 'unbekannt'}` : undefined,
     filter.suche ? `Suche „${filter.suche.trim()}“` : undefined,
     filter.ohneBeleg ? 'nur ohne Beleg' : undefined,
   ].filter((word) => word !== undefined)
 
+  // A new choice of filters ends the marking of the Buchung just saved.
   function changeFilter(patch: Partial<BuchungenSuche>) {
-    void navigateList({ to: '.', search: (previous) => ({ ...previous, ...patch }), replace: true })
+    void navigateList({ to: '.', search: (previous) => ({ ...previous, ...patch, markiert: undefined }), replace: true })
   }
 
   function resetFilters() {
-    void navigateList({ to: '.', search: (previous) => ({ jahr: previous.jahr }), replace: true })
+    void navigateList({ to: '.', search: (previous) => ({ jahr: previous.jahr, sortierung: previous.sortierung }), replace: true })
   }
 
-  function changeSort(key: SortKey) {
-    // Amounts start with the largest, which is what one looks for when checking; text and dates in reading order.
-    setSort((current) => (current.key === key ? { key, descending: !current.descending } : { key, descending: key !== 'datum' && key !== 'belegnummer' }))
+  function changeSort(next: TableSort) {
+    void navigateList({ to: '.', search: (previous) => ({ ...previous, sortierung: sortierungAus(next) }), replace: true })
   }
 
   function openBuchung(row: BuchungRow) {
@@ -164,7 +167,7 @@ export function BuchungenPage() {
   useHotkey('n', newBuchung)
   useHotkey('/', () => searchField.current?.focus())
 
-  const sorted = sort.key !== defaultSort.key || sort.descending !== defaultSort.descending
+  const sorted = sort.key !== nachDatum.key || sort.descending !== nachDatum.descending
   const loading = buchungen.isPending || stammdaten.isPending
   const error = buchungen.error ?? stammdaten.error
 
@@ -214,21 +217,21 @@ export function BuchungenPage() {
               size="sm"
               label="Einnahmen netto"
               amount={summeEinzelposten(posten.einnahmen)}
-              sub={hidden('Einnahme') ? 'Durch den Filter ausgeblendet' : anzahlBuchungen(einnahmen)}
+              sub={hidden('Einnahme') ? 'Durch den Filter ausgeblendet' : formatCount(einnahmen, 'Buchung', 'Buchungen')}
               onOpen={() => setOpenSum('einnahmen')}
             />
             <Stat
               size="sm"
               label="Ausgaben netto"
               amount={summeEinzelposten(posten.ausgaben)}
-              sub={hidden('Ausgabe') ? 'Durch den Filter ausgeblendet' : anzahlBuchungen(ausgaben)}
+              sub={hidden('Ausgabe') ? 'Durch den Filter ausgeblendet' : formatCount(ausgaben, 'Buchung', 'Buchungen')}
               onOpen={() => setOpenSum('ausgaben')}
             />
             <Stat
               size="sm"
               label="Differenz netto"
               amount={summeEinzelposten(posten.differenz)}
-              sub="Einnahmen minus Ausgaben"
+              sub="Die Summe dieser Liste, nicht der Gewinn: Dort zählen Anlagen über die Abschreibung."
               onOpen={() => setOpenSum('differenz')}
             />
           </div>
@@ -248,10 +251,9 @@ export function BuchungenPage() {
             <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <p role="status" className="text-ink-muted">
-                  {filtered ? `${anzahlBuchungen(shown.length)} von ${allRows.length} angezeigt` : `${anzahlBuchungen(allRows.length)} im Jahr ${jahr}`}
-                  {sorted ? ` · sortiert ${sortLabel(sort)}` : null}
+                  {filtered ? `${formatCount(shown.length, 'Buchung', 'Buchungen')} von ${allRows.length} angezeigt` : `${formatCount(allRows.length, 'Buchung', 'Buchungen')} im Jahr ${jahr}`}
                 </p>
-                {sorted ? <TextButton onClick={() => setSort(defaultSort)}>Wieder nach Datum</TextButton> : null}
+                {sorted ? <TextButton onClick={() => changeSort(nachDatum)}>Wieder nach Datum</TextButton> : null}
               </div>
               {/* With nothing shown, the empty list itself offers the way out. */}
               {filtered && shown.length > 0 ? <TextButton onClick={resetFilters}>Filter zurücksetzen</TextButton> : null}
@@ -260,7 +262,8 @@ export function BuchungenPage() {
               rows={shown}
               sums={sums}
               sort={sort}
-              onSort={changeSort}
+              onSortChange={changeSort}
+              markiert={search.markiert}
               onOpen={openBuchung}
               onOpenSum={setOpenSum}
               empty={

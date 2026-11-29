@@ -1,14 +1,14 @@
-import { ArrowDown, ArrowDownLeft, ArrowUp, ArrowUpDown, ArrowUpRight, Undo2 } from 'lucide-react'
+import { ArrowDownLeft, ArrowUpRight, Undo2 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { cx } from '../../../ui/cx.ts'
 import { Badge } from '../../../ui/Feedback.tsx'
-import { formatDate } from '../../../ui/format.ts'
+import { formatCount, formatDate } from '../../../ui/format.ts'
 import { Amount } from '../../../ui/Layout.tsx'
-import { DataTable, type Column } from '../../../ui/Table.tsx'
-import { stichtag } from '../../calc.ts'
+import { DataTable, type Column, type TableSort } from '../../../ui/Table.tsx'
+import { fehltBeleg, stichtag } from '../../calc.ts'
 import type { BuchungArt } from '../../model.ts'
 import { StatusBadge } from '../../components/StatusBadge.tsx'
-import { anzahlBuchungen, fehltBeleg, sortDirectionLabel, type BuchungRow, type Sort, type SortKey } from './list.ts'
+import { nachBetrag, nachStichtag, type BuchungRow } from './list.ts'
 
 export type SumKey = 'netto' | 'ust' | 'brutto'
 
@@ -29,27 +29,6 @@ export function ArtIcon({ art, className }: { art: BuchungArt; className?: strin
       <Icon aria-hidden="true" className="size-3.5" strokeWidth={2.5} />
       <span className="sr-only">{art}:</span>
     </span>
-  )
-}
-
-/** A column header that sorts the list; chosen again, it turns the direction. */
-function SortHeader({ label, sortKey, sort, onSort, alignRight }: { label: string; sortKey: SortKey; sort: Sort; onSort: (key: SortKey) => void; alignRight?: boolean }) {
-  const active = sort.key === sortKey
-  const Icon = !active ? ArrowUpDown : sort.descending ? ArrowDown : ArrowUp
-  return (
-    <button
-      type="button"
-      onClick={() => onSort(sortKey)}
-      className={cx(
-        '-mx-1.5 inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-medium hover:bg-sunken hover:text-ink',
-        alignRight && 'flex-row-reverse',
-        active && 'text-ink',
-      )}
-    >
-      {label}
-      <Icon aria-hidden="true" className={cx('size-3.5', !active && 'text-ink-faint')} />
-      <span className="sr-only">{active ? `, sortiert: ${sortDirectionLabel(sort)}` : ', danach sortieren'}</span>
-    </button>
   )
 }
 
@@ -104,27 +83,15 @@ function Details({ row }: { row: BuchungRow }) {
 
 /** Storno and original point at each other, so that the pair is recognisable in any order. */
 function StornoHinweis({ row }: { row: BuchungRow }) {
-  const { buchung, original, storno } = row
-  if (buchung.stornoVonId) {
-    return (
-      <span className="flex items-start gap-1.5 text-sm font-medium">
-        <Undo2 aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-        <span>
-          Storno zu {original?.belegnummer ?? buchung.belegnummer}
-          {original ? ` vom ${formatDate(stichtag(original))}` : ''}
-        </span>
-      </span>
-    )
-  }
-  if (storno) {
-    return (
-      <span className="flex items-start gap-1.5 text-sm font-medium">
-        <Undo2 aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-        <span>Storniert am {formatDate(stichtag(storno))}</span>
-      </span>
-    )
-  }
-  return null
+  const { original, storniertDurch } = row.buchung
+  const text = original ? `Storno zu ${original.belegnummer} vom ${formatDate(original.datum)}` : storniertDurch ? `Storniert am ${formatDate(storniertDurch.datum)}` : null
+  if (!text) return null
+  return (
+    <span className="flex items-start gap-1.5 text-sm font-medium">
+      <Undo2 aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+      <span>{text}</span>
+    </span>
+  )
 }
 
 /** Breaks only between words, never inside „RE-2026-0231“, so that a number reads as one. */
@@ -154,15 +121,18 @@ export function BuchungenTable({
   rows,
   sums,
   sort,
-  onSort,
+  onSortChange,
+  markiert,
   onOpen,
   onOpenSum,
   empty,
 }: {
   rows: BuchungRow[]
   sums: Record<SumKey, number>
-  sort: Sort
-  onSort: (key: SortKey) => void
+  sort: TableSort
+  onSortChange: (sort: TableSort) => void
+  /** The Buchung just saved: marked, scrolled into view and focused. */
+  markiert?: string
   onOpen: (row: BuchungRow) => void
   onOpenSum: (key: SumKey) => void
   empty: ReactNode
@@ -175,11 +145,13 @@ export function BuchungenTable({
       // Date above Beleg-Nr. in one column: the list is only as wide as the page, and the text needs the room.
       key: 'datum',
       header: (
-        <span className="grid justify-items-start gap-0.5">
-          <SortHeader label="Datum" sortKey="datum" sort={sort} onSort={onSort} />
-          <SortHeader label="Beleg-Nr." sortKey="belegnummer" sort={sort} onSort={onSort} />
+        <span className="grid justify-items-start">
+          <span>Datum</span>
+          <span>Beleg-Nr.</span>
         </span>
       ),
+      sortLabel: 'Datum',
+      compare: nachStichtag,
       cell: (row) => (
         <span className="grid gap-0.5">
           <span className="whitespace-nowrap tabular-nums">{formatDate(stichtag(row.buchung))}</span>
@@ -208,18 +180,23 @@ export function BuchungenTable({
           </span>
         </span>
       ),
-      footer: hasRows ? `Summe aus ${anzahlBuchungen(rows.length)}` : undefined,
+      footer: hasRows ? `Summe aus ${formatCount(rows.length, 'Buchung', 'Buchungen')}` : undefined,
     },
     {
       key: 'netto',
-      header: <SortHeader label="Netto" sortKey="netto" sort={sort} onSort={onSort} alignRight />,
+      header: 'Netto',
+      compare: nachBetrag('netto'),
+      firstDescending: true,
       align: 'right',
       cell: (row) => <Amount value={row.betraege.netto} />,
       footer: sumFooter('netto', 'Summe netto'),
     },
     {
       key: 'ust',
-      header: <SortHeader label="USt" sortKey="ust" sort={sort} onSort={onSort} alignRight />,
+      header: 'USt',
+      sortLabel: 'Umsatzsteuer',
+      compare: nachBetrag('ust'),
+      firstDescending: true,
       align: 'right',
       cell: (row) => <Amount value={row.betraege.ust} />,
       footer: sumFooter('ust', 'Summe Umsatzsteuer'),
@@ -227,7 +204,9 @@ export function BuchungenTable({
     },
     {
       key: 'brutto',
-      header: <SortHeader label="Brutto" sortKey="brutto" sort={sort} onSort={onSort} alignRight />,
+      header: 'Brutto',
+      compare: nachBetrag('brutto'),
+      firstDescending: true,
       align: 'right',
       cell: (row) => <Amount value={row.betraege.brutto} />,
       footer: sumFooter('brutto', 'Summe brutto'),
@@ -253,6 +232,10 @@ export function BuchungenTable({
       columns={columns}
       rows={rows}
       rowKey={(row) => row.buchung.id}
+      sort={sort}
+      onSortChange={onSortChange}
+      current={markiert}
+      revealCurrent
       onOpen={onOpen}
       empty={empty}
     />

@@ -1,10 +1,11 @@
 import { formatAmount } from '../../../ui/format.ts'
-import { inZeitraum, stichtag, stornoZu, summeBuchung, type Betraege } from '../../calc.ts'
-import type { Buchung, BuchungArt, BuchungStatus, Meldezeitraum, Position, PrototypStammdaten } from '../../model.ts'
-import type { BuchungenSuche } from '../../search.ts'
+import { fehltBeleg, inZeitraum, stichtag, summeBuchung, type Betraege } from '../../calc.ts'
+import type { Buchung, BuchungArt, Meldezeitraum, Position, PrototypStammdaten } from '../../model.ts'
+import type { TableSort } from '../../../ui/Table.tsx'
+import { sortierungen, type BuchungenSuche, type Sortierung } from '../../search.ts'
 
-// What the Buchungsliste shows: one row per Buchung, filtered and sorted in the browser. Sums are
-// not made here; the page builds them with calc.einzelposten from exactly the rows shown.
+// What the Buchungsliste shows: one row per Buchung, filtered in the browser; the table sorts.
+// Sums are not made here; the page builds them with calc.einzelposten from exactly the rows shown.
 
 const locale = 'de-AT'
 
@@ -16,18 +17,6 @@ export function signed(art: BuchungArt, value: number): number {
   return art === 'Ausgabe' && value !== 0 ? -value : value
 }
 
-/** A Buchung still missing its Beleg. A Storno needs none: it refers to the original's. */
-export function fehltBeleg(buchung: Buchung): boolean {
-  return !buchung.belegId && !buchung.stornoVonId
-}
-
-export const statusLabels: Record<BuchungStatus, string> = {
-  Vorschlag: 'Vorschlag',
-  Geprueft: 'Geprüft',
-  Gemeldet: 'Gemeldet',
-  Festgeschrieben: 'Festgeschrieben',
-}
-
 export interface BuchungRow {
   buchung: Buchung
   /** The positions the filters let through: all of them unless a Kategorie is chosen. */
@@ -37,16 +26,12 @@ export interface BuchungRow {
   kategorien: string[]
   /** Sums of `positionen`, expenses negative. */
   betraege: Betraege
-  /** The Storno that cancels this Buchung, if it is in the same year. */
-  storno?: Buchung
-  /** The Buchung this Storno cancels, if it is in the same year. */
-  original?: Buchung
   /** Lower-case text the free search looks in. */
   haystack: string
 }
 
 function signedBetraege(art: BuchungArt, positionen: readonly Position[]): Betraege {
-  const sum = summeBuchung({ positionen: [...positionen] })
+  const sum = summeBuchung({ positionen })
   return { netto: signed(art, sum.netto), ust: signed(art, sum.ust), brutto: signed(art, sum.brutto) }
 }
 
@@ -58,7 +43,6 @@ function kategorieNamen(positionen: readonly Position[], namen: ReadonlyMap<stri
 export function buildRows(buchungen: readonly Buchung[], stammdaten: PrototypStammdaten): BuchungRow[] {
   const partnerNamen = new Map(stammdaten.partner.map((partner) => [partner.id, partner.name]))
   const kategorien = new Map(stammdaten.kategorien.map((kategorie) => [kategorie.id, kategorie.name]))
-  const byId = new Map(buchungen.map((buchung) => [buchung.id, buchung]))
 
   return buchungen.map((buchung) => {
     const partnerName = partnerNamen.get(buchung.partnerId) ?? 'Unbekannter Partner'
@@ -84,8 +68,6 @@ export function buildRows(buchungen: readonly Buchung[], stammdaten: PrototypSta
       partnerName,
       kategorien: namen,
       betraege: signedBetraege(buchung.art, buchung.positionen),
-      storno: stornoZu(buchung, buchungen),
-      original: buchung.stornoVonId ? byId.get(buchung.stornoVonId) : undefined,
       haystack,
     }
   })
@@ -128,63 +110,30 @@ export function filterRows(rows: readonly BuchungRow[], filter: BuchungenSuche, 
   })
 }
 
-export type SortKey = 'datum' | 'belegnummer' | 'netto' | 'ust' | 'brutto'
+/** The usual order of the list: by date, oldest first, as the store hands the rows out. */
+export const nachDatum: TableSort = { key: 'datum', descending: false }
 
-export interface Sort {
-  key: SortKey
-  descending: boolean
+/** The order kept in the address ("brutto-ab") as the table takes it; left out means by date. */
+export function sortAus(sortierung: Sortierung | undefined): TableSort {
+  if (!sortierung) return nachDatum
+  const [key = 'datum', richtung] = sortierung.split('-')
+  return { key, descending: richtung === 'ab' }
 }
 
-export const defaultSort: Sort = { key: 'datum', descending: false }
+/** The other way round; the usual order is left out of the address. */
+export function sortierungAus(sort: TableSort): Sortierung | undefined {
+  const sortierung = `${sort.key}-${sort.descending ? 'ab' : 'auf'}`
+  return sortierung === 'datum-auf' ? undefined : sortierungen.find((entry) => entry === sortierung)
+}
 
 const collator = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' })
 
-function byDatum(a: BuchungRow, b: BuchungRow): number {
+/** By date, and on one day by Beleg-Nr., so that a Storno stays after its original. */
+export function nachStichtag(a: BuchungRow, b: BuchungRow): number {
   return stichtag(a.buchung).localeCompare(stichtag(b.buchung)) || collator.compare(a.buchung.belegnummer, b.buchung.belegnummer)
 }
 
-/**
- * A sorted copy. Amounts sort by size without sign, so that income and expenses of the same
- * size stand together. Equal values keep date order, so that a Storno stays after its original.
- */
-export function sortRows(rows: readonly BuchungRow[], sort: Sort): BuchungRow[] {
-  const compare = (a: BuchungRow, b: BuchungRow): number => {
-    switch (sort.key) {
-      case 'datum':
-        return byDatum(a, b)
-      case 'belegnummer':
-        return collator.compare(a.buchung.belegnummer, b.buchung.belegnummer)
-      case 'netto':
-      case 'ust':
-      case 'brutto':
-        // By size, whether income or expense: when checking, one looks for the large amounts.
-        return Math.abs(a.betraege[sort.key]) - Math.abs(b.betraege[sort.key])
-    }
-  }
-  const direction = sort.descending ? -1 : 1
-  return [...rows].sort((a, b) => direction * compare(a, b) || byDatum(a, b))
-}
-
-const sortNames: Record<SortKey, string> = { datum: 'Datum', belegnummer: 'Beleg-Nr.', netto: 'Netto', ust: 'USt', brutto: 'Brutto' }
-
-/** „größte zuerst“, „älteste zuerst“: the direction in the words of the column. */
-export function sortDirectionLabel(sort: Sort): string {
-  switch (sort.key) {
-    case 'datum':
-      return sort.descending ? 'neueste zuerst' : 'älteste zuerst'
-    case 'belegnummer':
-      return sort.descending ? 'absteigend' : 'aufsteigend'
-    default:
-      return sort.descending ? 'größte zuerst' : 'kleinste zuerst'
-  }
-}
-
-/** „nach Brutto, größte zuerst“. */
-export function sortLabel(sort: Sort): string {
-  return `nach ${sortNames[sort.key]}, ${sortDirectionLabel(sort)}`
-}
-
-/** „1 Buchung“, „2 Buchungen“. */
-export function anzahlBuchungen(count: number): string {
-  return count === 1 ? '1 Buchung' : `${count} Buchungen`
+/** By size, whether income or expense: when checking, one looks for the large amounts. */
+export function nachBetrag(key: keyof Betraege): (a: BuchungRow, b: BuchungRow) => number {
+  return (a, b) => Math.abs(a.betraege[key]) - Math.abs(b.betraege[key])
 }

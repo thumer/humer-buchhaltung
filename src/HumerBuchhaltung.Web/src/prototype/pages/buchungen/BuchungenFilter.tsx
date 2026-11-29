@@ -7,7 +7,7 @@ import { Toolbar } from '../../../ui/Layout.tsx'
 import { Segmented } from '../../../ui/Segmented.tsx'
 import type { BuchungArt, BuchungStatus, Kategorie, Meldezeitraum, Partner } from '../../model.ts'
 import type { BuchungenSuche } from '../../search.ts'
-import { statusLabels } from './list.ts'
+import { statusText } from '../../components/StatusBadge.tsx'
 
 export const wholeYear = 'jahr'
 
@@ -71,7 +71,7 @@ export function BuchungenFilter({
   }
 
   const chips: { key: keyof BuchungenSuche; label: string }[] = []
-  if (filter.status) chips.push({ key: 'status', label: `Status: ${statusLabels[filter.status]}` })
+  if (filter.status) chips.push({ key: 'status', label: `Status: ${statusText(filter.status)}` })
   if (filter.partner) chips.push({ key: 'partner', label: `Partner: ${partnerName ?? 'unbekannt'}` })
   if (filter.kategorie) chips.push({ key: 'kategorie', label: `Kategorie: ${kategorieName ?? 'unbekannt'}` })
   if (filter.ohneBeleg) chips.push({ key: 'ohneBeleg', label: 'Nur ohne Beleg' })
@@ -150,7 +150,7 @@ export function BuchungenFilter({
             <option value="">Alle</option>
             {options.status.map((status) => (
               <option key={status} value={status}>
-                {statusLabels[status]} – {statusHints[status]}
+                {statusText(status)} – {statusHints[status]}
               </option>
             ))}
           </SelectField>
