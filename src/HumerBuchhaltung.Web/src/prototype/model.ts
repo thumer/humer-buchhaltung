@@ -67,8 +67,10 @@ export interface Kategorie {
   name: string
   art: BuchungArt
   /**
-   * The cost is recorded but does not reduce the profit (for example fines). Choosing such a
-   * Kategorie shows `hinweis`; the list of these kinds comes from the Mandant later (F-35).
+   * Such costs are not entered in these books at all, for example own work of the partners or
+   * costs of the land that are not directly related to the PV plant. The Kategorie exists so
+   * that whoever looks for it learns why (`hinweis`); a Buchung with it is refused. The list of
+   * these kinds comes from the Mandant later (F-35).
    */
   nichtAnsetzbar: boolean
   hinweis?: string
@@ -119,16 +121,28 @@ export interface Buchung {
   stornoVonId?: string
   herkunft: Herkunft
   positionen: Position[]
+  /** Filled in on reading, also across years: the Storno that cancels this Buchung. */
+  storniertDurch?: BuchungVerweis
+  /** Filled in on reading for a Storno: the Buchung it cancels. */
+  original?: BuchungVerweis
+}
+
+/** Another Buchung named where it matters, with what is needed to say which one it is. */
+export interface BuchungVerweis {
+  id: string
+  belegnummer: string
+  /** The day that decides its period (calc.stichtag). */
+  datum: IsoDate
 }
 
 /** A Position as entered: the server assigns the ID. */
 export type PositionEingabe = Omit<Position, 'id'>
 
 /**
- * A Buchung as entered in the form or proposed by an import: the server assigns ID and status.
- * The same shape is what create and update take.
+ * A Buchung as entered in the form or proposed by an import: the server assigns ID and status
+ * and fills in the references. The same shape is what create and update take.
  */
-export interface BuchungEingabe extends Omit<Buchung, 'id' | 'status' | 'positionen'> {
+export interface BuchungEingabe extends Omit<Buchung, 'id' | 'status' | 'positionen' | 'storniertDurch' | 'original'> {
   positionen: PositionEingabe[]
 }
 
@@ -153,6 +167,12 @@ export interface Eingangsvorgang {
   status: EingangStatus
   /** Set once confirmed: the Buchung it became. */
   buchungId?: string
+  /**
+   * Filled in on reading while the Vorgang is open: a Buchung with the same partner and
+   * Belegnummer exists, so this is most likely the same document a second time. Confirming it
+   * is refused.
+   */
+  dublette?: BuchungVerweis
 }
 
 /** What to undo after confirming or rejecting Vorgänge; the store hands it out with the action. */
@@ -162,6 +182,15 @@ export interface EingangRueckgaengig {
   /** The Buchungen created by confirming; removed again on undo. */
   buchungIds: string[]
 }
+
+/**
+ * What to undo right after a Buchung was saved or a Beleg booked, laid to a Buchung or discarded;
+ * the page keeps it for „Rückgängig“. Refused once the Buchung concerned is reported or cancelled.
+ */
+export type Rueckgaengig =
+  | { aktion: 'Gebucht'; buchungId: string }
+  | { aktion: 'Zugeordnet'; buchungId: string; belegId: string }
+  | { aktion: 'Verworfen'; belegId: string }
 
 export type BelegArt = 'Rechnung' | 'Gutschrift' | 'Foto'
 
@@ -226,18 +255,34 @@ export interface Beleg {
   summen: BelegSumme[]
   /** For example the sentence about the Übergang der Steuerschuld. */
   hinweis?: string
-  /** Only for a photo taken in this browser session (blob: address); fixtures have none. */
-  bildUrl?: string
+  /** The file itself, for a photo or PDF taken or chosen in this browser session; fixtures have none. */
+  datei?: BelegDatei
   erkannteFelder: ErkanntesFeld[]
   /** What the recognition proposes to book; the Belegprüfung starts from it. */
   vorschlag?: BuchungEingabe
   /** Set once the Beleg belongs to a Buchung. */
   buchungId?: string
+  /** Set when a person discarded it in the Belegprüfung: private, a duplicate, or not of this business. */
+  verworfenAm?: IsoDate
+}
+
+/**
+ * A file taken or chosen in this browser, held under a blob: address. In stage 1 it is a stored
+ * file the API hands out (IDocumentStore); its name there is an ID, the name here is only shown.
+ */
+export interface BelegDatei {
+  url: string
+  /** As chosen, for example "IMG_2041.jpg"; never used to decide anything. */
+  name: string
+  /** "image/jpeg", "application/pdf": decides how the file is shown. */
+  medientyp: string
+  groesse: number
 }
 
 /**
  * Where a Beleg stands, derived (calc.belegStatus): ImEingang while an open Eingangsvorgang
- * carries it, ZuPruefen when nothing does yet (Belegprüfung), Verworfen after its Vorgang was rejected.
+ * carries it, ZuPruefen when nothing does yet (Belegprüfung), Verworfen once discarded in the
+ * Belegprüfung or after its Vorgang was rejected.
  */
 export type BelegStatus = 'ZuPruefen' | 'ImEingang' | 'Gebucht' | 'Verworfen'
 
@@ -312,6 +357,8 @@ export interface UvaKennzahl {
   /** For 022 and 029: the tax on the amount, as FinanzOnline shows it next to it. */
   steuer?: number
   posten: Einzelposten[]
+  /** For 022 and 029: the items behind `steuer`, which add up to it. */
+  steuerPosten?: Einzelposten[]
 }
 
 export interface UvaErgebnis {
@@ -344,6 +391,14 @@ export interface Vorlage {
   zahlungsweg: Zahlungsweg
   anlageId?: string
   privatanteilProzent?: number
+  /** The first day a Buchung is expected; earlier periods were kept before these books began. */
+  erwartetAb: IsoDate
+}
+
+/** How many of the Buchungen the Vorlagen expect in a period are there: booked, or waiting in the Eingang. */
+export interface VorlagenStand {
+  erwartet: number
+  da: number
 }
 
 /** A period of a Vorlage for which neither a Buchung nor an open Eingangsvorgang exists. */
@@ -378,6 +433,8 @@ export interface OffenePunkte {
   naechsteFrist?: Frist
   /** The period today falls into, if it belongs to the year. */
   laufenderMeldezeitraum?: Meldezeitraum
+  /** With `laufenderMeldezeitraum`: what the Vorlagen expect in it and what is there so far, also for months still running. */
+  laufenderStand?: VorlagenStand
 }
 
 /** Partner, Kategorien, Steuerschlüssel and Anlagen: what the forms pick from. */

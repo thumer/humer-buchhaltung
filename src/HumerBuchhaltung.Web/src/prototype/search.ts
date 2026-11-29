@@ -1,4 +1,4 @@
-import type { BuchungArt, BuchungStatus } from './model.ts'
+import type { BuchungArt, BuchungStatus, IsoDate } from './model.ts'
 
 // What the prototype pages keep in the address besides the year, so that a link or a reload
 // shows the same selection again and every number on the start page can lead to its list.
@@ -20,9 +20,22 @@ function defined<T extends object>(values: T): T {
 }
 
 const arten: readonly BuchungArt[] = ['Einnahme', 'Ausgabe']
-const status: readonly BuchungStatus[] = ['Vorschlag', 'Geprueft', 'Gemeldet', 'Festgeschrieben']
 
-/** Filters of the Buchungsliste. `zeitraum` is a Meldezeitraum ID ("2026-Q3"). */
+/** The states of a Buchung in the order of its life. */
+export const buchungStatus: readonly BuchungStatus[] = ['Vorschlag', 'Geprueft', 'Gemeldet', 'Festgeschrieben']
+
+function isoDate(value: unknown): IsoDate | undefined {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : undefined
+}
+
+/** Columns the Buchungsliste sorts by, with the direction: "brutto-ab" is the largest first. */
+export const sortierungen = ['datum-auf', 'datum-ab', 'netto-auf', 'netto-ab', 'ust-auf', 'ust-ab', 'brutto-auf', 'brutto-ab'] as const
+export type Sortierung = (typeof sortierungen)[number]
+
+/**
+ * Filters and order of the Buchungsliste. `zeitraum` is a Meldezeitraum ID ("2026-Q3");
+ * `markiert` is the Buchung just saved, marked in the list until the filters change.
+ */
 export interface BuchungenSuche {
   zeitraum?: string
   art?: BuchungArt
@@ -31,29 +44,45 @@ export interface BuchungenSuche {
   kategorie?: string
   suche?: string
   ohneBeleg?: boolean
+  /** Left out for the usual order by date, oldest first. */
+  sortierung?: Sortierung
+  markiert?: string
 }
 
 export function validateBuchungenSuche(search: Search): BuchungenSuche {
   return defined({
     zeitraum: text(search['zeitraum']),
     art: oneOf(search['art'], arten),
-    status: oneOf(search['status'], status),
+    status: oneOf(search['status'], buchungStatus),
     partner: text(search['partner']),
     kategorie: text(search['kategorie']),
     suche: text(search['suche']),
     ohneBeleg: search['ohneBeleg'] === true || search['ohneBeleg'] === 'true' ? true : undefined,
+    sortierung: oneOf(search['sortierung'], sortierungen),
+    markiert: text(search['markiert']),
   })
 }
 
-/** A new Buchung can start from a Vorlage or from a Beleg, or just as income or expense. */
+/**
+ * A new Buchung can start from a Vorlage (for a missing period with its `leistungsdatum`), from
+ * a Beleg, from a Vorgang of the Eingang, or just as income or expense.
+ */
 export interface BuchungNeuSuche {
   vorlage?: string
+  leistungsdatum?: IsoDate
   beleg?: string
+  vorgang?: string
   art?: BuchungArt
 }
 
 export function validateBuchungNeuSuche(search: Search): BuchungNeuSuche {
-  return defined({ vorlage: text(search['vorlage']), beleg: text(search['beleg']), art: oneOf(search['art'], arten) })
+  return defined({
+    vorlage: text(search['vorlage']),
+    leistungsdatum: isoDate(search['leistungsdatum']),
+    beleg: text(search['beleg']),
+    vorgang: text(search['vorgang']),
+    art: oneOf(search['art'], arten),
+  })
 }
 
 /** The Eingangsvorgang opened in the Eingang. */

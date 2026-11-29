@@ -1,35 +1,71 @@
+import { FileText } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { cx } from '../../ui/cx.ts'
-import { formatAmount, formatDate } from '../../ui/format.ts'
+import { formatAmount, formatBytes, formatDate } from '../../ui/format.ts'
 import { sumEuro } from '../calc.ts'
-import type { Anschrift, Beleg } from '../model.ts'
+import type { Anschrift, Beleg, BelegDatei, Herkunft } from '../model.ts'
 
 const artLabels: Record<Beleg['art'], string> = { Rechnung: 'Rechnung', Gutschrift: 'Gutschrift', Foto: 'Kassenbon' }
+
+/** What kind of document a Beleg is, as a person says it; a file taken or chosen here by its kind of file. */
+export function belegArtText(beleg: Pick<Beleg, 'art' | 'datei'>): string {
+  if (beleg.datei) return beleg.datei.medientyp.startsWith('image/') ? 'Foto' : 'PDF'
+  return artLabels[beleg.art]
+}
+
+const herkunftTexte: Record<Herkunft, string> = { Manuell: 'von Hand erfasst', Email: 'per E-Mail', Bank: 'von der Bank', Upload: 'hochgeladen', Foto: 'mit dem Handy fotografiert' }
+
+/** Kind and origin of a Beleg in one line: „Rechnung · per E-Mail am 05.11.2026“. */
+export function belegHerkunft(beleg: Pick<Beleg, 'art' | 'datei' | 'quelle' | 'eingegangenAm'>): string {
+  return `${belegArtText(beleg)} · ${herkunftTexte[beleg.quelle]} am ${formatDate(beleg.eingegangenAm)}`
+}
 
 // Quantities in kWh and prices per kWh carry up to four decimals, unlike amounts of money.
 const zahl = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 4 })
 
 /**
  * A Beleg as the document it stands for: an invoice or credit note as a sheet of paper, a
- * receipt as a narrow slip, a photo taken on the phone as the picture. The paper stays light in
- * the dark theme too. Everything is sized relative to the width it is given, so the same sheet
- * works beside a form on a wide screen and on a phone. Purely HTML and CSS, no images.
+ * receipt as a narrow slip, a photo or PDF taken or chosen in this browser as that file. The
+ * paper stays light in the dark theme too. Everything is sized relative to the width it is
+ * given, so the same sheet works beside a form on a wide screen and on a phone.
  */
 export function BelegPreview({ beleg, className }: { beleg: Beleg; className?: string }) {
-  const label = `${artLabels[beleg.art]} ${beleg.nummer} von ${beleg.aussteller.name}`
+  if (beleg.datei) return <BelegDateiPreview datei={beleg.datei} className={className} />
 
-  if (beleg.bildUrl) {
-    return (
-      <figure className={className}>
-        <img src={beleg.bildUrl} alt={`Foto: ${label}`} className="w-full rounded-card border border-line" />
-      </figure>
-    )
-  }
-
+  const label = `${belegArtText(beleg)} ${beleg.nummer} von ${beleg.aussteller.name}`
   return (
     <figure aria-label={label} className={cx('@container w-full', className)}>
       {beleg.art === 'Foto' ? <Kassenbon beleg={beleg} /> : <Blatt beleg={beleg} />}
     </figure>
+  )
+}
+
+/**
+ * A file taken or chosen in this browser: a picture as the picture, a PDF as a card with its name
+ * and the way to open it in a new tab. A PDF is not embedded: the Content-Security-Policy keeps
+ * documents from blob: addresses out of frames, rightly so.
+ */
+export function BelegDateiPreview({ datei, className }: { datei: BelegDatei; className?: string }) {
+  if (datei.medientyp.startsWith('image/')) {
+    return (
+      <figure className={className}>
+        <img src={datei.url} alt={`Beleg ${datei.name}`} className="max-h-[80dvh] w-full rounded-card border border-line bg-sunken object-contain" />
+      </figure>
+    )
+  }
+  return (
+    <div className={cx('flex items-center gap-3 rounded-card border border-line bg-surface px-4 py-4', className)}>
+      <FileText aria-hidden="true" className="size-8 shrink-0 text-accent" />
+      <span className="grid min-w-0">
+        <span className="truncate font-semibold">{datei.name}</span>
+        <span className="text-sm text-ink-muted tabular-nums">
+          PDF · {formatBytes(datei.groesse)} ·{' '}
+          <a href={datei.url} target="_blank" rel="noopener">
+            in neuem Tab öffnen
+          </a>
+        </span>
+      </span>
+    </div>
   )
 }
 

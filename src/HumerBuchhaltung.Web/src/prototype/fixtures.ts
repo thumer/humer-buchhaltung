@@ -32,9 +32,6 @@ import { steuerschluessel, steuerschluesselVon } from './regelwerk.ts'
 // is invented ("… Muster GmbH", "Musterdorf"), in the style of the demo data of the server.
 // Amounts are built through calc.ts, so that Netto + USt = Brutto holds to the cent everywhere.
 
-/** The day the prototype pretends it is, so that open items and deadlines stay the same. */
-export const heute: IsoDate = '2026-11-29'
-
 /** The business itself, as it appears as recipient on documents. */
 const mandant: Anschrift = { name: 'Sonnenstrom Muster GesbR', zeilen: ['Musterweg 1', '4000 Musterdorf'], uid: 'ATU12345678' }
 
@@ -53,7 +50,6 @@ const partner: Partner[] = [
   { id: 'p-beratung', name: 'Steuerberatung Muster KG', anschrift: ['Kanzleigasse 8', '4020 Linz'], standardKategorieId: 'k-beratung', standardSteuerschluessel: 'VSt20' },
   { id: 'p-gasthaus', name: 'Gasthaus Zur Musterlinde', anschrift: ['Dorfplatz 2', '4001 Beispielort'], standardKategorieId: 'k-bewirtung', standardSteuerschluessel: 'VSt10' },
   { id: 'p-baumarkt', name: 'Baumarkt Beispiel GmbH', anschrift: ['Gewerbepark 7', '4050 Musterhausen'], standardKategorieId: 'k-kleinmaterial', standardSteuerschluessel: 'VSt20' },
-  { id: 'p-behoerde', name: 'Bezirkshauptmannschaft Musterland', anschrift: ['Amtsplatz 1', '4000 Musterdorf'], standardKategorieId: 'k-strafen', standardSteuerschluessel: 'VSt0' },
 ]
 
 const kategorien: Kategorie[] = [
@@ -82,12 +78,20 @@ const kategorien: Kategorie[] = [
     nichtAnsetzbar: false,
     hinweis: 'Bewirtung von Geschäftspartnern ist nur zur Hälfte ansetzbar. Bitte unter „Begründung“ Anlass und Gäste angeben.',
   },
+  // Kinds of costs that are not entered here at all; they exist so that whoever looks for them learns why.
   {
-    id: 'k-strafen',
-    name: 'Geldstrafen',
+    id: 'k-eigenleistung',
+    name: 'Eigenleistung der Beteiligten',
     art: 'Ausgabe',
     nichtAnsetzbar: true,
-    hinweis: 'Geldstrafen und Organmandate sind steuerlich nicht ansetzbar. Die Buchung wird erfasst, mindert den Gewinn aber nicht.',
+    hinweis: 'Eigene Arbeit der Beteiligten wird in diesen Büchern nicht erfasst: Dafür wird nichts bezahlt, also entsteht auch keine Ausgabe.',
+  },
+  {
+    id: 'k-grund',
+    name: 'Grund und Boden',
+    art: 'Ausgabe',
+    nichtAnsetzbar: true,
+    hinweis: 'Kosten für Grund und Boden werden in diesen Büchern nicht erfasst: Sie hängen nicht unmittelbar mit der Photovoltaikanlage zusammen.',
   },
 ]
 
@@ -255,6 +259,14 @@ function netzrechnung(monat: number): BuchungEingabe {
 
 const quartalsende = [lastDay(3), lastDay(6), lastDay(9)]
 
+/** The corrected invoice of October; it arrives a second time by e-mail and waits in the Eingang as a duplicate. */
+function fehlersucheOktober(herkunft: Herkunft = 'Upload'): BuchungEingabe {
+  return eingabe({
+    art: 'Ausgabe', partnerId: 'p-elektro', belegnummer: 'RE-2026-0262', belegdatum: '2026-10-14', zahlungsdatum: '2026-10-20', herkunft, anlageId: 'a-tracker',
+    positionen: [pos('Fehlersuche Stringausfall, 4 Stunden', 'k-instandhaltung', 232, 'VSt20'), pos('Steckverbinder MC4, 10 Paar', 'k-instandhaltung', 48, 'VSt20')],
+  })
+}
+
 // --- The data set -------------------------------------------------------------------------------
 
 /** Everything the store holds for one Mandant. */
@@ -334,10 +346,7 @@ export function ausgangsdaten(): Ausgangsdaten {
 
   // Q4: the cancelled invoice of September is replaced; the reported Q3 stays as it was.
   buche(stornoEingabe(falscheRechnung, '2026-10-14', 'Falscher Stundensatz verrechnet; ersetzt durch RE-2026-0262.'))
-  buche(eingabe({
-    art: 'Ausgabe', partnerId: 'p-elektro', belegnummer: 'RE-2026-0262', belegdatum: '2026-10-14', zahlungsdatum: '2026-10-20', herkunft: 'Upload', anlageId: 'a-tracker',
-    positionen: [pos('Fehlersuche Stringausfall, 4 Stunden', 'k-instandhaltung', 232, 'VSt20'), pos('Steckverbinder MC4, 10 Paar', 'k-instandhaltung', 48, 'VSt20')],
-  }))
+  buche(fehlersucheOktober())
   buche(eingabe({
     art: 'Ausgabe', partnerId: 'p-gasthaus', belegnummer: 'Bon 2026-1008-17', belegdatum: '2026-10-08', zahlungsweg: 'Bar', herkunft: 'Foto',
     begruendung: 'Arbeitsessen mit dem Elektriker nach der Herbstwartung.',
@@ -345,7 +354,6 @@ export function ausgangsdaten(): Ausgangsdaten {
   }), { art: 'Foto' })
   buche(eingabe({ art: 'Ausgabe', partnerId: 'p-reinigung', belegnummer: 'MR-26-031', belegdatum: '2026-10-21', zahlungsweg: 'Bar', herkunft: 'Manuell', anlageId: 'a-dach', begruendung: 'Rechnung folgt per Post.', positionen: [pos('Reinigung Dachmodule', 'k-wartung', 160, 'VSt20')] }), { ohneBeleg: true })
   buche(eingabe({ art: 'Ausgabe', partnerId: 'p-baumarkt', belegnummer: 'Kassenbon 4411-0611', belegdatum: '2026-11-06', zahlungsweg: 'Bar', herkunft: 'Foto', anlageId: 'a-tracker', positionen: [pos('Kabelbinder UV-beständig, Schrauben', 'k-kleinmaterial', 24.9, 'VSt20')] }), { art: 'Foto' })
-  buche(eingabe({ art: 'Ausgabe', partnerId: 'p-behoerde', belegnummer: 'OM-2026-55871', belegdatum: '2026-11-12', zahlungsweg: 'Bar', herkunft: 'Manuell', begruendung: 'Halteverbot bei der Anlagenkontrolle.', positionen: [pos('Organmandat', 'k-strafen', 50, 'VSt0')] }))
 
   const { eingang, eingangBelege } = eingangsvorgaenge()
   return {
@@ -418,11 +426,11 @@ function eingangsvorgaenge(): { eingang: Eingangsvorgang[]; eingangBelege: Beleg
     beleg: { daten: sturm, erkannt: { brutto: 'Niedrig', netto: 'Niedrig', ust: 'Mittel', leistungsdatum: 'Mittel' } },
   })
 
-  vorgang('Rechnung Netzbetreiber Beispiel GmbH – September 2026', netzrechnung(9), {
+  // Booked already in October from the upload; the store recognises it as the same document.
+  vorgang('Rechnung Elektro Probe – Fehlersuche Stringausfall', fehlersucheOktober('Email'), {
     quelle: 'Email',
     eingegangenAm: '2026-11-18',
     sicherheit: 'Mittel',
-    hinweise: ['Mögliche Dublette: Die Belegnummer NB-2026-109 ist schon gebucht (Rechnung vom 03.10.2026).'],
     beleg: { erkannt: {} },
   })
 
@@ -493,14 +501,17 @@ function wirtschaftsgueter(wechselrichterBuchungId: string): Wirtschaftsgut[] {
   ]
 }
 
-const vorlagen: Vorlage[] = [
+/** These books begin with 2026; earlier years were kept elsewhere, so nothing is expected before. */
+const buecherAb: IsoDate = '2026-01-01'
+
+const vorlagen: Vorlage[] = ([
   { id: 'v-gs-wiese', bezeichnung: 'Gutschrift Einspeisung Musterwiese', art: 'Einnahme', partnerId: 'p-stromabnehmer', kategorieId: 'k-einspeisung', steuerschluessel: 'RC', rhythmus: 'Monatlich', erwartetBrutto: 180, zahlungsweg: 'Bank', anlageId: 'a-tracker' },
   { id: 'v-gs-haus', bezeichnung: 'Gutschrift Einspeisung Wohnhaus', art: 'Einnahme', partnerId: 'p-stromabnehmer', kategorieId: 'k-einspeisung', steuerschluessel: 'RC', rhythmus: 'Monatlich', erwartetBrutto: 45, zahlungsweg: 'Bank', anlageId: 'a-dach' },
   { id: 'v-netz', bezeichnung: 'Netzentgelte Einspeisung', art: 'Ausgabe', partnerId: 'p-netz', kategorieId: 'k-netz', steuerschluessel: 'VSt20', rhythmus: 'Monatlich', erwartetBrutto: 12, zahlungsweg: 'Bank' },
   { id: 'v-haftpflicht', bezeichnung: 'Betriebshaftpflicht', art: 'Ausgabe', partnerId: 'p-versicherung', kategorieId: 'k-versicherung', steuerschluessel: 'VSt0', rhythmus: 'Quartal', erwartetBrutto: 89.4, zahlungsweg: 'Bank' },
   { id: 'v-mobilfunk', bezeichnung: 'Mobilfunk und Datentarif', art: 'Ausgabe', partnerId: 'p-mobilfunk', kategorieId: 'k-telefon', steuerschluessel: 'VSt20', rhythmus: 'Quartal', erwartetBrutto: 71.82, zahlungsweg: 'Bank', privatanteilProzent: 40 },
   { id: 'v-bank', bezeichnung: 'Kontoführung', art: 'Ausgabe', partnerId: 'p-bank', kategorieId: 'k-bank', steuerschluessel: 'VSt0', rhythmus: 'Quartal', erwartetBrutto: 18.6, zahlungsweg: 'Bank' },
-]
+] satisfies Omit<Vorlage, 'erwartetAb'>[]).map((vorlage) => ({ ...vorlage, erwartetAb: buecherAb }))
 
 const weitereFristen: Frist[] = [
   { id: 'ust-2026', titel: 'Umsatzsteuererklärung 2026', art: 'Erklaerung', faelligAm: '2027-06-30', erledigt: false },

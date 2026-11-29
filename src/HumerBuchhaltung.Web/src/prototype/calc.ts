@@ -4,6 +4,7 @@ import type {
   BelegStatus,
   Buchung,
   BuchungEingabe,
+  BuchungVerweis,
   Eingangsvorgang,
   Einzelposten,
   FehlendeBuchung,
@@ -20,6 +21,7 @@ import type {
   UvaAuswertung,
   UvaKennzahl,
   Vorlage,
+  VorlagenStand,
   Wirtschaftsgut,
 } from './model.ts'
 import { kennzahlen, steuerschluesselVon } from './regelwerk.ts'
@@ -87,28 +89,39 @@ export function positionStimmt(position: Pick<Position, 'netto' | 'ust' | 'brutt
   return toCents(position.netto) + toCents(position.ust) === toCents(position.brutto)
 }
 
-/** Sums of all positions of a Buchung. */
-export function summeBuchung(buchung: Pick<Buchung, 'positionen'>): Betraege {
-  return summePositionen(buchung.positionen)
+/** Netto, USt and Brutto of several amounts (positions, or what a form holds), added as cents. */
+export function summeBetraege(betraege: readonly Betraege[]): Betraege {
+  return {
+    netto: sumEuro(betraege.map((entry) => entry.netto)),
+    ust: sumEuro(betraege.map((entry) => entry.ust)),
+    brutto: sumEuro(betraege.map((entry) => entry.brutto)),
+  }
+}
+
+/** Sums of all positions of a Buchung, booked or only entered. */
+export function summeBuchung(buchung: { positionen: readonly Betraege[] }): Betraege {
+  return summeBetraege(buchung.positionen)
 }
 
 /** Sums of all positions of several Buchungen, for the foot of a list. */
-export function summeBuchungen(buchungen: readonly Pick<Buchung, 'positionen'>[]): Betraege {
-  return summePositionen(buchungen.flatMap((buchung) => buchung.positionen))
+export function summeBuchungen(buchungen: readonly { positionen: readonly Betraege[] }[]): Betraege {
+  return summeBetraege(buchungen.flatMap((buchung) => buchung.positionen))
 }
 
-function summePositionen(positionen: readonly PositionEingabe[]): Betraege {
-  return {
-    netto: sumEuro(positionen.map((position) => position.netto)),
-    ust: sumEuro(positionen.map((position) => position.ust)),
-    brutto: sumEuro(positionen.map((position) => position.brutto)),
-  }
+/** The business part of an amount of which `privatProzent` is private, rounded to the cent. */
+export function betrieblicherAnteil(betrag: number, privatProzent: number): number {
+  return toEuro(percentOfCents(toCents(betrag), 100 - privatProzent))
 }
 
 /** The Vorsteuer of an expense position that can be claimed back: without the private share. */
 export function abziehbareVorsteuer(position: PositionEingabe): number {
   if (steuerschluesselVon(position.steuerschluessel).kennzahl !== '060') return 0
-  return toEuro(percentOfCents(toCents(position.ust), 100 - (position.privatanteilProzent ?? 0)))
+  return betrieblicherAnteil(position.ust, position.privatanteilProzent ?? 0)
+}
+
+/** Whether a Buchung still lacks its Beleg. A Storno needs none: it refers to the original's. */
+export function fehltBeleg(buchung: Pick<Buchung, 'belegId' | 'stornoVonId'>): boolean {
+  return !buchung.belegId && !buchung.stornoVonId
 }
 
 /**
@@ -125,8 +138,25 @@ export function buchungenImJahr<T extends Pick<Buchung, 'leistungsdatum' | 'bele
 }
 
 /** The Storno that cancels this Buchung, if there is one. */
-export function stornoZu(buchung: Buchung, alle: readonly Buchung[]): Buchung | undefined {
+export function stornoZu(buchung: Pick<Buchung, 'id'>, alle: readonly Buchung[]): Buchung | undefined {
   return alle.find((other) => other.stornoVonId === buchung.id)
+}
+
+/**
+ * A Buchung booked from the same document: the same partner and Belegnummer, neither a Storno
+ * nor cancelled. Booking the document again would count it twice.
+ */
+export function bestehendeBuchung(eingabe: Pick<BuchungEingabe, 'partnerId' | 'belegnummer'>, buchungen: readonly Buchung[]): Buchung | undefined {
+  const nummer = eingabe.belegnummer.trim()
+  if (nummer === '') return undefined
+  return buchungen.find(
+    (buchung) => !buchung.stornoVonId && buchung.partnerId === eingabe.partnerId && buchung.belegnummer.trim() === nummer && !stornoZu(buchung, buchungen),
+  )
+}
+
+/** How a Buchung is named from elsewhere: a Storno and its original, a duplicate in the Eingang. */
+export function verweisAuf(buchung: Buchung): BuchungVerweis {
+  return { id: buchung.id, belegnummer: buchung.belegnummer, datum: stichtag(buchung) }
 }
 
 /**
@@ -175,6 +205,7 @@ export function pruefeEingabe(eingabe: BuchungEingabe, partner: readonly Partner
     const field = (name: string) => `positionen.${index}.${name}`
     const kategorie = kategorien.find((entry) => entry.id === position.kategorieId)
     if (!kategorie) add(field('kategorieId'), 'Bitte eine Kategorie wählen.')
+    else if (kategorie.nichtAnsetzbar) add(field('kategorieId'), `„${kategorie.name}“ wird in diesen Büchern nicht erfasst. Bitte die Position entfernen oder eine andere Kategorie wählen.`)
     else if (kategorie.art !== eingabe.art) add(field('kategorieId'), `„${kategorie.name}“ ist eine Kategorie für ${kategorie.art === 'Einnahme' ? 'Einnahmen' : 'Ausgaben'}.`)
     if (steuerschluesselVon(position.steuerschluessel).art !== eingabe.art) add(field('steuerschluessel'), 'Dieser Steuerschlüssel passt nicht zur Art der Buchung.')
     if (!positionStimmt(position)) add(field('brutto'), 'Netto und Umsatzsteuer ergeben nicht den Bruttobetrag.')
@@ -276,21 +307,25 @@ export function uvaAuswertung(meldezeitraum: Meldezeitraum, buchungen: readonly 
     return vorsteuerBetrag === undefined ? (steuerAuf('022')(buchung, position) ?? steuerAuf('029')(buchung, position)) : -vorsteuerBetrag
   })
 
-  const values: Record<KennzahlNummer, { posten: Einzelposten[]; steuer?: number }> = {
+  const values: Record<KennzahlNummer, { posten: Einzelposten[]; steuerPosten?: Einzelposten[] }> = {
     '000': { posten: posten(einnahme()) },
     '021': { posten: posten(einnahme('021')) },
-    '022': { posten: posten(einnahme('022')), steuer: summeEinzelposten(steuer022) },
-    '029': { posten: posten(einnahme('029')), steuer: summeEinzelposten(steuer029) },
+    '022': { posten: posten(einnahme('022')), steuerPosten: steuer022 },
+    '029': { posten: posten(einnahme('029')), steuerPosten: steuer029 },
     '060': { posten: vorsteuer },
     '095': { posten: zahllast },
   }
 
-  const result: UvaKennzahl[] = kennzahlen.map((definition) => ({
-    ...definition,
-    betrag: summeEinzelposten(values[definition.nummer].posten),
-    steuer: values[definition.nummer].steuer,
-    posten: values[definition.nummer].posten,
-  }))
+  const result: UvaKennzahl[] = kennzahlen.map((definition) => {
+    const { posten: items, steuerPosten } = values[definition.nummer]
+    return {
+      ...definition,
+      betrag: summeEinzelposten(items),
+      steuer: steuerPosten ? summeEinzelposten(steuerPosten) : undefined,
+      posten: items,
+      steuerPosten,
+    }
+  })
   const kz095 = summeEinzelposten(zahllast)
   return { meldezeitraum, kennzahlen: result, ergebnis: { art: kz095 >= 0 ? 'Zahllast' : 'Guthaben', betrag: Math.abs(kz095) } }
 }
@@ -306,7 +341,7 @@ export function afaPlan(wirtschaftsgut: Wirtschaftsgut): AfaJahr[] {
   const kosten = toCents(wirtschaftsgut.anschaffungskosten)
   const jahresAfa = roundHalfAwayFromZero(kosten / wirtschaftsgut.nutzungsdauerJahre)
   const start = jahrVon(wirtschaftsgut.inbetriebnahme)
-  const halbjahr = parts(wirtschaftsgut.inbetriebnahme)[1] > 6
+  const halbjahr = halbjahresregel(wirtschaftsgut)
   const jahre = wirtschaftsgut.nutzungsdauerJahre + (halbjahr ? 1 : 0)
 
   const plan: AfaJahr[] = []
@@ -318,6 +353,11 @@ export function afaPlan(wirtschaftsgut: Wirtschaftsgut): AfaJahr[] {
     plan.push({ jahr: start + index, afa: toEuro(afa), kumuliert: toEuro(kumuliert), buchwertEnde: toEuro(kosten - kumuliert) })
   }
   return plan
+}
+
+/** Whether the first year counts only half: put into operation in the second half of the year (Halbjahresregel). */
+export function halbjahresregel(wirtschaftsgut: Pick<Wirtschaftsgut, 'inbetriebnahme'>): boolean {
+  return parts(wirtschaftsgut.inbetriebnahme)[1] > 6
 }
 
 /** One line of the asset register for a year. */
@@ -350,6 +390,7 @@ export function offeneVorgaenge(eingang: readonly Eingangsvorgang[]): Eingangsvo
 
 export function belegStatus(beleg: Beleg, eingang: readonly Eingangsvorgang[]): BelegStatus {
   if (beleg.buchungId) return 'Gebucht'
+  if (beleg.verworfenAm) return 'Verworfen'
   const vorgang = eingang.find((entry) => entry.belegId === beleg.id)
   if (vorgang?.status === 'Offen') return 'ImEingang'
   if (vorgang?.status === 'Abgelehnt') return 'Verworfen'
@@ -368,6 +409,38 @@ export function belegeZuPruefen(belege: readonly Beleg[], eingang: readonly Eing
 /** Days after the end of a period before an expected Buchung counts as missing; bills arrive late. */
 const karenzTage = 20
 
+/** A period in which a Vorlage expects a Buchung. */
+interface ErwarteterZeitraum {
+  vorlage: Vorlage
+  zeitraum: string
+  von: IsoDate
+  bis: IsoDate
+}
+
+/**
+ * The periods of the year in which the Vorlagen expect a Buchung, from the day each one is
+ * expected on (`erwartetAb`), each with whether a Buchung (not cancelled) or an open
+ * Eingangsvorgang covers it.
+ */
+function erwarteteZeitraeume(
+  vorlagen: readonly Vorlage[],
+  buchungen: readonly Buchung[],
+  eingang: readonly Eingangsvorgang[],
+  jahr: number,
+): (ErwarteterZeitraum & { da: boolean })[] {
+  const gueltig = buchungen.filter((buchung) => !buchung.stornoVonId && !stornoZu(buchung, buchungen))
+  const vorhanden = [...gueltig, ...offeneVorgaenge(eingang).map((vorgang) => vorgang.vorschlag)]
+  return vorlagen.flatMap((vorlage) =>
+    zeitraeume(vorlage, jahr)
+      .filter((zeitraum) => zeitraum.bis >= vorlage.erwartetAb)
+      .map((zeitraum) => ({
+        vorlage,
+        ...zeitraum,
+        da: vorhanden.some((buchung) => passtZuVorlage(buchung, vorlage) && inZeitraum(stichtag(buchung), zeitraum.von, zeitraum.bis)),
+      })),
+  )
+}
+
 /**
  * Periods of the year for which a Vorlage expects a Buchung but there is neither one (not
  * cancelled) nor an open Eingangsvorgang. Only periods that ended at least `karenzTage` ago count.
@@ -379,15 +452,22 @@ export function fehlendeBuchungen(
   jahr: number,
   heute: IsoDate,
 ): FehlendeBuchung[] {
-  const gueltig = buchungen.filter((buchung) => !buchung.stornoVonId && !stornoZu(buchung, buchungen))
-  const erwartet = [...gueltig, ...offeneVorgaenge(eingang).map((vorgang) => vorgang.vorschlag)]
+  return erwarteteZeitraeume(vorlagen, buchungen, eingang, jahr)
+    .filter((entry) => !entry.da && addDays(entry.bis, karenzTage) <= heute)
+    .map(({ vorlage, zeitraum, von, bis }) => ({ vorlageId: vorlage.id, bezeichnung: vorlage.bezeichnung, erwartetBrutto: vorlage.erwartetBrutto, zeitraum, von, bis }))
+}
 
-  return vorlagen.flatMap((vorlage) =>
-    zeitraeume(vorlage, jahr)
-      .filter((zeitraum) => addDays(zeitraum.bis, karenzTage) <= heute)
-      .filter((zeitraum) => !erwartet.some((buchung) => passtZuVorlage(buchung, vorlage) && inZeitraum(stichtag(buchung), zeitraum.von, zeitraum.bis)))
-      .map((zeitraum) => ({ vorlageId: vorlage.id, bezeichnung: vorlage.bezeichnung, erwartetBrutto: vorlage.erwartetBrutto, ...zeitraum })),
+/** What the Vorlagen expect within a Meldezeitraum, also for months still running, and how much of it is there. */
+export function vorlagenStand(
+  vorlagen: readonly Vorlage[],
+  buchungen: readonly Buchung[],
+  eingang: readonly Eingangsvorgang[],
+  meldezeitraum: Meldezeitraum,
+): VorlagenStand {
+  const imZeitraum = erwarteteZeitraeume(vorlagen, buchungen, eingang, meldezeitraum.jahr).filter(
+    (entry) => inZeitraum(entry.von, meldezeitraum.von, meldezeitraum.bis) && inZeitraum(entry.bis, meldezeitraum.von, meldezeitraum.bis),
   )
+  return { erwartet: imZeitraum.length, da: imZeitraum.filter((entry) => entry.da).length }
 }
 
 function passtZuVorlage(buchung: BuchungEingabe, vorlage: Vorlage): boolean {
@@ -413,13 +493,17 @@ function zeitraeume(vorlage: Vorlage, jahr: number): { zeitraum: string; von: Is
   }
 }
 
-/** A Buchung from a Vorlage: only date and, if different from the expected one, the amount are needed. */
-export function eingabeAusVorlage(vorlage: Vorlage, datum: IsoDate, brutto = vorlage.erwartetBrutto): BuchungEingabe {
+/**
+ * A Buchung from a Vorlage: only date and, if different from the expected one, the amount are
+ * needed. For a missing period, `leistungsdatum` (its last day) puts the Buchung into it.
+ */
+export function eingabeAusVorlage(vorlage: Vorlage, datum: IsoDate, brutto = vorlage.erwartetBrutto, leistungsdatum?: IsoDate): BuchungEingabe {
   return {
     art: vorlage.art,
     partnerId: vorlage.partnerId,
     belegnummer: '',
     belegdatum: datum,
+    leistungsdatum,
     zahlungsweg: vorlage.zahlungsweg,
     anlageId: vorlage.anlageId,
     herkunft: 'Manuell',
@@ -472,14 +556,16 @@ export interface Datenbestand {
 
 /** "What is to do?" for one year. Each number here is the length of a list another screen shows. */
 export function offenePunkte(daten: Datenbestand, jahr: number, heute: IsoDate): OffenePunkte {
-  const ohneBeleg = buchungenImJahr(daten.buchungen, jahr).filter((buchung) => !buchung.belegId && !buchung.stornoVonId)
+  const ohneBeleg = buchungenImJahr(daten.buchungen, jahr).filter(fehltBeleg)
+  const laufenderMeldezeitraum = daten.meldezeitraeume.find((zeitraum) => zeitraum.jahr === jahr && inZeitraum(heute, zeitraum.von, zeitraum.bis))
   return {
     eingang: offeneVorgaenge(daten.eingang).length,
     belegeZuPruefen: belegeZuPruefen(daten.belege, daten.eingang).length,
     ohneBeleg: einzelposten(ohneBeleg, daten.stammdaten.partner, (_, position) => position.brutto),
     fehlend: fehlendeBuchungen(daten.vorlagen, daten.buchungen, daten.eingang, jahr, heute),
     naechsteFrist: naechsteFrist(fristen(daten.meldezeitraeume, daten.weitereFristen)),
-    laufenderMeldezeitraum: daten.meldezeitraeume.find((zeitraum) => zeitraum.jahr === jahr && inZeitraum(heute, zeitraum.von, zeitraum.bis)),
+    laufenderMeldezeitraum,
+    laufenderStand: laufenderMeldezeitraum ? vorlagenStand(daten.vorlagen, daten.buchungen, daten.eingang, laufenderMeldezeitraum) : undefined,
   }
 }
 

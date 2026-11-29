@@ -1,6 +1,8 @@
-import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
-import type { BuchungEingabe, EingangRueckgaengig } from './model.ts'
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { BelegDatei, BuchungEingabe, EingangRueckgaengig, Rueckgaengig } from './model.ts'
 import * as store from './store.ts'
+
+export { EingangFehler } from './store.ts'
 
 // Queries and mutations of the prototype, in the style of src/api/queries.ts: pages read with
 // useQuery(xQuery(…)) and change with the hooks below. Every key starts with ['prototyp', Mandant].
@@ -9,6 +11,7 @@ import * as store from './store.ts'
 
 export const prototypKeys = {
   all: ['prototyp'] as const,
+  datenstand: ['prototyp', 'datenstand'] as const,
   mandant: (mandantId: string) => ['prototyp', mandantId] as const,
   stammdaten: (mandantId: string) => [...prototypKeys.mandant(mandantId), 'stammdaten'] as const,
   buchungen: (mandantId: string, jahr: number) => [...prototypKeys.mandant(mandantId), 'buchungen', jahr] as const,
@@ -26,6 +29,15 @@ export const prototypKeys = {
 }
 
 // --- Reading ------------------------------------------------------------------------------------
+
+/**
+ * Changes whenever „Daten zurücksetzen“ starts over with the fictitious data. A page that keeps
+ * something about the data (a draft, ticks, a selection) gives it to the part holding that state
+ * as `key`, so that the state goes with the data. Undefined while loading.
+ */
+export function useDatenstand(): number | undefined {
+  return useQuery({ queryKey: prototypKeys.datenstand, queryFn: store.getDatenstand, staleTime: Infinity }).data
+}
 
 /** Partner, Kategorien, Steuerschlüssel and Anlagen: what forms pick from and lists show names of. */
 export const prototypStammdatenQuery = (mandantId: string) =>
@@ -84,9 +96,14 @@ function usePrototypMutation<Variables, Result>(mandantId: string, change: (vari
   })
 }
 
-/** Creates a Buchung with status Geprueft. Refused (409) in a reported period. */
+/**
+ * Creates a Buchung with status Geprueft; with `datei` a file chosen in the form becomes its
+ * Beleg. Refused (409) in a reported period. Taken back with useUndo and `{ aktion: 'Gebucht' }`.
+ */
 export function useCreateBuchung(mandantId: string) {
-  return usePrototypMutation(mandantId, (eingabe: BuchungEingabe) => store.createBuchung(mandantId, eingabe))
+  return usePrototypMutation(mandantId, (variables: BuchungEingabe | { eingabe: BuchungEingabe; datei?: BelegDatei }) =>
+    'eingabe' in variables ? store.createBuchung(mandantId, variables.eingabe, variables.datei) : store.createBuchung(mandantId, variables),
+  )
 }
 
 /** Refused (409) for a reported Buchung: that one can only be cancelled. */
@@ -119,9 +136,9 @@ export function useUndoEingang(mandantId: string) {
   return usePrototypMutation(mandantId, (rueckgaengig: EingangRueckgaengig) => store.undoEingang(mandantId, rueckgaengig))
 }
 
-/** Puts a photo from the phone into the Eingang; `bildUrl` is a blob: address of the picture taken. */
+/** Puts a photo or PDF from the phone into the Eingang, as a Vorgang to be completed there. */
 export function useAddFotoBeleg(mandantId: string) {
-  return usePrototypMutation(mandantId, (bildUrl?: string) => store.addFotoBeleg(mandantId, bildUrl))
+  return usePrototypMutation(mandantId, (datei: BelegDatei) => store.addFotoBeleg(mandantId, datei))
 }
 
 /** Attaches a Beleg from the Belegprüfung to an existing Buchung. */
@@ -134,6 +151,16 @@ export function useBookBeleg(mandantId: string) {
   return usePrototypMutation(mandantId, ({ belegId, eingabe }: { belegId: string; eingabe: BuchungEingabe }) => store.bookBeleg(mandantId, belegId, eingabe))
 }
 
+/** Discards a Beleg in the Belegprüfung; the result goes to useUndo for „Rückgängig“. */
+export function useRejectBeleg(mandantId: string) {
+  return usePrototypMutation(mandantId, (belegId: string) => store.rejectBeleg(mandantId, belegId))
+}
+
+/** Takes back a saved or booked Buchung, a Beleg laid to a Buchung, or a discarded Beleg. */
+export function useUndo(mandantId: string) {
+  return usePrototypMutation(mandantId, (rueckgaengig: Rueckgaengig) => store.undo(mandantId, rueckgaengig))
+}
+
 /** Marks a period as reported; its Buchungen are locked from then on. */
 export function useMarkGemeldet(mandantId: string) {
   return usePrototypMutation(mandantId, (meldezeitraumId: string) => store.markGemeldet(mandantId, meldezeitraumId))
@@ -144,6 +171,7 @@ export function useResetDemoData() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: store.resetDemoData,
+    // Everything, the Datenstand included, so that pages drop what they kept about the old data.
     onSuccess: () => queryClient.invalidateQueries({ queryKey: prototypKeys.all }),
   })
 }

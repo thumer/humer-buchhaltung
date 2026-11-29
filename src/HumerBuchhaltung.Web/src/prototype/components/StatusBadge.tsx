@@ -22,6 +22,11 @@ const states: Record<Status, { label: string; tone: Tone }> = {
   Verworfen: { label: 'Verworfen', tone: 'neutral' },
 }
 
+/** The word for a state, as the badge shows it; for filters and sentences that name a state. */
+export function statusText(status: Status): string {
+  return states[status].label
+}
+
 /** The state of a Buchung, Eingangsvorgang, Beleg or Meldezeitraum, always worded the same way. */
 export function StatusBadge({ status }: { status: Status }) {
   const { label, tone } = states[status]

@@ -4,6 +4,7 @@ import {
   afaPlan,
   belegeZuPruefen,
   belegStatus,
+  bestehendeBuchung,
   buchungenImJahr,
   fristen,
   meldezeitraumIdVon,
@@ -13,10 +14,13 @@ import {
   stornoEingabe,
   stornoZu,
   uvaAuswertung,
+  verweisAuf,
 } from './calc.ts'
-import { ausgangsdaten, heute, type Ausgangsdaten } from './fixtures.ts'
+import { ausgangsdaten, type Ausgangsdaten } from './fixtures.ts'
+import { heute } from './heute.ts'
 import type {
   Beleg,
+  BelegDatei,
   Buchung,
   BuchungEingabe,
   Eingangsvorgang,
@@ -25,6 +29,7 @@ import type {
   Meldezeitraum,
   OffenePunkte,
   PrototypStammdaten,
+  Rueckgaengig,
   UvaAuswertung,
   Vorlage,
   WirtschaftsgutMitPlan,
@@ -36,6 +41,9 @@ import type {
 // Each Mandant gets its own copy of the fictitious data, as the server keeps Mandanten apart.
 
 const bestaende = new Map<string, Ausgangsdaten>()
+
+/** Counts the starts over with the fictitious data; see getDatenstand. */
+let generation = 0
 
 function bestand(mandantId: string): Ausgangsdaten {
   let daten = bestaende.get(mandantId)
@@ -75,27 +83,68 @@ function konflikt(message: string): never {
   throw new ApiError(409, message)
 }
 
+/**
+ * A refusal to confirm Vorgänge in the Eingang. It names the Vorgänge it is about and, for a
+ * duplicate, the Buchung that exists already, as the API will in its problem details; so a page
+ * needs to read nothing out of the message.
+ */
+export class EingangFehler extends ApiError {
+  readonly vorgangIds: readonly string[]
+  readonly buchungId: string | undefined
+
+  constructor(error: ApiError, vorgangIds: readonly string[], buchungId?: string, message = error.message) {
+    super(error.status, message, Object.fromEntries(Object.entries(error.fieldErrors).map(([key, messages]) => [key, [...messages]])))
+    this.name = 'EingangFehler'
+    this.vorgangIds = vorgangIds
+    this.buchungId = buchungId
+  }
+}
+
 // --- Reading ------------------------------------------------------------------------------------
+
+/**
+ * Which start with the fictitious data the store holds: it changes whenever „Daten zurücksetzen“
+ * starts over, so that pages can drop what they keep about the data (drafts, ticks, selections).
+ */
+export function getDatenstand(): Promise<number> {
+  return antwort(generation, 0)
+}
 
 export function getStammdaten(mandantId: string): Promise<PrototypStammdaten> {
   return antwort(bestand(mandantId).stammdaten)
 }
 
+/** A Buchung as the API hands it out: with its Storno or original named, also across years. */
+function mitVerweisen(daten: Ausgangsdaten, buchung: Buchung): Buchung {
+  const storno = stornoZu(buchung, daten.buchungen)
+  const original = buchung.stornoVonId ? daten.buchungen.find((entry) => entry.id === buchung.stornoVonId) : undefined
+  return { ...buchung, storniertDurch: storno ? verweisAuf(storno) : undefined, original: original ? verweisAuf(original) : undefined }
+}
+
 /** The Buchungen of a year in date order, as the list shows them. */
 export function listBuchungen(mandantId: string, jahr: number): Promise<Buchung[]> {
-  const sorted = buchungenImJahr(bestand(mandantId).buchungen, jahr).sort(
+  const daten = bestand(mandantId)
+  const sorted = buchungenImJahr(daten.buchungen, jahr).sort(
     (a, b) => stichtag(a).localeCompare(stichtag(b)) || a.belegnummer.localeCompare(b.belegnummer),
   )
-  return antwort(sorted)
+  return antwort(sorted.map((buchung) => mitVerweisen(daten, buchung)))
 }
 
 export function getBuchung(mandantId: string, buchungId: string): Promise<Buchung> {
-  return antwort(findeBuchung(bestand(mandantId), buchungId))
+  const daten = bestand(mandantId)
+  return antwort(mitVerweisen(daten, findeBuchung(daten, buchungId)))
+}
+
+/** An open Vorgang as the API hands it out: with the Buchung it duplicates, if there is one. */
+function mitDublette(daten: Ausgangsdaten, vorgang: Eingangsvorgang): Eingangsvorgang {
+  const vorhanden = vorgang.status === 'Offen' ? bestehendeBuchung(vorgang.vorschlag, daten.buchungen) : undefined
+  return { ...vorgang, dublette: vorhanden ? verweisAuf(vorhanden) : undefined }
 }
 
 /** Every Eingangsvorgang, newest first; the open ones are calc.offeneVorgaenge of this list. */
 export function listEingang(mandantId: string): Promise<Eingangsvorgang[]> {
-  return antwort([...bestand(mandantId).eingang].sort((a, b) => b.eingegangenAm.localeCompare(a.eingegangenAm)))
+  const daten = bestand(mandantId)
+  return antwort([...daten.eingang].sort((a, b) => b.eingegangenAm.localeCompare(a.eingegangenAm)).map((vorgang) => mitDublette(daten, vorgang)))
 }
 
 export function listBelege(mandantId: string): Promise<Beleg[]> {
@@ -145,6 +194,10 @@ function findeBuchung(daten: Ausgangsdaten, buchungId: string): Buchung {
   return daten.buchungen.find((buchung) => buchung.id === buchungId) ?? nichtGefunden('Die Buchung')
 }
 
+function findeBeleg(daten: Ausgangsdaten, belegId: string): Beleg {
+  return daten.belege.find((beleg) => beleg.id === belegId) ?? nichtGefunden('Der Beleg')
+}
+
 /** Refuses input with field errors, the way the API answers with a validation problem. */
 function pruefe(daten: Ausgangsdaten, eingabe: BuchungEingabe): void {
   const errors = pruefeEingabe(eingabe, daten.stammdaten.partner, daten.stammdaten.kategorien)
@@ -170,6 +223,21 @@ function pruefeAenderbar(daten: Ausgangsdaten, buchung: Buchung): void {
   }
 }
 
+/** A Buchung created moments ago can be taken back, unless it is reported or cancelled meanwhile. */
+function pruefeZuruecknehmbar(daten: Ausgangsdaten, buchung: Buchung): void {
+  pruefeAenderbar(daten, buchung)
+  if (stornoZu(buchung, daten.buchungen)) konflikt('Die Buchung wurde inzwischen storniert; das lässt sich nicht mehr rückgängig machen.')
+}
+
+/** The same document must not be booked twice: refuses when `vorhanden` books it already. */
+function pruefeKeineDublette(daten: Ausgangsdaten, eingabe: BuchungEingabe, vorhanden: Buchung | undefined): void {
+  if (!vorhanden) return
+  const partner = daten.stammdaten.partner.find((entry) => entry.id === eingabe.partnerId)?.name ?? 'diesem Partner'
+  konflikt(
+    `Die Belegnummer ${vorhanden.belegnummer} von ${partner} ist schon gebucht (Buchung vom ${formatDate(stichtag(vorhanden))}). Derselbe Beleg wird nicht noch einmal gebucht.`,
+  )
+}
+
 function mitPositionsIds(id: string, eingabe: BuchungEingabe): Buchung['positionen'] {
   return eingabe.positionen.map((position, index) => ({ ...position, id: `${id}-${index + 1}` }))
 }
@@ -183,7 +251,7 @@ function neueBuchung(daten: Ausgangsdaten, eingabe: BuchungEingabe): Buchung {
 
 /** A Beleg can belong to one Buchung only, and not while a Vorgang in the Eingang carries it. */
 function freierBeleg(daten: Ausgangsdaten, belegId: string): Beleg {
-  const beleg = daten.belege.find((entry) => entry.id === belegId) ?? nichtGefunden('Der Beleg')
+  const beleg = findeBeleg(daten, belegId)
   if (belegStatus(beleg, daten.eingang) !== 'ZuPruefen') konflikt('Dieser Beleg gehört schon zu einem Vorgang oder einer Buchung.')
   return beleg
 }
@@ -193,16 +261,40 @@ function verknuepfe(daten: Ausgangsdaten, belegId: string | undefined, buchungId
   if (beleg) beleg.buchungId = buchungId
 }
 
+/** A Beleg from a file taken or chosen in the browser, not yet recognised: a person fills in the fields. */
+function belegAusDatei(daten: Ausgangsdaten, datei: BelegDatei, quelle: 'Foto' | 'Upload'): Beleg {
+  const beleg: Beleg = {
+    id: neueId('bl'),
+    art: datei.medientyp.startsWith('image/') ? 'Foto' : 'Rechnung',
+    quelle,
+    eingegangenAm: heute,
+    aussteller: { name: 'Noch nicht erkannt', zeilen: [] },
+    empfaenger: { name: '', zeilen: [] },
+    nummer: '',
+    datum: heute,
+    zeilen: [],
+    summen: [],
+    datei,
+    erkannteFelder: [],
+  }
+  daten.belege.push(beleg)
+  return beleg
+}
+
 // --- Buchungen ----------------------------------------------------------------------------------
 
-/** Creates a Buchung typed in by a person; with `belegId` the Beleg is linked to it. */
-export function createBuchung(mandantId: string, eingabe: BuchungEingabe): Promise<Buchung> {
+/**
+ * Creates a Buchung typed in by a person; with `belegId` the Beleg is linked to it, with `datei`
+ * a file chosen in the form becomes its Beleg. Nothing is stored when the input is refused.
+ */
+export function createBuchung(mandantId: string, eingabe: BuchungEingabe, datei?: BelegDatei): Promise<Buchung> {
   return aendern(() => {
     const daten = bestand(mandantId)
     pruefe(daten, eingabe)
     pruefeOffenenZeitraum(daten, eingabe)
     if (eingabe.belegId) freierBeleg(daten, eingabe.belegId)
-    const buchung = neueBuchung(daten, eingabe)
+    const belegId = datei ? belegAusDatei(daten, datei, 'Upload').id : eingabe.belegId
+    const buchung = neueBuchung(daten, { ...eingabe, belegId })
     verknuepfe(daten, buchung.belegId, buchung.id)
     return buchung
   })
@@ -245,39 +337,46 @@ function offeneVorgaengeMitIds(daten: Ausgangsdaten, vorgangIds: readonly string
   if (vorgangIds.length === 0) throw new ApiError(400, 'Bitte mindestens einen Vorgang auswählen.')
   return vorgangIds.map((id) => {
     const vorgang = daten.eingang.find((entry) => entry.id === id) ?? nichtGefunden('Der Vorgang')
-    if (vorgang.status !== 'Offen') konflikt(`„${vorgang.titel}“ ist schon erledigt.`)
+    if (vorgang.status !== 'Offen') throw new EingangFehler(new ApiError(409, `„${vorgang.titel}“ ist schon erledigt.`), [id])
     return vorgang
   })
 }
 
 /**
- * Confirms Vorgänge as they were proposed or, per ID in `geaendert`, as a person corrected them.
- * All or nothing: if one is refused, none is booked. Returns what `undoEingang` needs.
+ * Confirms Vorgänge as they were proposed or, per ID in `geaendert`, as a person corrected them
+ * (also in the full form, which then confirms its Vorgang this way). All or nothing: if one is
+ * refused, none is booked, and the refusal (an EingangFehler) names it. A Vorgang whose document
+ * is booked already is refused as a duplicate. Returns what `undoEingang` needs.
  */
 export function confirmEingang(mandantId: string, vorgangIds: readonly string[], geaendert: Readonly<Record<string, BuchungEingabe>> = {}): Promise<EingangRueckgaengig> {
   return aendern(() => {
     const daten = bestand(mandantId)
     const vorgaenge = offeneVorgaengeMitIds(daten, vorgangIds).map((vorgang) => ({
       vorgang,
-      eingabe: { ...(geaendert[vorgang.id] ?? vorgang.vorschlag), belegId: vorgang.belegId },
+      eingabe: { ...(geaendert[vorgang.id] ?? vorgang.vorschlag), belegId: geaendert[vorgang.id]?.belegId ?? vorgang.belegId },
     }))
     for (const { vorgang, eingabe } of vorgaenge) {
+      const vorhanden = bestehendeBuchung(eingabe, daten.buchungen)
       try {
         pruefe(daten, eingabe)
         pruefeOffenenZeitraum(daten, eingabe)
+        pruefeKeineDublette(daten, eingabe, vorhanden)
       } catch (error) {
+        if (!(error instanceof ApiError)) throw error
         // With several at once, field errors cannot be shown on one form: say which Vorgang it is.
-        if (!(error instanceof ApiError) || vorgaenge.length === 1) throw error
-        throw new ApiError(
-          error.status,
-          error.status === 400 ? `„${vorgang.titel}“ ist unvollständig. Bitte diesen Vorgang einzeln öffnen und ergänzen.` : `„${vorgang.titel}“: ${error.message}`,
-        )
+        const message =
+          vorgaenge.length === 1
+            ? error.message
+            : error.status === 400
+              ? `„${vorgang.titel}“ ist unvollständig. Bitte diesen Vorgang einzeln öffnen und ergänzen.`
+              : `„${vorgang.titel}“: ${error.message}`
+        throw new EingangFehler(error, [vorgang.id], vorhanden?.id, message)
       }
     }
 
     const buchungIds = vorgaenge.map(({ vorgang, eingabe }) => {
       const buchung = neueBuchung(daten, eingabe)
-      verknuepfe(daten, vorgang.belegId, buchung.id)
+      verknuepfe(daten, eingabe.belegId, buchung.id)
       vorgang.status = 'Bestaetigt'
       vorgang.buchungId = buchung.id
       return buchung.id
@@ -298,10 +397,7 @@ export function undoEingang(mandantId: string, rueckgaengig: EingangRueckgaengig
   return aendern(() => {
     const daten = bestand(mandantId)
     const buchungen = rueckgaengig.buchungIds.map((id) => findeBuchung(daten, id))
-    for (const buchung of buchungen) {
-      pruefeAenderbar(daten, buchung)
-      if (stornoZu(buchung, daten.buchungen)) konflikt('Eine daraus entstandene Buchung wurde inzwischen storniert; das lässt sich nicht mehr rückgängig machen.')
-    }
+    for (const buchung of buchungen) pruefeZuruecknehmbar(daten, buchung)
     daten.buchungen = daten.buchungen.filter((buchung) => !rueckgaengig.buchungIds.includes(buchung.id))
     for (const buchung of buchungen) verknuepfe(daten, buchung.belegId, undefined)
     for (const vorgang of daten.eingang.filter((entry) => rueckgaengig.vorgangIds.includes(entry.id))) {
@@ -313,36 +409,29 @@ export function undoEingang(mandantId: string, rueckgaengig: EingangRueckgaengig
 
 // --- Belege -------------------------------------------------------------------------------------
 
-/** Adds a photo taken with the phone to the Eingang. It is not recognised: a person fills in the fields. */
-export function addFotoBeleg(mandantId: string, bildUrl?: string): Promise<Eingangsvorgang> {
+/**
+ * Adds a photo taken with the phone, or a PDF chosen there, to the Eingang. It is not recognised:
+ * a person fills in the fields. Several on one day are told apart by a number in the title.
+ */
+export function addFotoBeleg(mandantId: string, datei: BelegDatei): Promise<Eingangsvorgang> {
   return aendern(() => {
     const daten = bestand(mandantId)
-    const beleg: Beleg = {
-      id: neueId('bl'),
-      art: 'Foto',
-      quelle: 'Foto',
-      eingegangenAm: heute,
-      aussteller: { name: 'Noch nicht erkannt', zeilen: [] },
-      empfaenger: { name: '', zeilen: [] },
-      nummer: '',
-      datum: heute,
-      zeilen: [],
-      summen: [],
-      bildUrl,
-      erkannteFelder: [],
-    }
+    const foto = datei.medientyp.startsWith('image/')
+    const beleg = belegAusDatei(daten, datei, foto ? 'Foto' : 'Upload')
+    const art = foto ? 'Foto' : 'PDF'
+    const titel = `${art} vom ${formatDate(heute)}`
+    const gleicheTitel = daten.eingang.filter((vorgang) => vorgang.titel === titel || vorgang.titel.startsWith(`${titel} (`)).length
     const vorgang: Eingangsvorgang = {
       id: neueId('e'),
       eingegangenAm: heute,
-      quelle: 'Foto',
-      titel: `Foto vom ${formatDate(heute)}`,
+      quelle: beleg.quelle === 'Foto' ? 'Foto' : 'Upload',
+      titel: gleicheTitel === 0 ? titel : `${titel} (${gleicheTitel + 1})`,
       belegId: beleg.id,
-      vorschlag: { art: 'Ausgabe', partnerId: '', belegnummer: '', belegdatum: heute, zahlungsweg: 'Bar', herkunft: 'Foto', positionen: [] },
+      vorschlag: { art: 'Ausgabe', partnerId: '', belegnummer: '', belegdatum: heute, zahlungsweg: foto ? 'Bar' : 'Bank', herkunft: beleg.quelle, positionen: [] },
       sicherheit: 'Niedrig',
       hinweise: ['Noch nicht erkannt – bitte Partner, Belegnummer und Betrag ergänzen.'],
       status: 'Offen',
     }
-    daten.belege.push(beleg)
     daten.eingang.push(vorgang)
     return vorgang
   })
@@ -378,6 +467,45 @@ export function bookBeleg(mandantId: string, belegId: string, eingabe: BuchungEi
   })
 }
 
+/** Discards a Beleg in the Belegprüfung: private, a duplicate, or not of this business. It is kept, but not booked. */
+export function rejectBeleg(mandantId: string, belegId: string): Promise<Rueckgaengig> {
+  return aendern(() => {
+    const beleg = freierBeleg(bestand(mandantId), belegId)
+    beleg.verworfenAm = heute
+    return { aktion: 'Verworfen', belegId }
+  })
+}
+
+/**
+ * Takes back what was just done: a saved or booked Buchung goes again (its Beleg waits in the
+ * Belegprüfung again), a Beleg laid to a Buchung comes off it, a discarded Beleg waits again.
+ * A Buchung that is reported or cancelled meanwhile refuses.
+ */
+export function undo(mandantId: string, rueckgaengig: Rueckgaengig): Promise<void> {
+  return aendern(() => {
+    const daten = bestand(mandantId)
+    switch (rueckgaengig.aktion) {
+      case 'Gebucht': {
+        const buchung = findeBuchung(daten, rueckgaengig.buchungId)
+        pruefeZuruecknehmbar(daten, buchung)
+        daten.buchungen = daten.buchungen.filter((entry) => entry.id !== buchung.id)
+        verknuepfe(daten, buchung.belegId, undefined)
+        return
+      }
+      case 'Zugeordnet': {
+        // Laying a Beleg to a Buchung changed none of its amounts, so taking it off is allowed also once reported.
+        const buchung = findeBuchung(daten, rueckgaengig.buchungId)
+        if (buchung.belegId === rueckgaengig.belegId) buchung.belegId = undefined
+        verknuepfe(daten, rueckgaengig.belegId, undefined)
+        return
+      }
+      case 'Verworfen':
+        findeBeleg(daten, rueckgaengig.belegId).verworfenAm = undefined
+        return
+    }
+  })
+}
+
 // --- UVA ----------------------------------------------------------------------------------------
 
 /** Marks a period as reported. Its Buchungen become Gemeldet and refuse every later change. */
@@ -397,9 +525,10 @@ export function markGemeldet(mandantId: string, meldezeitraumId: string): Promis
 
 // --- Demo ---------------------------------------------------------------------------------------
 
-/** Starts over with the fictitious data, for all Mandanten. */
+/** Starts over with the fictitious data, for all Mandanten; getDatenstand tells the pages. */
 export function resetDemoData(): Promise<void> {
   return aendern(() => {
     bestaende.clear()
+    generation += 1
   })
 }
