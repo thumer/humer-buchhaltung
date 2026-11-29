@@ -7,12 +7,11 @@ import { Notice } from '../../ui/Feedback.tsx'
 import { MoneyField, PercentField, SelectField, TextField } from '../../ui/Field.tsx'
 import { formatEuro, formatPercent } from '../../ui/format.ts'
 import { Amount } from '../../ui/Layout.tsx'
-import { abziehbareVorsteuer, betrieblicherAnteil } from '../calc.ts'
-import type { PrototypStammdaten, Sicherheit, SteuerschluesselKey } from '../model.ts'
-import { steuerschluesselVon } from '../regelwerk.ts'
+import { betrieblicherAnteil } from '../calc.ts'
+import type { PrototypStammdaten, Sicherheit, Steuerschluessel } from '../model.ts'
 import { mitMarke } from './Teile.tsx'
 import { useFokusDanach } from './useFokusDanach.ts'
-import { berechneteBetraege, betraegeVon, kategorieVon, ustWeichtAb, type BuchungWerte, type FeldSicherheit } from './werte.ts'
+import { berechneteBetraege, betraegeVon, kategorieVon, schluesselVon, ustWeichtAb, type BuchungWerte, type FeldSicherheit } from './werte.ts'
 
 type MarkierbaresFeld = 'bezeichnung' | 'kategorieId' | 'steuerschluessel' | 'betrag' | 'ust'
 
@@ -70,12 +69,12 @@ export function PositionFelder({
   const kategorien = stammdaten.kategorien.filter((kategorie) => kategorie.art === art)
   const schluessel = stammdaten.steuerschluessel.filter((entry) => entry.art === art)
   const kategorie = kategorieVon(stammdaten.kategorien, position.kategorieId)
-  const gewaehlterSchluessel = position.steuerschluessel === '' ? undefined : steuerschluesselVon(position.steuerschluessel)
+  const gewaehlterSchluessel = schluesselVon(stammdaten.steuerschluessel, position.steuerschluessel)
   const ohneSteuer = gewaehlterSchluessel?.satzProzent === 0
-  const berechnet = berechneteBetraege(position, betragsart)
-  const betraege = betraegeVon(position, betragsart)
+  const berechnet = berechneteBetraege(position, betragsart, stammdaten.steuerschluessel)
+  const betraege = betraegeVon(position, betragsart, stammdaten.steuerschluessel)
   const angezeigteUst = position.ustManuell ? position.ust : (berechnet?.ust ?? null)
-  const abweichung = ustWeichtAb(position, betragsart)
+  const abweichung = ustWeichtAb(position, betragsart, stammdaten.steuerschluessel)
 
   const erklaerungId = `${id}-erklaerung`
   const schluesselFeldId = `${id}-schluessel`
@@ -257,7 +256,7 @@ export function PositionFelder({
               )}
             />
             <div className="grid gap-1 text-sm text-ink-muted sm:pt-8">
-              <p>{privatText(position.privatanteilProzent, betraege, position.steuerschluessel)}</p>
+              <p>{privatText(position.privatanteilProzent, betraege, gewaehlterSchluessel)}</p>
               <p>
                 <TextButton
                   onClick={() => {
@@ -291,14 +290,17 @@ export function PositionFelder({
   )
 }
 
-/** What a private share means in euro: only the business part counts. */
-function privatText(prozent: number | null, betraege: ReturnType<typeof betraegeVon>, key: SteuerschluesselKey | ''): string {
+/**
+ * What a private share means in euro: only the business part counts. A preview while typing,
+ * rounded per position like the server does; the UVA figures themselves come from the server.
+ */
+function privatText(prozent: number | null, betraege: ReturnType<typeof betraegeVon>, schluessel: Steuerschluessel | undefined): string {
   if (prozent === null || prozent <= 0 || prozent > 100) return 'Nur der betriebliche Teil zählt als Ausgabe und für die Vorsteuer.'
   const betrieblich = `${formatPercent(100 - prozent)}`
-  if (!betraege || key === '') return `Betrieblich zählen ${betrieblich}.`
+  if (!betraege || !schluessel) return `Betrieblich zählen ${betrieblich}.`
   const netto = betrieblicherAnteil(betraege.netto, prozent)
-  const vorsteuer = abziehbareVorsteuer({ bezeichnung: '', kategorieId: '', steuerschluessel: key, ...betraege, privatanteilProzent: prozent })
-  return steuerschluesselVon(key).kennzahl === '060'
-    ? `Betrieblich zählen ${betrieblich}: ${formatEuro(netto)} als Ausgabe und ${formatEuro(vorsteuer)} Vorsteuer.`
+  // Kennzahl 060: the tax of this key is claimed back as Vorsteuer.
+  return schluessel.kennzahl === '060'
+    ? `Betrieblich zählen ${betrieblich}: ${formatEuro(netto)} als Ausgabe und ${formatEuro(betrieblicherAnteil(betraege.ust, prozent))} Vorsteuer.`
     : `Betrieblich zählen ${betrieblich}: ${formatEuro(netto)} als Ausgabe.`
 }

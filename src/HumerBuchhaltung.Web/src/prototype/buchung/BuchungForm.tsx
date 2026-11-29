@@ -14,8 +14,8 @@ import { Segmented } from '../../ui/Segmented.tsx'
 import { useToast } from '../../ui/Toast.tsx'
 import { inZeitraum, stichtag, summeBetraege } from '../calc.ts'
 import type { BuchungArt, BuchungEingabe, Meldezeitraum, PrototypStammdaten, Sicherheit, Zahlungsweg } from '../model.ts'
-import { steuerschluesselVon } from '../regelwerk.ts'
 import { BuchungAnsicht } from './BuchungAnsicht.tsx'
+import { istStichtag } from './echteDaten.ts'
 import { PositionFelder } from './PositionFelder.tsx'
 import { Summen, mitMarke } from './Teile.tsx'
 import { useFokusDanach } from './useFokusDanach.ts'
@@ -26,6 +26,7 @@ import {
   kategorieVon,
   leerePosition,
   passenderSchluessel,
+  schluesselVon,
   zahlungswege,
   zuEingabe,
   zuWerte,
@@ -68,6 +69,12 @@ interface Bearbeiten extends Gemeinsam {
   sicherheit?: FeldSicherheit
   /** The periods of the year(s) concerned, to warn as soon as a date falls into a reported one. */
   meldezeitraeume?: readonly Meldezeitraum[]
+  /**
+   * The books are ist-taxed (the server's rule): the payment decides the period, not the day of
+   * the service. Changes the early warning and the hints of the date fields. Without it, the
+   * prototype's provisional rule applies (Leistungsdatum, otherwise Belegdatum).
+   */
+  istbesteuerung?: boolean
   /** The main action only works once something was changed; for an existing Buchung. */
   nurWennGeaendert?: boolean
   /** Puts the focus into the partner field when the form appears; for a new Buchung. */
@@ -114,13 +121,15 @@ function Formular({
   cancelLabel = 'Abbrechen',
   sicherheit,
   meldezeitraeume = [],
+  istbesteuerung = false,
   nurWennGeaendert,
   autoFocus,
   hotkeys = true,
   entwurf,
   onEntwurfChange,
 }: Bearbeiten) {
-  const schema = useMemo(() => buchungSchema(stammdaten.partner), [stammdaten.partner])
+  const schluessel = stammdaten.steuerschluessel
+  const schema = useMemo(() => buchungSchema(stammdaten.partner, stammdaten.steuerschluessel), [stammdaten.partner, stammdaten.steuerschluessel])
   const [startwerte] = useState(() => entwurf?.werte ?? zuWerte(initial, stammdaten))
   // The focus goes to the first error on the page (fokusAufErstenFehler), not in the order fields registered.
   const form = useForm<BuchungWerte>({ defaultValues: startwerte, resolver: zodResolver(schema), shouldFocusError: false })
@@ -148,7 +157,7 @@ function Formular({
   const zahlungsdatum = useWatch({ control, name: 'zahlungsdatum' })
   const begruendung = useWatch({ control, name: 'begruendung' })
   const alleWerte = useWatch({ control, name: 'positionen' })
-  const summen = summeBetraege(alleWerte.flatMap((position) => betraegeVon(position, betragsart) ?? []))
+  const summen = summeBetraege(alleWerte.flatMap((position) => betraegeVon(position, betragsart, schluessel) ?? []))
 
   // The page keeps the draft, so that the form comes back as it was left.
   const alles = useWatch({ control })
@@ -171,8 +180,8 @@ function Formular({
       .sort((a, b) => Number(passend(b.standardKategorieId)) - Number(passend(a.standardKategorieId)) || a.name.localeCompare(b.name, 'de-AT'))
       .map((partner) => {
         const kategorie = kategorieVon(stammdaten.kategorien, partner.standardKategorieId)
-        const schluessel = partner.standardSteuerschluessel ? steuerschluesselVon(partner.standardSteuerschluessel).label : undefined
-        return { id: partner.id, text: partner.name, detail: kategorie ? `Meist ${[kategorie.name, schluessel].filter(Boolean).join(' · ')}` : undefined }
+        const label = schluesselVon(stammdaten.steuerschluessel, partner.standardSteuerschluessel)?.label
+        return { id: partner.id, text: partner.name, detail: kategorie ? `Meist ${[kategorie.name, label].filter(Boolean).join(' · ')}` : undefined }
       })
   }, [stammdaten, art])
 
@@ -187,14 +196,16 @@ function Formular({
     const unberuehrt = erste.kategorieId === '' || (vorher !== null && erste.kategorieId === vorher.kategorieId && erste.steuerschluessel === vorher.steuerschluessel)
     if (!unberuehrt) return
     setValue('positionen.0.kategorieId', kategorie.id, { shouldDirty: true })
-    const key = partner.standardSteuerschluessel ?? erste.steuerschluessel
+    // A usual key the rule set of the year does not know is not proposed.
+    const key = schluesselVon(schluessel, partner.standardSteuerschluessel)?.key ?? erste.steuerschluessel
     if (key !== erste.steuerschluessel) {
       setValue('positionen.0.steuerschluessel', key, { shouldDirty: true })
       setValue('positionen.0.ustManuell', false)
       setValue('positionen.0.ust', null)
     }
     vorbelegung.current = { kategorieId: kategorie.id, steuerschluessel: key }
-    setUebernommen(`${kategorie.name}${key ? ` und ${steuerschluesselVon(key).label}` : ''}`)
+    const label = schluesselVon(schluessel, key)?.label
+    setUebernommen(`${kategorie.name}${label ? ` und ${label}` : ''}`)
   }
 
   // --- Art and amounts ---
@@ -202,7 +213,7 @@ function Formular({
   function wechsleArt(neu: BuchungArt) {
     getValues('positionen').forEach((position, index) => {
       if (kategorieVon(stammdaten.kategorien, position.kategorieId)?.art !== neu) setValue(`positionen.${index}.kategorieId`, '', { shouldDirty: true })
-      const key = passenderSchluessel(position.steuerschluessel, neu)
+      const key = passenderSchluessel(position.steuerschluessel, neu, schluessel)
       if (key !== position.steuerschluessel) setValue(`positionen.${index}.steuerschluessel`, key, { shouldDirty: true })
     })
     vorbelegung.current = null
@@ -213,7 +224,7 @@ function Formular({
   function wechsleBetragsart(neu: Betragsart) {
     const alt = getValues('betragsart')
     getValues('positionen').forEach((position, index) => {
-      const betraege = betraegeVon(position, alt)
+      const betraege = betraegeVon(position, alt, schluessel)
       if (betraege) setValue(`positionen.${index}.betrag`, neu === 'netto' ? betraege.netto : betraege.brutto, { shouldDirty: true })
     })
   }
@@ -223,7 +234,7 @@ function Formular({
   function neuePosition() {
     const anzahl = getValues('positionen').length
     const letzte = getValues(`positionen.${anzahl - 1}`)
-    positionen.append(leerePosition(getValues('art'), letzte), { shouldFocus: true, focusName: `positionen.${anzahl}.bezeichnung` })
+    positionen.append(leerePosition(getValues('art'), schluessel, letzte), { shouldFocus: true, focusName: `positionen.${anzahl}.bezeichnung` })
   }
 
   function entfernePosition(index: number) {
@@ -242,9 +253,19 @@ function Formular({
 
   // --- Saving ---
 
-  const stichtagGemeldet = (werte: Pick<BuchungWerte, 'belegdatum' | 'leistungsdatum'>) => {
-    const tag = stichtag({ belegdatum: werte.belegdatum, leistungsdatum: werte.leistungsdatum || undefined })
-    return meldezeitraeume.find((zeitraum) => zeitraum.status === 'Gemeldet' && inZeitraum(tag, zeitraum.von, zeitraum.bis))
+  /** The day that decides the period for the early warning, or none while that is open (unpaid under Istbesteuerung). */
+  const tagDerPeriode = (werte: Pick<BuchungWerte, 'art' | 'belegdatum' | 'leistungsdatum' | 'zahlungsdatum'>) =>
+    istbesteuerung
+      ? istStichtag(werte.art, werte.belegdatum, werte.zahlungsdatum || undefined)
+      : stichtag({ belegdatum: werte.belegdatum, leistungsdatum: werte.leistungsdatum || undefined })
+
+  /** The field of the date that puts the Buchung into its period, for the message of a refused save. */
+  const feldDerPeriode = (werte: Pick<BuchungWerte, 'art' | 'belegdatum' | 'leistungsdatum' | 'zahlungsdatum'>): 'belegdatum' | 'leistungsdatum' | 'zahlungsdatum' =>
+    istbesteuerung ? (werte.zahlungsdatum && tagDerPeriode(werte) === werte.zahlungsdatum ? 'zahlungsdatum' : 'belegdatum') : werte.leistungsdatum ? 'leistungsdatum' : 'belegdatum'
+
+  const stichtagGemeldet = (werte: Pick<BuchungWerte, 'art' | 'belegdatum' | 'leistungsdatum' | 'zahlungsdatum'>) => {
+    const tag = tagDerPeriode(werte)
+    return tag === undefined ? undefined : meldezeitraeume.find((zeitraum) => zeitraum.status === 'Gemeldet' && inZeitraum(tag, zeitraum.von, zeitraum.bis))
   }
 
   function zeigeFehler(error: unknown, werte: BuchungWerte) {
@@ -262,8 +283,8 @@ function Formular({
       }
       // A reported period refuses the date: the message belongs to the field that decides the period.
       if (error.status === 409 && stichtagGemeldet(werte)) {
-        const feld = werte.leistungsdatum ? 'leistungsdatum' : 'belegdatum'
-        if (feld === 'leistungsdatum') setDatenOffen(true)
+        const feld = feldDerPeriode(werte)
+        if (feld !== 'belegdatum') setDatenOffen(true)
         setError(feld, { message: error.message })
         fokusAufErstenFehler()
         return
@@ -308,7 +329,7 @@ function Formular({
     if (ziel instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'file', 'reset'].includes(ziel.type)) event.preventDefault()
   }
 
-  const gemeldet = stichtagGemeldet({ belegdatum, leistungsdatum })
+  const gemeldet = stichtagGemeldet({ art, belegdatum, leistungsdatum, zahlungsdatum })
   const fehlerPositionen = errors.positionen?.root?.message ?? errors.positionen?.message
 
   return (
@@ -406,13 +427,22 @@ function Formular({
               <DateField
                 label="Leistungsdatum"
                 error={errors.leistungsdatum?.message}
-                hint={mitMarke(marke('leistungsdatum'), 'Wann geliefert oder gearbeitet wurde. Leer: Es gilt das Belegdatum. Bestimmt das Quartal.')}
+                hint={mitMarke(
+                  marke('leistungsdatum'),
+                  istbesteuerung
+                    ? 'Wann geliefert oder gearbeitet wurde. Leer: Es gilt das Belegdatum.'
+                    : 'Wann geliefert oder gearbeitet wurde. Leer: Es gilt das Belegdatum. Bestimmt das Quartal.',
+                )}
                 {...register('leistungsdatum', { onChange: () => bearbeiteKopf('leistungsdatum') })}
               />
               <DateField
                 label="Zahlungsdatum"
                 error={errors.zahlungsdatum?.message}
-                hint="Wann das Geld geflossen ist; leer, solange offen."
+                hint={
+                  istbesteuerung
+                    ? 'Wann das Geld geflossen ist; leer, solange offen. Bestimmt das Quartal, bei Ausgaben frühestens ab dem Belegdatum.'
+                    : 'Wann das Geld geflossen ist; leer, solange offen.'
+                }
                 {...register('zahlungsdatum')}
               />
             </div>
