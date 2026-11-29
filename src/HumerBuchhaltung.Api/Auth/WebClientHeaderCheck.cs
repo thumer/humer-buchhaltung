@@ -6,9 +6,9 @@ namespace HumerBuchhaltung.Api.Auth;
 /// cannot add that header without a CORS permission, which this API never grants.
 /// </summary>
 /// <remarks>
-/// A middleware rather than a filter, so that it covers every endpoint under /api, controller or
-/// minimal API, without anybody having to remember it. It runs after authorization: a request
-/// without a session still learns first that it has to sign in.
+/// A middleware rather than a filter, so that it covers every endpoint under /api, including the
+/// fallback for unknown paths, without anybody having to remember it. It runs after authorization:
+/// a request without a session still learns first that it has to sign in.
 /// </remarks>
 internal static class WebClientHeaderCheck
 {

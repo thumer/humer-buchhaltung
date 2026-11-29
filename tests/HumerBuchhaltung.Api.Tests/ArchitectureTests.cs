@@ -1,9 +1,12 @@
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using HumerBuchhaltung.Api.Auth;
+using HumerBuchhaltung.Api.Mandanten;
 using HumerBuchhaltung.Infrastructure.Identity;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -16,8 +19,8 @@ namespace HumerBuchhaltung.Api.Tests;
 /// mentions a type of another assembly, in whatever construct (parameter, local, generic argument,
 /// <c>GetRequiredService&lt;T&gt;()</c>, cast, <c>typeof</c>), the assembly carries a type reference
 /// to it. That holds in Debug and Release alike, unlike what reflection over members can see.
-/// The rules about endpoints are checked on the running application, minimal APIs and
-/// controllers alike, through the same description the endpoint listing uses.
+/// The rules about endpoints are checked on the running application, every endpoint it serves,
+/// through the same description the endpoint listing uses.
 /// </summary>
 [TestClass]
 public sealed class ArchitectureTests
@@ -122,22 +125,86 @@ public sealed class ArchitectureTests
     }
 
     /// <summary>
-    /// Mandantentrennung: every route below /api/mandanten/{…} names its Mandant "mandantId", and
-    /// the access check runs exactly where a route names a Mandant. Elsewhere there is no Mandant
-    /// to check, and a check without one would always refuse.
+    /// The API is served by controllers only. The one minimal-API endpoint under /api is the
+    /// fallback that answers 404 for unknown paths instead of the web app.
+    /// </summary>
+    [TestMethod]
+    public void EveryApiEndpoint_IsAControllerAction_ExceptTheFallback()
+    {
+        const string Fallback = "/api/{*path:nonfile}";
+        var api = s_endpoints.Where(row => new PathString(row.Route).StartsWithSegments("/api")).ToList();
+
+        var minimal = api.Where(row => row.Controller is null && row.Route != Fallback).Select(Describe).ToList();
+
+        Assert.AreEqual(1, api.Count(row => row.Route == Fallback && row.Controller is null), "The /api fallback is missing.");
+        Assert.IsEmpty(minimal, "Minimal-API endpoints under /api: " + string.Join(", ", minimal));
+    }
+
+    /// <summary>
+    /// Mandantentrennung: every route below /api/mandanten/{…} names its Mandant "mandantId";
+    /// exactly those routes are served by a <see cref="MandantScopedController"/> and run the
+    /// access check. Elsewhere there is no Mandant to check, and a check without one would always refuse.
     /// </summary>
     [TestMethod]
     public void MandantAccessCheck_RunsExactlyWhereTheRouteNamesAMandant()
     {
         var wrong = s_endpoints
             .Where(row => (IsBelowAMandant(row.Pattern) && row.Pattern.GetParameter("mandantId") is null)
-                || (row.Pattern.GetParameter("mandantId") is not null) != row.Checks.Contains("mandant-access"))
+                || (row.Pattern.GetParameter("mandantId") is not null) != row.Checks.Contains("mandant-access")
+                || (row.Pattern.GetParameter("mandantId") is not null) != (row.Controller?.IsSubclassOf(typeof(MandantScopedController)) == true))
             .Select(Describe)
             .ToList();
 
         Assert.IsTrue(s_endpoints.Any(row => row.Checks.Contains("mandant-access")));
         Assert.IsEmpty(wrong, "Mandant route and mandant-access check do not match: " + string.Join(", ", wrong));
     }
+
+    /// <summary>
+    /// Open to everyone are only the health check, the fallback for unknown paths and the steps of
+    /// signing in; those are rate-limited, because each of them checks a password, a code or a
+    /// passkey, or sends a link.
+    /// </summary>
+    [TestMethod]
+    public void AnonymousEndpoints_AreRateLimitedSignInSteps()
+    {
+        string[] openByNature = ["GET /api/health", "* /api/{*path:nonfile}"];
+        var anonymous = s_endpoints
+            .Where(row => new PathString(row.Route).StartsWithSegments("/api") && row.Access.Contains("anonymous"))
+            .Where(row => !openByNature.Contains(Describe(row)))
+            .ToList();
+
+        var wrong = anonymous.Where(row => !IsSignInStep(row) || row.RateLimit != AuthRateLimit.Policy).Select(Describe).ToList();
+
+        Assert.IsNotEmpty(anonymous);
+        Assert.IsEmpty(wrong, "Anonymous, but not a rate-limited sign-in step: " + string.Join(", ", wrong));
+    }
+
+    /// <summary>
+    /// Guessing is slowed down wherever it could pay: every changing request of a sign-in step,
+    /// and every request whose body carries a password, a code or a token, is rate-limited.
+    /// </summary>
+    [TestMethod]
+    public void GuessableRequests_AreRateLimited()
+    {
+        var guessable = s_endpoints
+            .Where(row => (IsSignInStep(row) && row.Method != "GET") || CarriesASecret(row))
+            .ToList();
+
+        var wrong = guessable.Where(row => row.RateLimit != AuthRateLimit.Policy).Select(Describe).ToList();
+
+        Assert.IsTrue(guessable.Any(row => !IsSignInStep(row)), "No request of a signed-in person with a password was found.");
+        Assert.IsEmpty(wrong, "Not rate-limited: " + string.Join(", ", wrong));
+    }
+
+    private static bool IsSignInStep(EndpointInventory.EndpointRow row) =>
+        row.Controller?.IsDefined(typeof(SignInStepAttribute), inherit: false) == true;
+
+    /// <summary>Whether the body of the action has a property for a password, a code or a token.</summary>
+    private static bool CarriesASecret(EndpointInventory.EndpointRow row) =>
+        row.Action?.Parameters
+            .Where(parameter => parameter.BindingInfo?.BindingSource == BindingSource.Body)
+            .SelectMany(parameter => parameter.ParameterType.GetProperties())
+            .Any(property => property.Name.EndsWith("Password", StringComparison.Ordinal) || property.Name is "Code" or "Token") == true;
 
     private static bool IsAdministratorArea(EndpointInventory.EndpointRow row) =>
         new PathString(row.Route).StartsWithSegments("/api/admin") || new PathString(row.Route).StartsWithSegments("/api/users");

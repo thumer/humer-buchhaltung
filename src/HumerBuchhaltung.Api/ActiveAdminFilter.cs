@@ -2,7 +2,7 @@ using HumerBuchhaltung.Api.Auth;
 using HumerBuchhaltung.Application.Identity;
 using Microsoft.AspNetCore.Mvc.Filters;
 
-namespace HumerBuchhaltung.Api.Users;
+namespace HumerBuchhaltung.Api;
 
 /// <summary>
 /// The administrator right in the session can be a few minutes old. Before anything is done to

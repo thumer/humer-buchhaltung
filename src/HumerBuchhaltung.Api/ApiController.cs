@@ -1,18 +1,10 @@
-using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 
 namespace HumerBuchhaltung.Api;
 
 /// <summary>
-/// Base of every controller. Actions return <see cref="TypedResults"/>, so that an answer is
-/// written by the same code whether it comes from a controller or from a minimal-API endpoint.
+/// Base of every controller. Actions return <see cref="TypedResults"/>: every answer is written by
+/// the framework's result types, like the answers of filters and of the /api fallback.
 /// </summary>
 [ApiController]
-public abstract class ApiController : ControllerBase
-{
-    /// <summary>A refused input with one German sentence for the field that has to change.</summary>
-    protected static ValidationProblem InvalidInput(string field, string message) =>
-        TypedResults.ValidationProblem(
-            new Dictionary<string, string[]> { [field] = [message] },
-            title: "Die Eingabe wurde nicht übernommen.");
-}
+public abstract class ApiController : ControllerBase;

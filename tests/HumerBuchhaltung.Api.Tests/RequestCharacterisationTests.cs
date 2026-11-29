@@ -8,11 +8,11 @@ namespace HumerBuchhaltung.Api.Tests;
 
 /// <summary>
 /// Pins down how the application answers requests that the other tests leave out: broken or
-/// missing bodies and values, the client-header check next to body binding, incomplete passkey
-/// requests, the OpenAPI document and signing out in demo mode. Each test says what is contract
-/// and what a change of the endpoint technology (minimal APIs to controllers) may change.
-/// Requests about broken input run in the Production environment: in Development the framework's
-/// error page answers instead, which is not behaviour of the product.
+/// missing bodies and values, the order of the client-header check and reading the body,
+/// incomplete passkey requests, the OpenAPI document and signing out in demo mode. Each test
+/// states the contract it guarantees. Requests about broken input run in the Production
+/// environment: in Development the framework's error page may answer instead, which is not
+/// behaviour of the product.
 /// </summary>
 [TestClass]
 public sealed class RequestCharacterisationTests
@@ -20,8 +20,8 @@ public sealed class RequestCharacterisationTests
     private const string LoginPath = "/api/auth/login";
     private const string ProblemJson = "application/problem+json";
 
-    /// <summary>An endpoint served by a controller that reads a JSON body.</summary>
-    private const string ControllerPath = "/api/admin/mandanten";
+    /// <summary>An endpoint for administrators that reads a JSON body.</summary>
+    private const string AdminBodyPath = "/api/admin/mandanten";
 
     private static ApiFactory s_development = null!;
     private static ApiFactory s_production = null!;
@@ -44,56 +44,57 @@ public sealed class RequestCharacterisationTests
         await s_demo.DisposeAsync();
     }
 
-    // Contract: 400 and a ProblemDetails. Title and error keys are written by the framework and may change in step 3.
+    // Contract: a body that is not JSON is a validation problem that names where the JSON breaks.
     [TestMethod]
-    public async Task MalformedJson_WithClientHeader_IsABadRequestProblem()
+    public async Task MalformedJson_WithClientHeader_IsAValidationProblemAtTheBrokenPlace()
     {
         using var client = s_production.CreateWebClient();
 
         using var response = await client.PostAsync(LoginPath, Json("{"));
 
         AssertProblem(HttpStatusCode.BadRequest, response);
+        CollectionAssert.AreEqual(new[] { "$" }, await ErrorKeysAsync(response));
     }
 
-    // Contract: 400 and a ProblemDetails. Not contract: which fault it reports. Today the body is read
-    // before the endpoint filters run, so the broken body wins; in step 3 the header check may run
-    // first and report the missing header instead. Both are acceptable.
+    // Contract: the client-header check comes before the body is read; a request without the
+    // header learns that, whatever its body.
     [TestMethod]
-    public async Task MalformedJson_WithoutClientHeader_IsABadRequestProblem()
+    public async Task MalformedJson_WithoutClientHeader_IsRefusedForTheMissingHeader()
     {
         using var client = s_production.CreateClient();
 
         using var response = await client.PostAsync(LoginPath, Json("{"));
 
-        AssertProblem(HttpStatusCode.BadRequest, response);
+        Assert.AreEqual("400 application/problem+json Anfrage abgelehnt", await OutcomeAsync(response));
     }
 
-    // Contract: some 4xx ProblemDetails, never a 5xx. Today it is 404: without a JSON content type
-    // the endpoint does not match and the /api fallback answers. 400 or 415 is equally acceptable later.
+    // Contract: an action that reads a body demands JSON; without a body, or with another content
+    // type, the answer is 415.
     [TestMethod]
-    public async Task NoBodyAtAll_IsAClientErrorProblem()
+    [DataRow(null)]
+    [DataRow("text/plain")]
+    public async Task NoJsonBody_IsUnsupportedMediaType(string? contentType)
     {
         using var client = s_production.CreateWebClient();
 
-        using var response = await client.PostAsync(LoginPath, null);
+        using var response = await client.PostAsync(LoginPath, contentType is null ? null : new StringContent("{}", Encoding.UTF8, contentType));
 
-        Assert.IsTrue((int)response.StatusCode is >= 400 and < 500, $"Expected a client error, got {(int)response.StatusCode}.");
-        Assert.AreEqual(ProblemJson, response.Content.Headers.ContentType?.MediaType);
+        Assert.AreEqual("415 application/problem+json Format nicht unterstützt", await OutcomeAsync(response));
     }
 
-    // Contract: 400 and a ProblemDetails. The title (today the framework's "Bad Request") may change in step 3.
+    // Contract: an empty body is a plain 400 problem, without an error list.
     [TestMethod]
-    public async Task EmptyJsonBody_IsABadRequestProblem()
+    public async Task EmptyJsonBody_IsAPlainBadRequest()
     {
         using var client = s_production.CreateWebClient();
 
         using var response = await client.PostAsync(LoginPath, Json(string.Empty));
 
-        AssertProblem(HttpStatusCode.BadRequest, response);
+        Assert.AreEqual("400 application/problem+json Bad Request", await OutcomeAsync(response));
+        Assert.IsEmpty(await ErrorKeysAsync(response));
     }
 
-    // Today 400 for a route value that is not a date. Another 4xx (404 if a route constraint is
-    // added) would be acceptable in step 3; a 5xx would not.
+    // Contract: 400 for a route value that is not a date; never a 404 and never a 5xx.
     [TestMethod]
     public async Task UnparsableRouteValue_IsRefused()
     {
@@ -105,7 +106,7 @@ public sealed class RequestCharacterisationTests
         Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
-    // Today 400. Another 4xx would be acceptable in step 3; a 5xx, or ignoring the value, would not.
+    // Contract: 400 for a query value that is not a number; never ignored, never a 5xx.
     [TestMethod]
     public async Task UnparsableQueryValue_IsRefused()
     {
@@ -117,9 +118,8 @@ public sealed class RequestCharacterisationTests
         Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
-    // Today 400. Another 4xx would be acceptable in step 3; running the import (and storing it,
-    // because the value was not read as "trial run") would not. An empty, blank or repeated
-    // value is as unreadable as a wrong one.
+    // Contract: 400 for a flag that cannot be read, also when it is empty, blank or given twice.
+    // The import does not run; read as "not given", the flag would store the data.
     [TestMethod]
     [DataRow("x")]
     [DataRow("")]
@@ -155,59 +155,70 @@ public sealed class RequestCharacterisationTests
         Assert.AreEqual(HttpStatusCode.OK, defaults.StatusCode);
     }
 
-    // Contract for controllers, which read bodies with MVC: what cannot be read as the expected
-    // JSON is a validation problem under its JSON path, as a minimal-API endpoint reports it.
+    // Contract: what cannot be read as the expected JSON is a validation problem under its JSON path.
     [TestMethod]
     [DataRow("{", "$")]
     [DataRow("""{ "name": "Probe", "type": "Unsinn" }""", "$.type")]
     [DataRow("""{ "name": 5, "type": "Personengemeinschaft" }""", "$.name")]
-    public async Task UnreadableBody_OfAController_IsAValidationProblemUnderTheJsonPath(string body, string key)
+    public async Task UnreadableBody_IsAValidationProblemUnderTheJsonPath(string body, string key)
     {
         using var client = await SignInAdministratorAsync();
 
-        using var response = await client.PostAsync(ControllerPath, Json(body));
-        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        using var response = await client.PostAsync(AdminBodyPath, Json(body));
 
         AssertProblem(HttpStatusCode.BadRequest, response);
-        var errors = problem.RootElement.GetProperty("errors").EnumerateObject().Select(error => error.Name).ToList();
-        CollectionAssert.AreEqual(new[] { key }, errors);
+        CollectionAssert.AreEqual(new[] { key }, await ErrorKeysAsync(response));
     }
 
-    // Contract for controllers: a body that is no object at all is a plain 400 problem, no error list.
+    // Contract: a body that is no object at all is a plain 400 problem, without an error list.
     [TestMethod]
     [DataRow("null")]
     [DataRow("")]
-    public async Task MissingBody_OfAController_IsAPlainBadRequest(string body)
+    public async Task MissingBody_IsAPlainBadRequest(string body)
     {
         using var client = await SignInAdministratorAsync();
 
-        using var response = await client.PostAsync(ControllerPath, Json(body));
-        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        using var response = await client.PostAsync(AdminBodyPath, Json(body));
 
         Assert.AreEqual("400 application/problem+json Bad Request", await OutcomeAsync(response));
-        Assert.IsFalse(problem.RootElement.TryGetProperty("errors", out _));
+        Assert.IsEmpty(await ErrorKeysAsync(response));
     }
 
-    // Contract for controllers: no JSON content type is 415. (A minimal-API endpoint does not match
-    // at all, and the /api fallback answers 404.)
+    // Contract: no body at all is 415 for an administrator's endpoint as well.
     [TestMethod]
-    public async Task NoBodyAtAll_OfAController_IsUnsupportedMediaType()
+    public async Task NoBodyAtAll_ForAnAdministrator_IsUnsupportedMediaType()
     {
         using var client = await SignInAdministratorAsync();
 
-        using var response = await client.PostAsync(ControllerPath, null);
+        using var response = await client.PostAsync(AdminBodyPath, null);
 
         Assert.AreEqual("415 application/problem+json Format nicht unterstützt", await OutcomeAsync(response));
     }
 
-    // Contract: controllers accept JSON as deeply nested as minimal-API endpoints do (64 levels).
+    // Contract: an action that reads no body takes a request without one, and without a content
+    // type; only actions with a body demand JSON.
     [TestMethod]
-    public async Task DeeplyNestedBody_OfAController_IsReadLikeByAMinimalApiEndpoint()
+    public async Task PostWithoutBody_ToAnActionThatReadsNone_IsAccepted()
+    {
+        var (client, _) = await s_development.SignInNewUserAsync();
+        using var signedIn = client;
+        using var anonymous = s_development.CreateWebClient();
+
+        using var options = await anonymous.PostAsync("/api/auth/passkey/options", null);
+        using var logout = await signedIn.PostAsync("/api/auth/logout", null);
+
+        Assert.AreEqual("200 application/json", await OutcomeAsync(options));
+        Assert.AreEqual("204 no content type", await OutcomeAsync(logout));
+    }
+
+    // Contract: JSON nested up to the serializer's own limit of 64 levels is read.
+    [TestMethod]
+    public async Task DeeplyNestedBody_UpToTheSerializersLimit_IsRead()
     {
         using var client = await SignInAdministratorAsync();
         var nested = new string('[', 40) + new string(']', 40);
 
-        using var response = await client.PostAsync(ControllerPath, Json($$"""{ "name": "Tief", "type": "Personengemeinschaft", "ignored": {{nested}} }"""));
+        using var response = await client.PostAsync(AdminBodyPath, Json($$"""{ "name": "Tief", "type": "Personengemeinschaft", "ignored": {{nested}} }"""));
 
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
     }
@@ -314,6 +325,15 @@ public sealed class RequestCharacterisationTests
     }
 
     private static StringContent Json(string text) => new(text, Encoding.UTF8, "application/json");
+
+    /// <summary>The keys of the error list of a problem; empty when it has none.</summary>
+    private static async Task<List<string>> ErrorKeysAsync(HttpResponseMessage response)
+    {
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return problem.RootElement.TryGetProperty("errors", out var errors)
+            ? [.. errors.EnumerateObject().Select(error => error.Name)]
+            : [];
+    }
 
     private static void AssertProblem(HttpStatusCode expected, HttpResponseMessage response)
     {

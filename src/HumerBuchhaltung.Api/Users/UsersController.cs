@@ -80,11 +80,11 @@ public sealed class UsersController(IUserAdministrationService administration, I
 
         return result.Error switch
         {
-            UserAdminError.InvalidEmail => InvalidInput("email", "Bitte eine gültige E-Mail-Adresse eingeben."),
-            UserAdminError.InvalidDisplayName => InvalidInput(
+            UserAdminError.InvalidEmail => InvalidInput.Field("email", "Bitte eine gültige E-Mail-Adresse eingeben."),
+            UserAdminError.InvalidDisplayName => InvalidInput.Field(
                 "displayName",
                 $"Bitte einen Namen mit höchstens {UserRules.DisplayNameMaxLength} Zeichen eingeben."),
-            UserAdminError.EmailInUse => InvalidInput("email", "Für diese E-Mail-Adresse gibt es schon einen Zugang."),
+            UserAdminError.EmailInUse => InvalidInput.Field("email", "Für diese E-Mail-Adresse gibt es schon einen Zugang."),
             UserAdminError.OwnAccount => TypedResults.Problem(
                 statusCode: StatusCodes.Status409Conflict,
                 title: "Beim eigenen Zugang nicht möglich",

@@ -3,7 +3,6 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
@@ -14,7 +13,7 @@ namespace HumerBuchhaltung.Api.Tests;
 /// <summary>
 /// The client-header check is a middleware and leaves no trace on an endpoint; the endpoint
 /// listing shows it by rule. This walks the real route table and proves the rule: every changing
-/// request, to a controller or a minimal-API endpoint, is refused without the header. The check
+/// request, to a controller action or to the /api fallback, is refused without the header. The check
 /// covers /api only, so a changing endpoint mapped anywhere else fails here as well.
 /// </summary>
 [TestClass]
@@ -53,7 +52,7 @@ public sealed class ClientHeaderTests
         }
 
         Assert.IsTrue(endpoints.Any(entry => IsController(entry.Endpoint)), "No controller action was tried.");
-        Assert.IsTrue(endpoints.Any(entry => !IsController(entry.Endpoint)), "No minimal-API endpoint was tried.");
+        Assert.IsTrue(endpoints.Any(entry => !IsController(entry.Endpoint)), "The /api fallback was not tried.");
         Assert.IsEmpty(accepted, "Not refused without the client header: " + string.Join(", ", accepted));
     }
 

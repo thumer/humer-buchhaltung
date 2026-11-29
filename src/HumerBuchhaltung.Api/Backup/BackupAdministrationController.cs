@@ -27,8 +27,8 @@ public sealed class BackupAdministrationController(IBackupAdministrationService 
         CancellationToken cancellationToken) =>
         await administration.SetKeyAsync(request.PublicKeyPem, cancellationToken) switch
         {
-            BackupKeyProblem.TooSmall => InvalidInput("publicKeyPem", "Der Schlüssel ist zu kurz. Nötig ist ein RSA-Schlüssel mit mindestens 3072 Bit."),
-            BackupKeyProblem.NotAPublicKey => InvalidInput("publicKeyPem", "Das ist kein öffentlicher RSA-Schlüssel im PEM-Format."),
+            BackupKeyProblem.TooSmall => InvalidInput.Field("publicKeyPem", "Der Schlüssel ist zu kurz. Nötig ist ein RSA-Schlüssel mit mindestens 3072 Bit."),
+            BackupKeyProblem.NotAPublicKey => InvalidInput.Field("publicKeyPem", "Das ist kein öffentlicher RSA-Schlüssel im PEM-Format."),
             _ => TypedResults.Ok(await administration.GetStatusAsync(cancellationToken)),
         };
 
@@ -39,7 +39,7 @@ public sealed class BackupAdministrationController(IBackupAdministrationService 
         CancellationToken cancellationToken) =>
         await administration.CreateTokenAsync(request.Name, cancellationToken) is { } created
             ? TypedResults.Ok(new CreatedBackupToken(created.Token, created.Info))
-            : InvalidInput("name", "Bitte eine Bezeichnung mit höchstens 100 Zeichen eingeben.");
+            : InvalidInput.Field("name", "Bitte eine Bezeichnung mit höchstens 100 Zeichen eingeben.");
 
     [HttpDelete("tokens/{id:guid}", Name = "RevokeBackupToken")]
     [EndpointSummary("Revokes a backup token; it stops working at once.")]
