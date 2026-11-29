@@ -181,4 +181,27 @@ public sealed class StammdatenValidationTests
         Assert.IsEmpty(Zaehlpunkt.Validate(data with { Number = "AT 003000 00000 00000000000 1234567 89" }));
         CollectionAssert.Contains(Codes(Zaehlpunkt.Validate(data with { Number = "AT123" }), "number"), FieldErrorCode.InvalidZaehlpunkt);
     }
+
+    [TestMethod]
+    public void Kategorie_ThatIsNotEntered_KeepsItsNote()
+    {
+        var data = new KategorieData("Eigene Arbeitszeit", KategorieKind.Ausgabe, true, 90, [], null, NichtAnsetzbar: true, Hinweis: " Wird nicht angesetzt. ");
+
+        var category = Kategorie.Create(Guid.NewGuid(), Guid.NewGuid(), data);
+
+        Assert.IsTrue(category.NichtAnsetzbar);
+        Assert.AreEqual("Wird nicht angesetzt.", category.Hinweis);
+        Assert.AreEqual(data with { Hinweis = "Wird nicht angesetzt." }, category.ToData() with { Kennzahlen = data.Kennzahlen });
+    }
+
+    [TestMethod]
+    public void Geschaeftspartner_DefaultSteuerschluessel_IsACodeOrNothing()
+    {
+        var data = new GeschaeftspartnerData("Abnehmer Muster", null, null, null, null, "AT", true, false, null, [], [], null, null, "RC");
+
+        Assert.IsEmpty(Geschaeftspartner.Validate(data));
+        Assert.IsEmpty(Geschaeftspartner.Validate(data with { DefaultSteuerschluessel = null }));
+        Assert.AreEqual("RC", Geschaeftspartner.Create(Guid.NewGuid(), Guid.NewGuid(), data).DefaultSteuerschluessel);
+        CollectionAssert.AreEqual(new[] { FieldErrorCode.InvalidValue }, Codes(Geschaeftspartner.Validate(data with { DefaultSteuerschluessel = "20 %" }), "defaultSteuerschluessel"));
+    }
 }

@@ -14,8 +14,8 @@ using Microsoft.EntityFrameworkCore.ChangeTracking;
 namespace HumerBuchhaltung.Infrastructure.Persistence;
 
 /// <summary>
-/// Database context of the application: sign-in data (schema <c>auth</c>), Mandanten and
-/// who may work in them (schema <c>core</c>) and the change log (schema <c>audit</c>).
+/// Database context of the application: sign-in data (schema <c>auth</c>), Mandanten, who may
+/// work in them, their master data and books (schema <c>core</c>) and the change log (schema <c>audit</c>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -123,6 +123,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, Mandant
         });
 
         StammdatenModel.Configure(builder);
+        BuchhaltungModel.Configure(builder);
 
         // Setting up and recording backups (schema "ops"). Belongs to no Mandant.
         builder.Entity<BackupKey>(key =>

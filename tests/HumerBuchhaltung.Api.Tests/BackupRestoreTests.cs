@@ -52,6 +52,16 @@ public sealed class BackupRestoreTests
         // The demo application: fictitious people, Mandanten, master data and a change log.
         s_factory = ApiFactory.Demo();
         await s_factory.InitializeAsync();
+
+        // The books: one record of every kind in a demo Mandant, in the states that matter
+        // (reported, cancelled, corrected, taken over, disposed), so that every table has rows.
+        await using (var books = StandaloneAppDbContext.Create(s_factory.ConnectionString))
+        {
+            var mandantId = await books.Mandanten.OrderBy(mandant => mandant.Name).Select(mandant => mandant.Id).FirstAsync();
+            var stammdaten = await BuchhaltungSamples.AddStammdatenAsync(books, mandantId);
+            await BuchhaltungSamples.AddBooksAsync(books, stammdaten);
+        }
+
         var documents = s_factory.Services.GetRequiredService<IDocumentStore>();
         foreach (var (name, content) in s_documents)
         {
@@ -108,6 +118,10 @@ public sealed class BackupRestoreTests
             Assert.IsGreaterThan(50, before.Values.Sum(rows => rows.Length), "The rehearsal must run with real amounts of data.");
             Assert.IsNotEmpty(before["[core].[Mandanten]"]);
             Assert.IsNotEmpty(before["[audit].[Entries]"]);
+            foreach (var table in new[] { "Buchungen", "BuchungPositionen", "Belege", "Wirtschaftsgueter", "UvaMeldungen", "Vorlagen" })
+            {
+                Assert.IsNotEmpty(before[$"[core].[{table}]"], $"The rehearsal must cover the table {table}.");
+            }
             Assert.AreEqual(before.Sum(entry => (long)entry.Value.Length) - 1, restored.Rows);
 
             CollectionAssert.AreEquivalent(s_documents.Keys, restored.FileHashes.Keys.ToArray());
