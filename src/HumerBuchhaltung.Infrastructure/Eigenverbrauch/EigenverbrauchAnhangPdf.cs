@@ -44,7 +44,10 @@ internal static class EigenverbrauchAnhangPdf
                     column.Spacing(16);
                     foreach (var abschnitt in anhang.Abschnitte)
                     {
-                        column.Item().Element(container => Abschnitt(container, abschnitt));
+                        // A section of rows and sentences moves to the next page whole; one with a table, which may run
+                        // over pages, at least never leaves its heading alone at the foot of a page.
+                        var item = column.Item();
+                        (abschnitt.Tabelle is null ? item.ShowEntire() : item.EnsureSpace(130)).Element(container => Abschnitt(container, abschnitt));
                     }
                 });
 

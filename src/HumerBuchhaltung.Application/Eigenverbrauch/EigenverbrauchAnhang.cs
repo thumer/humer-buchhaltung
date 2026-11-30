@@ -99,8 +99,7 @@ public static class EigenverbrauchAnhangInhalt
         var mengen = b.Mengen.SelectMany(stand => stand.Quellen.Select(quelle => (IReadOnlyList<string>)
         [
             EigenverbrauchRechner.Name(stand.Menge),
-            EigenverbrauchRechner.Name(quelle.Art) + (quelle.Note is { } note ? $" ({note})" : string.Empty),
-            quelle.Gewaehlt ? "gewählt" : string.Empty,
+            EigenverbrauchRechner.Name(quelle.Art) + (quelle.Note is { } note ? $" ({note})" : string.Empty) + (quelle.Gewaehlt ? " – gewählt" : string.Empty),
             EigenverbrauchRechner.Kwh(quelle.Kwh),
             quelle.DifferenzKwh is { } differenz ? $"{Vorzeichen(differenz, "#,##0.###")} kWh" + (quelle.DifferenzProzent is { } prozent ? $" ({Vorzeichen(prozent, "0.0#")} %)" : string.Empty) : string.Empty,
         ])).ToList();
@@ -130,7 +129,7 @@ public static class EigenverbrauchAnhangInhalt
                     new("Verbrauch am Standort (Zukauf + Erzeugung − Verkauf)", b.StandortverbrauchKwh is { } verbrauch ? EigenverbrauchRechner.Kwh(verbrauch) : "–"),
                     new("Eigenverbrauch (Erzeugung − Verkauf)", EigenverbrauchRechner.Kwh(ergebnis.Kwh)),
                 ],
-                new AnhangTabelle(["Menge", "Quelle", "", "kWh", "Abweichung zur gewählten"], mengen, 3),
+                new AnhangTabelle(["Menge", "Quelle", "kWh", "Abweichung zur gewählten"], mengen, 2),
                 ["Liegen für eine Menge mehrere Quellen vor, zählt die gewählte; die Abweichung der anderen steht daneben."]),
             new("Rechnungen des Stromlieferanten", [], new AnhangTabelle(
                     ["Zeitraum", "Lieferant", "kWh", "Energiekosten netto", "im Jahr", "kWh angesetzt", "Kosten angesetzt"],
@@ -151,7 +150,7 @@ public static class EigenverbrauchAnhangInhalt
                     new("Begründung", e.PreisbestandteileBegruendung ?? string.Empty),
                     new("Umsatzsteuer", b.Umsatzsteuer == EigenverbrauchUmsatzsteuer.Umsatzsteuerpflichtig
                         ? $"umsatzsteuerpflichtig ({daten.SteuerschluesselLabel})"
-                        : $"keine Umsatzsteuer – gewählte Behandlung ({daten.SteuerschluesselLabel})"),
+                        : "keine Umsatzsteuer – gewählte Behandlung; die UVA bleibt unberührt"),
                     new("Begründung", e.UmsatzsteuerBegruendung ?? string.Empty),
                 ],
                 null,
