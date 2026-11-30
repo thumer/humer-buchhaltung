@@ -1,15 +1,15 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { buchungenJahrQuery, regelwerkQuery, type BuchungEingabe as ApiEingabe, type BuchungView, type GemeldeterZeitraum } from '../../api/buchungen.ts'
-import { ApiError } from '../../api/client.ts'
+import { buchungenJahrQuery, type BuchungEingabe as ApiEingabe, type BuchungView, type GemeldeterZeitraum } from '../../api/buchungen.ts'
+import { regelwerkDesJahres, regelwerkeQuery } from '../../api/regelwerke.ts'
 import { stammdatenQuery, type StoredRecord } from '../../api/stammdaten.ts'
+import type { BuchungAusVorlage } from '../../api/vorlagen.ts'
 import { uvaFaelligkeit } from '../calc.ts'
 import type { Buchung, BuchungArt, BuchungEingabe, IsoDate, Meldezeitraum, PrototypStammdaten, SteuerschluesselKey, TechnischeAnlage } from '../model.ts'
 
-// The bridge between the server and the screens Buchungsliste and Buchung erfassen, which were
-// written against the shapes of prototype/model.ts. The server's answers are turned into those
-// shapes here, so that the form (also used by the Belegprüfung of the prototype) stays as it is.
-// Everything else these screens still take from the prototype store (Vorlagen, Belege, Eingang)
-// is translated at the end of this file and goes once those packages have their API.
+// The server's answers in the shapes of prototype/model.ts, which the Buchungsliste, the Buchung
+// form and the Belegprüfung were written against: Buchungen, Stammdaten with the Steuerschlüssel of
+// the year, reported periods, a Buchung prepared from a Vorlage. Nothing here reads the prototype
+// store; only the Eingang still books there (BuchungFormPage, NeueBuchungAusEingang).
 
 /** A Buchung of the server in the shape of the prototype, with what only the server knows. */
 export interface EchteBuchung extends Buchung {
@@ -76,7 +76,7 @@ export function zuBuchung(view: BuchungView): EchteBuchung {
 }
 
 /** What the form entered, as the server takes it. */
-export function zuApiEingabe(eingabe: BuchungEingabe, extra: { version?: number; trotzdemSpeichern?: boolean } = {}): ApiEingabe {
+export function zuApiEingabe(eingabe: BuchungEingabe, extra: { version?: number; trotzdemSpeichern?: boolean; belegIds?: string[] } = {}): ApiEingabe {
   return {
     art: eingabe.art,
     geschaeftspartnerId: eingabe.partnerId,
@@ -170,13 +170,14 @@ export function useEchteStammdaten(mandantId: string, jahr: number): EchteStammd
   const listen = useQueries({
     queries: (['geschaeftspartner', 'kategorien', 'anlagen', 'standorte'] as const).map((path) => stammdatenQuery(mandantId, path)),
   })
-  const regelwerk = useQuery({ ...regelwerkQuery(jahr), retry: false })
-  const ohneRegelwerk = regelwerk.error instanceof ApiError && regelwerk.error.status === 404
+  const regelwerke = useQuery(regelwerkeQuery)
+  const regelwerk = regelwerke.data ? regelwerkDesJahres(regelwerke.data, jahr) : undefined
+  const ohneRegelwerk = regelwerke.data !== undefined && regelwerk === undefined
   const [partner, kategorien, anlagen, standorte] = listen.map((result) => result.data)
-  const isPending = listen.some((result) => result.isPending) || regelwerk.isPending
-  const error = listen.find((result) => result.error)?.error ?? (ohneRegelwerk ? null : regelwerk.error)
+  const isPending = listen.some((result) => result.isPending) || regelwerke.isPending
+  const error = listen.find((result) => result.error)?.error ?? regelwerke.error
 
-  if (!partner || !kategorien || !anlagen || !standorte || (!regelwerk.data && !ohneRegelwerk)) {
+  if (!partner || !kategorien || !anlagen || !standorte || !regelwerke.data) {
     return { data: undefined, isPending, error, ohneRegelwerk }
   }
 
@@ -214,7 +215,7 @@ export function useEchteStammdaten(mandantId: string, jahr: number): EchteStammd
           inBetriebSeit: text(entry, 'inOperationSince') ?? '',
         }),
       ),
-      steuerschluessel: (regelwerk.data?.steuerschluessel ?? []).map((key) => ({
+      steuerschluessel: (regelwerk?.steuerschluessel ?? []).map((key) => ({
         key: alsSchluessel(key.code),
         art: key.art,
         label: key.label,
@@ -227,26 +228,32 @@ export function useEchteStammdaten(mandantId: string, jahr: number): EchteStammd
   }
 }
 
-// --- From the prototype store (Vorlagen, Belege): until those packages have their API ---------------
-
 /**
- * A proposal of the prototype store (from a Vorlage or a recognised Beleg) names partners,
- * Kategorien and Anlagen by the IDs of the store. Here they are looked up by name in the real
- * Stammdaten; the demo data use the same names. What is not found stays empty for the person to pick.
+ * The form's start from a Buchung the server prepared from a Vorlage. When the year of the Buchung
+ * has no such Steuerschlüssel (`steuerschluesselBekannt` false), the key stays empty for the person
+ * to pick; the gross amount is kept, and the server splits it once a key is chosen.
  */
-export function ausPrototyp(eingabe: BuchungEingabe, prototyp: PrototypStammdaten, echt: PrototypStammdaten): BuchungEingabe {
-  const name = (liste: readonly { id: string; name: string }[], id: string | undefined) => liste.find((entry) => entry.id === id)?.name
-  const finde = <T extends { id: string; name: string }>(liste: readonly T[], gesucht: string | undefined) =>
-    gesucht === undefined ? undefined : (liste.find((entry) => entry.name === gesucht) ?? liste.find((entry) => gesucht.startsWith(entry.name)))
-
+export function eingabeAusVorlage(vorlage: BuchungAusVorlage): BuchungEingabe {
+  const buchung = vorlage.buchung
   return {
-    ...eingabe,
-    partnerId: finde(echt.partner, name(prototyp.partner, eingabe.partnerId))?.id ?? '',
-    anlageId: finde(echt.anlagen, name(prototyp.anlagen, eingabe.anlageId))?.id,
-    belegId: undefined,
-    positionen: eingabe.positionen.map((position) => ({
-      ...position,
-      kategorieId: finde(echt.kategorien, name(prototyp.kategorien, position.kategorieId))?.id ?? '',
+    art: buchung.art,
+    partnerId: buchung.geschaeftspartnerId,
+    belegnummer: buchung.belegnummer ?? '',
+    belegdatum: buchung.belegdatum,
+    leistungsdatum: buchung.leistungsdatum ?? undefined,
+    zahlungsdatum: buchung.zahlungsdatum ?? undefined,
+    zahlungsweg: buchung.zahlungsweg,
+    anlageId: buchung.technischeAnlageId ?? undefined,
+    begruendung: buchung.begruendung ?? undefined,
+    herkunft: 'Manuell',
+    positionen: buchung.positionen.map((position) => ({
+      bezeichnung: position.bezeichnung ?? '',
+      kategorieId: position.kategorieId,
+      steuerschluessel: (vorlage.steuerschluesselBekannt ? alsSchluessel(position.steuerschluessel) : '') as SteuerschluesselKey,
+      netto: position.netto ?? 0,
+      ust: position.umsatzsteuer ?? 0,
+      brutto: position.brutto,
+      privatanteilProzent: position.privatanteilProzent ?? undefined,
     })),
   }
 }

@@ -58,6 +58,17 @@ public enum BuchungRule
     /// not belong to it: it falls into another period, the period is not reported, or it is unpaid.
     /// </summary>
     NachtragNichtImZeitraum,
+    /// <summary>A Beleg to take along does not exist in the open Mandant.</summary>
+    BelegUnbekannt,
+
+    /// <summary>A Beleg to take along is discarded; it has to be taken back first.</summary>
+    BelegVerworfen,
+
+    /// <summary>A Beleg to take along proves another Buchung already.</summary>
+    BelegSchonZugeordnet,
+
+    /// <summary>Belege are taken along only when entering; a change lays them one by one.</summary>
+    BelegeNurBeimErfassen,
 }
 
 /// <summary>

@@ -1,7 +1,7 @@
 import { Download, ExternalLink, FileText, ZoomIn, ZoomOut } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { belegDateiUrl, type Beleg } from '../api/belege.ts'
-import { Button } from '../ui/Button.tsx'
+import { Button, buttonLook } from '../ui/Button.tsx'
 import { cx } from '../ui/cx.ts'
 import { Loading, Notice } from '../ui/Feedback.tsx'
 import { formatBytes } from '../ui/format.ts'
@@ -11,9 +11,7 @@ import { belegArt, belegName, istBild } from './belegTexte.ts'
 /** What the display needs of a Beleg; a whole {@link Beleg} fits. */
 export type AngezeigterBeleg = Pick<Beleg, 'id' | 'fileName' | 'mediaType' | 'size' | 'eingegangenAm'>
 
-// A link that looks like a small secondary button. The building blocks have no such link yet.
-const linkKnopf =
-  'inline-flex min-h-9 items-center justify-center gap-2 rounded-control border border-line-strong bg-surface px-3 text-sm font-medium text-ink no-underline hover:bg-sunken'
+const linkKnopf = buttonLook({ size: 'sm' })
 
 /**
  * A stored Beleg as the document it is, with „In neuem Tab öffnen“ and „Herunterladen“.

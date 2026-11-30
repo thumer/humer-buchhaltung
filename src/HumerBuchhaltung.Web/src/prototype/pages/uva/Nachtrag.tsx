@@ -109,6 +109,7 @@ function NachtragDialog({
         <BuchungForm
           initial={start}
           stammdaten={stammdaten.data}
+          regelwerkJahr={Number(zeitraum.von.slice(0, 4))}
           istbesteuerung={auswertung.versteuerungsart === 'Istbesteuerung'}
           autoFocus
           submitLabel="Nachtrag speichern"

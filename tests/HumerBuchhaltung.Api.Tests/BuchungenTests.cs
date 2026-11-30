@@ -537,7 +537,7 @@ public sealed class BuchungenTests
         using var passwordOnly = s_factory.CreateWebClient();
         using var login = await ApiFactory.LoginAsync(passwordOnly, email, ApiFactory.GoodPassword);
 
-        foreach (var path in new[] { $"{books.Buchungen}?jahr=2026", $"{books.Buchungen}/{created.GetProperty("id").GetGuid()}", "/api/regelwerke/2026" })
+        foreach (var path in new[] { $"{books.Buchungen}?jahr=2026", $"{books.Buchungen}/{created.GetProperty("id").GetGuid()}", "/api/regelwerke" })
         {
             using var asAdmin = await admin.GetAsync(path);
             using var withoutSecondFactor = await passwordOnly.GetAsync(path);
@@ -600,15 +600,155 @@ public sealed class BuchungenTests
         Assert.IsTrue(rows.Any(row => row.GetProperty("positionen").GetArrayLength() == 2 && row.GetProperty("belegnummer").GetString() == "Bon 2026-1008-17"));
     }
 
+    private static async Task<Guid> UploadBelegAsync(Books books, string marker)
+    {
+        using var response = await BelegeTests.UploadAsync(books.Client, books.Path, TestFiles.Pdf(marker), $"{marker}.pdf");
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<BelegeTests.UploadBody>())!.Beleg.Id;
+    }
+
+    private static async Task<BelegeTests.BelegBody> BelegAsync(Books books, Guid id) =>
+        (await books.Client.GetFromJsonAsync<BelegeTests.BelegBody>($"{books.Path}/belege/{id}"))!;
+
+    private static Dictionary<string, object?> MitBelegen(Dictionary<string, object?> eingabe, params Guid[] belegIds)
+    {
+        eingabe["belegIds"] = belegIds;
+        return eingabe;
+    }
+
     [TestMethod]
-    public async Task Regelwerk_GivesTheSteuerschluesselOfTheYear_AndRefusesAYearWithoutOne()
+    public async Task Create_WithBelegIds_LaysTheWaitingBelegeToTheNewBuchung_InOneStep()
+    {
+        using var books = await NewBooksAsync();
+        var rechnung = await UploadBelegAsync(books, "Rechnung RE-2026-0262");
+        var lieferschein = await UploadBelegAsync(books, "Lieferschein LS-88");
+
+        var created = await PostOkAsync(books.Client, books.Buchungen, MitBelegen(Ausgabe(books), rechnung, lieferschein, rechnung));
+        var id = created.GetProperty("id").GetGuid();
+        var offen = await books.Client.GetFromJsonAsync<BelegeTests.BelegBody[]>($"{books.Path}/belege?filter=Offen");
+
+        CollectionAssert.AreEquivalent(new[] { rechnung, lieferschein }, created.GetProperty("belegIds").EnumerateArray().Select(entry => entry.GetGuid()).ToArray());
+        Assert.AreEqual(id, (await BelegAsync(books, rechnung)).BuchungId);
+        Assert.AreEqual("Zugeordnet", (await BelegAsync(books, lieferschein)).Zustand);
+        Assert.IsEmpty(offen!, "Both left the Belegprüfung.");
+    }
+
+    [TestMethod]
+    public async Task Create_WithABelegOfAnotherMandant_IsRefused_AndSavesNothing()
+    {
+        using var books = await NewBooksAsync();
+        using var other = await NewBooksAsync("Fremde Muster KG");
+        var fremd = await UploadBelegAsync(other, "Fremde Rechnung FR-1");
+        var eigen = await UploadBelegAsync(books, "Eigene Rechnung ER-1");
+
+        using var response = await books.Client.PostAsJsonAsync(books.Buchungen, MitBelegen(Ausgabe(books), eigen, fremd));
+        var errors = await ErrorsAsync(response);
+
+        Assert.IsTrue(errors.ContainsKey("belegIds"));
+        Assert.IsEmpty(Belegnummern(await ListAsync(books, 2026)));
+        Assert.AreEqual("Offen", (await BelegAsync(books, eigen)).Zustand, "Nothing half done: the own Beleg still waits.");
+        Assert.AreEqual("Offen", (await BelegAsync(other, fremd)).Zustand);
+        Assert.IsNull((await BelegAsync(other, fremd)).BuchungId);
+    }
+
+    [TestMethod]
+    public async Task Create_WithADiscardedBeleg_IsRefused_UntilItIsRestored()
+    {
+        using var books = await NewBooksAsync();
+        var beleg = await UploadBelegAsync(books, "Kassenbon 4711");
+        using (var discard = await books.Client.PostAsync($"{books.Path}/belege/{beleg}/discard", null))
+        {
+            Assert.AreEqual(HttpStatusCode.OK, discard.StatusCode);
+        }
+
+        using var refused = await books.Client.PostAsJsonAsync(books.Buchungen, MitBelegen(Ausgabe(books), beleg));
+        var errors = await ErrorsAsync(refused);
+        using (var restore = await books.Client.PostAsync($"{books.Path}/belege/{beleg}/restore", null))
+        {
+            Assert.AreEqual(HttpStatusCode.OK, restore.StatusCode);
+        }
+
+        var created = await PostOkAsync(books.Client, books.Buchungen, MitBelegen(Ausgabe(books), beleg));
+
+        Assert.Contains("verworfen", errors["belegIds"].Single());
+        Assert.AreEqual(created.GetProperty("id").GetGuid(), (await BelegAsync(books, beleg)).BuchungId);
+    }
+
+    [TestMethod]
+    public async Task Create_WithABelegOfAnotherBuchung_OrAnUnknownOne_IsRefused_AndTheBelegStaysWhereItIs()
+    {
+        using var books = await NewBooksAsync();
+        var beleg = await UploadBelegAsync(books, "Rechnung RE-2026-0300");
+        var first = await PostOkAsync(books.Client, books.Buchungen, MitBelegen(Ausgabe(books, "RE-2026-0300"), beleg));
+
+        using var again = await books.Client.PostAsJsonAsync(books.Buchungen, MitBelegen(Ausgabe(books, "RE-2026-0301"), beleg));
+        using var unknown = await books.Client.PostAsJsonAsync(books.Buchungen, MitBelegen(Ausgabe(books, "RE-2026-0302"), Guid.CreateVersion7()));
+        using var tooMany = await books.Client.PostAsJsonAsync(books.Buchungen, MitBelegen(Ausgabe(books, "RE-2026-0303"), [.. Enumerable.Range(0, 21).Select(_ => Guid.CreateVersion7())]));
+
+        Assert.Contains("anderen Buchung", (await ErrorsAsync(again))["belegIds"].Single());
+        Assert.Contains("nicht (mehr)", (await ErrorsAsync(unknown))["belegIds"].Single());
+        Assert.IsTrue((await ErrorsAsync(tooMany)).ContainsKey("belegIds"));
+        Assert.AreEqual(first.GetProperty("id").GetGuid(), (await BelegAsync(books, beleg)).BuchungId);
+        CollectionAssert.AreEqual(new[] { "RE-2026-0300" }, Belegnummern(await ListAsync(books, 2026)).ToArray());
+    }
+
+    [TestMethod]
+    public async Task Update_WithBelegIds_IsRefused_BecauseBelegeOfABuchungAreLaidOneByOne()
+    {
+        using var books = await NewBooksAsync();
+        var beleg = await UploadBelegAsync(books, "Nachgereichte Rechnung NR-5");
+        var created = await PostOkAsync(books.Client, books.Buchungen, Ausgabe(books));
+        var change = MitBelegen(Ausgabe(books), beleg);
+        change["version"] = created.GetProperty("version").GetInt32();
+
+        using var response = await books.Client.PutAsJsonAsync($"{books.Buchungen}/{created.GetProperty("id").GetGuid()}", change);
+
+        Assert.IsTrue((await ErrorsAsync(response)).ContainsKey("belegIds"));
+        Assert.AreEqual("Offen", (await BelegAsync(books, beleg)).Zustand);
+    }
+
+    [TestMethod]
+    public async Task Betraege_AreCalculatedByTheRuleSetOfTheYear_OnlyWithACompleteSession()
+    {
+        var (client, _) = await s_factory.SignInNewUserAsync();
+        using var _ = client;
+        using var anonymous = s_factory.CreateWebClient();
+        var anfrage = new
+        {
+            positionen = new object[]
+            {
+                new { steuerschluessel = "VSt20", betragsart = "Brutto", betrag = 278.40m },
+                new { steuerschluessel = "VSt10", betragsart = "Netto", betrag = 38.18m, privatanteilProzent = 40m },
+                new { steuerschluessel = "VSt20", betragsart = "Brutto" },
+            },
+        };
+
+        var antwort = await PostOkAsync(client, "/api/regelwerke/2026/betraege", anfrage);
+        using var withoutRules = await client.PostAsJsonAsync("/api/regelwerke/2024/betraege", anfrage);
+        using var tooMany = await client.PostAsJsonAsync("/api/regelwerke/2026/betraege", new { positionen = Enumerable.Repeat(new { steuerschluessel = "VSt20" }, 101) });
+        using var withoutSession = await anonymous.PostAsJsonAsync("/api/regelwerke/2026/betraege", anfrage);
+
+        var positionen = antwort.GetProperty("positionen");
+        Assert.AreEqual(46.40m, positionen[0].GetProperty("umsatzsteuer").GetDecimal());
+        Assert.AreEqual(42.00m, positionen[1].GetProperty("brutto").GetDecimal());
+        Assert.AreEqual(2.29m, positionen[1].GetProperty("abziehbareVorsteuer").GetDecimal());
+        Assert.AreEqual(JsonValueKind.Null, positionen[2].ValueKind);
+        Assert.AreEqual(320.40m, antwort.GetProperty("summe").GetProperty("brutto").GetDecimal());
+        Assert.AreEqual(HttpStatusCode.NotFound, withoutRules.StatusCode);
+        Assert.IsTrue((await ErrorsAsync(tooMany)).ContainsKey("positionen"));
+        Assert.AreEqual(HttpStatusCode.Unauthorized, withoutSession.StatusCode);
+    }
+
+    [TestMethod]
+    public async Task Regelwerke_GiveTheSteuerschluesselOfEachYear_InTheShapeOfTheBuchungForm_AndNoYearOnItsOwn()
     {
         var (client, _) = await s_factory.SignInNewUserAsync();
         using var _ = client;
 
-        var regelwerk = await client.GetFromJsonAsync<JsonElement>("/api/regelwerke/2026");
-        using var missing = await client.GetAsync("/api/regelwerke/2024");
+        var regelwerke = await client.GetFromJsonAsync<JsonElement[]>("/api/regelwerke");
+        using var singleYear = await client.GetAsync("/api/regelwerke/2026");
 
+        var regelwerk = regelwerke!.Single(entry => entry.GetProperty("jahr").GetInt32() == 2026);
         var codes = regelwerk.GetProperty("steuerschluessel").EnumerateArray().Select(key => key.GetProperty("code").GetString()).ToArray();
         CollectionAssert.AreEqual(new[] { "USt20", "USt10", "RC", "VSt20", "VSt10", "VSt0" }, codes);
         var vst20 = regelwerk.GetProperty("steuerschluessel")[3];
@@ -616,7 +756,8 @@ public sealed class BuchungenTests
         Assert.AreEqual(20m, vst20.GetProperty("satzProzent").GetDecimal());
         Assert.IsTrue(vst20.GetProperty("vorsteuerabzug").GetBoolean());
         Assert.IsFalse(string.IsNullOrWhiteSpace(vst20.GetProperty("erklaerung").GetString()));
-        Assert.AreEqual(HttpStatusCode.NotFound, missing.StatusCode);
-        Assert.Contains("2024", (await missing.Content.ReadFromJsonAsync<ProblemDetails>())!.Detail!);
+        var kostenart = regelwerk.GetProperty("nichtAnsetzbareKostenarten")[0];
+        Assert.IsFalse(string.IsNullOrWhiteSpace(kostenart.GetProperty("hinweis").GetString()));
+        Assert.AreEqual(HttpStatusCode.NotFound, singleYear.StatusCode, "One endpoint gives all years; there is no second one per year.");
     }
 }

@@ -1,4 +1,5 @@
 using HumerBuchhaltung.Application.Buchhaltung;
+using HumerBuchhaltung.Application.Regelwerk;
 using HumerBuchhaltung.Domain.Buchhaltung;
 using HumerBuchhaltung.Domain.Regelwerk;
 
@@ -43,16 +44,18 @@ public sealed class BuchungStichtagTests
     }
 
     [TestMethod]
-    public void RegelwerkAuskunft_GivesTheKeysOfTheYear_AndNothingForAYearWithoutRules()
+    public void RegelwerkAuskunft_GivesEveryYearWithItsKeysLinesAndKostenarten()
     {
-        var jahr2025 = RegelwerkAuskunft.For(2025);
-        var jahr2026 = RegelwerkAuskunft.For(2026);
+        var alle = RegelwerkAuskunft.Alle;
+        var jahr2025 = alle.Single(regelwerk => regelwerk.Jahr == 2025);
+        var jahr2026 = alle.Single(regelwerk => regelwerk.Jahr == 2026);
 
-        Assert.IsNotNull(jahr2025);
+        CollectionAssert.AreEqual(RegelwerkAuskunft.Jahre.ToArray(), alle.Select(regelwerk => regelwerk.Jahr).ToArray());
         Assert.IsTrue(jahr2025.Steuerschluessel.Any(key => key.Code == "USt0"));
-        Assert.IsFalse(jahr2026!.Steuerschluessel.Any(key => key.Code == "USt0"));
+        Assert.IsFalse(jahr2026.Steuerschluessel.Any(key => key.Code == "USt0"));
         Assert.AreEqual(BuchungArt.Ausgabe, jahr2026.Steuerschluessel.Single(key => key.Code == "VSt0").Art);
         Assert.IsFalse(jahr2026.Steuerschluessel.Single(key => key.Code == "VSt0").Vorsteuerabzug);
-        Assert.IsNull(RegelwerkAuskunft.For(2024));
+        Assert.AreEqual(BuchungArt.Einnahme, jahr2026.Auswertungszeilen.Single(zeile => zeile.Code == "Erloese").Art);
+        Assert.IsTrue(jahr2026.NichtAnsetzbareKostenarten.All(kostenart => !string.IsNullOrWhiteSpace(kostenart.Hinweis)));
     }
 }

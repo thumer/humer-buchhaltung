@@ -64,7 +64,9 @@ public sealed record BuchungenJahr(
 /// <summary>
 /// A Buchung as a person enters or changes it. <see cref="TrotzdemSpeichern"/> confirms that a
 /// Buchung with the same partner and Belegnummer may exist already; <see cref="Version"/> is the
-/// version the person read and is required for a change.
+/// version the person read and is required for a change. <see cref="BelegIds"/> only applies when
+/// entering: stored Belege that wait for the Belegprüfung and are laid to the new Buchung in the
+/// same step (a change lays Belege one by one through the Belege).
 /// </summary>
 public sealed record BuchungEingabe(
     BuchungArt? Art,
@@ -79,8 +81,12 @@ public sealed record BuchungEingabe(
     IReadOnlyList<BuchungPositionData>? Positionen,
     Herkunft? Herkunft = null,
     bool TrotzdemSpeichern = false,
-    int? Version = null)
+    int? Version = null,
+    IReadOnlyList<Guid>? BelegIds = null)
 {
+    /// <summary>The most Belege a Buchung takes along when it is entered.</summary>
+    public const int MaxBelege = 20;
+
     public BuchungData ToData() =>
         new(Art, GeschaeftspartnerId, Belegnummer, Belegdatum, Leistungsdatum, Zahlungsdatum, Zahlungsweg, TechnischeAnlageId, Begruendung, Positionen);
 }
@@ -103,6 +109,11 @@ public interface IBuchungService
 
     Task<BuchungView?> GetAsync(Guid id, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Enters the Buchung and lays the Belege of <see cref="BuchungEingabe.BelegIds"/> to it in one
+    /// transaction: either the Buchung is saved with all of them, or nothing is. A Beleg that is not in
+    /// the open Mandant, discarded or laid to another Buchung refuses the whole input.
+    /// </summary>
     Task<BuchungResult> CreateAsync(BuchungEingabe eingabe, CancellationToken cancellationToken);
 
     /// <summary>

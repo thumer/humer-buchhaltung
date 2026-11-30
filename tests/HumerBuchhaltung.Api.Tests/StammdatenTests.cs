@@ -386,7 +386,7 @@ public sealed class StammdatenTests
         CollectionAssert.Contains(codes, "RC");
         CollectionAssert.DoesNotContain(codes, "USt0", "The 0 % rate ended in 2025.");
         var erloese = jahr2026.GetProperty("auswertungszeilen").EnumerateArray().First(line => line.GetProperty("code").GetString() == "Erloese");
-        Assert.AreEqual(("Einnahme", "Erlöse"), (erloese.GetProperty("kind").GetString(), erloese.GetProperty("label").GetString()));
+        Assert.AreEqual(("Einnahme", "Erlöse"), (erloese.GetProperty("art").GetString(), erloese.GetProperty("label").GetString()));
         Assert.AreEqual(2, jahr2026.GetProperty("nichtAnsetzbareKostenarten").GetArrayLength());
         Assert.AreEqual(HttpStatusCode.Unauthorized, withoutSession.StatusCode);
     }

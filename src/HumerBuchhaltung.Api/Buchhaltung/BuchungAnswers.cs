@@ -1,6 +1,7 @@
 using System.Globalization;
 using HumerBuchhaltung.Api.Stammdaten;
 using HumerBuchhaltung.Application.Buchhaltung;
+using HumerBuchhaltung.Application.Regelwerk;
 using HumerBuchhaltung.Domain.Buchhaltung;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -63,6 +64,14 @@ internal static class BuchungAnswers
             $"Für das Jahr {error.Jahr} gibt es kein Regelwerk; gebucht werden kann für {string.Join(" und ", RegelwerkAuskunft.Jahre)}. Bitte das Datum prüfen.",
         BuchungRule.NachtragNichtImZeitraum =>
             $"Mit diesen Daten gehört die Buchung nicht in den gemeldeten Zeitraum „{error.Name}“. Als Nachtrag kommt nur, was bezahlt ist und in diesen Zeitraum fällt; alles andere wird wie gewohnt gebucht.",
+        BuchungRule.BelegUnbekannt =>
+            "Einen der Belege gibt es in diesem Mandanten nicht (mehr). Bitte ihn aus der Buchung nehmen und die Datei noch einmal hochladen.",
+        BuchungRule.BelegVerworfen =>
+            "Einer der Belege wurde inzwischen verworfen. Bitte ihn aus der Buchung nehmen oder in der Belegprüfung wiederherstellen.",
+        BuchungRule.BelegSchonZugeordnet =>
+            "Einer der Belege gehört inzwischen zu einer anderen Buchung. Bitte ihn aus dieser Buchung nehmen.",
+        BuchungRule.BelegeNurBeimErfassen =>
+            "Belege einer bestehenden Buchung werden einzeln zugeordnet oder gelöst, nicht mit einer Änderung der Buchung.",
         _ => "Das ist so nicht möglich.",
     };
 
