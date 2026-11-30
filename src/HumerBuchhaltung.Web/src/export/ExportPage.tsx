@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ApiError } from '../api/client.ts'
 import { exportPfad, herunterladen, jahresmappeUmfangQuery, type ExportArt, type Heruntergeladen, type JahresmappeUmfang } from '../api/export.ts'
 import { uvaJahrQuery } from '../api/uva.ts'
 import { useJahr, useMandantId } from '../app/mandantContext.ts'
 import { Button, TextButton } from '../ui/Button.tsx'
-import { CheckField, FieldGroup, SelectField } from '../ui/Field.tsx'
+import { ChoiceCards } from '../ui/ChoiceCards.tsx'
+import { CheckField, SelectField } from '../ui/Field.tsx'
 import { Loading, Notice } from '../ui/Feedback.tsx'
 import { Progress } from '../ui/Figures.tsx'
 import { formatBytes, formatCount } from '../ui/format.ts'
@@ -128,16 +129,23 @@ function Export({ mandantId, jahr }: { mandantId: string; jahr: number }) {
       />
 
       <Card className="mt-6 grid gap-6 p-4 sm:p-6">
-        <FieldGroup legend={`Was soll aus ${jahr} exportiert werden?`}>
-          <div className="grid gap-2">
-            {wahlen.map((wahl) => (
-              <Auswahl key={wahl.art} name="export-art" checked={art === wahl.art} disabled={laedt} onChange={() => setArt(wahl.art)} titel={wahl.titel}>
+        <ChoiceCards
+          legend={`Was soll aus ${jahr} exportiert werden?`}
+          name="export-art"
+          value={art}
+          disabled={laedt}
+          onChange={setArt}
+          options={wahlen.map((wahl) => ({
+            value: wahl.art,
+            title: wahl.titel,
+            description: (
+              <>
                 {wahl.text}
                 {wahl.art === 'jahresmappe' ? <UmfangText umfang={umfang.data} fehler={umfang.error} laedt={umfang.isPending} /> : null}
-              </Auswahl>
-            ))}
-          </div>
-        </FieldGroup>
+              </>
+            ),
+          }))}
+        />
 
         {art === 'uva' ? (
           uva.isPending ? (
@@ -188,37 +196,6 @@ function Export({ mandantId, jahr }: { mandantId: string; jahr: number }) {
         </div>
       </Card>
     </>
-  )
-}
-
-/** One choice as a card: the whole card is the label, the radio button stays visible and reachable with the keyboard. */
-function Auswahl({
-  name,
-  checked,
-  disabled,
-  onChange,
-  titel,
-  children,
-}: {
-  name: string
-  checked: boolean
-  disabled: boolean
-  onChange: () => void
-  titel: string
-  children: ReactNode
-}) {
-  const id = useId()
-  return (
-    <label
-      htmlFor={id}
-      className="grid cursor-pointer grid-cols-[auto_1fr] items-start gap-3 rounded-control border border-line p-3 has-[:checked]:border-accent has-[:checked]:bg-accent-soft has-[:disabled]:cursor-not-allowed"
-    >
-      <input id={id} type="radio" name={name} checked={checked} disabled={disabled} onChange={onChange} className="mt-1 size-5 accent-accent" />
-      <span className="grid gap-0.5">
-        <span className="font-semibold">{titel}</span>
-        <span className="text-sm text-ink-muted">{children}</span>
-      </span>
-    </label>
   )
 }
 
