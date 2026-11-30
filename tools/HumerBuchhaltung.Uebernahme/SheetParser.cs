@@ -488,30 +488,19 @@ internal static partial class SheetParser
                 hints.Add(HinweisCode.UStBeiEinnahme);
             }
 
-            var fitting = keys.Where(key => key.RatePercent > 0 && Math.Abs(key.CalculateUmsatzsteuer(net) - vat) <= 0.01m)
-                .OrderBy(key => key.RatePercent == rate ? 0 : 1)
-                .ThenBy(key => Math.Abs(key.CalculateUmsatzsteuer(net) - vat))
-                .ToList();
-            if (fitting.Count == 0)
+            // The same choice the Belegerkennung makes, so that both read amounts alike.
+            var treffer = SteuerschluesselWahl.NachBetraegen(regelwerk, kind, net, vat, rate);
+            foreach (var befund in treffer.Befunde)
             {
-                hints.Add(HinweisCode.UStPasstZuKeinemSatz);
-                var stated = keys.FirstOrDefault(key => key.RatePercent > 0 && key.RatePercent == rate);
-                return (stated?.Code, stated?.CalculateUmsatzsteuer(net));
+                hints.Add(befund switch
+                {
+                    SteuerschluesselBefund.PasstZuKeinemSatz => HinweisCode.UStPasstZuKeinemSatz,
+                    SteuerschluesselBefund.SatzWeichtAb => HinweisCode.SatzspalteWeichtAb,
+                    _ => HinweisCode.UStCentDifferenz,
+                });
             }
 
-            var chosen = fitting[0];
-            var calculated = chosen.CalculateUmsatzsteuer(net);
-            if (rate is { } statedRate && statedRate != chosen.RatePercent)
-            {
-                hints.Add(HinweisCode.SatzspalteWeichtAb);
-            }
-
-            if (calculated != vat)
-            {
-                hints.Add(HinweisCode.UStCentDifferenz);
-            }
-
-            return (chosen.Code, calculated);
+            return (treffer.Schluessel?.Code, treffer.GerechneteUmsatzsteuer);
         }
 
         private static void Collect(List<HinweisCode> hints, SheetCell cell, ReadAmount amount)
