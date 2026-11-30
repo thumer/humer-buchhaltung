@@ -14,7 +14,6 @@ import {
   Landmark,
   Menu as MenuIcon,
   ReceiptText,
-  ScanLine,
   ScrollText,
   SolarPanel,
   Users,
@@ -164,14 +163,6 @@ function Sidebar({ mandantId, onNavigate }: { mandantId: string | undefined; onN
               </NavItem>
               <NavItem icon={<DatabaseBackup />} onNavigate={onNavigate}>
                 <Link to="/verwaltung/sicherung">Sicherung</Link>
-              </NavItem>
-              <NavItem icon={<ScanLine />} onNavigate={onNavigate}>
-                <Link to="/verwaltung/scan-versuch">
-                  Scan-Versuch
-                  <span className="ml-auto">
-                    <Badge tone="warning">Versuch</Badge>
-                  </span>
-                </Link>
               </NavItem>
             </ul>
           </>

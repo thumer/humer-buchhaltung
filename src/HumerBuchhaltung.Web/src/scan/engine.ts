@@ -14,7 +14,7 @@ export interface ScanEngine {
   /** Hands the pixels over to the worker: `image` is unusable afterwards. */
   detect(image: Raster, options?: DetectOptions): Promise<{ result: DetectionResult; ms: number }>
   /** Hands the pixels over to the worker: `image` is unusable afterwards. */
-  process(image: Raster, quad: Quad, filter: ScanFilter): Promise<{ page: Raster; warpMs: number; enhanceMs: number }>
+  process(image: Raster, quad: Quad, filter: ScanFilter): Promise<{ page: Raster; paperLevel: number; warpMs: number; enhanceMs: number }>
   dispose(): void
 }
 
@@ -75,7 +75,7 @@ export function createScanEngine(): ScanEngine {
       const response = await run({ kind: 'process', image, quad, filter }, [image.data.buffer])
       if (!response.ok) throw new Error(response.error)
       if (response.kind !== 'process') throw new Error('Unexpected answer from the worker.')
-      return { page: response.page, warpMs: response.warpMs, enhanceMs: response.enhanceMs }
+      return { page: response.page, paperLevel: response.paperLevel, warpMs: response.warpMs, enhanceMs: response.enhanceMs }
     },
     dispose() {
       worker?.terminate()
