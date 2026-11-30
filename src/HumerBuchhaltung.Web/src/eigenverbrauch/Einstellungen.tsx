@@ -34,7 +34,7 @@ export function einstellungenKurz(daten: EigenverbrauchJahr): string {
   const teile = bestandteile(e.preisbestandteile).map((teil) => preisbestandteilText[teil])
   const ust =
     e.umsatzsteuer === 'KeineUmsatzsteuer'
-      ? 'ohne Umsatzsteuer (gewählte Behandlung)'
+      ? 'ohne Umsatzsteuer (gewählte Behandlung, mit dem Steuerberater klären)'
       : `mit Umsatzsteuer (${daten.steuerschluessel.find((key) => key.code === e.steuerschluessel)?.label ?? e.steuerschluessel})`
   return `Durchschnittspreis der Lieferantenrechnungen · zählt: ${teile.join(', ')} · ${ust}`
 }

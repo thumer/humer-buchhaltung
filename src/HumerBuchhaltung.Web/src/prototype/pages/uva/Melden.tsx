@@ -2,7 +2,7 @@ import { useState, type Ref } from 'react'
 import { ApiError } from '../../../api/client.ts'
 import { useMeldeUva, type UvaErgebnis, type UvaZeitraum } from '../../../api/uva.ts'
 import { useMandantId } from '../../../app/mandantContext.ts'
-import { Button, TextButton } from '../../../ui/Button.tsx'
+import { Button } from '../../../ui/Button.tsx'
 import { Dialog, DialogActions } from '../../../ui/Dialog.tsx'
 import { Notice } from '../../../ui/Feedback.tsx'
 import { DateField } from '../../../ui/Field.tsx'
@@ -14,9 +14,8 @@ import { ergebnisText, zeitraumWort } from './uva.ts'
 /**
  * The last step: once the figures are sent in FinanzOnline, the period is marked as reported,
  * with the day it was sent. That locks its Buchungen for good, so here, and only here, a
- * question with the consequences comes first instead of an undo. A period that has not begun
- * cannot be marked; a running one only deliberately, since what still happens in it could no
- * longer be booked there.
+ * question with the consequences comes first instead of an undo. A period can be marked from the
+ * day after it ended (the server says from when): until then something may still fall into it.
  */
 export function Melden({
   zeitraum,
@@ -42,7 +41,7 @@ export function Melden({
   const [fragen, setFragen] = useState(false)
   const [gemeldetAm, setGemeldetAm] = useState(heute)
   const wort = zeitraumWort(zeitraum)
-  const laufend = zeitraum.lage === 'Laufend'
+  const laufend = zeitraum.lage === 'Laufend' || heute < zeitraum.meldbarAb
 
   function oeffnen() {
     melden.reset()
@@ -57,7 +56,7 @@ export function Melden({
 
   function bestaetigen() {
     melden.mutate(
-      { kennung: zeitraum.kennung, gemeldetAm, trotzLaufendemZeitraum: laufend },
+      { kennung: zeitraum.kennung, gemeldetAm },
       {
         onSuccess: () => {
           setFragen(false)
@@ -94,15 +93,10 @@ export function Melden({
             </li>
           ) : null}
         </ul>
-        {laufend ? (
-          <Notice kind="warning">
-            {wort === 'Quartal' ? 'Das Quartal' : 'Der Monat'} läuft noch bis {formatDate(zeitraum.bis)}. Was bis dahin noch anfällt, kann nur noch als Nachtrag hinein.
-          </Notice>
-        ) : null}
         <DateField
           label="In FinanzOnline abgeschickt am"
           value={gemeldetAm}
-          min={zeitraum.von}
+          min={zeitraum.meldbarAb}
           max={heute}
           required
           onChange={(event) => setGemeldetAm(event.target.value)}
@@ -134,15 +128,11 @@ export function Melden({
         title="Abgeschickt?"
         lead={
           laufend
-            ? `${wort === 'Quartal' ? 'Das Quartal' : 'Der Monat'} läuft noch bis ${formatDate(zeitraum.bis)}. Gemeldet wird danach, spätestens am ${formatDate(zeitraum.faelligAm)}.`
+            ? `${wort === 'Quartal' ? 'Das Quartal' : 'Der Monat'} läuft noch bis ${formatDate(zeitraum.bis)}. Als gemeldet markieren lässt ${wort === 'Quartal' ? 'es' : 'er'} sich ab ${formatDate(zeitraum.meldbarAb)}, gemeldet und bezahlt wird spätestens am ${formatDate(zeitraum.faelligAm)}.`
             : `Sind die Werte in FinanzOnline abgeschickt, hier als gemeldet markieren. Das sperrt die Buchungen des ${wort === 'Quartal' ? 'Quartals' : 'Monats'}.`
         }
       >
-        {laufend ? (
-          <TextButton ref={buttonRef} onClick={oeffnen}>
-            Trotzdem schon als gemeldet markieren …
-          </TextButton>
-        ) : (
+        {laufend ? null : (
           <Button ref={buttonRef} variant="primary" onClick={oeffnen} className="max-sm:w-full">
             Als gemeldet markieren …
           </Button>

@@ -26,15 +26,19 @@ export function Nachtrag({ auswertung, heute, onGespeichert }: { auswertung: Uva
   const diesem = wort === 'Quartal' ? 'diesem Quartal' : 'diesem Monat'
 
   return (
-    <Section title="Nachträglich etwas gefunden?" lead={`${zeitraum.bezeichnung} ist gemeldet. Dorthin wird nichts mehr wie gewohnt gebucht. Je nachdem, was fehlt:`}>
+    <Section title="Nachträglich etwas gefunden?" lead={`${zeitraum.bezeichnung} ist gemeldet; die gemeldeten Werte bleiben. Je nachdem, was fehlt:`}>
       <ul className="grid list-disc gap-2 pl-5">
         <li>
-          <strong>Eine gemeldete Buchung ist falsch</strong> (Betrag, Steuersatz): in der Buchung „Stornieren“ wählen und richtig neu buchen. Storno und neue Buchung zählen im
-          laufenden Zeitraum; die gemeldeten Werte bleiben.
+          <strong>Eine Ausgabe aus {diesem} fehlt</strong>: ganz normal buchen. Ihre Vorsteuer zählt dann im nächsten offenen Zeitraum desselben Jahres und ist dort als
+          „nachgeholt“ markiert; ist im Jahr keiner mehr offen, kommt auch sie als Nachtrag.
         </li>
         <li>
-          <strong>Ein Beleg aus {diesem} fehlt in der Meldung</strong>, etwa eine Gutschrift, deren Geld in {diesem} eingegangen ist: als Nachtrag erfassen. Danach zeigt diese
-          Seite den Unterschied zur Meldung und die Werte für die Berichtigung in FinanzOnline.
+          <strong>Eine Einnahme aus {diesem} fehlt</strong>, etwa eine Gutschrift, deren Geld in {diesem} eingegangen ist: als Nachtrag erfassen. Danach zeigt diese Seite den
+          Unterschied zur Meldung und die Werte für die Berichtigung in FinanzOnline.
+        </li>
+        <li>
+          <strong>Eine gemeldete Buchung ist falsch</strong> (Betrag, Steuersatz): in der Buchung „Stornieren“ wählen und richtig neu buchen. Storno und neue Buchung zählen im
+          laufenden Zeitraum.
         </li>
       </ul>
       <div className="mt-4">

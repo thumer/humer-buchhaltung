@@ -9,10 +9,11 @@ import { Button, TextButton } from '../ui/Button.tsx'
 import { Disclosure } from '../ui/Disclosure.tsx'
 import { EmptyState, Loading, Notice } from '../ui/Feedback.tsx'
 import { Stat } from '../ui/Figures.tsx'
-import { formatAmount, formatDate } from '../ui/format.ts'
+import { formatAmount, formatDate, formatEuro, formatPercent } from '../ui/format.ts'
 import { Amount, PageHeader, Row, RowButton, RowList, RowTitle, Section } from '../ui/Layout.tsx'
 import { DataTable } from '../ui/Table.tsx'
 import { PostenDialog, PostenText } from './PostenDialog.tsx'
+import { Jahreswechsel } from './Jahreswechsel.tsx'
 import { grundText, postenAnzahl } from './texte.ts'
 import { Anteile, VerteilungDialog } from './Verteilung.tsx'
 
@@ -120,6 +121,7 @@ function Rechnung({ rechnung }: { rechnung: EinnahmenAusgabenRechnung }) {
 
       <NichtZugeordnet rechnung={rechnung} />
       <Offen rechnung={rechnung} onOpen={setAnsicht} />
+      <Jahreswechsel rechnung={rechnung} />
 
       <Section
         title={`Einnahmen-Ausgaben-Rechnung ${jahr}`}
@@ -163,11 +165,11 @@ function Rechnung({ rechnung }: { rechnung: EinnahmenAusgabenRechnung }) {
   )
 }
 
-function bedeutung({ ergebnis, vollstaendig, summeEinnahmen, summeAusgaben, summeAbschreibung }: EinnahmenAusgabenRechnung): string {
+function bedeutung({ ergebnis, vollstaendig, summeEinnahmen, summeAusgaben, summeAbschreibung, grundfreibetrag, ergebnisNachGrundfreibetrag }: EinnahmenAusgabenRechnung): string {
   const rechnung = `Einnahmen ${formatAmount(summeEinnahmen)} € minus Ausgaben ${formatAmount(summeAusgaben)} € minus Abschreibung ${formatAmount(summeAbschreibung)} €.`
   const satz =
     ergebnis > 0
-      ? 'Den Gewinn versteuern die Beteiligten, jeder seinen Anteil.'
+      ? `Nach dem Grundfreibetrag von ${formatEuro(grundfreibetrag.betrag)} bleiben ${formatEuro(ergebnisNachGrundfreibetrag)}; die versteuern die Beteiligten, jeder seinen Anteil.`
       : ergebnis < 0
         ? 'Die Ausgaben samt Abschreibung waren höher als die Einnahmen; der Verlust wird ebenso auf die Beteiligten aufgeteilt.'
         : 'Einnahmen und Ausgaben samt Abschreibung gleichen sich aus.'
@@ -313,6 +315,22 @@ function Gliederung({ rechnung, onOpen, onErgebnis }: { rechnung: EinnahmenAusga
           />
           <Amount value={rechnung.ergebnis} className="text-xl font-semibold" />
         </RowButton>
+        <Row>
+          <RowTitle
+            title="Abzüglich Grundfreibetrag"
+            sub={
+              rechnung.grundfreibetrag.betrag > 0
+                ? `${formatPercent(rechnung.grundfreibetrag.prozent)} von ${formatEuro(rechnung.grundfreibetrag.bemessungsgrundlage)}${rechnung.ergebnis > rechnung.grundfreibetrag.hoechstBemessungsgrundlage ? ` (höchstens von ${formatEuro(rechnung.grundfreibetrag.hoechstBemessungsgrundlage)} für den ganzen Betrieb)` : ''}`
+                : 'Kein Grundfreibetrag ohne Gewinn'
+            }
+          />
+          {/* Shown as a deduction; zero stays zero, never „−0,00“. */}
+          <Amount value={rechnung.grundfreibetrag.betrag === 0 ? 0 : -rechnung.grundfreibetrag.betrag} />
+        </Row>
+        <Row>
+          <RowTitle title="Ergebnis nach Grundfreibetrag" sub="Nur der Grundfreibetrag, kein investitionsbedingter Gewinnfreibetrag" />
+          <Amount value={rechnung.ergebnisNachGrundfreibetrag} className="text-xl font-semibold" />
+        </Row>
       </RowList>
     </div>
   )
@@ -434,8 +452,8 @@ function Begriffe() {
         Es zählt der Tag, an dem das Geld fließt, nicht das Datum der Rechnung. Was im Dezember geleistet, aber erst im Jänner bezahlt wird, zählt im neuen Jahr.
       </Begriff>
       <Begriff term="15-Tage-Regel">
-        Nur für regelmäßig wiederkehrende Zahlungen, wenn die Kategorie so markiert ist: Innerhalb von 15 Tagen um den Jahreswechsel bezahlt, zählen sie im Jahr, zu dem sie
-        gehören.
+        Regelmäßig wiederkehrende Zahlungen (so markierte Kategorien), die innerhalb von 15 Tagen um den Jahreswechsel fließen, dürfen im Jahr zählen, zu dem sie gehören. Die
+        Anwendung verschiebt nichts von selbst: Jede solche Zahlung wird oben bewusst zugeordnet.
       </Begriff>
       <Begriff term="Netto">
         Ohne Umsatzsteuer. Die Umsatzsteuer geht über die UVA an das Finanzamt oder kommt von dort zurück; sie ist weder Einnahme noch Ausgabe.
@@ -449,7 +467,11 @@ function Begriffe() {
         Das Ergebnis wird nach den Beteiligungen aus den Stammdaten aufgeteilt; ändern sie sich im Jahr, nach Tagen. Die Anteile ergeben zusammen genau das Ergebnis.
       </Begriff>
       <Begriff term="Grundfreibetrag">
-        Ein Teil des Gewinns, der ohne Investition steuerfrei bleibt. Er steht jedem Beteiligten persönlich zu und wird hier nur zur Information gezeigt, nicht abgezogen.
+        Ein Teil des Gewinns, der ohne Investition steuerfrei bleibt: 15 % des Gewinns, bemessen höchstens von 33.000 € für den ganzen Betrieb. Er wird abgezogen und nach den
+        Anteilen am Gewinn aufgeteilt; bei einem Verlust gibt es keinen.
+      </Begriff>
+      <Begriff term="Geringwertige Wirtschaftsgüter">
+        Was netto höchstens 1.000 € kostet, zählt im Jahr der Zahlung ganz als Ausgabe. Teureres, das länger genutzt wird, kommt ins Anlagenverzeichnis und wird abgeschrieben.
       </Begriff>
     </dl>
   )
