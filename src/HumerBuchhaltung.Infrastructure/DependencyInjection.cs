@@ -7,6 +7,7 @@ using HumerBuchhaltung.Application.Buchhaltung;
 using HumerBuchhaltung.Application.Diagnostics;
 using HumerBuchhaltung.Application.Eigenverbrauch;
 using HumerBuchhaltung.Application.Email;
+using HumerBuchhaltung.Application.Export;
 using HumerBuchhaltung.Application.Fahrten;
 using HumerBuchhaltung.Application.Mandanten;
 using HumerBuchhaltung.Application.Stammdaten;
@@ -21,6 +22,7 @@ using HumerBuchhaltung.Infrastructure.Belege;
 using HumerBuchhaltung.Infrastructure.Buchhaltung;
 using HumerBuchhaltung.Infrastructure.Eigenverbrauch;
 using HumerBuchhaltung.Infrastructure.Email;
+using HumerBuchhaltung.Infrastructure.Export;
 using HumerBuchhaltung.Infrastructure.Fahrten;
 using HumerBuchhaltung.Infrastructure.Identity;
 using HumerBuchhaltung.Infrastructure.Mandanten;
@@ -88,6 +90,9 @@ public static class DependencyInjection
         services.AddScoped<IFahrtenService, FahrtenService>();
         services.AddScoped<IEigenverbrauchService, EigenverbrauchService>();
         services.AddScoped<IOffenePunkteService, OffenePunkteService>();
+        services.AddScoped<JahresdatenLeser>();
+        services.AddScoped<IExportService, ExportService>();
+        services.AddScoped<IJahresmappeService, JahresmappeService>();
 
         // Files live in the storage account when one is configured (Azure), otherwise in a folder.
         var storageSection = configuration.GetSection(StorageOptions.SectionName);

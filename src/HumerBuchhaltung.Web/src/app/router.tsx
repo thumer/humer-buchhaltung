@@ -12,6 +12,7 @@ import { ownMandantenQuery } from '../api/queries.ts'
 import { EinnahmenAusgabenPage } from '../auswertung/EinnahmenAusgabenPage.tsx'
 import { EigenverbrauchPage } from '../eigenverbrauch/EigenverbrauchPage.tsx'
 import { FahrtenPage } from '../fahrten/FahrtenPage.tsx'
+import { ExportPage } from '../export/ExportPage.tsx'
 import { AccountPage } from '../pages/AccountPage.tsx'
 import { AdminAuditPage, MandantAuditPage } from '../pages/AuditPages.tsx'
 import { BackupPage } from '../pages/BackupPage.tsx'
@@ -97,6 +98,7 @@ const prototypPages = [
   createRoute({ getParentRoute: () => prototypRoute, path: 'einnahmen-ausgaben', component: EinnahmenAusgabenPage }),
   createRoute({ getParentRoute: () => prototypRoute, path: 'fahrten', component: FahrtenPage }),
   createRoute({ getParentRoute: () => prototypRoute, path: 'eigenverbrauch', component: EigenverbrauchPage }),
+  createRoute({ getParentRoute: () => prototypRoute, path: 'export', component: ExportPage }),
 ] as const
 
 const stammdatenIndexRoute = createRoute({

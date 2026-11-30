@@ -8,6 +8,7 @@ import {
   Car,
   ChevronsUpDown,
   DatabaseBackup,
+  FileDown,
   FileSearch,
   FolderCog,
   History,
@@ -227,6 +228,11 @@ function PrototypeNavItems({ mandantId, onNavigate }: { mandantId: string; onNav
       <NavItem icon={<Calculator />} onNavigate={onNavigate}>
         <Link to="/m/$mandantId/einnahmen-ausgaben" params={{ mandantId }}>
           Einnahmen-Ausgaben
+        </Link>
+      </NavItem>
+      <NavItem icon={<FileDown />} onNavigate={onNavigate}>
+        <Link to="/m/$mandantId/export" params={{ mandantId }}>
+          Export
         </Link>
       </NavItem>
     </>
