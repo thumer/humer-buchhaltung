@@ -5,6 +5,7 @@ import { detectDocument, type DetectionResult, type DetectOptions } from './dete
 import { enhance } from './enhance.ts'
 import type { ScanFilter } from './settings.ts'
 import type { Quad } from './geometry.ts'
+import { paperLevel } from './quality.ts'
 import type { Raster } from './raster.ts'
 import { planOutput, warpPerspective } from './warp.ts'
 
@@ -15,7 +16,8 @@ export type WorkRequest =
 
 export type WorkResponse =
   | { id: number; ok: true; kind: 'detect'; result: DetectionResult; ms: number }
-  | { id: number; ok: true; kind: 'process'; page: Raster; warpMs: number; enhanceMs: number }
+  /** `paperLevel`: brightness of the paper before enhancement, see quality.ts. */
+  | { id: number; ok: true; kind: 'process'; page: Raster; paperLevel: number; warpMs: number; enhanceMs: number }
   | { id: number; ok: false; error: string }
 
 /** Handles one request; returns the answer and the buffers to hand over without copying. */
@@ -30,12 +32,14 @@ export function handleWork(request: WorkRequest): { response: WorkResponse; tran
     const output = planOutput(request.quad, request.image)
     const page = warpPerspective(request.image, request.quad, output)
     const warped = performance.now()
+    const level = paperLevel(page)
     enhance(page, request.filter)
     const response: WorkResponse = {
       id: request.id,
       ok: true,
       kind: 'process',
       page,
+      paperLevel: level,
       warpMs: warped - started,
       enhanceMs: performance.now() - warped,
     }

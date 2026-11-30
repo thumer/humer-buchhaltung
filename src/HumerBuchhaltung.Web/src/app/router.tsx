@@ -3,7 +3,6 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
-  lazyRouteComponent,
   notFound,
   redirect,
   retainSearchParams,
@@ -132,15 +131,6 @@ const adminMandantenRoute = createRoute({ getParentRoute: () => adminRoute, path
 const adminAuditRoute = createRoute({ getParentRoute: () => adminRoute, path: 'protokoll', component: AdminAuditPage })
 const adminBackupRoute = createRoute({ getParentRoute: () => adminRoute, path: 'sicherung', component: BackupPage })
 
-// The scanning trial (S1-13) runs entirely in the browser and calls no endpoint, so the server
-// has nothing to refuse; the guard above keeps it to administrators. Its code (detection,
-// worker, PDF) loads only when the page is opened.
-const adminScanTrialRoute = createRoute({
-  getParentRoute: () => adminRoute,
-  path: 'scan-versuch',
-  component: lazyRouteComponent(() => import('../scan/ScanTrialPage.tsx'), 'ScanTrialPage'),
-})
-
 const routeTree = rootRoute.addChildren([
   indexRoute,
   chooserRoute,
@@ -153,7 +143,7 @@ const routeTree = rootRoute.addChildren([
   ]),
   accountRoute,
   galleryRoute,
-  adminRoute.addChildren([adminUsersRoute, adminMandantenRoute, adminAuditRoute, adminBackupRoute, adminScanTrialRoute]),
+  adminRoute.addChildren([adminUsersRoute, adminMandantenRoute, adminAuditRoute, adminBackupRoute]),
 ])
 
 export function createAppRouter(context: RouterContext) {
