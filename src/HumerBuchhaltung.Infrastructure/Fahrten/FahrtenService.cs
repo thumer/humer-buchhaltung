@@ -250,7 +250,9 @@ internal sealed class FahrtenService(AppDbContext context, MandantScope scope, I
             return FahrtenResult<FahrtenJahr>.Failed(FahrtenFailure.KeineFahrten, jahr);
         }
 
-        var buchung = await buchungen.CreateAsync(BuchungFor(auswertung, partnerId, kategorieId, datum), cancellationToken);
+        // After a transfer released by a Storno, the new Buchung gets its own number, for example 'Fahrtenliste 2026 (2)'.
+        var belegnummer = await Buchhaltung.Jahresuebernahmen.BelegnummerAsync(context, FahrtenJahresuebernahme.Belegnummer(jahr), cancellationToken);
+        var buchung = await buchungen.CreateAsync(BuchungFor(auswertung, belegnummer, partnerId, kategorieId, datum), cancellationToken);
         if (buchung.Value is null)
         {
             await transaction.RollbackAsync(cancellationToken);
@@ -302,7 +304,7 @@ internal sealed class FahrtenService(AppDbContext context, MandantScope scope, I
             confirmation.At,
             string.IsNullOrWhiteSpace(von) ? "unbekannt" : von));
         await using var content = new MemoryStream(pdf, writable: false);
-        var upload = await belege.UploadAsync(new BelegUpload(content, FahrtenlisteAnhangPdf.Dateiname(jahr), Herkunft.Upload, buchung.Id), cancellationToken);
+        var upload = await belege.ErzeugtAblegenAsync(content, FahrtenlisteAnhangPdf.Dateiname(jahr), buchung.Id, cancellationToken);
         return upload.Beleg is { } beleg && beleg.BuchungId == buchung.Id;
     }
 
@@ -318,7 +320,7 @@ internal sealed class FahrtenService(AppDbContext context, MandantScope scope, I
         var nachgetragen = 0;
         foreach (var uebernahme in await context.Set<FahrtenJahresuebernahme>().AsNoTracking().OrderBy(entry => entry.Jahr).ToListAsync(cancellationToken))
         {
-            if ((await AnhaengeAsync(uebernahme.BuchungId, uebernahme.Jahr, cancellationToken)).Count > 0
+            if ((await AnhaengeAsync(uebernahme.BuchungId, cancellationToken)).Count > 0
                 || await buchungen.GetAsync(uebernahme.BuchungId, cancellationToken) is not { } buchung
                 || !Regelwerke.Exists(uebernahme.Jahr))
             {
@@ -335,12 +337,11 @@ internal sealed class FahrtenService(AppDbContext context, MandantScope scope, I
         return nachgetragen;
     }
 
-    /// <summary>The Belege of the Buchung that are its PDF of the Fahrtenliste, written by the transfer.</summary>
-    private async Task<List<Guid>> AnhaengeAsync(Guid buchungId, int jahr, CancellationToken cancellationToken)
+    /// <summary>The Belege of the Buchung that are its PDF of the Fahrtenliste: written by the application for the transfer.</summary>
+    private async Task<List<Guid>> AnhaengeAsync(Guid buchungId, CancellationToken cancellationToken)
     {
-        var name = FahrtenlisteAnhangPdf.Dateiname(jahr);
         return await context.Set<Beleg>().AsNoTracking()
-            .Where(beleg => beleg.BuchungId == buchungId && beleg.FileName == name)
+            .Where(beleg => beleg.BuchungId == buchungId && beleg.Herkunft == Herkunft.Erzeugt)
             .Select(beleg => beleg.Id)
             .ToListAsync(cancellationToken);
     }
@@ -358,7 +359,10 @@ internal sealed class FahrtenService(AppDbContext context, MandantScope scope, I
         return refused ?? FahrtenResult<FahrtenJahr>.Ok(await JahrAsync(jahr, cancellationToken));
     }
 
-    /// <summary>Transfer and Buchung go in one transaction; returns the refusal, or null when both are gone.</summary>
+    /// <summary>
+    /// Transfer and Buchung go in one transaction; returns the refusal, or null when both are gone. A transfer whose Buchung
+    /// was reported and then cancelled is only released: Buchung, Storno and PDF stay as they are, the year is open again.
+    /// </summary>
     private async Task<FahrtenResult<FahrtenJahr>?> UndoAsync(int jahr, CancellationToken cancellationToken)
     {
         context.ChangeTracker.Clear();
@@ -369,15 +373,42 @@ internal sealed class FahrtenService(AppDbContext context, MandantScope scope, I
             return FahrtenResult<FahrtenJahr>.Failed(FahrtenFailure.NichtUebernommen, jahr);
         }
 
+        var ruecknahme = Jahresuebernahme.Ruecknahme(await buchungen.GetAsync(uebernahme.BuchungId, cancellationToken));
         context.Remove(uebernahme);
-        await context.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Taken back at the same moment elsewhere.
+            await transaction.RollbackAsync(cancellationToken);
+            return FahrtenResult<FahrtenJahr>.Failed(FahrtenFailure.NichtUebernommen, jahr);
+        }
 
-        // The PDF no longer proves anything; it stays with its file among the discarded Belege.
-        foreach (var anhang in await AnhaengeAsync(uebernahme.BuchungId, jahr, cancellationToken))
+        if (ruecknahme == UebernahmeRuecknahme.Freigeben)
+        {
+            await transaction.CommitAsync(cancellationToken);
+            return null;
+        }
+
+        // The PDF no longer proves anything; it stays with its file among the discarded Belege. Belege a person laid to the
+        // Buchung go back to the Belegprüfung.
+        var anhaenge = await AnhaengeAsync(uebernahme.BuchungId, cancellationToken);
+        foreach (var anhang in anhaenge)
         {
             var unlinked = await belege.UnlinkAsync(anhang, cancellationToken);
             var discarded = unlinked.Failure is null ? await belege.DiscardAsync(anhang, cancellationToken) : null;
             if (unlinked.Failure is not null || discarded?.Failure is not null)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return FahrtenResult<FahrtenJahr>.Failed(FahrtenFailure.Anhang, jahr);
+            }
+        }
+
+        foreach (var weiterer in await context.Set<Beleg>().AsNoTracking().Where(beleg => beleg.BuchungId == uebernahme.BuchungId).Select(beleg => beleg.Id).ToListAsync(cancellationToken))
+        {
+            if ((await belege.UnlinkAsync(weiterer, cancellationToken)).Failure is not null)
             {
                 await transaction.RollbackAsync(cancellationToken);
                 return FahrtenResult<FahrtenJahr>.Failed(FahrtenFailure.Anhang, jahr);
@@ -519,7 +550,6 @@ internal sealed class FahrtenService(AppDbContext context, MandantScope scope, I
     private async Task<FahrtenUebernahmeView> UebernahmeViewAsync(FahrtenJahresuebernahme uebernahme, CancellationToken cancellationToken)
     {
         var buchung = await buchungen.GetAsync(uebernahme.BuchungId, cancellationToken);
-        var anhaenge = await AnhaengeAsync(uebernahme.BuchungId, uebernahme.Jahr, cancellationToken);
         var name = await context.Users.AsNoTracking()
             .Where(user => user.Id == uebernahme.UebernommenVon)
             .Select(user => user.DisplayName)
@@ -532,7 +562,8 @@ internal sealed class FahrtenService(AppDbContext context, MandantScope scope, I
             buchung?.Belegdatum,
             Summen(uebernahme.Summe),
             new KilometergeldSaetze(uebernahme.RatePerKm, uebernahme.MitfahrerSurchargePerKm, uebernahme.MaxKmPerJahr),
-            buchung is { Gesperrt: false, StorniertDurch: null } && buchung.BelegIds.All(anhaenge.Contains));
+            Jahresuebernahme.Ruecknahme(buchung) is UebernahmeRuecknahme.Zuruecknehmen or UebernahmeRuecknahme.Freigeben,
+            Jahresuebernahme.Ruecknahme(buchung));
     }
 
     private async Task<List<Reisekategorie>> ReisekategorienAsync(int jahr, CancellationToken cancellationToken) =>
@@ -576,7 +607,7 @@ internal sealed class FahrtenService(AppDbContext context, MandantScope scope, I
     }
 
     /// <summary>One expense for the year: no Umsatzsteuer, paid privately by the partners, dated as chosen, its origin in Belegnummer and text.</summary>
-    private static BuchungEingabe BuchungFor(FahrtenAuswertung auswertung, Guid partnerId, Guid kategorieId, DateOnly datum)
+    private static BuchungEingabe BuchungFor(FahrtenAuswertung auswertung, string belegnummer, Guid partnerId, Guid kategorieId, DateOnly datum)
     {
         var summe = auswertung.Summe;
         var saetze = auswertung.Saetze;
@@ -592,7 +623,7 @@ internal sealed class FahrtenService(AppDbContext context, MandantScope scope, I
         return new BuchungEingabe(
             BuchungArt.Ausgabe,
             partnerId,
-            FahrtenJahresuebernahme.Belegnummer(auswertung.Jahr),
+            belegnummer,
             datum,
             datum,
             datum,

@@ -121,7 +121,56 @@ public sealed class EigenverbrauchJahrTests
         CollectionAssert.AreEqual(new[] { ("preisbestandteile", FieldErrorCode.Required) }, Errors(EigenverbrauchJahrData.Standard with { Preisbestandteile = 0 }).ToArray());
         CollectionAssert.AreEqual(new[] { ("preisbestandteile", FieldErrorCode.InvalidValue) }, Errors(EigenverbrauchJahrData.Standard with { Preisbestandteile = (Preisbestandteile)32 }).ToArray());
         CollectionAssert.AreEqual(new[] { ("preisbestandteileBegruendung", FieldErrorCode.Required) }, Errors(EigenverbrauchJahrData.Standard with { PreisbestandteileBegruendung = " " }).ToArray());
-        CollectionAssert.AreEqual(new[] { ("methodeParameter", FieldErrorCode.Inconsistent) }, Errors(EigenverbrauchJahrData.Standard with { MethodeParameter = "{\"zonen\":2}" }).ToArray());
+    }
+
+    [TestMethod]
+    public void Valuation_StartsWithAnOwnValue_WhichComesWithItsSource()
+    {
+        static IEnumerable<(string, FieldErrorCode)> Errors(EigenverbrauchJahrData data) => EigenverbrauchJahr.Validate(data).Select(error => (error.Field, error.Code));
+        var eigener = EigenverbrauchJahrData.Standard with { EigenerWertCent = 2.857m, EigenerWertQuelle = "Durchschnittlicher Einspeisepreis laut Portal" };
+        var zukauf = EigenverbrauchJahrData.Standard with { Methode = Bewertungsmethode.Durchschnittspreis };
+
+        Assert.AreEqual(Bewertungsmethode.EigenerWert, EigenverbrauchJahrData.Standard.Methode, "The family's way is the start of a year without predecessor.");
+        Assert.IsNull(EigenverbrauchJahrData.Standard.EigenerWert, "Still to be entered.");
+        Assert.IsEmpty(Errors(eigener));
+        Assert.AreEqual(new EigenverbrauchEigenerWert(2.857m, "Durchschnittlicher Einspeisepreis laut Portal"), eigener.EigenerWert);
+        Assert.IsEmpty(Errors(zukauf));
+        CollectionAssert.AreEqual(new[] { ("eigenerWertQuelle", FieldErrorCode.Required) }, Errors(eigener with { EigenerWertQuelle = " " }).ToArray(), "A value without its source is refused.");
+        CollectionAssert.AreEqual(new[] { ("eigenerWertCent", FieldErrorCode.Required) }, Errors(eigener with { EigenerWertCent = null }).ToArray());
+        CollectionAssert.AreEqual(new[] { ("eigenerWertCent", FieldErrorCode.InvalidValue) }, Errors(eigener with { EigenerWertCent = 2.8571m }).ToArray());
+        CollectionAssert.AreEqual(new[] { ("eigenerWertCent", FieldErrorCode.OutOfRange) }, Errors(eigener with { EigenerWertCent = 0m }).ToArray());
+        CollectionAssert.AreEqual(new[] { ("eigenerWertCent", FieldErrorCode.OutOfRange) }, Errors(eigener with { EigenerWertCent = 100m }).ToArray());
+        CollectionAssert.AreEqual(new[] { ("eigenerWertCent", FieldErrorCode.Inconsistent) }, Errors(zukauf with { EigenerWertCent = 2.9m, EigenerWertQuelle = "Portal" }).ToArray());
+    }
+
+    [TestMethod]
+    public void OwnValue_IsProposedForTheNextYear_ToBeChecked_UntilAPersonConfirmsIt()
+    {
+        var vorjahr = EigenverbrauchJahr.Create(Guid.CreateVersion7(), MandantId, 2025, Wohnhaus, EigenverbrauchJahrData.Standard with { EigenerWertCent = 3.1m, EigenerWertQuelle = "Portal" });
+
+        var neu = EigenverbrauchJahr.Create(Guid.CreateVersion7(), MandantId, 2026, Wohnhaus, vorjahr.ToData().FuerFolgejahr());
+        var vorgeschlagen = neu.EigenerWert;
+        neu.Change(neu.ToData());
+
+        Assert.AreEqual(new EigenverbrauchEigenerWert(3.1m, "Portal", ZuPruefen: true), vorgeschlagen, "Last year's value, marked „bitte für dieses Jahr prüfen“.");
+        Assert.AreEqual(new EigenverbrauchEigenerWert(3.1m, "Portal"), neu.EigenerWert, "Saving the settings confirms it.");
+        Assert.IsFalse(EigenverbrauchJahrData.Standard.FuerFolgejahr().EigenerWertZuPruefen, "Nothing to check without a value.");
+        Assert.AreEqual(
+            Bewertungsmethode.Durchschnittspreis,
+            EigenverbrauchJahr.Create(Guid.CreateVersion7(), MandantId, 2027, Wohnhaus, (EigenverbrauchJahrData.Standard with { Methode = Bewertungsmethode.Durchschnittspreis }).FuerFolgejahr()).Methode,
+            "The choice of the valuation is carried over.");
+    }
+
+    [TestMethod]
+    public void Valuation_CannotChangeAfterTheTransfer()
+    {
+        var jahr = MitMengen();
+        jahr.Uebernehmen(Ergebnis, Guid.CreateVersion7(), ByAnna, "Wohnhaus", _ => null);
+
+        Assert.AreEqual(
+            EigenverbrauchViolation.Uebernommen,
+            Assert.ThrowsExactly<EigenverbrauchException>(() => jahr.Change(EigenverbrauchJahrData.Standard with { Methode = Bewertungsmethode.Durchschnittspreis })).Violation);
+        Assert.AreEqual(Bewertungsmethode.EigenerWert, jahr.Snapshot!.Methode, "The snapshot names the valuation.");
     }
 
     [TestMethod]

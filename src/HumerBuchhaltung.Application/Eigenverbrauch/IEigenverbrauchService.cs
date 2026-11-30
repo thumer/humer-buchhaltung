@@ -15,8 +15,8 @@ public sealed record EigenverbrauchSteuerschluessel(string Code, string Label, d
 
 /// <summary>
 /// The transfer of a year into the books: when and by whom, the Buchung and the PDF annex (a Beleg of that
-/// Buchung). <see cref="Zuruecknehmbar"/> says whether it can still be taken back: while the Buchung is
-/// neither reported nor cancelled and has no Beleg besides the annex.
+/// Buchung). <see cref="Ruecknahme"/> says what taking it back does now (<see cref="Jahresuebernahme.Ruecknahme"/>);
+/// <see cref="GemeldetIn"/> names the reported period that holds the Buchung, if one does.
 /// </summary>
 public sealed record EigenverbrauchUebernahmeView(
     DateTimeOffset UebernommenAm,
@@ -25,7 +25,12 @@ public sealed record EigenverbrauchUebernahmeView(
     string Belegnummer,
     DateOnly? Buchungsdatum,
     Guid? AnhangBelegId,
-    bool Zuruecknehmbar);
+    UebernahmeRuecknahme Ruecknahme,
+    string? GemeldetIn)
+{
+    /// <summary>Taking back is possible now: deleting a fresh Buchung, or releasing a cancelled one.</summary>
+    public bool Zuruecknehmbar => Ruecknahme is UebernahmeRuecknahme.Zuruecknehmen or UebernahmeRuecknahme.Freigeben;
+}
 
 /// <summary>
 /// The Eigenverbrauch of one year and site as the screen shows it. <see cref="Berechnung"/> carries the
@@ -49,9 +54,14 @@ public sealed record EigenverbrauchView(
     IReadOnlyList<EigenverbrauchSteuerschluessel> Steuerschluessel,
     Guid? VorgeschlagenerPartnerId);
 
-/// <summary>The settings as a person changes them; <see cref="Version"/> is the version of the year read (0 before it is stored).</summary>
+/// <summary>
+/// The settings as a person changes them; <see cref="Version"/> is the version of the year read (0 before it is stored).
+/// With <see cref="Bewertungsmethode.EigenerWert"/> the value in Cent and its source; saving confirms a value carried over.
+/// </summary>
 public sealed record EigenverbrauchEinstellungenEingabe(
     Bewertungsmethode? Methode,
+    decimal? EigenerWertCent,
+    string? EigenerWertQuelle,
     Preisbestandteile? Preisbestandteile,
     string? PreisbestandteileBegruendung,
     EigenverbrauchUmsatzsteuer? Umsatzsteuer,
@@ -61,7 +71,7 @@ public sealed record EigenverbrauchEinstellungenEingabe(
     int? Version)
 {
     public EigenverbrauchJahrData ToData() =>
-        new(Methode, null, Preisbestandteile, PreisbestandteileBegruendung, Umsatzsteuer, Steuerschluessel, UmsatzsteuerBegruendung, Note);
+        new(Methode, EigenerWertCent, EigenerWertQuelle, Preisbestandteile, PreisbestandteileBegruendung, Umsatzsteuer, Steuerschluessel, UmsatzsteuerBegruendung, Note);
 }
 
 /// <summary>A source of a quantity as a person enters or changes it, with the version of the year read.</summary>

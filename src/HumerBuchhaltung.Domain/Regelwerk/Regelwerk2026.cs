@@ -9,7 +9,7 @@ namespace HumerBuchhaltung.Domain.Regelwerk;
 /// <item>No „USt0“: the Nullsteuersatz for Photovoltaikmodule no longer applies, and the PV-Firma has no other
 /// supply at 0 %. A position with USt0 in 2026 fails with an unknown Steuerschluessel instead of being reported
 /// somewhere. Steuerberater: confirm that no 0 % rate is needed for this business in 2026.</item>
-/// <item>Eigenverbrauch of PV electricity as in 2025: „EVohneUSt“ or „USt20“, a stated choice for the Steuerberater.</item>
+/// <item>Eigenverbrauch of PV electricity as in 2025: „EVohneUSt“ or „EVUSt20“ (Kennzahl 001), a stated choice for the Steuerberater.</item>
 /// <item>Kilometergeld unchanged as far as known (0,50 € per km, 0,15 € per passenger and km, 30.000 km); fairly sure, but
 /// to be confirmed for 2026.</item>
 /// <item>Abschreibung unchanged (<see cref="Abschreibungsregeln.Standard"/>).</item>
@@ -22,8 +22,8 @@ internal static class Regelwerk2026
 {
     public static Jahresregelwerk Create() => new(
         2026,
-        [USt20(), USt10(), RC(), EigenverbrauchOhneUmsatzsteuer(), VSt20(), VSt10(), VSt0()],
-        new UvaFormular([Kz000(), Kz021(), Kz022(), Kz029(), Kz060(), Kz095()]),
+        [USt20(), USt10(), RC(), EigenverbrauchOhneUmsatzsteuer(), EigenverbrauchMitUmsatzsteuer(), VSt20(), VSt10(), VSt0()],
+        new UvaFormular([Kz000(), Kz001(), Kz021(), Kz022(), Kz029(), Kz060(), Kz095()]),
         new EinnahmenAusgabenGliederung(Auswertungszeilen()),
         NichtAnsetzbareKostenarten(),
         new Kilometergeld(ratePerKm: 0.50m, mitfahrerSurchargePerKm: 0.15m, maxKmPerJahr: 30_000),

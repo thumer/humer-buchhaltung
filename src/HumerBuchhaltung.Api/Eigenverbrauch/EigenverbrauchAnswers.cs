@@ -34,7 +34,7 @@ internal static class EigenverbrauchAnswers
                 $"Der Eigenverbrauch {jahr} wurde inzwischen an anderer Stelle geändert. Bitte die Seite neu laden und die Änderung noch einmal eintragen."),
             EigenverbrauchFailure.Uebernommen => Conflict(
                 "Jahr übernommen",
-                $"Der Eigenverbrauch {jahr} ist schon in die Buchhaltung übernommen. Er ändert sich nicht mehr, und ein zweites Mal wird er nicht übernommen. Zum Korrigieren zuerst die Übernahme zurücknehmen; das geht, solange die Buchung nicht gemeldet ist."),
+                $"Der Eigenverbrauch {jahr} ist schon in die Buchhaltung übernommen. Er ändert sich nicht mehr, und ein zweites Mal wird er nicht übernommen. Zum Korrigieren zuerst auf dieser Seite die Übernahme zurücknehmen."),
             EigenverbrauchFailure.NichtUebernommen => Conflict(
                 "Nicht übernommen",
                 $"Der Eigenverbrauch {jahr} ist nicht übernommen; es gibt nichts zurückzunehmen."),
@@ -71,6 +71,11 @@ internal static class EigenverbrauchAnswers
         ("lieferantId", FieldErrorCode.Required) => "Bitte den Stromlieferanten wählen.",
         ("lieferantId", FieldErrorCode.UnknownReference) => "Diesen Stromlieferanten gibt es in diesem Mandanten nicht. Bitte einen aus der Liste wählen.",
         ("buchungId" or "belegId", FieldErrorCode.UnknownReference) => "Diese Buchung oder diesen Beleg gibt es in diesem Mandanten nicht.",
+        ("eigenerWertCent", FieldErrorCode.Required) => "Bitte den eigenen Wert je kWh in Cent angeben, zum Beispiel 2,9.",
+        ("eigenerWertCent", FieldErrorCode.OutOfRange) => "Bitte einen Wert je kWh in Cent angeben, der größer als 0 und kleiner als 100 ist.",
+        ("eigenerWertCent", FieldErrorCode.InvalidValue) => "Bitte den Wert in Cent mit höchstens drei Nachkommastellen angeben.",
+        ("eigenerWertQuelle", FieldErrorCode.Required) => "Bitte angeben, woher der Wert kommt, zum Beispiel „Durchschnittlicher Einspeisepreis laut Portal“.",
+        ("eigenerWertCent" or "eigenerWertQuelle", FieldErrorCode.Inconsistent) => "Ein eigener Wert gehört nur zur Bewertung „Eigener Wert je kWh“.",
         ("preisbestandteile", FieldErrorCode.Required) => "Bitte mindestens einen Preisbestandteil wählen, üblicherweise den Energiepreis.",
         ("preisbestandteileBegruendung", FieldErrorCode.Required) => "Bitte begründen, warum genau diese Preisbestandteile zählen.",
         ("umsatzsteuerBegruendung", FieldErrorCode.Required) => "Bitte begründen, warum die Umsatzsteuer so behandelt wird.",
@@ -94,6 +99,11 @@ internal static class EigenverbrauchAnswers
             EigenverbrauchFehlt.Verkauf => "eine gewählte Quelle für den Verkauf",
             EigenverbrauchFehlt.Rechnungen => $"mindestens eine Rechnung des Stromlieferanten aus {jahr}",
             EigenverbrauchFehlt.VerkaufUeberErzeugung => "ein Verkauf, der nicht größer ist als die Erzeugung",
+            EigenverbrauchFehlt.KeinEigenverbrauch => "ein Eigenverbrauch: Erzeugung und Verkauf sind gleich, selbst verbraucht wurde nichts",
+            EigenverbrauchFehlt.JahrLaeuftNoch => $"das Ende des Jahres: {jahr} wird ab dem 1. Jänner übernommen, wenn alle Mengen feststehen",
+            EigenverbrauchFehlt.Steuerschluessel => $"ein Steuerschlüssel des Regelwerks {jahr} für den Eigenverbrauch (in den Einstellungen die Umsatzsteuer neu wählen)",
+            EigenverbrauchFehlt.EigenerWert => $"der eigene Wert je kWh für {jahr} mit seiner Quelle (in den Einstellungen)",
+            EigenverbrauchFehlt.EigenerWertPruefen => $"die Bestätigung des eigenen Werts je kWh für {jahr}: er ist aus dem Vorjahr vorgeschlagen (in den Einstellungen prüfen und speichern)",
             _ => throw UnexpectedOutcome.Of(entry),
         });
         return TypedResults.Problem(
@@ -108,7 +118,7 @@ internal static class EigenverbrauchAnswers
     {
         var answer = BuchungAnswers.From(
             result.Buchung!,
-            "Die Buchung des Eigenverbrauchs lässt sich so nicht mehr ändern. Korrigiert wird mit einem Storno in der Buchungsliste.").Result;
+            "Die Buchung des Eigenverbrauchs lässt sich so nicht übernehmen oder zurücknehmen.").Result;
         return answer switch
         {
             ValidationProblem problem => InvalidInput.Fields(

@@ -310,7 +310,18 @@ internal sealed class EigenverbrauchService(
             .Select(anlage => anlage.Id)
             .Take(2)
             .ToListAsync(cancellationToken);
-        var buchung = await buchungen.CreateAsync(BuchungFor(record, ergebnis, partnerId, kategorie.Id, steuerschluessel, standort.Name, anlagen.Count == 1 ? anlagen[0] : null), cancellationToken);
+        var belegnummer = await Buchhaltung.Jahresuebernahmen.BelegnummerAsync(context, await BelegnummerGrundformAsync(jahr, standort, cancellationToken), cancellationToken);
+        var eingabe = BuchungFor(record, ergebnis, belegnummer, partnerId, kategorie.Id, steuerschluessel, standort.Name, anlagen.Count == 1 ? anlagen[0] : null);
+
+        // Without Umsatzsteuer the Buchung touches no Kennzahl and goes into its year whether the last period is reported
+        // or not. With Umsatzsteuer into a reported period it goes there as a Nachtrag: the UVA page shows the difference,
+        // and the Berichtigung reports it.
+        var perioden = await Buchhaltung.BuchungenQuery.PeriodenAsync(context, cancellationToken);
+        var stichtag = perioden.Stichtag(BuchungArt.Einnahme, eingabe.Belegdatum!.Value, eingabe.Leistungsdatum, eingabe.Zahlungsdatum);
+        var gemeldet = key.UvaZuordnungen.Count > 0 && perioden.GemeldetIn(stichtag) is not null ? perioden.ZeitraumOf(stichtag.Tag) : null;
+        var buchung = gemeldet is null
+            ? await buchungen.CreateAsync(eingabe, cancellationToken)
+            : await buchungen.CreateNachtragAsync(eingabe, gemeldet, cancellationToken);
         if (buchung.Value is not { } view)
         {
             await transaction.RollbackAsync(cancellationToken);
@@ -331,9 +342,10 @@ internal sealed class EigenverbrauchService(
                 confirmation.At,
                 await NameAsync(confirmation.UserId, cancellationToken) ?? "unbekannt"),
             Wien);
-        var pdf = EigenverbrauchAnhangPdf.Render(anhang, confirmation.At, Wien);
+        // The Buchung's identifier in the PDF's properties: a transfer made anew never repeats an earlier file byte for byte.
+        var pdf = EigenverbrauchAnhangPdf.Render(anhang, confirmation.At, Wien, string.Create(CultureInfo.InvariantCulture, $"Buchung {view.Id:D}"));
         await using var content = new MemoryStream(pdf, writable: false);
-        var upload = await belege.UploadAsync(new BelegUpload(content, EigenverbrauchAnhangInhalt.Dateiname(jahr), Herkunft.Upload, view.Id), cancellationToken);
+        var upload = await belege.ErzeugtAblegenAsync(content, EigenverbrauchAnhangInhalt.Dateiname(jahr), view.Id, cancellationToken);
         if (upload.Beleg is not { } beleg || beleg.BuchungId != view.Id)
         {
             await transaction.RollbackAsync(cancellationToken);
@@ -358,7 +370,10 @@ internal sealed class EigenverbrauchService(
         return null;
     }
 
-    /// <summary>Result, annex and Buchung go in one transaction; returns the refusal, or null when the year is open again.</summary>
+    /// <summary>
+    /// Result, annex and Buchung go in one transaction; returns the refusal, or null when the year is open again. A transfer
+    /// whose Buchung was reported and then cancelled is only released: Buchung, Storno and annex stay as they are.
+    /// </summary>
     private async Task<EigenverbrauchResult?> UndoAsync(int jahr, Guid standortId, CancellationToken cancellationToken)
     {
         context.ChangeTracker.Clear();
@@ -369,9 +384,39 @@ internal sealed class EigenverbrauchService(
             return EigenverbrauchResult.Failed(EigenverbrauchFailure.NichtUebernommen, jahr);
         }
 
+        var ruecknahme = Jahresuebernahme.Ruecknahme(await buchungen.GetAsync(buchungId, cancellationToken));
         var documentId = record.AnhangDocumentId;
         record.UebernahmeZuruecknehmen();
-        await context.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Taken back (or changed) at the same moment elsewhere.
+            await transaction.RollbackAsync(cancellationToken);
+            return EigenverbrauchResult.Failed(EigenverbrauchFailure.NichtUebernommen, jahr);
+        }
+
+        if (ruecknahme == UebernahmeRuecknahme.Freigeben)
+        {
+            await transaction.CommitAsync(cancellationToken);
+            return null;
+        }
+
+        // Belege a person laid to the Buchung go back to the Belegprüfung; they do not block taking it back.
+        var weitere = await context.Set<Beleg>().AsNoTracking()
+            .Where(beleg => beleg.BuchungId == buchungId && beleg.DocumentId != documentId)
+            .Select(beleg => beleg.Id)
+            .ToListAsync(cancellationToken);
+        foreach (var weiterer in weitere)
+        {
+            if ((await belege.UnlinkAsync(weiterer, cancellationToken)).Failure is not null)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return EigenverbrauchResult.Failed(EigenverbrauchFailure.Anhang, jahr);
+            }
+        }
 
         // The annex no longer proves anything; it stays with its file among the discarded Belege.
         var anhang = documentId is null
@@ -521,12 +566,15 @@ internal sealed class EigenverbrauchService(
         return (tracking ? query : query.AsNoTracking()).SingleOrDefaultAsync(entry => entry.Jahr == jahr && entry.StandortId == standortId, cancellationToken);
     }
 
-    /// <summary>What a new year starts with: last year's settings of the site, else the standard.</summary>
+    /// <summary>
+    /// What a new year starts with: last year's settings of the site – an own value proposed again, to be checked for this
+    /// year –, else the standard.
+    /// </summary>
     private async Task<EigenverbrauchJahrData> StartwerteAsync(int jahr, Guid standortId, CancellationToken cancellationToken) =>
         (await context.Set<EigenverbrauchJahr>().IgnoreAutoIncludes().AsNoTracking()
             .Where(entry => entry.StandortId == standortId && entry.Jahr < jahr)
             .OrderByDescending(entry => entry.Jahr)
-            .FirstOrDefaultAsync(cancellationToken))?.ToData() ?? EigenverbrauchJahrData.Standard;
+            .FirstOrDefaultAsync(cancellationToken))?.ToData().FuerFolgejahr() ?? EigenverbrauchJahrData.Standard;
 
     /// <summary>The sites, the one with the house meter (a meter for electricity bought) first, then by name.</summary>
     private async Task<List<EigenverbrauchStandort>> StandorteAsync(CancellationToken cancellationToken)
@@ -558,9 +606,29 @@ internal sealed class EigenverbrauchService(
                 .Select(kategorie => new EigenverbrauchAuswahl(kategorie.Id, kategorie.Name)),
         ];
 
-    /// <summary>The keys of the year a taxable Eigenverbrauch can carry: Einnahmen with a rate.</summary>
+    /// <summary>The keys of the year a taxable Eigenverbrauch can carry: those reserved for its line, with a rate.</summary>
     private static IEnumerable<Steuerschluessel> SteuerpflichtigeSchluessel(int jahr) =>
-        Regelwerke.ForJahr(jahr).SteuerschluesselFor(KategorieKind.Einnahme).Where(key => key.RatePercent > 0m);
+        Regelwerke.ForJahr(jahr).SteuerschluesselFor(KategorieKind.Einnahme)
+            .Where(key => key.RatePercent > 0m && key.NurFuerZeile == EigenverbrauchJahr.Auswertungszeile);
+
+    /// <summary>
+    /// „Eigenverbrauch 2026“; with the site's name when the Mandant keeps the Eigenverbrauch of more than one site, so
+    /// that the Buchungen of two sites are told apart and do not count as the same document.
+    /// </summary>
+    private async Task<string> BelegnummerGrundformAsync(int jahr, Standort standort, CancellationToken cancellationToken)
+    {
+        var standorte = await context.Set<EigenverbrauchJahr>().IgnoreAutoIncludes().AsNoTracking()
+            .Select(entry => entry.StandortId)
+            .Distinct()
+            .CountAsync(cancellationToken);
+        if (standorte <= 1)
+        {
+            return Belegnummer(jahr);
+        }
+
+        var mitStandort = $"{Belegnummer(jahr)} {standort.Name}";
+        return mitStandort.Length <= Limits.Number - 4 ? mitStandort : mitStandort[..(Limits.Number - 4)];
+    }
 
     /// <summary>The key of the Buchung: the chosen one when taxable, otherwise the stated choice without Umsatzsteuer.</summary>
     private static string Steuerschluessel(EigenverbrauchJahr record) =>
@@ -574,11 +642,12 @@ internal sealed class EigenverbrauchService(
         IReadOnlyDictionary<Guid, string> partnerNamen,
         CancellationToken cancellationToken)
     {
-        var satz = einstellungen.Umsatzsteuer == EigenverbrauchUmsatzsteuer.Umsatzsteuerpflichtig
-            && Checker.Clean(einstellungen.Steuerschluessel) is { } code
-            && Regelwerke.ForJahr(jahr).TryGetSteuerschluessel(code, out var key)
-                ? key.RatePercent
-                : 0m;
+        // A taxable treatment counts only with a key of the year marked for the Eigenverbrauch; a key carried over from last
+        // year that this year lacks gives no rate and therefore no result, never a silent 0 %.
+        var code = Checker.Clean(einstellungen.Steuerschluessel);
+        decimal? satz = einstellungen.Umsatzsteuer != EigenverbrauchUmsatzsteuer.Umsatzsteuerpflichtig
+            ? 0m
+            : SteuerpflichtigeSchluessel(jahr).FirstOrDefault(key => key.Code == code)?.RatePercent;
         var anlagen = await context.Set<TechnischeAnlage>().AsNoTracking().ToListAsync(cancellationToken);
         return new EigenverbrauchGrundlagen(
             jahr,
@@ -594,7 +663,11 @@ internal sealed class EigenverbrauchService(
                     anlage.Kind == AnlageKind.Photovoltaik ? anlage.PowerKwp : null,
                     anlage.InOperationSince)),
             ],
-            await VorjahrAsync(jahr - 1, standortId, partnerNamen, cancellationToken));
+            await VorjahrAsync(jahr - 1, standortId, partnerNamen, cancellationToken),
+            DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), Wien).DateTime),
+            code,
+            einstellungen.Methode ?? Bewertungsmethode.EigenerWert,
+            einstellungen.EigenerWert);
     }
 
     /// <summary>Last year's figures of the site: as taken over, else as they stand.</summary>
@@ -612,13 +685,16 @@ internal sealed class EigenverbrauchService(
             return new EigenverbrauchVorjahr(jahr, Gewaehlt(EigenverbrauchMenge.Zukauf), Gewaehlt(EigenverbrauchMenge.Erzeugung), Gewaehlt(EigenverbrauchMenge.Verkauf), snapshot.Ergebnis.Durchschnittspreis, Uebernommen: true);
         }
 
-        var preis = EigenverbrauchRechner.Preis([.. record.Rechnungszeilen.Select(zeile => EigenverbrauchRechner.Anteil(zeile.ToSnapshot(partnerNamen.GetValueOrDefault(zeile.LieferantId)), jahr))]);
+        // As it stands: valued with its own value, else with the purchase price of its invoices.
+        var preis = record.Methode == Bewertungsmethode.EigenerWert
+            ? record.EigenerWert is { } wert ? Math.Round(wert.Cent / 100m, EigenverbrauchRechner.PreisNachkommastellen, MidpointRounding.AwayFromZero) : (decimal?)null
+            : EigenverbrauchRechner.Preis([.. record.Rechnungszeilen.Select(zeile => EigenverbrauchRechner.Anteil(zeile.ToSnapshot(partnerNamen.GetValueOrDefault(zeile.LieferantId)), jahr))]).Gerundet;
         return new EigenverbrauchVorjahr(
             jahr,
             record.MengeKwh(EigenverbrauchMenge.Zukauf),
             record.MengeKwh(EigenverbrauchMenge.Erzeugung),
             record.MengeKwh(EigenverbrauchMenge.Verkauf),
-            preis.Gerundet,
+            preis,
             Uebernommen: false);
     }
 
@@ -640,7 +716,7 @@ internal sealed class EigenverbrauchService(
             record?.Version ?? 0,
             einstellungen,
             berechnung,
-            EigenverbrauchRechner.Rundungsregel,
+            berechnung.Rundungsregel ?? EigenverbrauchRechner.Rundungsregel,
             record is { IsUebernommen: true } ? await UebernahmeViewAsync(record, cancellationToken) : null,
             standorte,
             [.. partnerNamen.Select(entry => new EigenverbrauchAuswahl(entry.Key, entry.Value)).OrderBy(entry => entry.Name, StringComparer.CurrentCultureIgnoreCase)],
@@ -663,7 +739,8 @@ internal sealed class EigenverbrauchService(
             buchung?.Belegnummer ?? Belegnummer(record.Jahr),
             buchung?.Belegdatum,
             anhangId,
-            buchung is { Gesperrt: false, StorniertDurch: null } && buchung.BelegIds.All(id => id == anhangId));
+            Jahresuebernahme.Ruecknahme(buchung),
+            buchung?.GemeldetIn);
     }
 
     private Task<string?> NameAsync(Guid userId, CancellationToken cancellationToken) =>
@@ -714,21 +791,24 @@ internal sealed class EigenverbrauchService(
     /// One Einnahme for the year: dated 31.12., „paid“ that day as an Entnahme (no money flows), its origin in
     /// Belegnummer and text, the Steuerschlüssel of the stated treatment, the plant of the site when there is one.
     /// </summary>
-    private static BuchungEingabe BuchungFor(EigenverbrauchJahr record, EigenverbrauchErgebnis ergebnis, Guid partnerId, Guid kategorieId, string steuerschluessel, string standortName, Guid? anlageId)
+    private static BuchungEingabe BuchungFor(EigenverbrauchJahr record, EigenverbrauchErgebnis ergebnis, string belegnummer, Guid partnerId, Guid kategorieId, string steuerschluessel, string standortName, Guid? anlageId)
     {
         var jahr = record.Jahr.ToString(CultureInfo.InvariantCulture);
         var datum = new DateOnly(record.Jahr, 12, 31);
         var teile = record.Preisbestandteile == Preisbestandteile.Energiepreis ? "nur Energiepreis" : $"Preisbestandteile: {record.Preisbestandteile}";
+        var bewertung = record is { Methode: Bewertungsmethode.EigenerWert, EigenerWert: { } wert }
+            ? $"eigener Wert, {wert.Quelle}"
+            : $"Zukaufspreis aus den Lieferantenrechnungen, {teile}";
         var umsatzsteuer = record.Umsatzsteuer == EigenverbrauchUmsatzsteuer.Umsatzsteuerpflichtig
             ? $"Mit Umsatzsteuer ({steuerschluessel})."
             : "Ohne Umsatzsteuer: gewählte Behandlung, offene Frage an den Steuerberater.";
         var begruendung =
             $"Aus der Berechnung Eigenverbrauch {jahr} übernommen: {EigenverbrauchRechner.Kwh(ergebnis.Kwh)} selbst verbrauchter Photovoltaikstrom am Standort {standortName} " +
-            $"× {EigenverbrauchRechner.Cent(ergebnis.Durchschnittspreis)} je kWh (Durchschnittspreis der Lieferantenrechnungen, {teile}). {umsatzsteuer}";
+            $"× {EigenverbrauchRechner.Cent(ergebnis.Durchschnittspreis)} je kWh ({bewertung}; {EigenverbrauchRechner.BewertungHinweis}). {umsatzsteuer}";
         return new BuchungEingabe(
             BuchungArt.Einnahme,
             partnerId,
-            Belegnummer(record.Jahr),
+            belegnummer,
             datum,
             datum,
             datum,

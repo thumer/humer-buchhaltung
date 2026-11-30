@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using HumerBuchhaltung.Application.Buchhaltung;
 using HumerBuchhaltung.Domain.Buchhaltung;
 using HumerBuchhaltung.Domain.Meldungen;
 using HumerBuchhaltung.Infrastructure.Identity;
@@ -133,9 +134,10 @@ public sealed class FahrtenTests
 
     /// <summary>
     /// Marks a quarter as reported as the UVA does: a report, and every paid Buchung whose payment
-    /// falls into the quarter marked Gemeldet with it. The figures do not matter here.
+    /// falls into the quarter and that feeds a Kennzahl marked Gemeldet with it. With <paramref name="alle"/> also those
+    /// that feed none, as a report made before that rule did. The figures do not matter here.
     /// </summary>
-    private static async Task ReportAsync(Books books, int quartal, int jahr = 2026)
+    private static async Task ReportAsync(Books books, int quartal, int jahr = 2026, bool alle = false)
     {
         await using var context = StandaloneAppDbContext.Create(s_factory.ConnectionString);
         var meldung = UvaMeldung.Create(
@@ -153,7 +155,8 @@ public sealed class FahrtenTests
         var buchungen = await context.Set<Buchung>()
             .Where(buchung => buchung.MandantId == books.MandantId && buchung.Status == BuchungStatus.Geprueft && buchung.Zahlungsdatum != null)
             .ToListAsync();
-        foreach (var buchung in buchungen.Where(buchung => meldung.Von <= buchung.Zahlungsdatum && buchung.Zahlungsdatum <= meldung.Bis))
+        foreach (var buchung in buchungen.Where(buchung => meldung.Von <= buchung.Zahlungsdatum && buchung.Zahlungsdatum <= meldung.Bis
+            && (alle || !BuchungPerioden.BeruehrtKeineKennzahl(buchung.Positionen.Select(position => position.Steuerschluessel), jahr))))
         {
             buchung.MarkGemeldet(meldung.Id);
         }
@@ -350,12 +353,12 @@ public sealed class FahrtenTests
     }
 
     [TestMethod]
-    public async Task Transfer_IntoAReportedPeriod_IsRefusedByTheBooks_AndItsUndoOnceThePeriodIsReported()
+    public async Task Transfer_WithoutVorsteuer_FeedsNoKennzahl_SoAReportedQuarterNeitherRefusesNorLocksIt()
     {
         using var gemeldet = await NewBooksAsync();
         await PostOkAsync(gemeldet.Client, gemeldet.Fahrten, ZurWiese(gemeldet, datum: "2026-03-06"));
         await ReportAsync(gemeldet, 1);
-        using var intoReported = await gemeldet.Client.PostAsJsonAsync(gemeldet.Uebernahme(), new { geschaeftspartnerId = gemeldet.Partner, datum = "2026-03-31" });
+        var intoReported = await PostOkAsync(gemeldet.Client, gemeldet.Uebernahme(), new { geschaeftspartnerId = gemeldet.Partner, datum = "2026-03-31" });
 
         using var books = await NewBooksAsync();
         await PostOkAsync(books.Client, books.Fahrten, ZurWiese(books));
@@ -364,11 +367,41 @@ public sealed class FahrtenTests
         var jahr = await JahrAsync(books);
         using var undo = await books.Client.DeleteAsync(books.Uebernahme());
 
-        Assert.AreEqual("Zeitraum gesperrt", (await ProblemAsync(intoReported)).Title);
-        Assert.AreEqual(JsonValueKind.Null, (await JahrAsync(gemeldet)).GetProperty("uebernahme").ValueKind, "Nothing of a refused transfer stays.");
-        Assert.IsFalse(jahr.GetProperty("uebernahme").GetProperty("zuruecknehmbar").GetBoolean());
-        Assert.AreEqual("Zeitraum gesperrt", (await ProblemAsync(undo)).Title);
-        Assert.AreEqual(JsonValueKind.Object, (await JahrAsync(books)).GetProperty("uebernahme").ValueKind, "The transfer stays with its Buchung.");
+        Assert.AreEqual("2026-03-31", (await gemeldet.Client.GetFromJsonAsync<JsonElement>($"{gemeldet.Path}/buchungen/{intoReported.GetProperty("uebernahme").GetProperty("buchungId").GetGuid()}")).GetProperty("zahlungsdatum").GetString());
+        Assert.AreEqual(("Zuruecknehmen", true), (jahr.GetProperty("uebernahme").GetProperty("ruecknahme").GetString(), jahr.GetProperty("uebernahme").GetProperty("zuruecknehmbar").GetBoolean()));
+        Assert.AreEqual(HttpStatusCode.OK, undo.StatusCode, "Kilometergeld without Vorsteuer is part of no reported figure.");
+    }
+
+    [TestMethod]
+    public async Task StornoOfTheTransferBuchung_IsRefusedWhileItCanBeTakenBack_AndOnceReportedReleasesTheYear()
+    {
+        using var books = await NewBooksAsync();
+        await PostOkAsync(books.Client, books.Fahrten, ZurWiese(books));
+        var jahr = await PostOkAsync(books.Client, books.Uebernahme(), new { geschaeftspartnerId = books.Partner });
+        var buchungId = jahr.GetProperty("uebernahme").GetProperty("buchungId").GetGuid();
+
+        using var zuFrueh = await books.Client.PostAsJsonAsync($"{books.Path}/buchungen/{buchungId}/storno", new { datum = "2026-12-31" });
+        var problem = await ProblemAsync(zuFrueh);
+        Assert.AreEqual("Aus einer Jahresübernahme", problem.Title);
+        Assert.Contains("„Fahrten“", problem.Detail!);
+
+        // Reported with a UVA that still marked it (as a report made before the rule for Buchungen outside the UVA did).
+        await ReportAsync(books, 4, alle: true);
+
+        var gesperrt = await JahrAsync(books);
+        await PostOkAsync(books.Client, $"{books.Path}/buchungen/{buchungId}/storno", new { datum = "2026-12-31" });
+        var storniert = await JahrAsync(books);
+        using var freigeben = await books.Client.DeleteAsync(books.Uebernahme());
+        await PostOkAsync(books.Client, books.Fahrten, ZurWiese(books, datum: "2026-11-20"));
+        var neu = await PostOkAsync(books.Client, books.Uebernahme(), new { geschaeftspartnerId = books.Partner });
+        var alte = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/buchungen/{buchungId}");
+
+        Assert.AreEqual("Gemeldet", gesperrt.GetProperty("uebernahme").GetProperty("ruecknahme").GetString());
+        Assert.AreEqual("Freigeben", storniert.GetProperty("uebernahme").GetProperty("ruecknahme").GetString());
+        Assert.AreEqual(HttpStatusCode.OK, freigeben.StatusCode, await freigeben.Content.ReadAsStringAsync());
+        Assert.AreEqual(JsonValueKind.Object, alte.GetProperty("storniertDurch").ValueKind, "Buchung and Storno stay.");
+        Assert.AreEqual(1, alte.GetProperty("belegIds").GetArrayLength(), "The PDF stays with the cancelled Buchung.");
+        Assert.AreEqual("Fahrtenliste 2026 (2)", neu.GetProperty("uebernahme").GetProperty("belegnummer").GetString());
     }
 
     [TestMethod]

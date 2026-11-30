@@ -47,13 +47,28 @@ public sealed class EigenverbrauchSteuerschluesselTests
     }
 
     [TestMethod]
-    public void Steuerpflichtig_GoesInWithTwentyPercent_AndRaisesTheZahllast()
+    [DataRow(2025)]
+    [DataRow(2026)]
+    public void Steuerpflichtig_GoesIntoKennzahl001_WithTwentyPercentIn022_AndRaisesTheZahllast(int jahr)
     {
-        var uva = Regelwerke.ForJahr(2026).CalculateUva([new UvaPosition(Eigenverbrauch, "USt20", 477.30m, 95.46m)]);
+        var uva = Regelwerke.ForJahr(jahr).CalculateUva([new UvaPosition(Eigenverbrauch, "EVUSt20", 477.30m, 95.46m)]);
 
-        Assert.AreEqual(477.30m, uva.Get("000").Amount);
+        Assert.AreEqual(0m, uva.Get("000").Amount, "000 holds the supplies without the Eigenverbrauch.");
+        Assert.AreEqual(477.30m, uva.Get("001").Amount);
         Assert.AreEqual(477.30m, uva.Get("022").Amount);
         Assert.AreEqual(95.46m, uva.Get("022").Steuer);
         Assert.AreEqual(95.46m, uva.Get("095").Amount);
+        CollectionAssert.AreEqual(new[] { "000", "001", "021", "022", "029", "060", "095" }, uva.Kennzahlen.Select(wert => wert.Nummer).ToArray());
+    }
+
+    [TestMethod]
+    [DataRow("EVohneUSt")]
+    [DataRow("EVUSt20")]
+    public void KeysOfTheEigenverbrauch_AreReservedForItsLine(string code)
+    {
+        var key = Regelwerke.ForJahr(2026).GetSteuerschluessel(code);
+
+        Assert.AreEqual("Eigenverbrauch", key.NurFuerZeile);
+        Assert.IsNull(Regelwerke.ForJahr(2026).GetSteuerschluessel("USt20").NurFuerZeile);
     }
 }

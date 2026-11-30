@@ -51,6 +51,7 @@ internal static class EinnahmenAusgabenRechner
         AddAbschreibungen(gliederung, grundlagen.Abschreibungen, zeilen);
 
         var nichtZugeordnet = new List<NichtZugeordneterPosten>();
+        var nichtAngesetzt = new List<EinnahmenAusgabenPosten>();
         var anlagenzugaenge = new List<(EinnahmenAusgabenPosten Posten, EinnahmenAusgabenPosition Position)>();
         var nichtBezahlt = new List<EinnahmenAusgabenPosten>();
         var vorschlaege = new List<EinnahmenAusgabenPosten>();
@@ -120,6 +121,11 @@ internal static class EinnahmenAusgabenRechner
                 {
                     anlagenzugaenge.Add((Posten(gekauft[0].WirtschaftsgutId), position));
                 }
+                else if (grund == NichtZugeordnetGrund.NichtAnsetzbar)
+                {
+                    // Deliberately not entered: settled, not missing; listed for information only.
+                    nichtAngesetzt.Add(Posten());
+                }
                 else
                 {
                     nichtZugeordnet.Add(new NichtZugeordneterPosten(Posten(), grund!.Value));
@@ -161,7 +167,8 @@ internal static class EinnahmenAusgabenRechner
             vorschlaege,
             Gewinnverteilung.Berechnen(jahr, ergebnis, grundlagen.Beteiligungen, grundfreibetrag),
             new GrundfreibetragAbzug(grundfreibetrag, grundfreibetrag.Bemessungsgrundlage(ergebnis), grundfreibetrag.Betrag(ergebnis)),
-            Jahreswechsel(jahr, grundlagen.Positionen, kategorien));
+            Jahreswechsel(jahr, grundlagen.Positionen, kategorien),
+            nichtAngesetzt);
     }
 
     /// <summary>

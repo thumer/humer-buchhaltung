@@ -8,7 +8,8 @@ export type BelegZustand = 'Offen' | 'Zugeordnet' | 'Verworfen'
 export type BelegFilter = 'Offen' | 'Zugeordnet' | 'Verworfen' | 'Alle'
 
 /** Where a Beleg came from. An upload is `Upload` (file chosen) or `Foto` (taken with the camera). */
-export type BelegHerkunft = 'Manuell' | 'Email' | 'Bank' | 'Upload' | 'Foto'
+/** Erzeugt: made by the application itself, such as the annex of the Eigenverbrauch or the PDF of the Fahrtenliste. */
+export type BelegHerkunft = 'Manuell' | 'Email' | 'Bank' | 'Upload' | 'Foto' | 'Erzeugt'
 
 /** A stored Beleg as the server describes it. The file itself comes from {@link belegDateiUrl}. */
 export interface Beleg {

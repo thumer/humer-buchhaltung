@@ -8,8 +8,9 @@ namespace HumerBuchhaltung.Domain.Eigenverbrauch;
 /// <summary>
 /// The Eigenverbrauch of one Standort in one year: the value of the PV electricity the household
 /// used itself, which the business states as income. Holds the quantities with their sources
-/// (<see cref="Quellen"/>), the supplier's invoices for the average price (<see cref="Rechnungszeilen"/>),
-/// the settings of the valuation, and – once taken over into the books – the result and the Buchung.
+/// (<see cref="Quellen"/>), the supplier's invoices (<see cref="Rechnungszeilen"/>: the price of the valuation by the
+/// purchase price, otherwise for comparison), the settings of the valuation – an own value per kWh
+/// (<see cref="EigenerWert"/>) or the purchase price –, and once taken over into the books the result and the Buchung.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -34,7 +35,16 @@ namespace HumerBuchhaltung.Domain.Eigenverbrauch;
 /// </remarks>
 public sealed class EigenverbrauchJahr : IBuchhaltungsdaten
 {
+    /// <summary>The text column that keeps the parameters of the valuation (<see cref="EigenerWert"/>) as JSON.</summary>
     public const int MethodeParameterMaxLength = 4000;
+
+    /// <summary>Where an own value per kWh comes from, in a few words; short enough to fit its column in any spelling.</summary>
+    public const int EigenerWertQuelleMaxLength = 200;
+
+    /// <summary>An own value per kWh: more than 0 and below 100 Cent, at most three decimals.</summary>
+    public const decimal EigenerWertMaxCent = 100m;
+
+    public const int EigenerWertCentDecimalPlaces = 3;
 
     /// <summary>Price per kWh is kept to six decimals (decimal(9,6)): finer than any invoice prints it.</summary>
     public const int PreisDecimalPlaces = 6;
@@ -55,6 +65,9 @@ public sealed class EigenverbrauchJahr : IBuchhaltungsdaten
     /// </summary>
     public const string SteuerschluesselOhneUmsatzsteuer = "EVohneUSt";
 
+    /// <summary>The Steuerschlüssel of the rule sets for the taxable Eigenverbrauch at 20 %: Kennzahl 001 and 022.</summary>
+    public const string SteuerschluesselMitUmsatzsteuer = "EVUSt20";
+
     private readonly List<EigenverbrauchQuelle> _quellen = [];
     private readonly List<EigenverbrauchRechnungszeile> _rechnungszeilen = [];
 
@@ -73,8 +86,11 @@ public sealed class EigenverbrauchJahr : IBuchhaltungsdaten
 
     public Bewertungsmethode Methode { get; private set; }
 
-    /// <summary>Parameters of a later method (b) or (c), as JSON; empty for method (a).</summary>
-    public string? MethodeParameter { get; private set; }
+    /// <summary>
+    /// The own value per kWh of <see cref="Bewertungsmethode.EigenerWert"/>, null while none is entered and for another
+    /// valuation. Kept as JSON in the text column for the parameters of the method.
+    /// </summary>
+    public EigenverbrauchEigenerWert? EigenerWert { get; private set; }
 
     public Preisbestandteile Preisbestandteile { get; private set; }
 
@@ -101,7 +117,7 @@ public sealed class EigenverbrauchJahr : IBuchhaltungsdaten
     /// <summary>The result as taken over: self-consumed kWh.</summary>
     public decimal? ErgebnisKwh { get; private set; }
 
-    /// <summary>The result as taken over: average price per kWh, net.</summary>
+    /// <summary>The result as taken over: the price per kWh, net, the amount was calculated with (own value or purchase price, rounded).</summary>
     public decimal? ErgebnisPreis { get; private set; }
 
     public decimal? ErgebnisNetto { get; private set; }
@@ -163,16 +179,38 @@ public sealed class EigenverbrauchJahr : IBuchhaltungsdaten
         ArgumentNullException.ThrowIfNull(data);
         var check = new Checker()
             .Defined("methode", data.Methode)
-            .Optional("methodeParameter", data.MethodeParameter, MethodeParameterMaxLength)
+            .Optional("eigenerWertQuelle", data.EigenerWertQuelle, EigenerWertQuelleMaxLength)
             .Required("preisbestandteileBegruendung", data.PreisbestandteileBegruendung, Limits.Note)
             .Defined("umsatzsteuer", data.Umsatzsteuer)
             .Required("umsatzsteuerBegruendung", data.UmsatzsteuerBegruendung, Limits.Note)
             .Optional("note", data.Note, Limits.Note);
 
-        // Method (a) has no parameters; (b) and (c) will bring theirs.
-        if (data.Methode == Bewertungsmethode.Durchschnittspreis && Checker.Clean(data.MethodeParameter) is not null)
+        // An own value comes with its source, and the other way round; without both the year has no value yet. The
+        // purchase price has no own value.
+        var quelle = Checker.Clean(data.EigenerWertQuelle);
+        if (data.Methode == Bewertungsmethode.EigenerWert)
         {
-            check.Add("methodeParameter", FieldErrorCode.Inconsistent);
+            if (data.EigenerWertCent is { } cent && (cent <= 0m || cent >= EigenerWertMaxCent))
+            {
+                check.Add("eigenerWertCent", FieldErrorCode.OutOfRange);
+            }
+            else if (data.EigenerWertCent is { } genau && genau != decimal.Round(genau, EigenerWertCentDecimalPlaces))
+            {
+                check.Add("eigenerWertCent", FieldErrorCode.InvalidValue);
+            }
+            else if (data.EigenerWertCent is null && quelle is not null)
+            {
+                check.Add("eigenerWertCent", FieldErrorCode.Required);
+            }
+
+            if (data.EigenerWertCent is not null && quelle is null)
+            {
+                check.Add("eigenerWertQuelle", FieldErrorCode.Required);
+            }
+        }
+        else if (data.EigenerWertCent is not null || quelle is not null)
+        {
+            check.Add(data.EigenerWertCent is not null ? "eigenerWertCent" : "eigenerWertQuelle", FieldErrorCode.Inconsistent);
         }
 
         const Preisbestandteile Alle = Preisbestandteile.Energiepreis | Preisbestandteile.Grundpreis | Preisbestandteile.Netzentgelte | Preisbestandteile.AbgabenUndSteuern;
@@ -217,12 +255,14 @@ public sealed class EigenverbrauchJahr : IBuchhaltungsdaten
         return record;
     }
 
+    /// <summary>A person's change of the settings; it confirms an own value carried over from last year.</summary>
     /// <param name="data">An input that passed <see cref="Validate"/>.</param>
     public void Change(EigenverbrauchJahrData data)
     {
+        ArgumentNullException.ThrowIfNull(data);
         EnsureOffen();
         ThrowIfInvalid(Validate(data));
-        Apply(data);
+        Apply(data with { EigenerWertZuPruefen = false });
         Version++;
     }
 
@@ -339,7 +379,7 @@ public sealed class EigenverbrauchJahr : IBuchhaltungsdaten
             StandortId,
             standortName,
             Methode,
-            MethodeParameter,
+            EigenerWert,
             Preisbestandteile,
             PreisbestandteileBegruendung,
             Umsatzsteuer,
@@ -360,7 +400,7 @@ public sealed class EigenverbrauchJahr : IBuchhaltungsdaten
     {
         ArgumentNullException.ThrowIfNull(berechnung);
         EnsureOffen();
-        if (berechnung.Ergebnis is not { } ergebnis)
+        if (berechnung.Ergebnis is not { } ergebnis || berechnung.Fehlt.Count > 0)
         {
             throw new EigenverbrauchException(EigenverbrauchViolation.QuelleFehlt, "The calculation has no result yet; see what it lacks.");
         }
@@ -422,7 +462,7 @@ public sealed class EigenverbrauchJahr : IBuchhaltungsdaten
     public void EnsureDeletable() => EnsureOffen();
 
     public EigenverbrauchJahrData ToData() =>
-        new(Methode, MethodeParameter, Preisbestandteile, PreisbestandteileBegruendung, Umsatzsteuer, Steuerschluessel, UmsatzsteuerBegruendung, Note);
+        new(Methode, EigenerWert?.Cent, EigenerWert?.Quelle, Preisbestandteile, PreisbestandteileBegruendung, Umsatzsteuer, Steuerschluessel, UmsatzsteuerBegruendung, Note, EigenerWert?.ZuPruefen ?? false);
 
     private static void ThrowIfInvalid(IReadOnlyList<FieldError> errors)
     {
@@ -471,7 +511,7 @@ public sealed class EigenverbrauchJahr : IBuchhaltungsdaten
     private void Apply(EigenverbrauchJahrData data)
     {
         Methode = data.Methode!.Value;
-        MethodeParameter = Checker.Clean(data.MethodeParameter);
+        EigenerWert = data.EigenerWert;
         Preisbestandteile = data.Preisbestandteile!.Value;
         PreisbestandteileBegruendung = Checker.Clean(data.PreisbestandteileBegruendung)!;
         Umsatzsteuer = data.Umsatzsteuer!.Value;

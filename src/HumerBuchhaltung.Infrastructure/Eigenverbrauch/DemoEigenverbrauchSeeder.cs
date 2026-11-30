@@ -9,8 +9,9 @@ namespace HumerBuchhaltung.Infrastructure.Eigenverbrauch;
 
 /// <summary>
 /// Demo mode only: the fictitious Eigenverbrauch 2026 of „Sonnenstrom Muster GesbR“ at the house so far –
-/// the three quantities (Zukauf from two sources that differ slightly), three invoices of the household's
-/// electricity across a change of supplier in June, the first reaching back into 2025. Not yet taken over:
+/// valued with an own value per kWh, the three quantities (Zukauf from two sources that differ slightly), and for
+/// comparison three invoices of the household's electricity across a change of supplier in June, the first
+/// reaching back into 2025. Not yet taken over:
 /// that is the step at the end of the year the demo shows. The two suppliers are added as Geschäftspartner
 /// when missing. Runs once per demo database: once the change log names an Eigenverbrauch of the Mandant,
 /// it is left alone, also after everything was deleted.
@@ -50,7 +51,12 @@ internal static class DemoEigenverbrauchSeeder
         var alt = await LieferantAsync(context, id, AlterLieferant, "Bis Mai 2026 Stromlieferant des Wohnhauses.", cancellationToken);
         var neu = await LieferantAsync(context, id, NeuerLieferant, "Seit Juni 2026 Stromlieferant des Wohnhauses.", cancellationToken);
 
-        var jahr = EigenverbrauchJahr.Create(Guid.CreateVersion7(), id, 2026, haus.Id, EigenverbrauchJahrData.Standard);
+        // Valued as the family does it, with an own value per kWh (invented); the invoices stay for the comparison.
+        var jahr = EigenverbrauchJahr.Create(Guid.CreateVersion7(), id, 2026, haus.Id, EigenverbrauchJahrData.Standard with
+        {
+            EigenerWertCent = 3.4m,
+            EigenerWertQuelle = "Durchschnittlicher Einspeisepreis laut Portal",
+        });
         var netz = jahr.AddQuelle(Guid.CreateVersion7(), new(EigenverbrauchMenge.Zukauf, EigenverbrauchQuellenArt.Netzbetreiber, 2_391m, null, null, new DateOnly(2026, 1, 1), new DateOnly(2026, 11, 27), "Smart-Meter-Portal des Netzbetreibers"));
         jahr.AddQuelle(Guid.CreateVersion7(), new(EigenverbrauchMenge.Zukauf, EigenverbrauchQuellenArt.Zaehlerstand, 2_377.6m, 41_250m, 43_627.6m, new DateOnly(2026, 1, 2), new DateOnly(2026, 11, 27), "Selbst abgelesen"));
         jahr.WaehleQuelle(netz.Id);

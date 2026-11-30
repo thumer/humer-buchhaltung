@@ -37,17 +37,35 @@ public enum EigenverbrauchQuellenArt
 }
 
 /// <summary>
-/// How the self-consumed electricity is valued. Only method (a) exists today. Methods (b) by
-/// tariff zone and (c) by quarter-hour are later options: each will be a new member, with its
-/// parameters in <see cref="EigenverbrauchJahr.MethodeParameter"/>; the column is text and needs no change.
+/// How the self-consumed electricity is valued: a choice per year and site, with the family's way as the start of a year
+/// without predecessor. Stored as text, so that a later method (by tariff zone, by quarter-hour) is a new member; its
+/// parameters go where those of <see cref="EigenerWert"/> are kept (<see cref="EigenverbrauchJahr.EigenerWert"/>, a text column).
 /// </summary>
 public enum Bewertungsmethode
 {
     /// <summary>
-    /// (a) The average energy price from the supplier's invoices of the year: sum of the energy
-    /// cost net ÷ sum of kWh bought, across a change of supplier or tariff during the year.
+    /// „Zukaufspreis aus den Lieferantenrechnungen“: the average energy price from the supplier's invoices of the year, sum of
+    /// the energy cost net ÷ sum of kWh bought, across a change of supplier or tariff during the year.
     /// </summary>
     Durchschnittspreis,
+
+    /// <summary>
+    /// „Eigener Wert je kWh“: a value per kWh a person states with its source – the family takes the average feed-in price of
+    /// the year as their portal shows it. Invoices are not needed; entered ones are shown for comparison.
+    /// </summary>
+    EigenerWert,
+}
+
+/// <summary>
+/// The own value per kWh of <see cref="Bewertungsmethode.EigenerWert"/>: in Cent (up to three decimals), where it comes from
+/// („Durchschnittlicher Einspeisepreis laut Portal“), and whether it was carried over from last year and still waits for a
+/// person to confirm it for this year (<see cref="ZuPruefen"/>).
+/// </summary>
+public sealed record EigenverbrauchEigenerWert(decimal Cent, string Quelle, bool ZuPruefen = false)
+{
+    /// <summary>How the change log shows it: „2.9 Cent je kWh (Durchschnittlicher Einspeisepreis laut Portal)“.</summary>
+    public override string ToString() =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{Cent} Cent je kWh ({Quelle}){(ZuPruefen ? ", für das Jahr zu prüfen" : string.Empty)}");
 }
 
 /// <summary>
@@ -82,25 +100,32 @@ public enum EigenverbrauchUmsatzsteuer
 }
 
 /// <summary>
-/// The settings of a year and site, as entered: the method with its parameters, the price parts
-/// that count and why, the Umsatzsteuer treatment and why, and a note.
+/// The settings of a year and site, as entered: the valuation (for an own value its Cent and source), the price parts of
+/// the supplier's invoices that count and why, the Umsatzsteuer treatment and why, and a note.
 /// </summary>
+/// <param name="EigenerWertZuPruefen">
+/// Set for a year that carried an own value over from last year and has not been confirmed for itself; a person's change of
+/// the settings confirms it.
+/// </param>
 public sealed record EigenverbrauchJahrData(
     Bewertungsmethode? Methode,
-    string? MethodeParameter,
+    decimal? EigenerWertCent,
+    string? EigenerWertQuelle,
     Preisbestandteile? Preisbestandteile,
     string? PreisbestandteileBegruendung,
     EigenverbrauchUmsatzsteuer? Umsatzsteuer,
     string? Steuerschluessel,
     string? UmsatzsteuerBegruendung,
-    string? Note)
+    string? Note,
+    bool EigenerWertZuPruefen = false)
 {
     /// <summary>
-    /// The start value of a new year when there is no last year to carry over: method (a), the
-    /// energy price only, no Umsatzsteuer as stated so far, with the reasons in words.
+    /// The start value of a new year when there is no last year to carry over: the family's way, an own value per kWh (still
+    /// to be entered), for the supplier's invoices the energy price only, no Umsatzsteuer as stated so far, with the reasons in words.
     /// </summary>
     public static EigenverbrauchJahrData Standard { get; } = new(
-        Bewertungsmethode.Durchschnittspreis,
+        Bewertungsmethode.EigenerWert,
+        null,
         null,
         Eigenverbrauch.Preisbestandteile.Energiepreis,
         EigenverbrauchJahr.StandardBegruendungPreisbestandteile,
@@ -108,6 +133,18 @@ public sealed record EigenverbrauchJahrData(
         null,
         EigenverbrauchJahr.StandardBegruendungUmsatzsteuer,
         null);
+
+    /// <summary>The own value of these settings, or null while none is entered or the valuation is another.</summary>
+    public EigenverbrauchEigenerWert? EigenerWert =>
+        Methode == Bewertungsmethode.EigenerWert && EigenerWertCent is { } cent && Checker.Clean(EigenerWertQuelle) is { } quelle
+            ? new EigenverbrauchEigenerWert(cent, quelle, EigenerWertZuPruefen)
+            : null;
+
+    /// <summary>
+    /// What the following year starts with: the same choices; an own value is proposed again but marked „bitte für dieses
+    /// Jahr prüfen“ until a person confirms or changes it.
+    /// </summary>
+    public EigenverbrauchJahrData FuerFolgejahr() => this with { EigenerWertZuPruefen = EigenerWert is not null };
 }
 
 /// <summary>
@@ -178,7 +215,7 @@ public sealed record EigenverbrauchSnapshot(
     Guid StandortId,
     string? StandortName,
     Bewertungsmethode Methode,
-    string? MethodeParameter,
+    EigenverbrauchEigenerWert? EigenerWert,
     Preisbestandteile Preisbestandteile,
     string PreisbestandteileBegruendung,
     EigenverbrauchUmsatzsteuer Umsatzsteuer,

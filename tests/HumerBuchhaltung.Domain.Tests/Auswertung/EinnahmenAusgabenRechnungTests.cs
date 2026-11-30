@@ -353,26 +353,39 @@ public sealed class EinnahmenAusgabenRechnungTests
     }
 
     [TestMethod]
-    public void Kategorie_NotEntered_OrWithALineOfTheOtherSide_IsNotAssigned_WithTheReason()
+    public void Kategorie_WithALineOfTheOtherSide_IsNotAssigned_WithTheReason_AndTheStatementStaysIncomplete()
     {
-        var nichtAnsetzbar = new EinnahmenAusgabenKategorie(Id("c20"), KategorieKind.Ausgabe, [], false, NichtAnsetzbar: true);
         var falscheSeite = Kategorie("c21", KategorieKind.Ausgabe, wiederkehrend: false, (2026, "Erloese"));
         var grundlagen = Grundlagen with
         {
-            Kategorien = [.. Kategorien, nichtAnsetzbar, falscheSeite],
-            Positionen =
-            [
-                Ausgabe(Id("b40"), nichtAnsetzbar, 10.00m, beleg: D(2026, 4, 1), leistung: null, zahlung: D(2026, 4, 1)),
-                Ausgabe(Id("b41"), falscheSeite, 20.00m, beleg: D(2026, 4, 1), leistung: null, zahlung: D(2026, 4, 1)),
-            ],
+            Kategorien = [.. Kategorien, falscheSeite],
+            Positionen = [Ausgabe(Id("b41"), falscheSeite, 20.00m, beleg: D(2026, 4, 1), leistung: null, zahlung: D(2026, 4, 1))],
         };
 
         var rechnung = EinnahmenAusgabenRechnung.Berechnen(Regelwerke.ForJahr(2026), grundlagen);
 
-        CollectionAssert.AreEqual(
-            new[] { NichtZugeordnetGrund.NichtAnsetzbar, NichtZugeordnetGrund.ZeilePasstNichtZurArt },
-            rechnung.NichtZugeordnet.Select(posten => posten.Grund).ToArray());
+        CollectionAssert.AreEqual(new[] { NichtZugeordnetGrund.ZeilePasstNichtZurArt }, rechnung.NichtZugeordnet.Select(posten => posten.Grund).ToArray());
+        Assert.IsFalse(rechnung.Vollstaendig);
         Assert.AreEqual(0m, rechnung.SummeEinnahmen);
+    }
+
+    [TestMethod]
+    public void Kategorie_NotEntered_IsListedApart_AndTheStatementIsComplete()
+    {
+        var nichtAnsetzbar = new EinnahmenAusgabenKategorie(Id("c20"), KategorieKind.Ausgabe, [], false, NichtAnsetzbar: true);
+        var grundlagen = Grundlagen with
+        {
+            Kategorien = [.. Kategorien, nichtAnsetzbar],
+            Positionen = [Ausgabe(Id("b40"), nichtAnsetzbar, 10.00m, beleg: D(2026, 4, 1), leistung: null, zahlung: D(2026, 4, 1))],
+        };
+        var ohne = EinnahmenAusgabenRechnung.Berechnen(Regelwerke.ForJahr(2026), Grundlagen with { Positionen = [] });
+
+        var rechnung = EinnahmenAusgabenRechnung.Berechnen(Regelwerke.ForJahr(2026), grundlagen);
+
+        Assert.IsTrue(rechnung.Vollstaendig, "Deliberately not entered is settled, not missing.");
+        Assert.IsEmpty(rechnung.NichtZugeordnet);
+        Assert.AreEqual((Id("b40"), 10.00m), (rechnung.NichtAngesetzt.Single().BuchungId!.Value, rechnung.NichtAngesetzt.Single().Betrag));
+        Assert.AreEqual(ohne.Ergebnis, rechnung.Ergebnis, "It counts nowhere.");
     }
 
     [TestMethod]

@@ -39,7 +39,8 @@ public sealed record Steuerschluessel
         decimal ratePercent,
         string label,
         string explanation,
-        IReadOnlyList<UvaZuordnung> uvaZuordnungen)
+        IReadOnlyList<UvaZuordnung> uvaZuordnungen,
+        string? nurFuerZeile = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(code);
         ArgumentException.ThrowIfNullOrWhiteSpace(label);
@@ -58,6 +59,7 @@ public sealed record Steuerschluessel
         Label = label;
         Explanation = explanation;
         UvaZuordnungen = [.. uvaZuordnungen];
+        NurFuerZeile = string.IsNullOrWhiteSpace(nurFuerZeile) ? null : nurFuerZeile;
     }
 
     /// <summary>Stable code stored with a position: USt20, USt10, RC, VSt20 …</summary>
@@ -77,6 +79,13 @@ public sealed record Steuerschluessel
 
     /// <summary>Where a position with this key enters the UVA; empty when it does not enter it at all.</summary>
     public IReadOnlyList<UvaZuordnung> UvaZuordnungen { get; }
+
+    /// <summary>
+    /// The line of the Einnahmen-Ausgaben-Rechnung this key is reserved for, or null for any. A position with such a key
+    /// must lie on a Kategorie that feeds this line in the year, and the general pickers do not offer it: the keys of the
+    /// Eigenverbrauch would otherwise silently take an ordinary sale out of the UVA or put it into Kennzahl 001.
+    /// </summary>
+    public string? NurFuerZeile { get; }
 
     /// <summary>Whether the Umsatzsteuer of such a position can be claimed back as Vorsteuer.</summary>
     public bool AllowsVorsteuerabzug => UvaZuordnungen.Any(zuordnung => zuordnung.Quelle == UvaQuelle.AbziehbareVorsteuer);

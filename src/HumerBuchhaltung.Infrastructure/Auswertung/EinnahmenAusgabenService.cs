@@ -166,7 +166,17 @@ internal sealed class EinnahmenAusgabenService(AppDbContext context, MandantScop
                 rechnung.Grundfreibetrag.Bemessungsgrundlage,
                 rechnung.Grundfreibetrag.Betrag),
             rechnung.ErgebnisNachGrundfreibetrag,
-            [.. rechnung.Jahreswechsel.Select(posten => Jahreswechsel(posten, namen))]);
+            [.. rechnung.Jahreswechsel.Select(posten => Jahreswechsel(posten, namen))],
+            [.. rechnung.NichtAngesetzt.Select(posten => new NichtAngesetztView(Posten(posten, namen), Kostenart(posten, namen, rechnung.Jahr)))]);
+    }
+
+    /// <summary>The kind of cost of a Position not entered: the general one of the rule set its Kategorie names, else the Kategorie.</summary>
+    private static string Kostenart(EinnahmenAusgabenPosten posten, Namen namen, int jahr)
+    {
+        var kategorie = posten.KategorieId is { } id ? namen.Kategorien.GetValueOrDefault(id) : null;
+        return kategorie?.NichtAnsetzbareKostenart is { } code && Regelwerke.Exists(jahr) && Regelwerke.ForJahr(jahr).TryGetNichtAnsetzbareKostenart(code, out var kostenart)
+            ? kostenart.Label
+            : kategorie?.Name ?? string.Empty;
     }
 
     private static JahreswechselView Jahreswechsel(JahreswechselPosten posten, Namen namen)

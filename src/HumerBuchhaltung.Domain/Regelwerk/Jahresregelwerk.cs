@@ -55,6 +55,10 @@ public sealed class Jahresregelwerk
         foreach (var key in Steuerschluessel)
         {
             CheckZuordnungen(key);
+            if (key.NurFuerZeile is { } zeile && (!gliederung.TryGet(zeile, out var line) || line.Kind != key.Kind))
+            {
+                throw new ArgumentException($"Steuerschluessel {key.Code} is reserved for line {zeile}, which the Gliederung {jahr} does not have for its kind.", nameof(steuerschluessel));
+            }
         }
     }
 

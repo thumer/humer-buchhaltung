@@ -1,6 +1,9 @@
-import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
-import { buchungenKeys } from './buchungen.ts'
+import { keepPreviousData, queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
+import { belegeKeys } from './belege.ts'
+import { buchungenKeys, type Ruecknahme } from './buchungen.ts'
 import { api } from './client.ts'
+import { einnahmenAusgabenKeys } from './einnahmenAusgaben.ts'
+import { uvaKeys } from './uva.ts'
 
 // The Eigenverbrauch of a Mandant per year and site as the server sends it. Every figure – the
 // quantities, the average price, the amount, the findings – is calculated by the server; nothing
@@ -11,14 +14,35 @@ export type QuellenArt = 'Zaehlerstand' | 'Lieferantenrechnungen' | 'Netzbetreib
 export type Umsatzsteuer = 'KeineUmsatzsteuer' | 'Umsatzsteuerpflichtig'
 export type Bereich = 'Zukauf' | 'Erzeugung' | 'Verkauf' | 'Rechnungen' | 'Ergebnis'
 export type BefundStufe = 'Information' | 'Pruefen' | 'Fehlt'
-export type Fehlt = 'Zukauf' | 'Erzeugung' | 'Verkauf' | 'Rechnungen' | 'VerkaufUeberErzeugung'
+export type Fehlt =
+  | 'Zukauf'
+  | 'Erzeugung'
+  | 'Verkauf'
+  | 'Rechnungen'
+  | 'VerkaufUeberErzeugung'
+  | 'KeinEigenverbrauch'
+  | 'JahrLaeuftNoch'
+  | 'Steuerschluessel'
+  | 'EigenerWert'
+  | 'EigenerWertPruefen'
 
+/** EigenerWert: „Eigener Wert je kWh“ with its source (the family's way). Durchschnittspreis: „Zukaufspreis aus den Lieferantenrechnungen“. */
+export type Bewertungsmethode = 'EigenerWert' | 'Durchschnittspreis'
+
+/** The own value per kWh in Cent; `zuPruefen` while it is last year's, proposed and not yet confirmed for this year. */
+export interface EigenerWert {
+  cent: number
+  quelle: string
+  zuPruefen: boolean
+}
 /** The price parts, as the server writes the flags: "Energiepreis" or "Energiepreis, Grundpreis". */
 export type Preisbestandteil = 'Energiepreis' | 'Grundpreis' | 'Netzentgelte' | 'AbgabenUndSteuern'
 
 export interface Einstellungen {
-  methode: 'Durchschnittspreis'
-  methodeParameter: string | null
+  methode: Bewertungsmethode
+  eigenerWertCent: number | null
+  eigenerWertQuelle: string | null
+  eigenerWertZuPruefen: boolean
   preisbestandteile: string
   preisbestandteileBegruendung: string
   umsatzsteuer: Umsatzsteuer
@@ -106,9 +130,15 @@ export interface Berechnung {
   betragMitExaktemPreis: number | null
   fehlt: Fehlt[]
   befunde: Befund[]
+  methode: Bewertungsmethode
+  eigenerWert: EigenerWert | null
+  /** With an own value: what the purchase price of the invoices entered would give, net, for comparison. */
+  betragMitZukaufspreis: number | null
+  /** The valuation in one sentence: kind, value, source and „gewählte Bewertung, mit dem Steuerberater klären“. */
+  bewertung: string | null
 }
 
-/** The transfer into the books. `zuruecknehmbar`: the Buchung can still be taken back. */
+/** The transfer into the books. `zuruecknehmbar`: it can be taken back or released now (see `ruecknahme`). */
 export interface Uebernahme {
   uebernommenAm: string
   uebernommenVon: string | null
@@ -117,6 +147,9 @@ export interface Uebernahme {
   buchungsdatum: string | null
   anhangBelegId: string | null
   zuruecknehmbar: boolean
+  ruecknahme: Ruecknahme
+  /** The period whose report contains the Buchung, as a person says it: „4. Quartal 2026“. */
+  gemeldetIn: string | null
 }
 
 export interface Auswahl {
@@ -165,7 +198,9 @@ export interface RechnungEingabe {
 }
 
 export interface EinstellungenEingabe {
-  methode: 'Durchschnittspreis'
+  methode: Bewertungsmethode
+  eigenerWertCent: number | null
+  eigenerWertQuelle: string | null
   preisbestandteile: string
   preisbestandteileBegruendung: string
   umsatzsteuer: Umsatzsteuer
@@ -186,6 +221,8 @@ export const eigenverbrauchQuery = (mandantId: string, jahr: number, standortId:
   queryOptions({
     queryKey: eigenverbrauchKeys.jahr(mandantId, jahr, standortId),
     queryFn: ({ signal }) => api<EigenverbrauchJahr>(`${base(mandantId)}?jahr=${jahr}${standortId ? `&standortId=${standortId}` : ''}`, { signal }),
+    // Switching the site keeps the page standing until the other site is there.
+    placeholderData: keepPreviousData,
   })
 
 /** The address of one year of one site, for the changes. */
@@ -193,7 +230,7 @@ const jahrPfad = (mandantId: string, daten: { jahr: number; standortId: string }
 
 /**
  * Every change answers with the whole year: it replaces what is cached for this year and site.
- * A transfer and taking it back change the books too, so the Buchungen reload.
+ * A transfer and taking it back change the books too: Buchungen, Belege, the Einnahmen-Ausgaben-Rechnung and the UVA reload.
  */
 function useJahrMutation<Variables>(mandantId: string, standortId: string | undefined, change: (variables: Variables) => Promise<EigenverbrauchJahr>, alsoBuchungen = false) {
   const queryClient = useQueryClient()
@@ -202,8 +239,11 @@ function useJahrMutation<Variables>(mandantId: string, standortId: string | unde
     onSuccess: async (jahr) => {
       queryClient.setQueryData(eigenverbrauchKeys.jahr(mandantId, jahr.jahr, standortId), jahr)
       if (alsoBuchungen) {
-        await queryClient.invalidateQueries({ queryKey: buchungenKeys.all(mandantId) })
-        await queryClient.invalidateQueries({ queryKey: ['mandanten', mandantId] })
+        await Promise.all(
+          [buchungenKeys.all(mandantId), belegeKeys.all(mandantId), einnahmenAusgabenKeys.all(mandantId), uvaKeys.all(mandantId)].map((queryKey) =>
+            queryClient.invalidateQueries({ queryKey }),
+          ),
+        )
       }
     },
   })

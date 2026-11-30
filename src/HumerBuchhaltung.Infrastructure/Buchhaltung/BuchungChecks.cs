@@ -78,7 +78,14 @@ internal sealed class BuchungChecks(AppDbContext context)
         var art = data.Art!.Value;
         var stichtag = perioden.Stichtag(art, data.Belegdatum!.Value, data.Leistungsdatum, data.Zahlungsdatum);
         var ruleErrors = Rules(data, art, stichtag, await KategorienAsync(cancellationToken));
-        return ruleErrors.Count > 0 ? (BuchungResult.Invalid([], ruleErrors), null) : (null, stichtag);
+        if (ruleErrors.Count > 0)
+        {
+            return (BuchungResult.Invalid([], ruleErrors), null);
+        }
+
+        // Whether a report can contain it at all decides whether a reported period locks it (BuchungPerioden).
+        var ohneUva = BuchungPerioden.BeruehrtKeineKennzahl(data.Positionen!.Select(position => Checker.Clean(position!.Steuerschluessel)!), stichtag.Tag.Year);
+        return (null, stichtag with { OhneUva = ohneUva });
     }
 
     /// <summary>The report that locks the day that decides, or null while its period is open (or it belongs to none yet).</summary>
@@ -193,6 +200,11 @@ internal sealed class BuchungChecks(AppDbContext context)
             {
                 errors.Add(new BuchungRuleError(Field("steuerschluessel"), BuchungRule.SteuerschluesselPasstNicht, key.Label, Art: art));
             }
+            else if (key.NurFuerZeile is { } zeile && kategorie.AuswertungszeileFor(jahr) != zeile)
+            {
+                // A key reserved for one line (the Eigenverbrauch) would otherwise take an ordinary sale out of the UVA.
+                errors.Add(new BuchungRuleError(Field("steuerschluessel"), BuchungRule.SteuerschluesselNurFuerZeile, key.Label, ZeilenLabel(regelwerk, zeile), jahr));
+            }
             else if (key.RatePercent == 0m && position.Umsatzsteuer != 0m)
             {
                 errors.Add(new BuchungRuleError(Field("umsatzsteuer"), BuchungRule.UmsatzsteuerOhneSatz, key.Label));
@@ -204,8 +216,19 @@ internal sealed class BuchungChecks(AppDbContext context)
             }
         }
 
+        // No money flows only where the partners take something privately: the Eigenverbrauch, an Einnahme of its line.
+        var eigenverbrauch = Domain.Eigenverbrauch.EigenverbrauchJahr.Auswertungszeile;
+        if (data.Zahlungsweg == Zahlungsweg.Entnahme
+            && (art != BuchungArt.Einnahme || positionen.Any(position => kategorien[position!.KategorieId!.Value].AuswertungszeileFor(jahr) != eigenverbrauch)))
+        {
+            errors.Add(new BuchungRuleError("zahlungsweg", BuchungRule.EntnahmeNurEigenverbrauch, Hinweis: ZeilenLabel(regelwerk, eigenverbrauch), Jahr: jahr));
+        }
+
         return errors;
     }
+
+    private static string ZeilenLabel(Jahresregelwerk regelwerk, string zeile) =>
+        regelwerk.Gliederung.TryGet(zeile, out var line) ? line.Label : zeile;
 
     private async Task<Dictionary<Guid, Kategorie>> KategorienAsync(CancellationToken cancellationToken) =>
         _kategorien ??= await context.Set<Kategorie>().AsNoTracking().ToDictionaryAsync(kategorie => kategorie.Id, cancellationToken);

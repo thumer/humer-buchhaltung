@@ -17,6 +17,7 @@ import {
 import { errorText } from '../api/queries.ts'
 import { stammdatenQuery, type StoredRecord } from '../api/stammdaten.ts'
 import { useJahr, useMandantId } from '../app/mandantContext.ts'
+import { ruecknahmeKnopf, ruecknahmeSatz, UebernahmeZuruecknehmenDialog } from '../components/UebernahmeZuruecknehmen.tsx'
 import { Button, TextButton } from '../ui/Button.tsx'
 import { Dialog, DialogActions } from '../ui/Dialog.tsx'
 import { EmptyState, Loading, Notice } from '../ui/Feedback.tsx'
@@ -38,7 +39,12 @@ import { UebernahmeDialog } from './UebernahmeDialog.tsx'
 // a single trip on the phone takes a few taps. Saved routes are managed on the same page. Every
 // figure comes from the server; nothing is calculated here.
 
-type Bearbeiten = { art: 'fahrt'; fahrt: FahrtView } | { art: 'strecke'; strecke: Strecke | null } | { art: 'uebernahme' } | { art: 'mitfahrer' }
+type Bearbeiten =
+  | { art: 'fahrt'; fahrt: FahrtView }
+  | { art: 'strecke'; strecke: Strecke | null }
+  | { art: 'uebernahme' }
+  | { art: 'mitfahrer' }
+  | { art: 'zuruecknehmen' }
 
 export function FahrtenPage() {
   const mandantId = useMandantId()
@@ -82,10 +88,20 @@ export function FahrtenPage() {
     )
   }
 
-  function uebernahmeZuruecknehmen() {
+  function uebernahmeZuruecknehmen(freigeben: boolean, belegnummer: string) {
     zuruecknehmen.mutate(jahr, {
-      onSuccess: () => toast({ text: `Übernahme zurückgenommen. Die Buchung „Fahrtenliste ${jahr}“ ist wieder weg, die Fahrten lassen sich ändern.` }),
-      onError: fehlgeschlagen,
+      onSuccess: () => {
+        setBearbeiten(null)
+        toast({
+          text: freigeben
+            ? `Jahr ${jahr} wieder frei. Die stornierte Buchung „${belegnummer}“ bleibt mit ihrem Storno stehen.`
+            : `Übernahme zurückgenommen. Die Buchung „${belegnummer}“ ist wieder weg, die Fahrten lassen sich ändern.`,
+        })
+      },
+      onError: (error) => {
+        setBearbeiten(null)
+        fehlgeschlagen(error)
+      },
     })
   }
 
@@ -136,15 +152,16 @@ export function FahrtenPage() {
           <Link to="/m/$mandantId/buchungen/$buchungId" params={{ mandantId, buchungId: daten.uebernahme.buchungId }}>
             Buchung ansehen
           </Link>
+          {daten.uebernahme.ruecknahme === 'Freigeben' ? ' Die Buchung ist storniert.' : null}
           {daten.uebernahme.zuruecknehmbar ? (
             <>
               {' · '}
-              <TextButton onClick={uebernahmeZuruecknehmen} disabled={zuruecknehmen.isPending}>
-                Übernahme zurücknehmen
+              <TextButton onClick={() => setBearbeiten({ art: 'zuruecknehmen' })} disabled={zuruecknehmen.isPending}>
+                {ruecknahmeKnopf(daten.uebernahme.ruecknahme)}
               </TextButton>
             </>
           ) : (
-            ' Ihr Zeitraum ist gemeldet; korrigiert wird deshalb mit einem Storno in der Buchungsliste.'
+            ruecknahmeSatz(daten.uebernahme.ruecknahme, daten.uebernahme.belegnummer, null)
           )}
         </Notice>
       ) : (
@@ -229,6 +246,17 @@ export function FahrtenPage() {
       ) : null}
 
       {bearbeiten?.art === 'mitfahrer' ? <MitfahrerDialog daten={daten} onClose={() => setBearbeiten(null)} /> : null}
+
+      {bearbeiten?.art === 'zuruecknehmen' && daten.uebernahme ? (
+        <UebernahmeZuruecknehmenDialog
+          ruecknahme={daten.uebernahme.ruecknahme}
+          belegnummer={daten.uebernahme.belegnummer}
+          danach={`Danach lassen sich die Fahrten ${jahr} wieder ändern und neu übernehmen.`}
+          busy={zuruecknehmen.isPending}
+          onConfirm={() => uebernahmeZuruecknehmen(daten.uebernahme?.ruecknahme === 'Freigeben', daten.uebernahme?.belegnummer ?? `Fahrtenliste ${jahr}`)}
+          onClose={() => setBearbeiten(null)}
+        />
+      ) : null}
     </>
   )
 }

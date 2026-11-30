@@ -46,6 +46,8 @@ export interface Steuerschluessel {
   satzProzent: number
   /** The Kennzahl the Netto amount goes to, besides 000 which every income feeds. */
   kennzahl?: KennzahlNummer
+  /** Set when the key belongs to one line only (the Eigenverbrauch): shown on a Buchung that has it, never offered. */
+  nurFuerZeile?: string
 }
 
 export interface Partner {

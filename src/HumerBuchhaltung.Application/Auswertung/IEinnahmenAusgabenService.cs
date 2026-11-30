@@ -49,6 +49,9 @@ public sealed record AnlagenErgebnisView(Guid? TechnischeAnlageId, string? Anlag
 
 public sealed record NichtZugeordnetView(EinnahmenAusgabenPostenView Posten, NichtZugeordnetGrund Grund);
 
+/// <summary>A Position deliberately not entered, with its kind of cost (from the rule set, else the name of its Kategorie).</summary>
+public sealed record NichtAngesetztView(EinnahmenAusgabenPostenView Posten, string Kostenart);
+
 public sealed record AnteilView(Guid PersonId, string Name, decimal Prozent);
 
 public sealed record VerteilungsAbschnittView(DateOnly Von, DateOnly Bis, int Tage, IReadOnlyList<AnteilView> Anteile);
@@ -94,7 +97,7 @@ public sealed record JahreswechselView(
 /// <summary>
 /// The Einnahmen-Ausgaben-Rechnung of a year as the screen shows it; every amount is the domain's
 /// (<see cref="EinnahmenAusgabenRechnung"/>). <see cref="Vollstaendig"/> is false while a Position of
-/// the year counts in no line.
+/// the year counts in no line by mistake; what is deliberately not entered is listed in <see cref="NichtAngesetzt"/>.
 /// </summary>
 public sealed record EinnahmenAusgabenView(
     int Jahr,
@@ -112,7 +115,8 @@ public sealed record EinnahmenAusgabenView(
     GewinnverteilungView Verteilung,
     GrundfreibetragView Grundfreibetrag,
     decimal ErgebnisNachGrundfreibetrag,
-    IReadOnlyList<JahreswechselView> Jahreswechsel);
+    IReadOnlyList<JahreswechselView> Jahreswechsel,
+    IReadOnlyList<NichtAngesetztView> NichtAngesetzt);
 
 /// <summary>
 /// The Einnahmen-Ausgaben-Rechnung of the Mandant that is open in the current request. Read only:

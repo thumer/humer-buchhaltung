@@ -129,7 +129,7 @@ public sealed class UvaCalculationTests
     {
         var uva = Regelwerke.ForJahr(2026).CalculateUva([]);
 
-        Assert.HasCount(6, uva.Kennzahlen);
+        Assert.HasCount(7, uva.Kennzahlen);
         Assert.IsTrue(uva.Kennzahlen.All(wert => wert.Amount == 0m));
         Assert.AreEqual("Zahllast 0,00 €", uva.Ergebnis.Display);
     }

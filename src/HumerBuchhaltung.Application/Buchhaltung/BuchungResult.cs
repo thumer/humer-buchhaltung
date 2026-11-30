@@ -45,6 +45,59 @@ public enum JahresuebernahmeArt
 /// <summary>Where a Buchung comes from when a yearly transfer created it: the Fahrtenliste 2026, the Eigenverbrauch 2026.</summary>
 public sealed record BuchungJahresuebernahme(JahresuebernahmeArt Art, int Jahr);
 
+/// <summary>What „take the transfer back“ does now, by the state of its Buchung; the screens say it in words.</summary>
+public enum UebernahmeRuecknahme
+{
+    /// <summary>The Buchung is neither reported nor cancelled: taking back deletes it and opens the year again.</summary>
+    Zuruecknehmen,
+
+    /// <summary>
+    /// The Buchung was reported and is cancelled by a Storno: the transfer lets go of it without deleting anything
+    /// (Buchung, Storno and annex stay), and the year can be taken over anew.
+    /// </summary>
+    Freigeben,
+
+    /// <summary>The Buchung is reported (or its period): it is corrected with a Storno in the Buchungsliste first.</summary>
+    Gemeldet,
+
+    /// <summary>The Buchung is festgeschrieben with the annual declaration: it stays.</summary>
+    Festgeschrieben,
+}
+
+/// <summary>The rule behind <see cref="UebernahmeRuecknahme"/>, one place for the Fahrtenliste and the Eigenverbrauch.</summary>
+public static class Jahresuebernahme
+{
+    /// <summary>What taking back does for a transfer whose Buchung is <paramref name="buchung"/>; a missing Buchung counts as cancelled.</summary>
+    public static UebernahmeRuecknahme Ruecknahme(BuchungView? buchung) => buchung switch
+    {
+        null or { StorniertDurch: not null } => UebernahmeRuecknahme.Freigeben,
+        { Status: BuchungStatus.Festgeschrieben } => UebernahmeRuecknahme.Festgeschrieben,
+        { Gesperrt: true } => UebernahmeRuecknahme.Gemeldet,
+        _ => UebernahmeRuecknahme.Zuruecknehmen,
+    };
+
+    /// <summary>
+    /// The Belegnummer of a transfer Buchung: the plain one the first time, „(2)“, „(3)“ … once earlier Buchungen with it
+    /// exist (a transfer released after a Storno), so that the new one passes the duplicate check and is told apart.
+    /// </summary>
+    public static string Belegnummer(string grundform, IReadOnlyCollection<string> vorhanden)
+    {
+        ArgumentNullException.ThrowIfNull(vorhanden);
+        if (!vorhanden.Contains(grundform, StringComparer.OrdinalIgnoreCase))
+        {
+            return grundform;
+        }
+
+        var nummer = 2;
+        while (vorhanden.Contains($"{grundform} ({nummer})", StringComparer.OrdinalIgnoreCase))
+        {
+            nummer++;
+        }
+
+        return $"{grundform} ({nummer})";
+    }
+}
+
 /// <summary>A rule of the books an input breaks, beyond the shape of the fields.</summary>
 public enum BuchungRule
 {
@@ -80,6 +133,15 @@ public enum BuchungRule
     /// wiederkehrend, or it is not paid within 15 days of the turn of the year for a Leistung of that year.
     /// </summary>
     JahreswechselNichtMoeglich,
+
+    /// <summary>
+    /// The Steuerschlüssel is reserved for one line of the Einnahmen-Ausgaben-Rechnung (<see cref="BuchungRuleError.Hinweis"/>
+    /// names it), and the Kategorie of the position does not feed that line in the year.
+    /// </summary>
+    SteuerschluesselNurFuerZeile,
+
+    /// <summary>The Zahlungsweg „Entnahme“ is only for an Einnahme whose positions all feed the line of the Eigenverbrauch.</summary>
+    EntnahmeNurEigenverbrauch,
 
     /// <summary>A Beleg to take along does not exist in the open Mandant.</summary>
     BelegUnbekannt,

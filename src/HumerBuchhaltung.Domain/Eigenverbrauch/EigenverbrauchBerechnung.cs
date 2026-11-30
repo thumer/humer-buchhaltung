@@ -6,7 +6,10 @@ namespace HumerBuchhaltung.Domain.Eigenverbrauch;
 /// </summary>
 public sealed record EigenverbrauchAnlage(string Name, bool AmStandort, bool IstSpeicher, decimal? PowerKwp, DateOnly? InBetriebSeit);
 
-/// <summary>Last year's figures of the same site, for the comparison: the chosen quantities and the average price.</summary>
+/// <summary>
+/// Last year's figures of the same site, for the comparison: the chosen quantities and the price per kWh it was valued
+/// with (<see cref="Durchschnittspreis"/>: the own value or the purchase price, rounded).
+/// </summary>
 public sealed record EigenverbrauchVorjahr(int Jahr, decimal? ZukaufKwh, decimal? ErzeugungKwh, decimal? VerkaufKwh, decimal? Durchschnittspreis, bool Uebernommen)
 {
     public decimal? EigenverbrauchKwh => ErzeugungKwh is { } erzeugung && VerkaufKwh is { } verkauf ? erzeugung - verkauf : null;
@@ -17,15 +20,26 @@ public sealed record EigenverbrauchVorjahr(int Jahr, decimal? ZukaufKwh, decimal
 /// sources and invoice lines as entered, and for the plausibility checks the plants of the Mandant and
 /// last year's figures.
 /// </summary>
-/// <param name="UmsatzsteuerSatzProzent">The rate of the Steuerschlüssel when the Eigenverbrauch is subject to Umsatzsteuer; otherwise 0.</param>
+/// <param name="UmsatzsteuerSatzProzent">
+/// The rate of the Steuerschlüssel when the Eigenverbrauch is subject to Umsatzsteuer; 0 without Umsatzsteuer; null when the
+/// chosen key does not exist for the Eigenverbrauch in the rule set of the year (then there is no result).
+/// </param>
+/// <param name="Steuerschluessel">The code of the chosen key, to name it when it is unknown.</param>
+/// <param name="Heute">Today on the Austrian clock: a year is taken over only once it has ended.</param>
+/// <param name="Methode">The chosen valuation.</param>
+/// <param name="EigenerWert">The own value per kWh of <see cref="Bewertungsmethode.EigenerWert"/>; null while none is entered.</param>
 public sealed record EigenverbrauchGrundlagen(
     int Jahr,
     EigenverbrauchUmsatzsteuer Umsatzsteuer,
-    decimal UmsatzsteuerSatzProzent,
+    decimal? UmsatzsteuerSatzProzent,
     IReadOnlyList<EigenverbrauchQuelleSnapshot> Quellen,
     IReadOnlyList<EigenverbrauchRechnungszeileSnapshot> Rechnungszeilen,
     IReadOnlyList<EigenverbrauchAnlage> Anlagen,
-    EigenverbrauchVorjahr? Vorjahr);
+    EigenverbrauchVorjahr? Vorjahr,
+    DateOnly Heute,
+    string? Steuerschluessel = null,
+    Bewertungsmethode Methode = Bewertungsmethode.Durchschnittspreis,
+    EigenverbrauchEigenerWert? EigenerWert = null);
 
 /// <summary>
 /// One source of a quantity next to the chosen one: <see cref="DifferenzKwh"/> is this source minus the
@@ -90,11 +104,26 @@ public enum EigenverbrauchFehlt
     /// <summary>Verkauf has no chosen source.</summary>
     Verkauf,
 
-    /// <summary>No invoice line counts in the year, so there is no average price.</summary>
+    /// <summary>Valued by the purchase price, but no invoice line counts in the year, so there is no average price.</summary>
     Rechnungen,
 
     /// <summary>More fed in than produced: the self-consumption would be negative.</summary>
     VerkaufUeberErzeugung,
+
+    /// <summary>As much fed in as produced: nothing was used privately, there is nothing to take over.</summary>
+    KeinEigenverbrauch,
+
+    /// <summary>The year has not ended yet: its Einnahme would count on a day still to come.</summary>
+    JahrLaeuftNoch,
+
+    /// <summary>The Umsatzsteuer treatment names a Steuerschlüssel the rule set of the year does not have for the Eigenverbrauch.</summary>
+    Steuerschluessel,
+
+    /// <summary>Valued by an own value per kWh, but none is entered yet.</summary>
+    EigenerWert,
+
+    /// <summary>The own value was carried over from last year and waits to be confirmed (or changed) for this year; the result is shown.</summary>
+    EigenerWertPruefen,
 }
 
 /// <summary>How much a finding asks of a person. Findings never refuse anything.</summary>
@@ -166,6 +195,30 @@ public enum EigenverbrauchBefundCode
 
     /// <summary>An exact price would give another amount than the rounded one.</summary>
     ExakterPreis,
+
+    /// <summary>Erzeugung equals Verkauf: nothing to take over.</summary>
+    KeinEigenverbrauch,
+
+    /// <summary>The year has not ended yet.</summary>
+    JahrLaeuftNoch,
+
+    /// <summary>The Steuerschlüssel of the settings is unknown in the year.</summary>
+    SteuerschluesselUnbekannt,
+
+    /// <summary>Two invoice lines cover the same days.</summary>
+    RechnungenUeberschneiden,
+
+    /// <summary>The chosen source of a quantity covers only part of the year.</summary>
+    QuelleDecktJahrNichtAb,
+
+    /// <summary>Valued by an own value per kWh, but none is entered.</summary>
+    EigenerWertFehlt,
+
+    /// <summary>The own value was carried over from last year: please check it for this year.</summary>
+    EigenerWertPruefen,
+
+    /// <summary>With an own value: what the purchase price of the entered invoices would give instead.</summary>
+    Bewertungsvergleich,
 }
 
 /// <summary>
@@ -184,7 +237,13 @@ public sealed record EigenverbrauchBefund(EigenverbrauchBefundCode Code, Eigenve
 /// <param name="LeistungKwp">The kWp of the PV plants of the site running all year; null when unknown.</param>
 /// <param name="ErtragJeKwp">Erzeugung ÷ <paramref name="LeistungKwp"/>, whole kWh.</param>
 /// <param name="Ergebnis">The result, null while something is missing (<paramref name="Fehlt"/>).</param>
-/// <param name="BetragMitExaktemPreis">kWh × the exact price, rounded to cents: for information only.</param>
+/// <param name="Preis">The purchase price of the invoice lines: the price of the valuation by the purchase price, otherwise for comparison.</param>
+/// <param name="BetragMitExaktemPreis">kWh × the exact price of the valuation, rounded to cents: for information only.</param>
+/// <param name="Rundungsregel">The rounding rule in words, as it was when calculated; kept with a transfer.</param>
+/// <param name="Methode">The chosen valuation. A snapshot taken before there was a choice was valued by the purchase price.</param>
+/// <param name="EigenerWert">The own value per kWh of <see cref="Bewertungsmethode.EigenerWert"/>, null while none is entered.</param>
+/// <param name="BetragMitZukaufspreis">With an own value: kWh × the rounded purchase price of the invoices, net, for comparison.</param>
+/// <param name="Bewertung">The valuation in one sentence – kind, value, source, „gewählte Bewertung, mit dem Steuerberater klären“.</param>
 public sealed record EigenverbrauchBerechnung(
     int Jahr,
     IReadOnlyList<EigenverbrauchMengeStand> Mengen,
@@ -200,7 +259,12 @@ public sealed record EigenverbrauchBerechnung(
     EigenverbrauchErgebnis? Ergebnis,
     decimal? BetragMitExaktemPreis,
     IReadOnlyList<EigenverbrauchFehlt> Fehlt,
-    IReadOnlyList<EigenverbrauchBefund> Befunde)
+    IReadOnlyList<EigenverbrauchBefund> Befunde,
+    string? Rundungsregel = null,
+    Bewertungsmethode Methode = Bewertungsmethode.Durchschnittspreis,
+    EigenverbrauchEigenerWert? EigenerWert = null,
+    decimal? BetragMitZukaufspreis = null,
+    string? Bewertung = null)
 {
     public EigenverbrauchMengeStand Menge(EigenverbrauchMenge menge) => Mengen.First(stand => stand.Menge == menge);
 }

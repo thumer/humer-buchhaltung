@@ -164,7 +164,7 @@ export function findePartner(partner: readonly Partner[], name: string): Partner
 
 /** The usual key of an Art: the normal rate of 20 % if the year has it, otherwise the first one; '' without any. */
 export function standardSchluessel(art: BuchungArt, schluessel: readonly Steuerschluessel[]): SteuerschluesselKey | '' {
-  const passend = schluessel.filter((entry) => entry.art === art)
+  const passend = schluessel.filter((entry) => entry.art === art && !entry.nurFuerZeile)
   return (passend.find((entry) => entry.satzProzent === 20) ?? passend[0])?.key ?? ''
 }
 
@@ -173,7 +173,7 @@ export function passenderSchluessel(key: SteuerschluesselKey | '', art: BuchungA
   const alt = schluesselVon(schluessel, key)
   if (!alt) return key === '' ? '' : standardSchluessel(art, schluessel)
   if (alt.art === art) return key
-  return schluessel.find((entry) => entry.art === art && entry.satzProzent === alt.satzProzent && entry.key !== 'RC')?.key ?? standardSchluessel(art, schluessel)
+  return schluessel.find((entry) => entry.art === art && entry.satzProzent === alt.satzProzent && entry.key !== 'RC' && !entry.nurFuerZeile)?.key ?? standardSchluessel(art, schluessel)
 }
 
 export function leerePosition(

@@ -17,7 +17,8 @@ internal static class EigenverbrauchAnhangPdf
     private const string Muted = "#616E7C";
     private const string Line = "#D9DEE3";
 
-    public static byte[] Render(EigenverbrauchAnhang anhang, DateTimeOffset erstellt, TimeZoneInfo zeitzone)
+    /// <param name="kennung">Identifies the Buchung in the properties of the file, so that no two annexes are the same file.</param>
+    public static byte[] Render(EigenverbrauchAnhang anhang, DateTimeOffset erstellt, TimeZoneInfo zeitzone, string kennung)
     {
         ArgumentNullException.ThrowIfNull(anhang);
         QuestPdfLizenz.Sicherstellen();
@@ -64,7 +65,7 @@ internal static class EigenverbrauchAnhangPdf
             {
                 Title = anhang.Titel,
                 Subject = anhang.Untertitel,
-                Keywords = anhang.Stichworte,
+                Keywords = $"{anhang.Stichworte}; {kennung}",
                 Creator = "Humer Buchhaltung",
                 CreationDate = erstellt,
                 ModifiedDate = erstellt,

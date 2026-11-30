@@ -16,7 +16,11 @@ namespace HumerBuchhaltung.Application.Buchhaltung;
 /// Set for an Ausgabe whose Vorsteuer is caught up in a later period (<see cref="Buchung.VorsteuerNachgeholtAb"/>): the first
 /// day of that period. The period is then that one, not the one of <see cref="Tag"/>.
 /// </param>
-public sealed record BuchungStichtag(DateOnly Tag, bool Vorlaeufig, string Field, DateOnly? NachgeholtAb = null)
+/// <param name="OhneUva">
+/// Every position has a Steuerschlüssel that feeds no Kennzahl (<see cref="BuchungPerioden.BeruehrtKeineKennzahl"/>): the
+/// Buchung is part of no UVA figure, so a report neither contains nor locks it (<see cref="BuchungPerioden.GemeldetIn"/>).
+/// </param>
+public sealed record BuchungStichtag(DateOnly Tag, bool Vorlaeufig, string Field, DateOnly? NachgeholtAb = null, bool OhneUva = false)
 {
     /// <summary>The day whose Voranmeldungszeitraum the Buchung counts in: the start of the catching-up period, else <see cref="Tag"/>.</summary>
     public DateOnly PeriodenTag => NachgeholtAb ?? Tag;

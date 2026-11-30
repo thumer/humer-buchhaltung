@@ -1,7 +1,10 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
-import { buchungenKeys } from './buchungen.ts'
+import { belegeKeys } from './belege.ts'
+import { buchungenKeys, type Ruecknahme } from './buchungen.ts'
 import { api } from './client.ts'
+import { einnahmenAusgabenKeys } from './einnahmenAusgaben.ts'
 import { stammdatenKey } from './stammdaten.ts'
+import { uvaKeys } from './uva.ts'
 
 // The Fahrtenliste of a Mandant as the server sends it. Kilometres have at most one decimal,
 // amounts two; the Kilometergeld of every trip and of the year is calculated by the server with
@@ -56,6 +59,7 @@ export interface FahrtenUebernahme {
   summen: FahrtenSummen
   saetze: KilometergeldSaetze
   zuruecknehmbar: boolean
+  ruecknahme: Ruecknahme
 }
 
 export interface Reisekategorie {
@@ -168,7 +172,14 @@ function useFahrtenMutation<Variables, Result>(mandantId: string, change: (varia
     mutationFn: change,
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: fahrtenKeys.all(mandantId) })
-      if (alsoBuchungen) await queryClient.invalidateQueries({ queryKey: buchungenKeys.all(mandantId) })
+      if (alsoBuchungen) {
+        // The transfer changes the books: Buchungen, Belege, the Einnahmen-Ausgaben-Rechnung and the UVA reload.
+        await Promise.all(
+          [buchungenKeys.all(mandantId), belegeKeys.all(mandantId), einnahmenAusgabenKeys.all(mandantId), uvaKeys.all(mandantId)].map((queryKey) =>
+            queryClient.invalidateQueries({ queryKey }),
+          ),
+        )
+      }
     },
   })
 }

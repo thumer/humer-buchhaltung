@@ -236,6 +236,16 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
             return BuchungResult.Failed(BuchungFailure.AlreadyCancelled);
         }
 
+        // The Buchung of a yearly transfer is taken back where it came from while it can be; a Storno is the correction
+        // only once it is reported or festgeschrieben. The transfer then lets go of it and can be made anew.
+        var perioden = await BuchungenQuery.PeriodenAsync(context, cancellationToken);
+        if (!original.IsLocked
+            && perioden.GemeldetIn(perioden.Stichtag(original)) is null
+            && await Jahresuebernahmen.FuerBuchungAsync(context, id, cancellationToken) is { } herkunft)
+        {
+            return BuchungResult.AusJahresuebernahme(herkunft);
+        }
+
         var datum = eingabe.Datum ?? BuchungenQuery.Today(time);
         var zahlungsdatum = eingabe.Zahlungsdatum ?? (original.Zahlungsdatum is null ? null : datum);
         var check = new Checker()
@@ -250,8 +260,7 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
         // The Storno counts in its own period (§ 16 UStG) and mirrors its original: its keys mean what they meant in the
         // original's year, also when the Storno's year no longer has them. Its year only has to have a rule set whose form
         // takes the Kennzahlen of those keys.
-        var perioden = await BuchungenQuery.PeriodenAsync(context, cancellationToken);
-        var stichtag = perioden.Stichtag(original.Art, datum, datum, zahlungsdatum);
+        var stichtag = perioden.Stichtag(original.Art, datum, datum, zahlungsdatum) with { OhneUva = perioden.Stichtag(original).OhneUva };
         var field = eingabe.Zahlungsdatum is not null && stichtag.Field == "zahlungsdatum" ? "zahlungsdatum" : "datum";
         var ruleErrors = new List<BuchungRuleError>();
         var jahr = stichtag.Tag.Year;

@@ -753,8 +753,8 @@ public sealed class BuchungenTests
 
         var regelwerk = regelwerke!.Single(entry => entry.GetProperty("jahr").GetInt32() == 2026);
         var codes = regelwerk.GetProperty("steuerschluessel").EnumerateArray().Select(key => key.GetProperty("code").GetString()).ToArray();
-        CollectionAssert.AreEqual(new[] { "USt20", "USt10", "RC", "EVohneUSt", "VSt20", "VSt10", "VSt0" }, codes);
-        var vst20 = regelwerk.GetProperty("steuerschluessel")[4];
+        CollectionAssert.AreEqual(new[] { "USt20", "USt10", "RC", "EVohneUSt", "EVUSt20", "VSt20", "VSt10", "VSt0" }, codes);
+        var vst20 = regelwerk.GetProperty("steuerschluessel")[5];
         Assert.AreEqual("Ausgabe", vst20.GetProperty("art").GetString());
         Assert.AreEqual(20m, vst20.GetProperty("satzProzent").GetDecimal());
         Assert.IsTrue(vst20.GetProperty("vorsteuerabzug").GetBoolean());

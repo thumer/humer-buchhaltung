@@ -11,7 +11,8 @@ namespace HumerBuchhaltung.Application.Regelwerk;
 /// <param name="Label">Short German name.</param>
 /// <param name="Erklaerung">One German sentence for whoever is unsure.</param>
 /// <param name="Vorsteuerabzug">Whether the Umsatzsteuer of such a position is claimed back as Vorsteuer.</param>
-public sealed record SteuerschluesselInfo(string Code, BuchungArt Art, decimal SatzProzent, string Label, string Erklaerung, bool Vorsteuerabzug);
+/// <param name="NurFuerZeile">The line of the Einnahmen-Ausgaben-Rechnung the key is reserved for; the general pickers leave such a key out.</param>
+public sealed record SteuerschluesselInfo(string Code, BuchungArt Art, decimal SatzProzent, string Label, string Erklaerung, bool Vorsteuerabzug, string? NurFuerZeile = null);
 
 /// <summary>A line of the Einnahmen-Ausgaben-Rechnung as the pickers of a Kategorie show it.</summary>
 /// <param name="Code">Stable code stored with a Kategorie, for example "Erloese".</param>
@@ -50,7 +51,8 @@ public static class RegelwerkAuskunft
                     key.RatePercent,
                     key.Label,
                     key.Explanation,
-                    key.AllowsVorsteuerabzug)),
+                    key.AllowsVorsteuerabzug,
+                    key.NurFuerZeile)),
             ],
             [.. regelwerk.Gliederung.Zeilen.Select(zeile => new AuswertungszeileInfo(zeile.Code, Art(zeile.Kind), zeile.Label, zeile.Explanation))],
             [.. regelwerk.NichtAnsetzbareKostenarten.Select(kostenart => new KostenartInfo(kostenart.Code, kostenart.Label, kostenart.Hint))]);

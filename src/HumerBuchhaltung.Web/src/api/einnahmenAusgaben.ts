@@ -72,6 +72,12 @@ export interface NichtZugeordnet {
   grund: NichtZugeordnetGrund
 }
 
+/** A position deliberately not entered (its Kategorie is marked so), with its kind of cost: settled, not missing. */
+export interface NichtAngesetzt {
+  posten: EaPosten
+  kostenart: string
+}
+
 export interface VerteilungsAbschnitt {
   von: string
   bis: string
@@ -148,6 +154,8 @@ export interface EinnahmenAusgabenRechnung {
   /** The result less the Grundfreibetrag; for a loss the result itself. */
   ergebnisNachGrundfreibetrag: number
   jahreswechsel: JahreswechselPosten[]
+  /** Deliberately not entered: listed for information; the statement is complete with them. */
+  nichtAngesetzt: NichtAngesetzt[]
 }
 
 export const einnahmenAusgabenKeys = {

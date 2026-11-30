@@ -15,6 +15,7 @@ import {
 } from '../api/eigenverbrauch.ts'
 import { errorText } from '../api/queries.ts'
 import { useJahr, useMandantId } from '../app/mandantContext.ts'
+import { ruecknahmeKnopf, ruecknahmeSatz, UebernahmeZuruecknehmenDialog } from '../components/UebernahmeZuruecknehmen.tsx'
 import { Button, TextButton } from '../ui/Button.tsx'
 import { Loading, Notice } from '../ui/Feedback.tsx'
 import { SelectField } from '../ui/Field.tsx'
@@ -41,6 +42,7 @@ type Offen =
   | { art: 'rechnung'; rechnung: Rechnung }
   | { art: 'uebernahme' }
   | { art: 'herleitung'; was: Herleitung }
+  | { art: 'zuruecknehmen' }
 
 const fehltText: Record<Fehlt, string> = {
   Zukauf: 'eine gewählte Quelle für den Zukauf',
@@ -48,6 +50,11 @@ const fehltText: Record<Fehlt, string> = {
   Verkauf: 'eine gewählte Quelle für den Verkauf',
   Rechnungen: 'mindestens eine Rechnung des Stromlieferanten aus dem Jahr',
   VerkaufUeberErzeugung: 'ein Verkauf, der nicht größer ist als die Erzeugung',
+  KeinEigenverbrauch: 'ein Eigenverbrauch – Erzeugung und Verkauf sind gleich, es gibt nichts zu übernehmen',
+  JahrLaeuftNoch: 'das Ende des Jahres: übernommen wird ab dem 1. Jänner, wenn alle Mengen feststehen',
+  Steuerschluessel: 'ein Steuerschlüssel des Jahres für den Eigenverbrauch – in den Einstellungen die Umsatzsteuer neu wählen',
+  EigenerWert: 'der eigene Wert je kWh mit seiner Quelle – in den Einstellungen eintragen',
+  EigenerWertPruefen: 'die Bestätigung des eigenen Werts je kWh – er ist aus dem Vorjahr vorgeschlagen; in den Einstellungen prüfen',
 }
 
 export function EigenverbrauchPage() {
@@ -63,7 +70,7 @@ export function EigenverbrauchPage() {
   const kopf = (
     <PageHeader
       title="Eigenverbrauch"
-      lead="Der Wert des Photovoltaikstroms, den der Haushalt selbst verbraucht hat. Er zählt als Einnahme des Jahres; bewertet wird mit dem durchschnittlichen Energiepreis der Stromrechnungen."
+      lead="Der Wert des Photovoltaikstroms, den der Haushalt selbst verbraucht hat. Er zählt als Einnahme des Jahres; bewertet wird je kWh – mit einem eigenen Wert oder dem Zukaufspreis der Stromrechnungen."
     />
   )
 
@@ -103,12 +110,23 @@ export function EigenverbrauchPage() {
   }
 
   function uebernahmeZuruecknehmen() {
+    const freigeben = daten.uebernahme?.ruecknahme === 'Freigeben'
+    const belegnummer = daten.uebernahme?.belegnummer ?? `Eigenverbrauch ${daten.jahr}`
     zuruecknehmen.mutate(
       { jahr: daten.jahr, standortId: daten.standortId },
       {
-        onSuccess: () =>
-          toast({ text: `Übernahme zurückgenommen. Die Buchung „Eigenverbrauch ${daten.jahr}“ ist wieder weg; das PDF bleibt unter den verworfenen Belegen.` }),
-        onError: fehlgeschlagen,
+        onSuccess: () => {
+          setOffen(null)
+          toast({
+            text: freigeben
+              ? `Jahr ${daten.jahr} wieder frei. Die stornierte Buchung „${belegnummer}“ bleibt mit ihrem Storno stehen.`
+              : `Übernahme zurückgenommen. Die Buchung „${belegnummer}“ ist wieder weg; das PDF bleibt unter den verworfenen Belegen.`,
+          })
+        },
+        onError: (error) => {
+          setOffen(null)
+          fehlgeschlagen(error)
+        },
       },
     )
   }
@@ -153,15 +171,16 @@ export function EigenverbrauchPage() {
               </a>
             </>
           ) : null}
+          {daten.uebernahme.ruecknahme === 'Freigeben' ? ' Die Buchung ist storniert.' : null}
           {daten.uebernahme.zuruecknehmbar ? (
             <>
               {' · '}
-              <TextButton onClick={uebernahmeZuruecknehmen} disabled={zuruecknehmen.isPending}>
-                Übernahme zurücknehmen
+              <TextButton onClick={() => setOffen({ art: 'zuruecknehmen' })} disabled={zuruecknehmen.isPending}>
+                {ruecknahmeKnopf(daten.uebernahme.ruecknahme)}
               </TextButton>
             </>
           ) : (
-            ' Ihr Zeitraum ist gemeldet; korrigiert wird deshalb mit einem Storno in der Buchungsliste.'
+            ruecknahmeSatz(daten.uebernahme.ruecknahme, daten.uebernahme.belegnummer, daten.uebernahme.gemeldetIn)
           )}
         </Notice>
       ) : null}
@@ -192,8 +211,12 @@ export function EigenverbrauchPage() {
       </Section>
 
       <Section
-        title={`Rechnungen des Stromlieferanten ${daten.jahr}`}
-        lead="Aus ihnen kommt der Durchschnittspreis: Energiekosten netto ÷ gekaufte kWh, über einen Wechsel des Lieferanten hinweg. Gemeint ist nur der Energiepreis – der Preis je kWh für den Strom selbst, ohne Grundpreis, Netzentgelte und Abgaben."
+        title={b.methode === 'EigenerWert' ? `Rechnungen des Stromlieferanten ${daten.jahr} – zum Vergleich` : `Rechnungen des Stromlieferanten ${daten.jahr}`}
+        lead={
+          b.methode === 'EigenerWert'
+            ? 'Bewertet wird mit dem eigenen Wert; Rechnungen sind dafür nicht nötig. Eingetragene zeigen, welchen Zukaufspreis sie ergäben: Energiekosten netto ÷ gekaufte kWh.'
+            : 'Aus ihnen kommt der Zukaufspreis: Energiekosten netto ÷ gekaufte kWh, über einen Wechsel des Lieferanten hinweg. Gemeint ist nur der Energiepreis – der Preis je kWh für den Strom selbst, ohne Grundpreis, Netzentgelte und Abgaben.'
+        }
       >
         <div className="grid gap-4">
           {gesperrt ? null : <RechnungErfassen key={`${daten.jahr}-${daten.standortId}`} mandantId={mandantId} standortId={standortId} daten={daten} />}
@@ -202,8 +225,8 @@ export function EigenverbrauchPage() {
         </div>
       </Section>
 
-      <Section title="Einstellungen">
-        <Einstellungen mandantId={mandantId} standortId={standortId} daten={daten} gesperrt={gesperrt} />
+      <Section title="Bewertung und Einstellungen">
+        <Einstellungen key={`${daten.jahr}-${daten.standortId}`} mandantId={mandantId} standortId={standortId} daten={daten} gesperrt={gesperrt} />
       </Section>
 
       {gesperrt ? null : (
@@ -211,10 +234,10 @@ export function EigenverbrauchPage() {
           title={`Übernahme ${daten.jahr}`}
           lead={`Einmal im Jahr, wenn alle Zahlen da sind: Der Eigenverbrauch ${daten.jahr} wird eine Einnahme in der Buchhaltung, mit der Berechnung als PDF. Danach bleibt die Berechnung, wie sie ist.`}
         >
-          <Button variant="primary" onClick={() => setOffen({ art: 'uebernahme' })} disabled={b.ergebnis === null} className="max-sm:w-full">
+          <Button variant="primary" onClick={() => setOffen({ art: 'uebernahme' })} disabled={b.ergebnis === null || b.fehlt.length > 0} className="max-sm:w-full">
             Eigenverbrauch {daten.jahr} übernehmen …
           </Button>
-          {b.ergebnis === null ? <p className="mt-2 text-sm text-ink-muted">Dafür fehlt noch {b.fehlt.map((entry) => fehltText[entry]).join(', ')}.</p> : null}
+          {b.fehlt.length > 0 ? <p className="mt-2 text-sm text-ink-muted">Dafür fehlt noch {b.fehlt.map((entry) => fehltText[entry]).join(', ')}.</p> : null}
         </Section>
       )}
 
@@ -245,6 +268,16 @@ export function EigenverbrauchPage() {
         />
       ) : null}
       {offen?.art === 'herleitung' ? <HerleitungDialog daten={daten} was={offen.was} onClose={() => setOffen(null)} /> : null}
+      {offen?.art === 'zuruecknehmen' && daten.uebernahme ? (
+        <UebernahmeZuruecknehmenDialog
+          ruecknahme={daten.uebernahme.ruecknahme}
+          belegnummer={daten.uebernahme.belegnummer}
+          danach={`Danach lässt sich der Eigenverbrauch ${daten.jahr} wieder ändern und neu übernehmen.`}
+          busy={zuruecknehmen.isPending}
+          onConfirm={uebernahmeZuruecknehmen}
+          onClose={() => setOffen(null)}
+        />
+      ) : null}
     </>
   )
 }
@@ -289,16 +322,28 @@ function ErgebnisBlock({ daten, onHerleitung }: { daten: EigenverbrauchJahr; onH
             onOpen={() => onHerleitung('menge')}
             openHint="Herleitung der kWh anzeigen"
           />
-          <Stat
-            size="sm"
-            label="Durchschnittspreis"
-            value={b.preis.gerundet !== null ? formatCent(b.preis.gerundet) : '–'}
-            sub={b.preis.exakt !== null ? `Energiepreis der Rechnungen; genau ${formatCent(b.preis.exakt)}` : 'Noch keine Rechnung im Jahr.'}
-            onOpen={() => onHerleitung('preis')}
-            openHint="Herleitung des Preises anzeigen"
-          />
+          {b.methode === 'EigenerWert' ? (
+            <Stat
+              size="sm"
+              label="Eigener Wert je kWh"
+              value={b.eigenerWert ? formatCent(b.eigenerWert.cent / 100) : '–'}
+              sub={b.eigenerWert ? `${b.eigenerWert.quelle}${b.eigenerWert.zuPruefen ? ' – aus dem Vorjahr, bitte prüfen' : ''}` : 'Noch nicht eingetragen.'}
+              onOpen={() => onHerleitung('preis')}
+              openHint="Herleitung des Werts anzeigen"
+            />
+          ) : (
+            <Stat
+              size="sm"
+              label="Zukaufspreis"
+              value={b.preis.gerundet !== null ? formatCent(b.preis.gerundet) : '–'}
+              sub={b.preis.exakt !== null ? `Energiepreis der Rechnungen; genau ${formatCent(b.preis.exakt)}` : 'Noch keine Rechnung im Jahr.'}
+              onOpen={() => onHerleitung('preis')}
+              openHint="Herleitung des Preises anzeigen"
+            />
+          )}
         </div>
       </div>
+      {b.bewertung ? <p className="text-sm text-ink-muted">{b.bewertung}</p> : null}
       <Befunde befunde={befundeFuer(b.befunde, 'Ergebnis')} />
     </div>
   )
