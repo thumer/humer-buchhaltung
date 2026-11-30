@@ -22,6 +22,49 @@ param emailSender string
 @description('E-mail address of the first administrator; the account is created at startup if missing.')
 param initialAdminEmail string
 
+@description('Endpoint of the Belegerkennung; empty: the feature is off and the Belegprüfung says so.')
+param belegerkennungEndpoint string = ''
+
+param belegerkennungCompletionModel string = ''
+param belegerkennungCompletionDeployment string = ''
+param belegerkennungEmbeddingModel string = ''
+param belegerkennungEmbeddingDeployment string = ''
+
+// Read by the application (section Belegerkennung). The analyzer ID and its schema ship with the application.
+var belegerkennungSettings = empty(belegerkennungEndpoint)
+  ? []
+  : [
+      {
+        name: 'Belegerkennung__Enabled'
+        value: 'true'
+      }
+      {
+        name: 'Belegerkennung__Endpoint'
+        value: belegerkennungEndpoint
+      }
+      {
+        // The EU data zone; the model deployments are Data Zone Standard as well.
+        name: 'Belegerkennung__ProcessingLocation'
+        value: 'dataZone'
+      }
+      {
+        name: 'Belegerkennung__CompletionModel'
+        value: belegerkennungCompletionModel
+      }
+      {
+        name: 'Belegerkennung__CompletionDeployment'
+        value: belegerkennungCompletionDeployment
+      }
+      {
+        name: 'Belegerkennung__EmbeddingModel'
+        value: belegerkennungEmbeddingModel
+      }
+      {
+        name: 'Belegerkennung__EmbeddingDeployment'
+        value: belegerkennungEmbeddingDeployment
+      }
+    ]
+
 var databaseConnectionString = 'Server=tcp:${sqlServerFqdn},1433;Database=${databaseName};Authentication=Active Directory Managed Identity;User Id=${identityClientId};Encrypt=True;TrustServerCertificate=False;Connection Timeout=60;'
 
 resource app 'Microsoft.Web/sites@2023-12-01' = {
@@ -46,7 +89,7 @@ resource app 'Microsoft.Web/sites@2023-12-01' = {
       minTlsVersion: '1.2'
       ftpsState: 'Disabled'
       healthCheckPath: '/api/health'
-      appSettings: [
+      appSettings: concat([
         {
           name: 'APPLICATIONINSIGHTS_CONNECTION_STRING'
           value: appInsightsConnectionString
@@ -95,7 +138,7 @@ resource app 'Microsoft.Web/sites@2023-12-01' = {
           name: 'TZ'
           value: 'Europe/Vienna'
         }
-      ]
+      ], belegerkennungSettings)
     }
   }
 }
