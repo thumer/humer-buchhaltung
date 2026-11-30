@@ -48,7 +48,7 @@ public sealed class RegelwerkeTests
     {
         var nummern = Regelwerke.ForJahr(jahr).Uva.Kennzahlen.Select(kennzahl => kennzahl.Nummer).ToArray();
 
-        CollectionAssert.AreEqual(new[] { "000", "001", "021", "022", "029", "060", "095" }, nummern);
+        CollectionAssert.AreEqual(new[] { "000", "001", "021", "022", "029", "070", "072", "060", "065", "095" }, nummern);
     }
 
     [TestMethod]
@@ -77,7 +77,7 @@ public sealed class RegelwerkeTests
     [TestMethod]
     public void UvaFormular_Get_FailsForAnUnknownKennzahl()
     {
-        Assert.ThrowsExactly<KeyNotFoundException>(() => Regelwerke.ForJahr(2026).Uva.Get("070"));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => Regelwerke.ForJahr(2026).Uva.Get("073"));
     }
 
     [TestMethod]

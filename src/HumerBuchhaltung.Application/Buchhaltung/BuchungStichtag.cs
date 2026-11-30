@@ -28,10 +28,11 @@ public sealed record BuchungStichtag(DateOnly Tag, bool Vorlaeufig, string Field
     /// <summary>The Vorsteuer is caught up in a later period than the one of its own date.</summary>
     public bool Nachgeholt => NachgeholtAb is not null;
 
-    public static BuchungStichtag Of(Versteuerungsart versteuerungsart, BuchungArt art, DateOnly belegdatum, DateOnly? leistungsdatum, DateOnly? zahlungsdatum)
+    /// <param name="innergemeinschaftlicherErwerb">A position is an innergemeinschaftlicher Erwerb: its tax point does not depend on the payment.</param>
+    public static BuchungStichtag Of(Versteuerungsart versteuerungsart, BuchungArt art, DateOnly belegdatum, DateOnly? leistungsdatum, DateOnly? zahlungsdatum, bool innergemeinschaftlicherErwerb = false)
     {
         var kind = art == BuchungArt.Einnahme ? KategorieKind.Einnahme : KategorieKind.Ausgabe;
-        var tag = Periodenzuordnung.UmsatzsteuerStichtag(versteuerungsart, new Vorgangsdaten(kind, belegdatum, leistungsdatum, zahlungsdatum));
+        var tag = Periodenzuordnung.UmsatzsteuerStichtag(versteuerungsart, new Vorgangsdaten(kind, belegdatum, leistungsdatum, zahlungsdatum, innergemeinschaftlicherErwerb));
         if (tag is not { } day)
         {
             return new BuchungStichtag(belegdatum, Vorlaeufig: true, "belegdatum");
@@ -41,10 +42,10 @@ public sealed record BuchungStichtag(DateOnly Tag, bool Vorlaeufig, string Field
         return new BuchungStichtag(day, Vorlaeufig: false, field);
     }
 
-    public static BuchungStichtag Of(Versteuerungsart versteuerungsart, Buchung buchung)
+    public static BuchungStichtag Of(Versteuerungsart versteuerungsart, Buchung buchung, bool innergemeinschaftlicherErwerb = false)
     {
         ArgumentNullException.ThrowIfNull(buchung);
-        var stichtag = Of(versteuerungsart, buchung.Art, buchung.Belegdatum, buchung.Leistungsdatum, buchung.Zahlungsdatum);
+        var stichtag = Of(versteuerungsart, buchung.Art, buchung.Belegdatum, buchung.Leistungsdatum, buchung.Zahlungsdatum, innergemeinschaftlicherErwerb);
         return stichtag.Vorlaeufig ? stichtag : stichtag with { NachgeholtAb = buchung.VorsteuerNachgeholtAb };
     }
 }

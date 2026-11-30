@@ -42,7 +42,8 @@ public sealed record Voranmeldungszeitraum
     /// <summary>
     /// The Fälligkeitstag: the 15th of the second month after the period (§ 21 Abs. 1 UStG), Q1 → 15.05.,
     /// Q4 → 15.02. of the next year. When that day is a Saturday, Sunday, public holiday, Karfreitag or 24 December,
-    /// the next day that is none of these (§ 108 Abs. 3 BAO, <see cref="Feiertage.Fristende"/>).
+    /// the next day that is none of these: § 210 Abs. 3 BAO for the Fälligkeitstag of a tax, which names the same days as
+    /// § 108 Abs. 3 BAO for the end of a deadline (<see cref="Feiertage.Fristende"/>).
     /// </summary>
     public DateOnly Faelligkeit => Feiertage.Fristende(FaelligkeitLautKalender);
 

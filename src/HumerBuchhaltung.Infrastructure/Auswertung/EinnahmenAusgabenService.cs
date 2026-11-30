@@ -6,6 +6,7 @@ using HumerBuchhaltung.Domain.Auswertung;
 using HumerBuchhaltung.Domain.Buchhaltung;
 using HumerBuchhaltung.Domain.Regelwerk;
 using HumerBuchhaltung.Domain.Stammdaten;
+using HumerBuchhaltung.Infrastructure.Buchhaltung;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -53,7 +54,7 @@ internal sealed class EinnahmenAusgabenService(AppDbContext context, MandantScop
             kategorien,
             gueter,
             await AnlagenAsync(cancellationToken));
-        return View(rechnung, namen, personen);
+        return View(rechnung, namen, personen, await BuchungenQuery.AbgeschlosseneJahreAsync(context, cancellationToken));
     }
 
     /// <summary>
@@ -120,7 +121,7 @@ internal sealed class EinnahmenAusgabenService(AppDbContext context, MandantScop
         public string? Anlage(Guid? id) => id is { } anlageId ? Anlagen.GetValueOrDefault(anlageId) : null;
     }
 
-    private static EinnahmenAusgabenView View(EinnahmenAusgabenRechnung rechnung, Namen namen, Dictionary<Guid, string> personen)
+    private static EinnahmenAusgabenView View(EinnahmenAusgabenRechnung rechnung, Namen namen, Dictionary<Guid, string> personen, IReadOnlySet<int> abgeschlossen)
     {
         var verteilung = rechnung.Verteilung;
         string Person(Guid id) => personen.GetValueOrDefault(id) ?? "Unbekannte Person";
@@ -166,7 +167,7 @@ internal sealed class EinnahmenAusgabenService(AppDbContext context, MandantScop
                 rechnung.Grundfreibetrag.Bemessungsgrundlage,
                 rechnung.Grundfreibetrag.Betrag),
             rechnung.ErgebnisNachGrundfreibetrag,
-            [.. rechnung.Jahreswechsel.Select(posten => Jahreswechsel(posten, namen))],
+            [.. rechnung.Jahreswechsel.Select(posten => Jahreswechsel(posten, namen, abgeschlossen))],
             [.. rechnung.NichtAngesetzt.Select(posten => new NichtAngesetztView(Posten(posten, namen), Kostenart(posten, namen, rechnung.Jahr)))]);
     }
 
@@ -179,7 +180,7 @@ internal sealed class EinnahmenAusgabenService(AppDbContext context, MandantScop
             : kategorie?.Name ?? string.Empty;
     }
 
-    private static JahreswechselView Jahreswechsel(JahreswechselPosten posten, Namen namen)
+    private static JahreswechselView Jahreswechsel(JahreswechselPosten posten, Namen namen, IReadOnlySet<int> abgeschlossen)
     {
         var buchung = namen.Buchungen[posten.BuchungId];
         var erste = buchung.Positionen.FirstOrDefault();
@@ -196,7 +197,7 @@ internal sealed class EinnahmenAusgabenService(AppDbContext context, MandantScop
             buchung.Belegnummer,
             namen.Partner.GetValueOrDefault(buchung.GeschaeftspartnerId),
             buchung.Positionen.Count > 1 ? $"{text} und {buchung.Positionen.Count - 1} weitere" : text,
-            buchung.Status != BuchungStatus.Festgeschrieben,
+            buchung.Status != BuchungStatus.Festgeschrieben && !abgeschlossen.Contains(posten.Zahlungsjahr) && !abgeschlossen.Contains(posten.Zieljahr) && Regelwerke.Exists(posten.Zieljahr),
             buchung.Version);
     }
 

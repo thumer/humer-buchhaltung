@@ -129,7 +129,7 @@ public sealed class UvaCalculationTests
     {
         var uva = Regelwerke.ForJahr(2026).CalculateUva([]);
 
-        Assert.HasCount(7, uva.Kennzahlen);
+        Assert.HasCount(10, uva.Kennzahlen);
         Assert.IsTrue(uva.Kennzahlen.All(wert => wert.Amount == 0m));
         Assert.AreEqual("Zahllast 0,00 €", uva.Ergebnis.Display);
     }
@@ -257,5 +257,104 @@ public sealed class UvaCalculationTests
     public void KannStornoAbbilden_IsTrueWhenEveryKennzahlOfTheKeyIsInTheForm()
     {
         Assert.IsTrue(Regelwerke.ForJahr(2026).KannStornoAbbilden(Regelwerke.ForJahr(2025).GetSteuerschluessel("USt0")));
+    }
+
+    [TestMethod]
+    [DataRow(2025)]
+    [DataRow(2026)]
+    public void InnergemeinschaftlicherErwerb_Reports070And072AndDeductsTheSameTaxIn065_TheZahllastStays(int jahr)
+    {
+        // Arrange: parts from a fictitious supplier in Germany, 640,00 € net, no Umsatzsteuer on the invoice.
+        var erwerb = new UvaPosition(Guid.NewGuid(), "IGE20", 640.00m, 0m);
+
+        // Act
+        var uva = Regelwerke.ForJahr(jahr).CalculateUva([erwerb]);
+
+        // Assert
+        Assert.AreEqual(640.00m, uva.Get("070").Amount);
+        Assert.AreEqual(640.00m, uva.Get("072").Amount);
+        Assert.AreEqual(128.00m, uva.Get("072").Steuer);
+        Assert.AreEqual(128.00m, uva.Get("065").Amount);
+        Assert.AreEqual(0m, uva.Get("060").Amount);
+        Assert.AreEqual(0m, uva.Get("095").Amount, "Fully deductible: nothing to pay, but reported.");
+    }
+
+    [TestMethod]
+    public void InnergemeinschaftlicherErwerb_RoundsTheErwerbsteuerPerPosition_ToTheCent()
+    {
+        var uva = Regelwerke.ForJahr(2026).CalculateUva([new UvaPosition(Guid.NewGuid(), "IGE20", 333.33m, 0m), new UvaPosition(Guid.NewGuid(), "IGE20", 0.03m, 0m)]);
+
+        // 66,666 → 66,67 and 0,006 → 0,01: the sum of the rounded positions, not 66,67 of 333,36.
+        Assert.AreEqual(333.36m, uva.Get("070").Amount);
+        Assert.AreEqual(66.68m, uva.Get("072").Steuer);
+        Assert.AreEqual(66.68m, uva.Get("065").Amount);
+    }
+
+    [TestMethod]
+    public void InnergemeinschaftlicherErwerb_WithAPrivatanteil_ReducesOnly065_AndThatRemainsToPay()
+    {
+        var uva = Regelwerke.ForJahr(2026).CalculateUva([new UvaPosition(Guid.NewGuid(), "IGE20", 333.33m, 0m, PrivatanteilPercent: 40m)]);
+
+        // Erwerbsteuer 66,67 owed in full; deductible 60 % = 40,002 → 40,00; Zahllast 26,67.
+        Assert.AreEqual(333.33m, uva.Get("072").Amount);
+        Assert.AreEqual(66.67m, uva.Get("072").Steuer);
+        Assert.AreEqual(40.00m, uva.Get("065").Amount);
+        Assert.AreEqual(26.67m, uva.Get("095").Amount);
+    }
+
+    [TestMethod]
+    public void InnergemeinschaftlicherErwerb_TogetherWithOtherVorsteuer_AndAStorno_KeepsEachKennzahl()
+    {
+        var uva = Regelwerke.ForJahr(2026).CalculateUva(
+        [
+            new UvaPosition(Guid.NewGuid(), "VSt20", 380.00m, 76.00m),
+            new UvaPosition(Guid.NewGuid(), "IGE20", 640.00m, 0m),
+            new UvaPosition(Guid.NewGuid(), "IGE20", -150.00m, 0m),
+        ]);
+
+        Assert.AreEqual(76.00m, uva.Get("060").Amount);
+        Assert.AreEqual(490.00m, uva.Get("070").Amount);
+        Assert.AreEqual(98.00m, uva.Get("072").Steuer, "128,00 less the cancelled 30,00.");
+        Assert.AreEqual(98.00m, uva.Get("065").Amount);
+        Assert.AreEqual(-76.00m, uva.Get("095").Amount);
+    }
+
+    [TestMethod]
+    public void InnergemeinschaftlicherErwerb_WithUmsatzsteuerOnTheBeleg_IsRefused()
+    {
+        Assert.ThrowsExactly<ArgumentException>(() => Regelwerke.ForJahr(2026).CalculateUva([new UvaPosition(Guid.NewGuid(), "IGE20", 640.00m, 128.00m)]));
+    }
+
+    [TestMethod]
+    public void KannVorsteuerNachholen_OnlyAPositiveVorsteuerWithoutOtherKennzahlen()
+    {
+        var regelwerk = Regelwerke.ForJahr(2026);
+        UvaPosition P(string code, decimal net, decimal ust) => new(Guid.NewGuid(), code, net, ust);
+
+        Assert.IsTrue(regelwerk.KannVorsteuerNachholen([P("VSt20", 100.00m, 20.00m), P("VSt0", 10.00m, 0m)]), "Vorsteuer only.");
+        Assert.IsFalse(regelwerk.KannVorsteuerNachholen([P("VSt20", -100.00m, -20.00m)]), "A credit note reduces the Vorsteuer: money owed.");
+        Assert.IsTrue(regelwerk.KannVorsteuerNachholen([P("VSt20", 100.00m, 20.00m), P("VSt20", -40.00m, -8.00m)]), "In total still a Vorsteuer.");
+        Assert.IsFalse(regelwerk.KannVorsteuerNachholen([P("IGE20", 100.00m, 0m)]), "Creates Erwerbsteuer.");
+        Assert.IsFalse(regelwerk.KannVorsteuerNachholen([P("USt20", 100.00m, 20.00m)]), "An Einnahme feeds a Bemessungsgrundlage.");
+        Assert.IsFalse(regelwerk.KannVorsteuerNachholen([P("VSt0", 10.00m, 0m)]), "Feeds nothing: nothing to catch up.");
+        Assert.IsFalse(regelwerk.KannVorsteuerNachholen([P("USt0", 10.00m, 0m)]), "Unknown in 2026.");
+    }
+
+    [TestMethod]
+    public void Steuerschluessel_AnErwerbWithARateOnTheBeleg_IsRefused()
+    {
+        Assert.ThrowsExactly<ArgumentException>(() => new Steuerschluessel("X", Domain.Stammdaten.KategorieKind.Ausgabe, 20m, "X", "Erfundener Schlüssel.", [], erwerbsteuerProzent: 20m));
+        Assert.ThrowsExactly<ArgumentException>(() => new Steuerschluessel("X", Domain.Stammdaten.KategorieKind.Einnahme, 0m, "X", "Erfundener Schlüssel.", [], erwerbsteuerProzent: 20m));
+    }
+
+    [TestMethod]
+    [DataRow("DE", true)]
+    [DataRow("gr", true)]
+    [DataRow("AT", false)]
+    [DataRow("CH", false)]
+    [DataRow(null, false)]
+    public void EuMitgliedstaaten_KnowsTheOtherMemberStates(string? land, bool expected)
+    {
+        Assert.AreEqual(expected, EuMitgliedstaaten.IstAndererMitgliedstaat(land));
     }
 }

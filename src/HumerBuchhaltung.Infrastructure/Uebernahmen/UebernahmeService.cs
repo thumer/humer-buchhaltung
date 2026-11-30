@@ -256,14 +256,14 @@ internal sealed class UebernahmeService(
             var stichtag = daten.Perioden.Stichtag(buchung);
             if (buchung.Status == BuchungStatus.Vorschlag)
             {
-                var einordnung = daten.Perioden.Einordnen(buchung.Art, stichtag);
+                var einordnung = daten.Perioden.Einordnen(stichtag, [.. buchung.Positionen.Select(position => position.ToData())]);
                 if (einordnung.NurNachtrag)
                 {
                     offenImGemeldeten++;
                 }
 
                 var text = einordnung.NurNachtrag
-                    ? "Noch nicht bestätigt, und das Quartal ist schon gemeldet: Diese Einnahme lässt sich nur noch als Nachtrag mit Berichtigung buchen."
+                    ? "Noch nicht bestätigt, und das Quartal ist schon gemeldet: Diese Buchung lässt sich nur noch als Nachtrag mit Berichtigung buchen."
                     : einordnung.NachholenIn is { } nachholen ? $"Noch nicht bestätigt; die Vorsteuer würde im {nachholen.Label} nachgeholt."
                     : "Noch nicht bestätigt; zählt erst nach dem Bestätigen im Eingang.";
                 erklaerungen.Add(new UebernahmeErklaerung(zeile.Quelle, text, zeile.Netto, zeile.Umsatzsteuer));

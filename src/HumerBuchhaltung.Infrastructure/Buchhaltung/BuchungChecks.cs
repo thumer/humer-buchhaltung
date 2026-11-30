@@ -76,7 +76,7 @@ internal sealed class BuchungChecks(AppDbContext context)
         }
 
         var art = data.Art!.Value;
-        var stichtag = perioden.Stichtag(art, data.Belegdatum!.Value, data.Leistungsdatum, data.Zahlungsdatum);
+        var stichtag = perioden.Stichtag(art, data.Belegdatum!.Value, data.Leistungsdatum, data.Zahlungsdatum, data.Positionen!.Select(position => Checker.Clean(position?.Steuerschluessel)));
         var ruleErrors = Rules(data, art, stichtag, await KategorienAsync(cancellationToken));
         if (ruleErrors.Count > 0)
         {
@@ -94,12 +94,13 @@ internal sealed class BuchungChecks(AppDbContext context)
 
     /// <summary>
     /// Where a Buchung entered or changed with this Stichtag (its own dates) goes (<see cref="BuchungPerioden.Einordnen"/>):
-    /// its own open period; for an Ausgabe of a reported period the open period its Vorsteuer is caught up in (the
-    /// Stichtag returned carries it); otherwise the lock of the reported period, which takes it only as a Nachtrag.
+    /// its own open period; for positions of a reported period that feed only Vorsteuer the open period it is caught up in
+    /// (the Stichtag returned carries it); otherwise the lock of the reported period, which takes it only as a Nachtrag.
     /// </summary>
-    public static (BuchungSperre? Sperre, BuchungStichtag Stichtag) Einordnen(BuchungArt art, BuchungStichtag stichtag, string? field, BuchungPerioden perioden, DateOnly? bisherNachgeholtAb = null)
+    public static (BuchungSperre? Sperre, BuchungStichtag Stichtag) Einordnen(BuchungData data, BuchungStichtag stichtag, string? field, BuchungPerioden perioden, DateOnly? bisherNachgeholtAb = null)
     {
-        var einordnung = perioden.Einordnen(art, stichtag, bisherNachgeholtAb);
+        ArgumentNullException.ThrowIfNull(data);
+        var einordnung = perioden.Einordnen(stichtag, data.Positionen ?? [], bisherNachgeholtAb);
         return einordnung switch
         {
             { NachholenIn: { } zeitraum } => (null, stichtag with { NachgeholtAb = zeitraum.Von }),

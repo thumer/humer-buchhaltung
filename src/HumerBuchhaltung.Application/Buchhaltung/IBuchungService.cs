@@ -27,7 +27,9 @@ public sealed record BuchungVerweis(Guid Id, string Belegnummer, DateOnly Datum)
 /// yearly transfer that created the Buchung; such a Buchung is changed or taken back only there.
 /// <see cref="NachgeholtIn"/> names the open period an Ausgabe's Vorsteuer is caught up in because its own period
 /// (<see cref="NachgeholtAus"/>) was reported already; the Stichtag stays its own date. <see cref="EaJahr"/> is the
-/// neighbouring year a person assigned it to in the Einnahmen-Ausgaben-Rechnung.
+/// neighbouring year a person assigned it to in the Einnahmen-Ausgaben-Rechnung. <see cref="PeriodenTag"/> is the day whose
+/// period it counts in (the start of the catching-up period, else the Stichtag; null while it counts nowhere yet) and
+/// <see cref="Zeitraum"/> that period („2026-Q4“): lists filter and sum periods by these, never by the Stichtag.
 /// </summary>
 public sealed record BuchungView(
     Guid Id,
@@ -57,7 +59,9 @@ public sealed record BuchungView(
     BuchungJahresuebernahme? Jahresuebernahme = null,
     string? NachgeholtIn = null,
     string? NachgeholtAus = null,
-    int? EaJahr = null);
+    int? EaJahr = null,
+    DateOnly? PeriodenTag = null,
+    string? Zeitraum = null);
 
 /// <summary>A Meldezeitraum with a UVA report: nothing is booked into it or changed in it any more.</summary>
 public sealed record GemeldeterZeitraum(string Bezeichnung, DateOnly Von, DateOnly Bis, DateOnly GemeldetAm);
@@ -111,8 +115,11 @@ public sealed record StornoEingabe(DateOnly? Datum, DateOnly? Zahlungsdatum, str
 /// </summary>
 public sealed record EaJahrEingabe(int? Jahr, int? Version);
 
-/// <summary>One position as far as the hints need it: its Kategorie and net amount.</summary>
-public sealed record EinordnungPosition(Guid? KategorieId, decimal? Netto);
+/// <summary>
+/// One position as far as the hints need it: its Kategorie and net amount, and – to decide whether a reported period lets
+/// it be caught up – its Steuerschlüssel, Umsatzsteuer and Privatanteil.
+/// </summary>
+public sealed record EinordnungPosition(Guid? KategorieId, decimal? Netto, string? Steuerschluessel = null, decimal? Umsatzsteuer = null, decimal? PrivatanteilProzent = null);
 
 /// <summary>
 /// The fields of a Buchung being typed, for the hints of <see cref="IBuchungService.EinordnenAsync"/>; every field may still
@@ -124,7 +131,8 @@ public sealed record EinordnungFrage(
     DateOnly? Leistungsdatum,
     DateOnly? Zahlungsdatum,
     IReadOnlyList<EinordnungPosition>? Positionen,
-    Guid? ExceptBuchungId = null);
+    Guid? ExceptBuchungId = null,
+    Guid? GeschaeftspartnerId = null);
 
 /// <summary>The reported period a Buchung would fall into by its own dates, with the day it was reported.</summary>
 public sealed record EinordnungGemeldet(string Bezeichnung, DateOnly GemeldetAm);
@@ -143,14 +151,17 @@ public sealed record EinordnungGwg(int Index, string KategorieName, decimal Gren
 /// What the Buchung form says while typing, decided here and nowhere else: whether its period is reported
 /// (<see cref="Gemeldet"/>), the period its Vorsteuer would be caught up in (<see cref="NachgeholtIn"/>, an Ausgabe), or
 /// that it would be a Nachtrag (<see cref="NurNachtrag"/>); a possible assignment to another year
-/// (<see cref="Jahreswechsel"/>); positions that probably belong into the Anlagenverzeichnis (<see cref="Gwg"/>).
+/// (<see cref="Jahreswechsel"/>); positions that probably belong into the Anlagenverzeichnis (<see cref="Gwg"/>);
+/// <see cref="ErwerbAus"/> the country code of a supplier in another EU state when no position is booked as
+/// innergemeinschaftlicher Erwerb yet.
 /// </summary>
 public sealed record BuchungEinordnung(
     EinordnungGemeldet? Gemeldet,
     string? NachgeholtIn,
     bool NurNachtrag,
     EinordnungJahreswechsel? Jahreswechsel,
-    IReadOnlyList<EinordnungGwg> Gwg)
+    IReadOnlyList<EinordnungGwg> Gwg,
+    string? ErwerbAus = null)
 {
     public static BuchungEinordnung Leer { get; } = new(null, null, false, null, []);
 }

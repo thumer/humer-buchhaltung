@@ -236,7 +236,7 @@ internal static class PdfAuswertungen
 
             foreach (var vorsteuer in kennzahlen.Where(kennzahl => kennzahl.Rolle == UvaKennzahlRole.Vorsteuer))
             {
-                PdfBericht.Abschnitt(column, $"Ausgaben mit Vorsteuer (Kennzahl {vorsteuer.Nummer})");
+                PdfBericht.Abschnitt(column, vorsteuer.Nummer == "060" ? $"Ausgaben mit Vorsteuer (Kennzahl {vorsteuer.Nummer})" : $"{vorsteuer.Label} (Kennzahl {vorsteuer.Nummer})");
                 var zeilen = vorsteuer.Posten.Select(posten =>
                 {
                     var position = positionen.GetValueOrDefault((posten.BuchungId, posten.PositionNr));

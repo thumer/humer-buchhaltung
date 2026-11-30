@@ -56,9 +56,9 @@ public sealed record UvaKennzahl
     public bool Accepts(UvaQuelle quelle) => (Role, quelle) switch
     {
         (UvaKennzahlRole.Bemessungsgrundlage, UvaQuelle.Net) => true,
-        (UvaKennzahlRole.BemessungsgrundlageMitSteuer, UvaQuelle.Net or UvaQuelle.Umsatzsteuer) => true,
-        (UvaKennzahlRole.Umsatzsteuer, UvaQuelle.Umsatzsteuer) => true,
-        (UvaKennzahlRole.Vorsteuer, UvaQuelle.AbziehbareVorsteuer) => true,
+        (UvaKennzahlRole.BemessungsgrundlageMitSteuer, UvaQuelle.Net or UvaQuelle.Umsatzsteuer or UvaQuelle.Erwerbsteuer) => true,
+        (UvaKennzahlRole.Umsatzsteuer, UvaQuelle.Umsatzsteuer or UvaQuelle.Erwerbsteuer) => true,
+        (UvaKennzahlRole.Vorsteuer, UvaQuelle.AbziehbareVorsteuer or UvaQuelle.AbziehbareErwerbsteuer) => true,
         _ => false,
     };
 }

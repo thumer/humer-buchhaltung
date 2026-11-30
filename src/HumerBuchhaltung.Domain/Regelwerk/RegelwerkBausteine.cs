@@ -94,6 +94,23 @@ internal static class RegelwerkBausteine
         "Keine Umsatzsteuer auf dem Beleg, etwa Versicherungen, Bankspesen oder Gebühren.",
         []);
 
+    /// <summary>
+    /// An innergemeinschaftlicher Erwerb at 20 %: goods from a supplier in another EU state, invoiced without Umsatzsteuer to
+    /// the UID of the business (Art. 1 Binnenmarktregelung, annex to the UStG). The acquirer owes the Erwerbsteuer and, with the
+    /// right to deduct Vorsteuer, deducts it again at the same time (Art. 12 Abs. 1 Z 3 BMR): the net amount goes into 070 and
+    /// 072, the Erwerbsteuer next to 072, and the same tax without the Privatanteil into 065. Fully deductible, the Zahllast
+    /// does not change, but the purchase must be reported. Rates of 10 % and 13 % (073, 008) are not modelled: the parts the
+    /// family buys are taxed at 20 %.
+    /// </summary>
+    public static Steuerschluessel IGE20() => new(
+        "IGE20",
+        KategorieKind.Ausgabe,
+        0m,
+        "Innergemeinschaftlicher Erwerb 20 %",
+        "Rechnung eines Lieferanten aus einem anderen EU-Land ohne Umsatzsteuer, mit eurer UID. Die Erwerbsteuer rechnet die Anwendung und zieht sie zugleich als Vorsteuer ab.",
+        [new("070", UvaQuelle.Net), new("072", UvaQuelle.Net), new("072", UvaQuelle.Erwerbsteuer), new("065", UvaQuelle.AbziehbareErwerbsteuer)],
+        erwerbsteuerProzent: 20m);
+
     // --- UVA (U 30) ---------------------------------------------------------------------------
 
     public static UvaKennzahl Kz000() => new(
@@ -131,6 +148,24 @@ internal static class RegelwerkBausteine
         UvaKennzahlRole.Vorsteuer,
         "Gesamtbetrag der Vorsteuern",
         "Die Umsatzsteuer auf den Ausgaben, die vom Finanzamt zurückgeholt werden kann, ohne Privatanteile.");
+
+    public static UvaKennzahl Kz070() => new(
+        "070",
+        UvaKennzahlRole.Bemessungsgrundlage,
+        "Gesamtbetrag der Bemessungsgrundlagen für innergemeinschaftliche Erwerbe",
+        "Einkäufe von Lieferanten aus anderen EU-Ländern, die ohne Umsatzsteuer an eure UID geliefert haben, netto.");
+
+    public static UvaKennzahl Kz072() => new(
+        "072",
+        UvaKennzahlRole.BemessungsgrundlageMitSteuer,
+        "Davon zu versteuern mit 20 % (innergemeinschaftlicher Erwerb)",
+        "Die Erwerbe zu 20 % netto; daneben steht die Erwerbsteuer darauf, die ihr schuldet.");
+
+    public static UvaKennzahl Kz065() => new(
+        "065",
+        UvaKennzahlRole.Vorsteuer,
+        "Vorsteuern aus dem innergemeinschaftlichen Erwerb",
+        "Dieselbe Erwerbsteuer, als Vorsteuer wieder abgezogen, ohne Privatanteile.");
 
     public static UvaKennzahl Kz095() => new(
         "095",

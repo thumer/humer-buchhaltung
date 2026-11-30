@@ -209,6 +209,44 @@ public sealed class ExportTests
         Assert.Contains($"Guthaben {Euro(q3.Zeitraum.Gemeldet!.Ergebnis.Betrag)}", pdfText);
     }
 
+    [TestMethod]
+    public async Task Uva_AnInnergemeinschaftlicherErwerb_IsListedWithKennzahl065_InExcelAndPdf()
+    {
+        // Arrange: parts from a fictitious EU supplier in the open fourth quarter, 640,00 € without Umsatzsteuer.
+        using var books = await NewBooksAsync();
+        using (var create = await books.Client.PostAsJsonAsync($"{books.Path}/buchungen", new
+        {
+            art = "Ausgabe",
+            geschaeftspartnerId = books.Ids["Partner"],
+            belegnummer = "EU-2026-0042",
+            belegdatum = "2026-10-19",
+            leistungsdatum = "2026-10-16",
+            zahlungsdatum = "2026-11-03",
+            zahlungsweg = "Bank",
+            positionen = new[] { new { kategorieId = books.Ids["Kleinmaterial"], steuerschluessel = "IGE20", netto = 640.00m, umsatzsteuer = 0m, brutto = 640.00m } },
+        }))
+        {
+            Assert.AreEqual(HttpStatusCode.OK, create.StatusCode, await create.Content.ReadAsStringAsync());
+        }
+
+        // Act
+        using var excel = await books.Client.GetAsync(books.Export("excel?jahr=2026"));
+        using var workbook = await WorkbookAsync(excel);
+        using var pdf = await books.Client.GetAsync(books.Export("pdf/uva?jahr=2026&zeitraum=2026-Q4"));
+        var pdfText = await PdfTextAsync(pdf, $"{books.Name} UVA 4. Quartal 2026.pdf");
+
+        // Assert: its own section with the deductible Erwerbsteuer, the Kennzahlen 070, 072 with tax and 065, sums that agree.
+        var blatt = workbook.Worksheet("UVA 4. Quartal");
+        Assert.AreEqual(128.00m, Amount(RowWith(blatt, 1, "Vorsteuer (Kennzahl 065)").Cell(6)));
+        var kopf = RowWith(blatt, 1, "Kennzahl");
+        var zeilen = RowsBelow(blatt, kopf).ToList();
+        Assert.AreEqual(640.00m, Amount(zeilen.First(row => row.Cell(1).GetString() == "070").Cell(4)));
+        Assert.AreEqual(128.00m, Amount(zeilen.First(row => row.Cell(1).GetString() == "072").Cell(6)));
+        var zeile065 = zeilen.First(row => row.Cell(1).GetString() == "065");
+        Assert.AreEqual((128.00m, 0m), (Amount(zeile065.Cell(4)), Amount(zeile065.Cell(8))), "The items add up to the figure.");
+        Assert.Contains("Vorsteuern aus dem innergemeinschaftlichen Erwerb (Kennzahl 065)", pdfText);
+        Assert.Contains("EU-2026-0042", pdfText);
+    }
     // --- PDF -------------------------------------------------------------------------------------
 
     [TestMethod]

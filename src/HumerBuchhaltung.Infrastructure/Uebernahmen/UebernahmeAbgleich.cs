@@ -212,8 +212,8 @@ internal static class UebernahmeTexte
     }
 
     /// <summary>
-    /// What a reported period means for a row to hand in: an Einnahme can only be booked there as a Nachtrag with a
-    /// Berichtigung; the Vorsteuer of an Ausgabe is caught up in the next open period. Null when its period is open.
+    /// What a reported period means for a row to hand in: a row that feeds only Vorsteuer is caught up in the next open period,
+    /// any other only booked there as a Nachtrag with a Berichtigung (BuchungPerioden.Einordnen). Null when its period is open.
     /// </summary>
     public static string? Periode(BuchungPerioden perioden, UebernahmeDateiBuchung buchung)
     {
@@ -222,9 +222,11 @@ internal static class UebernahmeTexte
             return null;
         }
 
-        var einordnung = perioden.Einordnen(art, perioden.Stichtag(art, belegdatum, buchung.Leistungsdatum, buchung.Zahlungsdatum));
+        var positionen = (buchung.Positionen ?? []).Select(position => new BuchungPositionData(position.Bezeichnung, null, position.Steuerschluessel, position.Netto, position.Umsatzsteuer, position.Brutto, null)).ToList();
+        var stichtag = perioden.Stichtag(art, belegdatum, buchung.Leistungsdatum, buchung.Zahlungsdatum, positionen.Select(position => position.Steuerschluessel));
+        var einordnung = perioden.Einordnen(stichtag, positionen);
         return einordnung.Gemeldet is null ? null
             : einordnung.NachholenIn is { } nachholen ? $"Das Quartal dieser Zeile ist schon gemeldet: Die Vorsteuer wird beim Bestätigen im {nachholen.Label} nachgeholt."
-            : "Das Quartal dieser Zeile ist schon gemeldet: Diese Einnahme lässt sich dort nur noch als Nachtrag mit Berichtigung buchen. Darum zuerst alle Vorschläge bestätigen und erst dann melden.";
+            : "Das Quartal dieser Zeile ist schon gemeldet: Diese Buchung lässt sich dort nur noch als Nachtrag mit Berichtigung buchen. Darum zuerst alle Vorschläge bestätigen und erst dann melden.";
     }
 }

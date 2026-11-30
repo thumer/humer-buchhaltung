@@ -232,7 +232,7 @@ internal sealed class VorschlagService(AppDbContext context, MandantScope scope,
             }
 
             // As when entered by hand: an Ausgabe of a reported period catches its Vorsteuer up in the open period.
-            var (sperre, eingeordnet) = BuchungChecks.Einordnen(data.Art!.Value, stichtag!, stichtag!.Field, perioden);
+            var (sperre, eingeordnet) = BuchungChecks.Einordnen(data, stichtag!, stichtag!.Field, perioden);
             if (sperre is not null)
             {
                 problems.Add(new VorschlagProblem(bestaetigung.Id, BuchungResult.Locked(sperre)));

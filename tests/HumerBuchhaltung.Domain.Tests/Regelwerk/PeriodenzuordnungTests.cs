@@ -144,5 +144,17 @@ public sealed class PeriodenzuordnungTests
         Assert.IsNull(Periodenzuordnung.JahreswechselJahr(D("2026-01-05"), null));
         Assert.IsNull(Periodenzuordnung.JahreswechselJahr(null, D("2025-12-31")));
     }
+    [TestMethod]
+    [DataRow(Versteuerungsart.Istbesteuerung)]
+    [DataRow(Versteuerungsart.Sollbesteuerung)]
+    public void UmsatzsteuerStichtag_Erwerb_IsTheInvoice_AtTheLatestThe15thOfTheMonthAfter_WhateverThePayment(Versteuerungsart art)
+    {
+        Vorgangsdaten Erwerb(string beleg, string? leistung, string? zahlung) =>
+            new(KategorieKind.Ausgabe, D(beleg), leistung is null ? null : D(leistung), zahlung is null ? null : D(zahlung), InnergemeinschaftlicherErwerb: true);
+
+        Assert.AreEqual(D("2026-10-19"), Periodenzuordnung.UmsatzsteuerStichtag(art, Erwerb("2026-10-19", "2026-10-16", "2026-11-03")));
+        Assert.AreEqual(D("2026-11-15"), Periodenzuordnung.UmsatzsteuerStichtag(art, Erwerb("2026-12-20", "2026-10-16", null)), "Invoice late: the 15th of the month after the acquisition.");
+        Assert.AreEqual(D("2026-09-30"), Periodenzuordnung.UmsatzsteuerStichtag(art, Erwerb("2026-09-30", null, null)), "Without Leistungsdatum and unpaid: the invoice.");
+    }
     private static DateOnly D(string iso) => DateOnly.ParseExact(iso, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 }

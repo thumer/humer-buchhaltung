@@ -454,6 +454,80 @@ public sealed class EinnahmenAusgabenTests
     }
 
     [TestMethod]
+    public async Task Jahreswechsel_StornoOfAnAssignedBuchung_CountsInTheYearOfItsOwnPayment_TheOriginalStaysInItsYear()
+    {
+        // Arrange: the December credit of 2025 (paid 5.1.2026) is assigned to 2025; it is cancelled in February 2026.
+        using var books = await NewBooksAsync();
+        using var storno = await books.Client.PostAsJsonAsync($"{books.Path}/buchungen/{books.Ids["GS-WIESE-DEZ25"]}/storno", new { datum = "2026-02-10", begruendung = "Doppelt erhalten" });
+        Assert.AreEqual(HttpStatusCode.OK, storno.StatusCode, await storno.Content.ReadAsStringAsync());
+
+        // Act
+        var rechnung2025 = await RechnungAsync(books, 2025);
+        var rechnung2026 = await RechnungAsync(books);
+
+        // Assert: +87,40 in 2025 by the assignment, −87,40 in 2026 by the Storno's payment.
+        Assert.AreEqual(87.40m, Zeile(rechnung2025, "Erloese").Summe);
+        Assert.AreEqual(4_836.49m - 87.40m, Zeile(rechnung2026, "Erloese").Summe);
+        Assert.IsFalse(rechnung2026.Jahreswechsel.Any(posten => posten.Text.Contains("Storno", StringComparison.Ordinal)), "A Storno is no candidate.");
+    }
+
+    [TestMethod]
+    public async Task Jahreswechsel_IntoAYearWithoutRuleSet_IsRefusedWithASentence()
+    {
+        // Arrange: a recurring credit for December 2024, paid on 8 January 2025 – 2024 has no rule set.
+        using var books = await NewBooksAsync();
+        Guid id;
+        await using (var context = StandaloneAppDbContext.Create(s_factory.ConnectionString))
+        {
+            var data = new BuchungData(BuchungArt.Einnahme, books.Ids["Partner"], "GS-WIESE-DEZ24", new DateOnly(2025, 1, 3), new DateOnly(2024, 12, 31), new DateOnly(2025, 1, 8), Zahlungsweg.Bank, null, null,
+                [new BuchungPositionData("Einspeisung Dezember 2024", books.Ids["Einspeisung"], "RC", 77.10m, 0m, 77.10m, null)]);
+            var buchung = Buchung.Record(Guid.CreateVersion7(), books.MandantId, data, Herkunft.Manuell, new Confirmation(books.User.Id, DateTimeOffset.UtcNow));
+            context.Add(buchung);
+            await context.SaveChangesAsync();
+            id = buchung.Id;
+        }
+
+        using var response = await books.Client.PutAsJsonAsync($"{books.Path}/buchungen/{id}/ea-jahr", new { jahr = 2024, version = 0 });
+
+        Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("Für das Jahr 2024 gibt es kein Regelwerk", (await response.Content.ReadFromJsonAsync<ValidationProblemDetails>())!.Errors["jahr"][0]);
+    }
+
+    [TestMethod]
+    public async Task Jahreswechsel_IntoOrOutOfAClosedYear_IsRefused()
+    {
+        // Arrange: 2025 is closed – a Buchung paid in 2025 is festgeschrieben.
+        using var books = await NewBooksAsync();
+        await using (var context = StandaloneAppDbContext.Create(s_factory.ConnectionString))
+        {
+            var fest = await context.Set<Buchung>().IgnoreQueryFilters().SingleAsync(buchung => buchung.Id == books.Ids["FEHLERSUCHE"] && buchung.MandantId == books.MandantId);
+            fest.Festschreiben();
+            await context.SaveChangesAsync();
+        }
+
+        // Act: the credit of December 2025 is assigned to 2025; taking it back would change the closed year.
+        using var zurueck = await SetEaJahrAsync(books, "GS-WIESE-DEZ25", null, await VersionAsync(books, "GS-WIESE-DEZ25"));
+        var rechnung = await RechnungAsync(books);
+
+        // Assert
+        Assert.AreEqual(HttpStatusCode.BadRequest, zurueck.StatusCode);
+        Assert.Contains("Das Jahr 2025 ist abgeschlossen", (await zurueck.Content.ReadFromJsonAsync<ValidationProblemDetails>())!.Errors["jahr"][0]);
+        Assert.IsFalse(rechnung.Jahreswechsel.Single(posten => posten.BuchungId == books.Ids["GS-WIESE-DEZ25"]).Aenderbar);
+    }
+
+    [TestMethod]
+    public async Task Jahreswechsel_OfAKategorieNoLongerMarked_StaysListedWhileAssigned()
+    {
+        using var books = await NewBooksAsync();
+        using var aendern = await books.Client.PutAsJsonAsync($"{books.Path}/kategorien/{books.Ids["Einspeisung"]}", new { regelmaessigWiederkehrend = false });
+        Assert.AreEqual(HttpStatusCode.OK, aendern.StatusCode, await aendern.Content.ReadAsStringAsync());
+
+        var rechnung = await RechnungAsync(books);
+
+        CollectionAssert.AreEquivalent(new[] { books.Ids["GS-WIESE-DEZ25"], books.Ids["GS-WIESE-DEZ26"] }, rechnung.Jahreswechsel.Select(posten => posten.BuchungId).ToArray(), "Both are assigned and can be taken back.");
+    }
+
+    [TestMethod]
     public async Task Grundfreibetrag_OfAProfit_IsDeducted_AndDividedByTheShares()
     {
         // Arrange: one more credit of 12.000,01 € turns the worked year into a profit of 10.446,70 €.

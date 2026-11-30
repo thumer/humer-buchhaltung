@@ -38,6 +38,13 @@ internal static class UvaAnswers
             UvaFailure.NothingToCorrect => Conflict(
                 "Nichts zu berichtigen",
                 "Die Werte von heute stimmen mit der Meldung überein. Eine Berichtigung ist nicht nötig."),
+            UvaFailure.OffeneVorschlaege => TypedResults.Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Vorschläge warten noch",
+                detail: result.OffeneVorschlaege == 1
+                    ? "Im Eingang wartet noch ein Vorschlag für diesen Zeitraum. Er fehlt in den Werten; bitte zuerst bestätigen oder ablehnen, oder das Melden ausdrücklich bestätigen."
+                    : $"Im Eingang warten noch {result.OffeneVorschlaege} Vorschläge für diesen Zeitraum. Sie fehlen in den Werten; bitte zuerst bestätigen oder ablehnen, oder das Melden ausdrücklich bestätigen.",
+                extensions: new Dictionary<string, object?> { ["offeneVorschlaege"] = result.OffeneVorschlaege }),
             UvaFailure.Concurrent => Conflict(
                 "Inzwischen geändert",
                 "Inzwischen hat jemand anderer diesen Zeitraum gemeldet oder seine Buchungen geändert. Bitte die Seite neu laden und noch einmal prüfen."),

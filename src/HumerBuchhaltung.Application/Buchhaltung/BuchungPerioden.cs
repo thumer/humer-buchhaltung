@@ -50,8 +50,26 @@ public sealed class BuchungPerioden
     /// <summary>The Versteuerungsart valid on <paramref name="day"/>, for what a screen says about the books in general.</summary>
     public Versteuerungsart VersteuerungsartOn(DateOnly day) => Steuerprofil.VersteuerungsartOn(_profile, day);
 
-    public BuchungStichtag Stichtag(BuchungArt art, DateOnly belegdatum, DateOnly? leistungsdatum, DateOnly? zahlungsdatum) =>
-        BuchungStichtag.Of(VersteuerungsartFor(belegdatum, leistungsdatum), art, belegdatum, leistungsdatum, zahlungsdatum);
+    /// <param name="steuerschluessel">The keys of the positions, when known: an innergemeinschaftlicher Erwerb among them has its own tax point.</param>
+    public BuchungStichtag Stichtag(BuchungArt art, DateOnly belegdatum, DateOnly? leistungsdatum, DateOnly? zahlungsdatum, IEnumerable<string?>? steuerschluessel = null) =>
+        BuchungStichtag.Of(VersteuerungsartFor(belegdatum, leistungsdatum), art, belegdatum, leistungsdatum, zahlungsdatum, IstErwerb(steuerschluessel, belegdatum));
+
+    /// <summary>
+    /// Whether a position is an innergemeinschaftlicher Erwerb (<see cref="Steuerschluessel.IsInnergemeinschaftlicherErwerb"/>),
+    /// read in the rule set of the Belegdatum's year (the year the tax point lies in or before), else of any year that knows the key.
+    /// </summary>
+    public static bool IstErwerb(IEnumerable<string?>? steuerschluessel, DateOnly belegdatum)
+    {
+        if (steuerschluessel is null)
+        {
+            return false;
+        }
+
+        var jahre = new[] { belegdatum.Year }.Concat(Regelwerke.Jahre.Where(jahr => jahr != belegdatum.Year)).Where(Regelwerke.Exists).ToList();
+        return steuerschluessel.OfType<string>().Any(code =>
+            jahre.Select(Regelwerke.ForJahr).FirstOrDefault(regelwerk => regelwerk.TryGetSteuerschluessel(code, out _)) is { } regelwerk
+            && regelwerk.GetSteuerschluessel(code).IsInnergemeinschaftlicherErwerb);
+    }
 
     /// <summary>
     /// The Stichtag of a stored Buchung, with the period its Vorsteuer was caught up in, if any, and whether it touches the
@@ -60,7 +78,7 @@ public sealed class BuchungPerioden
     public BuchungStichtag Stichtag(Buchung buchung)
     {
         ArgumentNullException.ThrowIfNull(buchung);
-        var stichtag = BuchungStichtag.Of(VersteuerungsartFor(buchung.Belegdatum, buchung.Leistungsdatum), buchung);
+        var stichtag = BuchungStichtag.Of(VersteuerungsartFor(buchung.Belegdatum, buchung.Leistungsdatum), buchung, IstErwerb(buchung.Positionen.Select(position => position.Steuerschluessel), buchung.Belegdatum));
         return stichtag with { OhneUva = BeruehrtKeineKennzahl(buchung.Positionen.Select(position => position.Steuerschluessel), stichtag.Tag.Year) };
     }
 
@@ -93,7 +111,7 @@ public sealed class BuchungPerioden
     public BuchungStichtag StichtagWieBestaetigt(Buchung buchung)
     {
         var stichtag = Stichtag(buchung);
-        return buchung.Status == BuchungStatus.Vorschlag && Einordnen(buchung.Art, stichtag).NachholenIn is { } zeitraum
+        return buchung.Status == BuchungStatus.Vorschlag && Einordnen(stichtag, [.. buchung.Positionen.Select(position => position.ToData())]).NachholenIn is { } zeitraum
             ? stichtag with { NachgeholtAb = zeitraum.Von }
             : stichtag;
     }
@@ -142,26 +160,30 @@ public sealed class BuchungPerioden
     /// Where a Buchung with this Stichtag (its own dates, nothing caught up yet) goes in the UVA.
     /// <list type="bullet">
     /// <item>Its period is open, or it belongs to none yet: there, nothing to say.</item>
-    /// <item>Its period is reported and it is an <b>Ausgabe</b>: its Vorsteuer is caught up („nachgeholt“) in the first open
-    /// period of the same calendar year after its own (<see cref="Einordnung.NachholenIn"/>). A period already chosen
-    /// (<paramref name="bisherNachgeholtAb"/>) stays while it is still open, so a change of the Buchung does not move it.
-    /// The choice does not depend on today: since a period is reported only after it ended, the next one has begun.</item>
-    /// <item>Its period is reported and it is an <b>Einnahme</b>, or the year has no open period left after it: it goes into
-    /// the reported period only as a Nachtrag with a Berichtigung (<see cref="Einordnung.NurNachtrag"/>).</item>
+    /// <item>It feeds no Kennzahl at all (<see cref="BuchungStichtag.OhneUva"/>): no report contains it, nothing to say.</item>
+    /// <item>Its period is reported and its positions feed only Vorsteuer, in total at least zero
+    /// (<see cref="Jahresregelwerk.KannVorsteuerNachholen"/> – decided by what the positions feed, not by the Art): its
+    /// Vorsteuer is caught up („nachgeholt“) in the first unreported period of the same calendar year after its own
+    /// (<see cref="Einordnung.NachholenIn"/>). A period already chosen (<paramref name="bisherNachgeholtAb"/>) stays while it
+    /// is still open, so a change of the Buchung does not move it. The choice does not depend on today.</item>
+    /// <item>Otherwise – an Einnahme, a credit note that reduces the Vorsteuer, an innergemeinschaftlicher Erwerb (it creates
+    /// tax), or a year without an unreported period after it: it goes into the reported period only as a Nachtrag with a
+    /// Berichtigung (<see cref="Einordnung.NurNachtrag"/>).</item>
     /// </list>
     /// Assumption for the Steuerberater: a Vorsteuer whose invoice and payment lie in a reported period may be claimed in a
     /// later period of the same year instead of correcting the report (as far as known accepted practice, § 12 UStG
     /// together with the annual declaration settling the year); an Umsatzsteuer may not be shifted that way.
     /// </summary>
-    public Einordnung Einordnen(BuchungArt art, BuchungStichtag stichtag, DateOnly? bisherNachgeholtAb = null)
+    public Einordnung Einordnen(BuchungStichtag stichtag, IReadOnlyList<BuchungPositionData?> positionen, DateOnly? bisherNachgeholtAb = null)
     {
         ArgumentNullException.ThrowIfNull(stichtag);
+        ArgumentNullException.ThrowIfNull(positionen);
         if (stichtag.Vorlaeufig || stichtag.OhneUva || ErstmeldungAm(stichtag.Tag) is not { } gemeldet)
         {
             return new Einordnung(null, null);
         }
 
-        if (art != BuchungArt.Ausgabe)
+        if (!Regelwerke.Exists(stichtag.Tag.Year) || !Regelwerke.ForJahr(stichtag.Tag.Year).KannVorsteuerNachholen(UvaPositionen(positionen)))
         {
             return new Einordnung(gemeldet, null);
         }
@@ -170,6 +192,17 @@ public sealed class BuchungPerioden
         var nachholen = offen.FirstOrDefault(zeitraum => zeitraum.Von == bisherNachgeholtAb) ?? offen.FirstOrDefault();
         return new Einordnung(gemeldet, nachholen);
     }
+
+    /// <summary>The positions as the UVA reads them; incomplete ones (while typing) count with zero.</summary>
+    private static List<UvaPosition> UvaPositionen(IEnumerable<BuchungPositionData?> positionen) =>
+    [
+        .. positionen.OfType<BuchungPositionData>().Where(position => !string.IsNullOrWhiteSpace(position.Steuerschluessel)).Select(position => new UvaPosition(
+            Guid.NewGuid(),
+            position.Steuerschluessel!.Trim(),
+            position.Netto ?? 0m,
+            position.Umsatzsteuer ?? 0m,
+            position.PrivatanteilProzent ?? 0m)),
+    ];
 
     private UvaMeldung? ErstmeldungAm(DateOnly day) => Erstmeldungen().FirstOrDefault(meldung => meldung.Von <= day && day <= meldung.Bis);
 

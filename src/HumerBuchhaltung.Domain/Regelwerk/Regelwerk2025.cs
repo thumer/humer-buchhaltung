@@ -18,7 +18,7 @@ namespace HumerBuchhaltung.Domain.Regelwerk;
 /// <item>Abschreibung by today's rules (<see cref="Abschreibungsregeln.Standard"/>): Halbjahresregel of § 7 Abs. 2 EStG
 /// in the first year and, mirrored, in the year of an Abgang.</item>
 /// <item>Geringwertige Wirtschaftsgüter up to 1.000 € (§ 13 EStG, since 2023).</item>
-/// <item>Grundfreibetrag: 15 % of a profit up to 33.000 €, at most 4.950 € (§ 10 Abs. 1 Z 2 EStG; the base was raised from
+/// <item>Innergemeinschaftlicher Erwerb at 20 % ( 15 % of a profit up to 33.000 €, at most 4.950 € (§ 10 Abs. 1 Z 2 EStG; the base was raised from
 /// 30.000 € to 33.000 € from 2024).</item>
 /// </list>
 /// </summary>
@@ -41,8 +41,9 @@ internal static class Regelwerk2025
             VSt20(),
             VSt10(),
             VSt0(),
+            IGE20(),
         ],
-        new UvaFormular([Kz000(), Kz001(), Kz021(), Kz022(), Kz029(), Kz060(), Kz095()]),
+        new UvaFormular([Kz000(), Kz001(), Kz021(), Kz022(), Kz029(), Kz070(), Kz072(), Kz060(), Kz065(), Kz095()]),
         new EinnahmenAusgabenGliederung(Auswertungszeilen()),
         NichtAnsetzbareKostenarten(),
         new Kilometergeld(ratePerKm: 0.50m, mitfahrerSurchargePerKm: 0.15m, maxKmPerJahr: 30_000),
