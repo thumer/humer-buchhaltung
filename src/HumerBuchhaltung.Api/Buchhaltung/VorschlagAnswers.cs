@@ -15,7 +15,8 @@ public sealed record VorschlagAntwort(
     DateTimeOffset EingegangenAm,
     string? Zeitraum,
     IReadOnlyList<DuplicateHint> Dubletten,
-    IReadOnlyList<string> Regelverstoesse)
+    IReadOnlyList<string> Regelverstoesse,
+    IReadOnlyList<string> Hinweise)
 {
     public static VorschlagAntwort From(VorschlagView view)
     {
@@ -26,7 +27,8 @@ public sealed record VorschlagAntwort(
             view.EingegangenAm,
             view.Zeitraum,
             view.Dubletten,
-            [.. view.Regelverstoesse.Select(BuchungAnswers.For).Distinct()]);
+            [.. view.Regelverstoesse.Select(BuchungAnswers.For).Distinct()],
+            view.Hinweise ?? []);
     }
 }
 

@@ -12,19 +12,14 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Reads the old binary .xls (and .xlsx) and evaluates formulas to check cached values. Apache 2.0. Only here and in the tool's tests, never in the application. -->
-    <PackageReference Include="NPOI" />
-    <!-- Come with NPOI in versions with known vulnerabilities; these lift them. -->
-    <PackageReference Include="System.Security.Cryptography.Pkcs" />
-    <PackageReference Include="System.Security.Cryptography.Xml" />
+    <!-- Reads .xlsx and calculates formulas anew to check the stored values; the same library the export uses. -->
+    <PackageReference Include="ClosedXML" />
   </ItemGroup>
 
   <ItemGroup>
     <!-- Rounding, rule set (tax keys per year) and Meldezeitraum come from the domain, so the tool proposes what the application accepts. -->
     <ProjectReference Include="..\..\src\HumerBuchhaltung.Domain\HumerBuchhaltung.Domain.csproj" />
   </ItemGroup>
-
-  <Import Project="NpoiAudit.props" />
 
   <ItemGroup>
     <InternalsVisibleTo Include="HumerBuchhaltung.Uebernahme.Tests" />

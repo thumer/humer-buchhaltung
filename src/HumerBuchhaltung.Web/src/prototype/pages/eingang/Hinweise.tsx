@@ -10,9 +10,21 @@ import { dublettenText } from './vorgang.ts'
 /** What a person should know before confirming, one notice each; nothing when there is nothing. */
 export function Hinweise({ vorschlag, className }: { vorschlag: VorschlagView; className?: string }) {
   const buchung = vorschlag.buchung
-  if (!buchung.gesperrt && vorschlag.regelverstoesse.length === 0 && vorschlag.dubletten.length === 0) return null
+  // An older server sends no hints of the import; that counts as none.
+  const uebernahmeHinweise: readonly string[] = (vorschlag as Partial<VorschlagView>).hinweise ?? []
+  if (!buchung.gesperrt && vorschlag.regelverstoesse.length === 0 && vorschlag.dubletten.length === 0 && uebernahmeHinweise.length === 0) return null
   return (
     <div className={cx('grid gap-2', className)}>
+      {uebernahmeHinweise.length > 0 ? (
+        <Notice kind="info">
+          <span className="block font-semibold">Hinweise der Übernahme</span>
+          {uebernahmeHinweise.map((satz) => (
+            <span key={satz} className="block">
+              {satz}
+            </span>
+          ))}
+        </Notice>
+      ) : null}
       {buchung.gesperrt ? (
         <Notice kind="warning">
           Gehört in den schon gemeldeten Zeitraum „{buchung.gemeldetIn}“. So lässt sich der Vorschlag nicht buchen: im vollständigen Formular mit einem Datum im laufenden Zeitraum buchen, oder

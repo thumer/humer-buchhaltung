@@ -23,6 +23,9 @@ internal static class YearReader
 {
     public const string Datumsrolle = "Zahlungsdatum";
 
+    /// <summary>Why an old binary workbook is not read: it is saved anew by hand first.</summary>
+    public const string SaveAsXlsx = "old .xls format – bitte in Excel als .xlsx speichern";
+
     private static readonly string[] Extensions = [".xls", ".xlsx"];
 
     public static YearResult Read(string folder, int year, DateTimeOffset now)
@@ -47,6 +50,13 @@ internal static class YearReader
         foreach (var path in files)
         {
             var name = Path.GetFileName(path);
+            if (string.Equals(Path.GetExtension(path), ".xls", StringComparison.OrdinalIgnoreCase))
+            {
+                // Only .xlsx is read; an .xls next to the .xlsx of the same quarter is just the old copy.
+                skipped.Add(new SkippedFile(name, SaveAsXlsx));
+                continue;
+            }
+
             if (SheetParser.QuarterIn(Path.GetFileNameWithoutExtension(path)) is not { } named)
             {
                 skipped.Add(new SkippedFile(name, "the name names no quarter"));

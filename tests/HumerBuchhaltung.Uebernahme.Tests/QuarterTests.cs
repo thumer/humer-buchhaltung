@@ -58,7 +58,7 @@ public sealed class QuarterTests
         Muster.Quartal(2).Save(folder.Path, Muster.FileName(2));
         Muster.Quartal(1).Save(folder.Path, Muster.FileName(1));
         Muster.Quartal(4, jahr: 2025).Save(folder.Path, Muster.FileName(4, jahr: 2025));
-        Muster.Quartal(1).Save(folder.Path, "Jahreserklaerung.xls");
+        Muster.Quartal(1).Save(folder.Path, "Jahreserklaerung.xlsx");
         File.WriteAllText(folder.File("notiz.txt"), "keine Mappe");
 
         var result = YearReader.Read(folder.Path, 2026, DateTimeOffset.UnixEpoch);
@@ -76,9 +76,27 @@ public sealed class QuarterTests
     {
         using var folder = new TempFolder();
         Muster.Quartal(1).Save(folder.Path, Muster.FileName(1));
-        Muster.Quartal(1).Save(folder.Path, "USTVoranmeldung 1.Quartal 26 Kopie.xls");
+        Muster.Quartal(1).Save(folder.Path, "USTVoranmeldung 1.Quartal 26 Kopie.xlsx");
 
         Assert.ThrowsExactly<TakeoverException>(() => Muster.Read(folder));
+    }
+
+    [TestMethod]
+    public void OldXlsWorkbook_IsSkippedWithTheRequestToSaveItAsXlsx()
+    {
+        using var folder = new TempFolder();
+        Muster.Quartal(1).Save(folder.Path, Muster.FileName(1));
+        Muster.Quartal(2).Save(folder.Path, Muster.FileName(2));
+
+        // The old copies stay next to the new ones; their content does not matter, they are not opened.
+        File.WriteAllBytes(folder.File("USTVoranmeldung 1.Quartal 26.xls"), [0xD0, 0xCF, 0x11, 0xE0]);
+        File.WriteAllBytes(folder.File("USTVoranmeldung 3.Quartal 26.xls"), [0xD0, 0xCF, 0x11, 0xE0]);
+
+        var result = YearReader.Read(folder.Path, 2026, DateTimeOffset.UnixEpoch);
+
+        CollectionAssert.AreEqual(new[] { 1, 2 }, result.Datei.Quartale.Select(quartal => quartal.Quartal).ToArray());
+        Assert.HasCount(2, result.Skipped);
+        Assert.IsTrue(result.Skipped.All(file => file.Grund.Contains("bitte in Excel als .xlsx speichern", StringComparison.Ordinal)));
     }
 
     [TestMethod]

@@ -1,0 +1,1376 @@
+{
+  "format": "humer-buchhaltung/uebernahme",
+  "formatVersion": 1,
+  "jahr": 2025,
+  "erstelltAm": "2026-11-30T13:25:10.146109+00:00",
+  "werkzeug": "hb-uebernahme 0.1.0",
+  "datumsrolle": "Zahlungsdatum",
+  "quartale": [
+    {
+      "quartal": 1,
+      "zeitraum": "2025-Q1",
+      "von": "2025-01-01",
+      "bis": "2025-03-31",
+      "quelle": {
+        "datei": "USTVoranmeldung 1.Quartal 25.xlsx",
+        "sha256": "072ef3c1f908ec78432460351338dd5d2399b7a93e5496bf22cfd63abeda8778",
+        "blaetter": [
+          "Tabelle1"
+        ]
+      },
+      "ueberschrift": {
+        "quelle": {
+          "blatt": "Tabelle1",
+          "zeile": 1
+        },
+        "text": "Umsatzsteuervoranmeldung 1.Quartal 2025",
+        "quartal": 1,
+        "jahr": 2025,
+        "passtZurDatei": true
+      },
+      "buchungen": [
+        {
+          "key": "2025-Q1/Tabelle1/7",
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 7
+          },
+          "abschnitt": "Einnahmen",
+          "anlage": "PV-Anlage Musterwiese",
+          "art": "Einnahme",
+          "partner": {
+            "name": "Stromabnehmer Muster AG",
+            "normalisiert": "stromabnehmer muster ag"
+          },
+          "belegnummerVorschlag": "Übernahme 1/2025 Z7",
+          "belegdatum": "2025-01-30",
+          "belegdatumAusZahlungsdatum": true,
+          "leistungsdatum": "2024-12-31",
+          "leistungszeitraum": {
+            "von": "2024-12-01",
+            "bis": "2024-12-31",
+            "unklar": false,
+            "mehrereMonate": false
+          },
+          "zahlungsdatum": "2025-01-30",
+          "positionen": [
+            {
+              "bezeichnung": "Stromerzeugung Dez 24",
+              "steuerschluessel": "RC",
+              "netto": 64.2,
+              "umsatzsteuer": 0,
+              "brutto": 64.2,
+              "umsatzsteuerGerechnet": 0
+            }
+          ],
+          "hinweise": []
+        },
+        {
+          "key": "2025-Q1/Tabelle1/8",
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 8
+          },
+          "abschnitt": "Einnahmen",
+          "anlage": "PV-Anlage Musterwiese",
+          "art": "Einnahme",
+          "partner": {
+            "name": "Stromabnehmer Muster AG",
+            "normalisiert": "stromabnehmer muster ag"
+          },
+          "belegnummerVorschlag": "Übernahme 1/2025 Z8",
+          "belegdatum": "2025-02-27",
+          "belegdatumAusZahlungsdatum": true,
+          "leistungsdatum": "2025-01-31",
+          "leistungszeitraum": {
+            "von": "2025-01-01",
+            "bis": "2025-01-31",
+            "unklar": false,
+            "mehrereMonate": false
+          },
+          "zahlungsdatum": "2025-02-27",
+          "positionen": [
+            {
+              "bezeichnung": "Stromerzeugung Jän 25",
+              "steuerschluessel": "RC",
+              "netto": 98.15,
+              "umsatzsteuer": 0,
+              "brutto": 98.15,
+              "umsatzsteuerGerechnet": 0
+            }
+          ],
+          "hinweise": []
+        },
+        {
+          "key": "2025-Q1/Tabelle1/9",
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 9
+          },
+          "abschnitt": "Einnahmen",
+          "anlage": "PV-Anlage Musterwiese",
+          "art": "Einnahme",
+          "partner": {
+            "name": "Stromabnehmer Muster AG",
+            "normalisiert": "stromabnehmer muster ag"
+          },
+          "belegnummerVorschlag": "Übernahme 1/2025 Z9",
+          "belegdatum": "2025-03-28",
+          "belegdatumAusZahlungsdatum": true,
+          "leistungsdatum": "2025-02-28",
+          "leistungszeitraum": {
+            "von": "2025-02-01",
+            "bis": "2025-02-28",
+            "unklar": false,
+            "mehrereMonate": false
+          },
+          "zahlungsdatum": "2025-03-28",
+          "positionen": [
+            {
+              "bezeichnung": "Stromerzeugung Feb 25",
+              "steuerschluessel": "RC",
+              "netto": 131.4,
+              "umsatzsteuer": 0,
+              "brutto": 131.4,
+              "umsatzsteuerGerechnet": 0
+            }
+          ],
+          "hinweise": []
+        },
+        {
+          "key": "2025-Q1/Tabelle1/20",
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 20
+          },
+          "abschnitt": "Ausgaben",
+          "art": "Ausgabe",
+          "partner": {
+            "name": "Netzbetreiber Beispiel GmbH",
+            "normalisiert": "netzbetreiber beispiel gmbh"
+          },
+          "belegnummerVorschlag": "Übernahme 1/2025 Z20",
+          "belegdatum": "2025-01-03",
+          "belegdatumAusZahlungsdatum": true,
+          "zahlungsdatum": "2025-01-03",
+          "positionen": [
+            {
+              "bezeichnung": "Netzkosten Musterwiese",
+              "steuerschluessel": "VSt20",
+              "netto": 13,
+              "umsatzsteuer": 2.6,
+              "brutto": 15.6,
+              "satzLautMappe": 20,
+              "umsatzsteuerGerechnet": 2.6
+            }
+          ],
+          "hinweise": []
+        },
+        {
+          "key": "2025-Q1/Tabelle1/21",
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 21
+          },
+          "abschnitt": "Ausgaben",
+          "art": "Ausgabe",
+          "partner": {
+            "name": "Netzbetreiber Beispiel GmbH",
+            "normalisiert": "netzbetreiber beispiel gmbh"
+          },
+          "belegnummerVorschlag": "Übernahme 1/2025 Z21",
+          "belegdatum": "2025-02-03",
+          "belegdatumAusZahlungsdatum": true,
+          "zahlungsdatum": "2025-02-03",
+          "positionen": [
+            {
+              "bezeichnung": "Netzkosten Musterwiese",
+              "steuerschluessel": "VSt20",
+              "netto": 13,
+              "umsatzsteuer": 2.6,
+              "brutto": 15.6,
+              "satzLautMappe": 20,
+              "umsatzsteuerGerechnet": 2.6
+            }
+          ],
+          "hinweise": []
+        },
+        {
+          "key": "2025-Q1/Tabelle1/22",
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 22
+          },
+          "abschnitt": "Ausgaben",
+          "art": "Ausgabe",
+          "partner": {
+            "name": "Netzbetreiber Beispiel GmbH",
+            "normalisiert": "netzbetreiber beispiel gmbh"
+          },
+          "belegnummerVorschlag": "Übernahme 1/2025 Z22",
+          "belegdatum": "2025-03-03",
+          "belegdatumAusZahlungsdatum": true,
+          "zahlungsdatum": "2025-03-03",
+          "positionen": [
+            {
+              "bezeichnung": "Netzkosten Musterwiese",
+              "steuerschluessel": "VSt20",
+              "netto": 13,
+              "umsatzsteuer": 2.6,
+              "brutto": 15.6,
+              "satzLautMappe": 20,
+              "umsatzsteuerGerechnet": 2.6
+            }
+          ],
+          "hinweise": []
+        },
+        {
+          "key": "2025-Q1/Tabelle1/23",
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 23
+          },
+          "abschnitt": "Ausgaben",
+          "art": "Ausgabe",
+          "partner": {
+            "name": "Gasthaus Zur Musterlinde",
+            "normalisiert": "gasthaus zur musterlinde"
+          },
+          "belegnummerVorschlag": "Übernahme 1/2025 Z23",
+          "belegdatum": "2025-03-21",
+          "belegdatumAusZahlungsdatum": true,
+          "zahlungsdatum": "2025-03-21",
+          "positionen": [
+            {
+              "bezeichnung": "Helferessen Speisen",
+              "steuerschluessel": "VSt10",
+              "netto": 38.2,
+              "umsatzsteuer": 3.82,
+              "brutto": 42.02,
+              "satzLautMappe": 10,
+              "umsatzsteuerGerechnet": 3.82
+            }
+          ],
+          "hinweise": [
+            {
+              "code": "GleicherTagUndPartner",
+              "stufe": "Info",
+              "text": "Weitere Zeilen mit gleichem Tag und Partner; vielleicht ein Beleg mit mehreren Positionen.",
+              "bezug": [
+                "2025-Q1/Tabelle1/24"
+              ]
+            }
+          ]
+        },
+        {
+          "key": "2025-Q1/Tabelle1/24",
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 24
+          },
+          "abschnitt": "Ausgaben",
+          "art": "Ausgabe",
+          "partner": {
+            "name": "Gasthaus Zur Musterlinde",
+            "normalisiert": "gasthaus zur musterlinde"
+          },
+          "belegnummerVorschlag": "Übernahme 1/2025 Z24",
+          "belegdatum": "2025-03-21",
+          "belegdatumAusZahlungsdatum": true,
+          "zahlungsdatum": "2025-03-21",
+          "positionen": [
+            {
+              "bezeichnung": "Helferessen Getränke",
+              "steuerschluessel": "VSt20",
+              "netto": 12.5,
+              "umsatzsteuer": 2.5,
+              "brutto": 15.0,
+              "satzLautMappe": 20,
+              "umsatzsteuerGerechnet": 2.5
+            }
+          ],
+          "hinweise": [
+            {
+              "code": "GleicherTagUndPartner",
+              "stufe": "Info",
+              "text": "Weitere Zeilen mit gleichem Tag und Partner; vielleicht ein Beleg mit mehreren Positionen.",
+              "bezug": [
+                "2025-Q1/Tabelle1/23"
+              ]
+            }
+          ]
+        },
+        {
+          "key": "2025-Q1/Tabelle1/32",
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 32
+          },
+          "abschnitt": "Eigenleistung",
+          "art": "Ausgabe",
+          "belegnummerVorschlag": "Übernahme 1/2025 Z32",
+          "belegdatum": "2025-03-22",
+          "belegdatumAusZahlungsdatum": true,
+          "zahlungsdatum": "2025-03-22",
+          "notiz": "2 Std a 40",
+          "positionen": [
+            {
+              "bezeichnung": "Module reinigen",
+              "steuerschluessel": "VSt0",
+              "netto": 80,
+              "umsatzsteuer": 0,
+              "brutto": 80,
+              "umsatzsteuerGerechnet": 0
+            }
+          ],
+          "hinweise": [
+            {
+              "code": "Eigenleistung",
+              "stufe": "Pruefen",
+              "text": "Eigenleistung der Beteiligten: keine Ausgabe mit Beleg; gehört zu einer nicht ansetzbaren Kategorie."
+            }
+          ]
+        }
+      ],
+      "kontrollsummen": [
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 15
+          },
+          "zelle": "D15",
+          "bezeichnung": "Einnahmen netto",
+          "formel": "SUM(D5:D14)",
+          "bedeutung": "EinnahmenNetto",
+          "art": "Quartalssumme",
+          "wert": 293.75,
+          "berechnet": 293.75,
+          "differenz": 0.00,
+          "stimmt": true,
+          "hinweise": []
+        },
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 28
+          },
+          "zelle": "F28",
+          "formel": "SUM(F20:F27)",
+          "bedeutung": "Vorsteuer",
+          "art": "Quartalssumme",
+          "wert": 14.12,
+          "berechnet": 14.12,
+          "differenz": 0.00,
+          "stimmt": true,
+          "hinweise": []
+        },
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 29
+          },
+          "zelle": "B29",
+          "bezeichnung": "FA Zahllast:",
+          "formel": "SUM(F20:F27)",
+          "bedeutung": "Vorsteuer",
+          "art": "Quartalssumme",
+          "wert": 14.12,
+          "berechnet": 14.12,
+          "differenz": 0.00,
+          "stimmt": true,
+          "hinweise": []
+        }
+      ],
+      "berechnet": {
+        "buchungen": 9,
+        "einnahmen": 3,
+        "ausgaben": 5,
+        "eigenleistungen": 1,
+        "einnahmenNetto": 293.75,
+        "ausgabenNetto": 89.7,
+        "vorsteuer": 14.12,
+        "eigenleistungNetto": 80
+      },
+      "erkannteZeilen": [
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 1
+          },
+          "art": "Ueberschrift",
+          "text": "Umsatzsteuervoranmeldung 1.Quartal 2025"
+        },
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 4
+          },
+          "art": "Kopfzeile",
+          "text": "MWst"
+        },
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 6
+          },
+          "art": "Abschnitt",
+          "text": "PV-Anlage Musterwiese"
+        },
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 15
+          },
+          "art": "Summe",
+          "text": "Einnahmen netto"
+        },
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 18
+          },
+          "art": "Abschnitt",
+          "text": "Ausgaben:"
+        },
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 19
+          },
+          "art": "Kopfzeile",
+          "text": "Datum | Name | Art | netto | MWSt-Satz | MWSt"
+        },
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 28
+          },
+          "art": "Summe",
+          "text": "SUM(F20:F27)"
+        },
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 29
+          },
+          "art": "Summe",
+          "text": "FA Zahllast:"
+        },
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 31
+          },
+          "art": "Abschnitt",
+          "text": "Eigenleistung"
+        }
+      ],
+      "nichtZugeordnet": [],
+      "leereZeilen": 14,
+      "hinweise": []
+    },
+    {
+      "quartal": 2,
+      "zeitraum": "2025-Q2",
+      "von": "2025-04-01",
+      "bis": "2025-06-30",
+      "quelle": {
+        "datei": "USTVoranmeldung 2.Quartal 25.xlsx",
+        "sha256": "dce1ee058e91d34bb029a0329c6a8f0436e471e435a9af8ee43c7d36cce890d8",
+        "blaetter": [
+          "Tabelle1"
+        ]
+      },
+      "ueberschrift": {
+        "quelle": {
+          "blatt": "Tabelle1",
+          "zeile": 1
+        },
+        "text": "Umsatzsteuervoranmeldung 2.Quartal 2025",
+        "quartal": 2,
+        "jahr": 2025,
+        "passtZurDatei": true
+      },
+      "buchungen": [
+        {
+          "key": "2025-Q2/Tabelle1/7",
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 7
+          },
+          "abschnitt": "Einnahmen",
+          "anlage": "PV-Anlage Musterwiese",
+          "art": "Einnahme",
+          "partner": {
+            "name": "Stromabnehmer Muster AG",
+            "normalisiert": "stromabnehmer muster ag"
+          },
+          "belegnummerVorschlag": "Übernahme 2/2025 Z7",
+          "belegdatum": "2025-04-29",
+          "belegdatumAusZahlungsdatum": true,
+          "leistungsdatum": "2025-03-31",
+          "leistungszeitraum": {
+            "von": "2025-03-01",
+            "bis": "2025-03-31",
+            "unklar": false,
+            "mehrereMonate": false
+          },
+          "zahlungsdatum": "2025-04-29",
+          "positionen": [
+            {
+              "bezeichnung": "Stromerzeugung März 25",
+              "steuerschluessel": "RC",
+              "netto": 214.8,
+              "umsatzsteuer": 0,
+              "brutto": 214.8,
+              "umsatzsteuerGerechnet": 0
+            }
+          ],
+          "hinweise": []
+        },
+        {
+          "key": "2025-Q2/Tabelle1/8",
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 8
+          },
+          "abschnitt": "Einnahmen",
+          "anlage": "PV-Anlage Musterwiese",
+          "art": "Einnahme",
+          "partner": {
+            "name": "Stromabnehmer Muster AG",
+            "normalisiert": "stromabnehmer muster ag"
+          },
+          "belegnummerVorschlag": "Übernahme 2/2025 Z8",
+          "belegdatum": "2025-05-29",
+          "belegdatumAusZahlungsdatum": true,
+          "leistungsdatum": "2025-04-30",
+          "leistungszeitraum": {
+            "von": "2025-04-01",
+            "bis": "2025-04-30",
+            "unklar": false,
+            "mehrereMonate": false
+          },
+          "zahlungsdatum": "2025-05-29",
+          "positionen": [
+            {
+              "bezeichnung": "Stromerzeugung April 25",
+              "steuerschluessel": "RC",
+              "netto": 268.35,
+              "umsatzsteuer": 0,
+              "brutto": 268.35,
+              "umsatzsteuerGerechnet": 0
+            }
+          ],
+          "hinweise": []
+        },
+        {
+          "key": "2025-Q2/Tabelle1/9",
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 9
+          },
+          "abschnitt": "Einnahmen",
+          "anlage": "PV-Anlage Musterwiese",
+          "art": "Einnahme",
+          "partner": {
+            "name": "Stromabnehmer Muster AG",
+            "normalisiert": "stromabnehmer muster ag"
+          },
+          "belegnummerVorschlag": "Übernahme 2/2025 Z9",
+          "belegdatum": "2025-06-27",
+          "belegdatumAusZahlungsdatum": true,
+          "leistungsdatum": "2025-05-31",
+          "leistungszeitraum": {
+            "von": "2025-05-01",
+            "bis": "2025-05-31",
+            "unklar": false,
+            "mehrereMonate": false
+          },
+          "zahlungsdatum": "2025-06-27",
+          "positionen": [
+            {
+              "bezeichnung": "Stromerzeugung Mai 25",
+              "steuerschluessel": "RC",
+              "netto": 301.1,
+              "umsatzsteuer": 0,
+              "brutto": 301.1,
+              "umsatzsteuerGerechnet": 0
+            }
+          ],
+          "storno": {
+            "storniertDurch": "2025-Q3/Tabelle1/8",
+            "ersetztDurch": "2025-Q3/Tabelle1/9"
+          },
+          "hinweise": []
+        },
+        {
+          "key": "2025-Q2/Tabelle1/20",
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 20
+          },
+          "abschnitt": "Ausgaben",
+          "art": "Ausgabe",
+          "partner": {
+            "name": "Netzbetreiber Beispiel GmbH",
+            "normalisiert": "netzbetreiber beispiel gmbh"
+          },
+          "belegnummerVorschlag": "Übernahme 2/2025 Z20",
+          "belegdatum": "2025-04-03",
+          "belegdatumAusZahlungsdatum": true,
+          "zahlungsdatum": "2025-04-03",
+          "positionen": [
+            {
+              "bezeichnung": "Netzkosten Musterwiese",
+              "steuerschluessel": "VSt20",
+              "netto": 13,
+              "umsatzsteuer": 2.6,
+              "brutto": 15.6,
+              "satzLautMappe": 20,
+              "umsatzsteuerGerechnet": 2.6
+            }
+          ],
+          "hinweise": []
+        },
+        {
+          "key": "2025-Q2/Tabelle1/21",
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 21
+          },
+          "abschnitt": "Ausgaben",
+          "art": "Ausgabe",
+          "partner": {
+            "name": "Netzbetreiber Beispiel GmbH",
+            "normalisiert": "netzbetreiber beispiel gmbh"
+          },
+          "belegnummerVorschlag": "Übernahme 2/2025 Z21",
+          "belegdatum": "2025-05-05",
+          "belegdatumAusZahlungsdatum": true,
+          "zahlungsdatum": "2025-05-05",
+          "positionen": [
+            {
+              "bezeichnung": "Netzkosten Musterwiese",
+              "steuerschluessel": "VSt20",
+              "netto": 13,
+              "umsatzsteuer": 2.6,
+              "brutto": 15.6,
+              "satzLautMappe": 20,
+              "umsatzsteuerGerechnet": 2.6
+            }
+          ],
+          "hinweise": []
+        },
+        {
+          "key": "2025-Q2/Tabelle1/22",
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 22
+          },
+          "abschnitt": "Ausgaben",
+          "art": "Ausgabe",
+          "partner": {
+            "name": "Netzbetreiber Beispiel GmbH",
+            "normalisiert": "netzbetreiber beispiel gmbh"
+          },
+          "belegnummerVorschlag": "Übernahme 2/2025 Z22",
+          "belegdatum": "2025-06-03",
+          "belegdatumAusZahlungsdatum": true,
+          "zahlungsdatum": "2025-06-03",
+          "positionen": [
+            {
+              "bezeichnung": "Netzkosten Musterwiese",
+              "steuerschluessel": "VSt20",
+              "netto": 13,
+              "umsatzsteuer": 2.6,
+              "brutto": 15.6,
+              "satzLautMappe": 20,
+              "umsatzsteuerGerechnet": 2.6
+            }
+          ],
+          "hinweise": []
+        },
+        {
+          "key": "2025-Q2/Tabelle1/23",
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 23
+          },
+          "abschnitt": "Ausgaben",
+          "art": "Ausgabe",
+          "partner": {
+            "name": "Werkzeughandel Probe KG",
+            "normalisiert": "werkzeughandel probe kg"
+          },
+          "belegnummerVorschlag": "Übernahme 2/2025 Z23",
+          "belegdatum": "2025-05-16",
+          "belegdatumAusZahlungsdatum": true,
+          "zahlungsdatum": "2025-05-16",
+          "positionen": [
+            {
+              "bezeichnung": "Drehmomentschlüssel",
+              "steuerschluessel": "VSt20",
+              "netto": 74.9,
+              "umsatzsteuer": 14.98,
+              "brutto": 89.88,
+              "satzLautMappe": 20,
+              "umsatzsteuerGerechnet": 14.98
+            }
+          ],
+          "hinweise": []
+        },
+        {
+          "key": "2025-Q2/Tabelle1/24",
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 24
+          },
+          "abschnitt": "Ausgaben",
+          "art": "Ausgabe",
+          "partner": {
+            "name": "Baumarkt Beispiel GmbH",
+            "normalisiert": "baumarkt beispiel gmbh"
+          },
+          "belegnummerVorschlag": "Übernahme 2/2025 Z24",
+          "belegdatum": "2025-06-12",
+          "belegdatumAusZahlungsdatum": true,
+          "zahlungsdatum": "2025-06-12",
+          "positionen": [
+            {
+              "bezeichnung": "Kabelbinder",
+              "steuerschluessel": "VSt20",
+              "netto": 9.95,
+              "umsatzsteuer": 1.99,
+              "brutto": 11.94,
+              "satzLautMappe": 20,
+              "umsatzsteuerGerechnet": 1.99
+            }
+          ],
+          "hinweise": []
+        }
+      ],
+      "kontrollsummen": [
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 15
+          },
+          "zelle": "D15",
+          "bezeichnung": "Einnahmen netto",
+          "formel": "SUM(D5:D14)",
+          "bedeutung": "EinnahmenNetto",
+          "art": "Quartalssumme",
+          "wert": 784.25,
+          "berechnet": 784.25,
+          "differenz": 0.00,
+          "stimmt": true,
+          "hinweise": []
+        },
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 28
+          },
+          "zelle": "F28",
+          "formel": "SUM(F20:F27)",
+          "bedeutung": "Vorsteuer",
+          "art": "Quartalssumme",
+          "wert": 24.77,
+          "berechnet": 24.77,
+          "differenz": 0.00,
+          "stimmt": true,
+          "hinweise": []
+        },
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 29
+          },
+          "zelle": "B29",
+          "bezeichnung": "FA Zahllast:",
+          "formel": "SUM(F20:F27)",
+          "bedeutung": "Vorsteuer",
+          "art": "Quartalssumme",
+          "wert": 24.77,
+          "berechnet": 24.77,
+          "differenz": 0.00,
+          "stimmt": true,
+          "hinweise": []
+        }
+      ],
+      "berechnet": {
+        "buchungen": 8,
+        "einnahmen": 3,
+        "ausgaben": 5,
+        "eigenleistungen": 0,
+        "einnahmenNetto": 784.25,
+        "ausgabenNetto": 123.85,
+        "vorsteuer": 24.77,
+        "eigenleistungNetto": 0
+      },
+      "erkannteZeilen": [
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 1
+          },
+          "art": "Ueberschrift",
+          "text": "Umsatzsteuervoranmeldung 2.Quartal 2025"
+        },
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 4
+          },
+          "art": "Kopfzeile",
+          "text": "MWst"
+        },
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 6
+          },
+          "art": "Abschnitt",
+          "text": "PV-Anlage Musterwiese"
+        },
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 15
+          },
+          "art": "Summe",
+          "text": "Einnahmen netto"
+        },
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 18
+          },
+          "art": "Abschnitt",
+          "text": "Ausgaben:"
+        },
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 19
+          },
+          "art": "Kopfzeile",
+          "text": "Datum | Name | Art | netto | MWSt-Satz | MWSt"
+        },
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 28
+          },
+          "art": "Summe",
+          "text": "SUM(F20:F27)"
+        },
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 29
+          },
+          "art": "Summe",
+          "text": "FA Zahllast:"
+        }
+      ],
+      "nichtZugeordnet": [
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 10
+          },
+          "grund": "OhneDatumUndBetrag",
+          "text": "In der Zeile steht Text, aber weder Datum noch Betrag.",
+          "zellen": {
+            "B10": "Stromabnehmer Muster AG",
+            "C10": "Stromerzeugung Juni 25 folgt"
+          }
+        }
+      ],
+      "leereZeilen": 12,
+      "hinweise": []
+    },
+    {
+      "quartal": 3,
+      "zeitraum": "2025-Q3",
+      "von": "2025-07-01",
+      "bis": "2025-09-30",
+      "quelle": {
+        "datei": "USTVoranmeldung 3.Quartal 25.xlsx",
+        "sha256": "f58f6f612579c3fc601b96f362d1e9a7e13378f5242cd8bc0776194e650fa33c",
+        "blaetter": [
+          "Tabelle1"
+        ]
+      },
+      "ueberschrift": {
+        "quelle": {
+          "blatt": "Tabelle1",
+          "zeile": 1
+        },
+        "text": "Umsatzsteuervoranmeldung 3.Quartal 2025",
+        "quartal": 3,
+        "jahr": 2025,
+        "passtZurDatei": true
+      },
+      "buchungen": [
+        {
+          "key": "2025-Q3/Tabelle1/7",
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 7
+          },
+          "abschnitt": "Einnahmen",
+          "anlage": "PV-Anlage Musterwiese",
+          "art": "Einnahme",
+          "partner": {
+            "name": "Stromabnehmer Muster AG",
+            "normalisiert": "stromabnehmer muster ag"
+          },
+          "belegnummerVorschlag": "Übernahme 3/2025 Z7",
+          "belegdatum": "2025-07-30",
+          "belegdatumAusZahlungsdatum": true,
+          "leistungsdatum": "2025-06-30",
+          "leistungszeitraum": {
+            "von": "2025-06-01",
+            "bis": "2025-06-30",
+            "unklar": false,
+            "mehrereMonate": false
+          },
+          "zahlungsdatum": "2025-07-30",
+          "positionen": [
+            {
+              "bezeichnung": "Stromerzeugung Juni 25",
+              "steuerschluessel": "RC",
+              "netto": 322.6,
+              "umsatzsteuer": 0,
+              "brutto": 322.6,
+              "umsatzsteuerGerechnet": 0
+            }
+          ],
+          "hinweise": []
+        },
+        {
+          "key": "2025-Q3/Tabelle1/8",
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 8
+          },
+          "abschnitt": "Einnahmen",
+          "anlage": "PV-Anlage Musterwiese",
+          "art": "Einnahme",
+          "partner": {
+            "name": "Stromabnehmer Muster AG",
+            "normalisiert": "stromabnehmer muster ag"
+          },
+          "belegnummerVorschlag": "Übernahme 3/2025 Z8",
+          "belegdatum": "2025-08-04",
+          "belegdatumAusZahlungsdatum": true,
+          "leistungsdatum": "2025-05-31",
+          "leistungszeitraum": {
+            "von": "2025-05-01",
+            "bis": "2025-05-31",
+            "unklar": false,
+            "mehrereMonate": false
+          },
+          "zahlungsdatum": "2025-08-04",
+          "positionen": [
+            {
+              "bezeichnung": "Stromerzeugung Mai 25 Storno",
+              "steuerschluessel": "RC",
+              "netto": -301.1,
+              "umsatzsteuer": 0,
+              "brutto": -301.1,
+              "umsatzsteuerGerechnet": 0
+            }
+          ],
+          "storno": {
+            "stornoVon": "2025-Q2/Tabelle1/9"
+          },
+          "hinweise": [
+            {
+              "code": "StornoErkannt",
+              "stufe": "Info",
+              "text": "Storno einer früheren Zeile: gleicher Partner, gleicher Zeitraum, gleicher Betrag mit umgekehrtem Vorzeichen.",
+              "bezug": [
+                "2025-Q2/Tabelle1/9"
+              ]
+            }
+          ]
+        },
+        {
+          "key": "2025-Q3/Tabelle1/9",
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 9
+          },
+          "abschnitt": "Einnahmen",
+          "anlage": "PV-Anlage Musterwiese",
+          "art": "Einnahme",
+          "partner": {
+            "name": "Stromabnehmer Muster AG",
+            "normalisiert": "stromabnehmer muster ag"
+          },
+          "belegnummerVorschlag": "Übernahme 3/2025 Z9",
+          "belegdatum": "2025-08-28",
+          "belegdatumAusZahlungsdatum": true,
+          "leistungsdatum": "2025-05-31",
+          "leistungszeitraum": {
+            "von": "2025-05-01",
+            "bis": "2025-05-31",
+            "unklar": false,
+            "mehrereMonate": false
+          },
+          "zahlungsdatum": "2025-08-28",
+          "positionen": [
+            {
+              "bezeichnung": "Stromerzeugung Mai 25",
+              "steuerschluessel": "RC",
+              "netto": 306.45,
+              "umsatzsteuer": 0,
+              "brutto": 306.45,
+              "umsatzsteuerGerechnet": 0
+            }
+          ],
+          "storno": {
+            "ersetzt": "2025-Q2/Tabelle1/9"
+          },
+          "hinweise": [
+            {
+              "code": "Neuausstellung",
+              "stufe": "Info",
+              "text": "Neu ausgestellt nach einem Storno: gleicher Partner und gleicher Zeitraum wie die stornierte Zeile.",
+              "bezug": [
+                "2025-Q2/Tabelle1/9",
+                "2025-Q3/Tabelle1/8"
+              ]
+            }
+          ]
+        },
+        {
+          "key": "2025-Q3/Tabelle1/10",
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 10
+          },
+          "abschnitt": "Einnahmen",
+          "anlage": "PV-Anlage Musterwiese",
+          "art": "Einnahme",
+          "partner": {
+            "name": "Stromabnehmer Muster AG",
+            "normalisiert": "stromabnehmer muster ag"
+          },
+          "belegnummerVorschlag": "Übernahme 3/2025 Z10",
+          "belegdatum": "2025-08-28",
+          "belegdatumAusZahlungsdatum": true,
+          "leistungsdatum": "2025-07-31",
+          "leistungszeitraum": {
+            "von": "2025-07-01",
+            "bis": "2025-07-31",
+            "unklar": false,
+            "mehrereMonate": false
+          },
+          "zahlungsdatum": "2025-08-28",
+          "positionen": [
+            {
+              "bezeichnung": "Stromerzeugung Juli 25",
+              "steuerschluessel": "RC",
+              "netto": 335.2,
+              "umsatzsteuer": 0,
+              "brutto": 335.2,
+              "umsatzsteuerGerechnet": 0
+            }
+          ],
+          "hinweise": []
+        },
+        {
+          "key": "2025-Q3/Tabelle1/11",
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 11
+          },
+          "abschnitt": "Einnahmen",
+          "anlage": "PV-Anlage Musterwiese",
+          "art": "Einnahme",
+          "partner": {
+            "name": "Stromabnehmer Muster AG",
+            "normalisiert": "stromabnehmer muster ag"
+          },
+          "belegnummerVorschlag": "Übernahme 3/2025 Z11",
+          "belegdatum": "2025-09-29",
+          "belegdatumAusZahlungsdatum": true,
+          "leistungsdatum": "2025-08-31",
+          "leistungszeitraum": {
+            "von": "2025-08-01",
+            "bis": "2025-08-31",
+            "unklar": false,
+            "mehrereMonate": false
+          },
+          "zahlungsdatum": "2025-09-29",
+          "positionen": [
+            {
+              "bezeichnung": "Stromerzeugung Aug 25",
+              "steuerschluessel": "RC",
+              "netto": 288.75,
+              "umsatzsteuer": 0,
+              "brutto": 288.75,
+              "umsatzsteuerGerechnet": 0
+            }
+          ],
+          "hinweise": []
+        },
+        {
+          "key": "2025-Q3/Tabelle1/20",
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 20
+          },
+          "abschnitt": "Ausgaben",
+          "art": "Ausgabe",
+          "partner": {
+            "name": "Netzbetreiber Beispiel GmbH",
+            "normalisiert": "netzbetreiber beispiel gmbh"
+          },
+          "belegnummerVorschlag": "Übernahme 3/2025 Z20",
+          "belegdatum": "2025-07-03",
+          "belegdatumAusZahlungsdatum": true,
+          "zahlungsdatum": "2025-07-03",
+          "positionen": [
+            {
+              "bezeichnung": "Netzkosten Musterwiese",
+              "steuerschluessel": "VSt20",
+              "netto": 13,
+              "umsatzsteuer": 2.6,
+              "brutto": 15.6,
+              "satzLautMappe": 20,
+              "umsatzsteuerGerechnet": 2.6
+            }
+          ],
+          "hinweise": []
+        },
+        {
+          "key": "2025-Q3/Tabelle1/21",
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 21
+          },
+          "abschnitt": "Ausgaben",
+          "art": "Ausgabe",
+          "partner": {
+            "name": "Netzbetreiber Beispiel GmbH",
+            "normalisiert": "netzbetreiber beispiel gmbh"
+          },
+          "belegnummerVorschlag": "Übernahme 3/2025 Z21",
+          "belegdatum": "2025-08-04",
+          "belegdatumAusZahlungsdatum": true,
+          "zahlungsdatum": "2025-08-04",
+          "positionen": [
+            {
+              "bezeichnung": "Netzkosten Musterwiese",
+              "steuerschluessel": "VSt20",
+              "netto": 13,
+              "umsatzsteuer": 2.6,
+              "brutto": 15.6,
+              "satzLautMappe": 20,
+              "umsatzsteuerGerechnet": 2.6
+            }
+          ],
+          "hinweise": []
+        },
+        {
+          "key": "2025-Q3/Tabelle1/22",
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 22
+          },
+          "abschnitt": "Ausgaben",
+          "art": "Ausgabe",
+          "partner": {
+            "name": "Netzbetreiber Beispiel GmbH",
+            "normalisiert": "netzbetreiber beispiel gmbh"
+          },
+          "belegnummerVorschlag": "Übernahme 3/2025 Z22",
+          "belegdatum": "2025-08-12",
+          "belegdatumAusZahlungsdatum": true,
+          "zahlungsdatum": "2025-08-12",
+          "positionen": [
+            {
+              "bezeichnung": "Jahresabrechnung Gutschrift",
+              "steuerschluessel": "VSt20",
+              "netto": -18.4,
+              "umsatzsteuer": -3.68,
+              "brutto": -22.08,
+              "satzLautMappe": 20,
+              "umsatzsteuerGerechnet": -3.68
+            }
+          ],
+          "hinweise": [
+            {
+              "code": "NegativerBetrag",
+              "stufe": "Pruefen",
+              "text": "Negativer Betrag ohne erkennbares Original, etwa eine Gutschrift; übernommen als eigene Buchung."
+            }
+          ]
+        },
+        {
+          "key": "2025-Q3/Tabelle1/23",
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 23
+          },
+          "abschnitt": "Ausgaben",
+          "art": "Ausgabe",
+          "partner": {
+            "name": "Netzbetreiber Beispiel GmbH",
+            "normalisiert": "netzbetreiber beispiel gmbh"
+          },
+          "belegnummerVorschlag": "Übernahme 3/2025 Z23",
+          "belegdatum": "2025-09-03",
+          "belegdatumAusZahlungsdatum": true,
+          "zahlungsdatum": "2025-09-03",
+          "positionen": [
+            {
+              "bezeichnung": "Netzkosten Musterwiese",
+              "steuerschluessel": "VSt20",
+              "netto": 13,
+              "umsatzsteuer": 2.6,
+              "brutto": 15.6,
+              "satzLautMappe": 20,
+              "umsatzsteuerGerechnet": 2.6
+            }
+          ],
+          "hinweise": []
+        }
+      ],
+      "kontrollsummen": [
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 15
+          },
+          "zelle": "D15",
+          "bezeichnung": "Einnahmen netto",
+          "formel": "SUM(D5:D14)",
+          "bedeutung": "EinnahmenNetto",
+          "art": "Quartalssumme",
+          "wert": 951.9,
+          "berechnet": 951.90,
+          "differenz": 0.00,
+          "stimmt": true,
+          "hinweise": []
+        },
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 28
+          },
+          "zelle": "F28",
+          "formel": "SUM(F20:F27)",
+          "bedeutung": "Vorsteuer",
+          "art": "Quartalssumme",
+          "wert": 4.12,
+          "berechnet": 4.12,
+          "differenz": 0.00,
+          "stimmt": true,
+          "hinweise": []
+        },
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 29
+          },
+          "zelle": "B29",
+          "bezeichnung": "FA Zahllast:",
+          "formel": "SUM(F20:F27)",
+          "bedeutung": "Vorsteuer",
+          "art": "Quartalssumme",
+          "wert": 4.12,
+          "berechnet": 4.12,
+          "differenz": 0.00,
+          "stimmt": true,
+          "hinweise": []
+        }
+      ],
+      "berechnet": {
+        "buchungen": 9,
+        "einnahmen": 5,
+        "ausgaben": 4,
+        "eigenleistungen": 0,
+        "einnahmenNetto": 951.90,
+        "ausgabenNetto": 20.6,
+        "vorsteuer": 4.12,
+        "eigenleistungNetto": 0
+      },
+      "erkannteZeilen": [
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 1
+          },
+          "art": "Ueberschrift",
+          "text": "Umsatzsteuervoranmeldung 3.Quartal 2025"
+        },
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 4
+          },
+          "art": "Kopfzeile",
+          "text": "MWst"
+        },
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 6
+          },
+          "art": "Abschnitt",
+          "text": "PV-Anlage Musterwiese"
+        },
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 15
+          },
+          "art": "Summe",
+          "text": "Einnahmen netto"
+        },
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 18
+          },
+          "art": "Abschnitt",
+          "text": "Ausgaben:"
+        },
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 19
+          },
+          "art": "Kopfzeile",
+          "text": "Datum | Name | Art | netto | MWSt-Satz | MWSt"
+        },
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 28
+          },
+          "art": "Summe",
+          "text": "SUM(F20:F27)"
+        },
+        {
+          "quelle": {
+            "blatt": "Tabelle1",
+            "zeile": 29
+          },
+          "art": "Summe",
+          "text": "FA Zahllast:"
+        }
+      ],
+      "nichtZugeordnet": [],
+      "leereZeilen": 12,
+      "hinweise": []
+    }
+  ]
+}

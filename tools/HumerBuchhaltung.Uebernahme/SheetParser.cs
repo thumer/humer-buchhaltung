@@ -142,7 +142,7 @@ internal static partial class SheetParser
             return null;
         }
 
-        var column = NPOI.SS.Util.CellReference.ConvertColStringToIndex(match.Groups["c1"].Value.ToUpperInvariant());
+        var column = SheetCell.ColumnIndex(match.Groups["c1"].Value);
         var first = int.Parse(match.Groups["r1"].Value, CultureInfo.InvariantCulture);
         var last = int.Parse(match.Groups["r2"].Value, CultureInfo.InvariantCulture);
         return new SumRange(column, Math.Min(first, last), Math.Max(first, last));

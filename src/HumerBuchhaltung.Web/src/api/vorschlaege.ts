@@ -26,6 +26,11 @@ export interface VorschlagView {
   zeitraum: string | null
   dubletten: DuplicateHint[]
   regelverstoesse: string[]
+  /**
+   * What the import asks to look at before confirming, one sentence each – for example the note of
+   * the workbook row it came from. Only shown; it does not stop confirming.
+   */
+  hinweise: string[]
 }
 
 /** A Vorschlag or Buchung with the version that was read. */

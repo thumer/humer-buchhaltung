@@ -35,13 +35,19 @@ public sealed record VorschlaegeEingereicht(IReadOnlyList<Guid> Ids, IReadOnlyLi
 /// <param name="Bezeichnung">The label of the hand-in, for example the name of the takeover.</param>
 /// <param name="Zeitraum">„4. Quartal 2026“; null while unpaid under Istbesteuerung or in a year without UVA.</param>
 /// <param name="Regelverstoesse">Rules of its year it breaks as it is: confirming it unchanged would be refused for these.</param>
+/// <param name="Hinweise">
+/// What the importer asks a person to look at before confirming, as sentences (for a takeover: the
+/// notes of the workbook row, such as a date outside its quarter or the Storno it belongs to). Kept
+/// apart from the Begründung, which is the person's own text and part of the Buchung.
+/// </param>
 public sealed record VorschlagView(
     BuchungView Buchung,
     string? Bezeichnung,
     DateTimeOffset EingegangenAm,
     string? Zeitraum,
     IReadOnlyList<DuplicateHint> Dubletten,
-    IReadOnlyList<BuchungRuleError> Regelverstoesse);
+    IReadOnlyList<BuchungRuleError> Regelverstoesse,
+    IReadOnlyList<string>? Hinweise = null);
 
 /// <summary>A Vorschlag or Buchung named with the version that was read.</summary>
 public sealed record VorschlagVersion(Guid Id, int? Version);

@@ -36,7 +36,8 @@ export function titelVon(vorschlag: VorschlagView): string {
  * Such Vorschläge are never confirmed in a bulk action unless the person includes them explicitly.
  */
 export function brauchtBlick(vorschlag: VorschlagView): boolean {
-  return vorschlag.dubletten.length > 0 || vorschlag.regelverstoesse.length > 0 || vorschlag.buchung.gesperrt
+  // Notes of an import (a Storno link, a date outside the workbook's quarter) are read before confirming, never in bulk.
+  return vorschlag.dubletten.length > 0 || vorschlag.regelverstoesse.length > 0 || vorschlag.buchung.gesperrt || (vorschlag.hinweise ?? []).length > 0
 }
 
 /**
