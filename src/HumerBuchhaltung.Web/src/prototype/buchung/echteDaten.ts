@@ -51,7 +51,8 @@ export function zuBuchung(view: BuchungView): EchteBuchung {
     begruendung: view.begruendung ?? undefined,
     belegId: view.belegIds[0],
     stornoVonId: view.stornoVonId ?? undefined,
-    herkunft: view.herkunft,
+    // The prototype's model knows no takeover yet; the origin is only passed through, never decided on.
+    herkunft: view.herkunft as Buchung['herkunft'],
     positionen: view.positionen.map((position) => ({
       id: `${view.id}-${position.nr}`,
       bezeichnung: position.bezeichnung ?? position.kategorieName,
