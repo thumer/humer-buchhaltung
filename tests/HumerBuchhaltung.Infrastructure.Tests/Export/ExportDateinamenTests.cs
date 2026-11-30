@@ -42,6 +42,10 @@ public sealed class ExportDateinamenTests
     [DataRow(" - Muster_GmbH . ", "Muster-GmbH")]
     [DataRow(null, "")]
     [DataRow("   ", "")]
+    [DataRow("???", "")]
+    [DataRow("Beteiligte (privat bezahlt)", "Beteiligte-privat-bezahlt")]
+    [DataRow("Müller & Söhne KG", "Mueller-Soehne-KG")]
+    [DataRow("***...", "")]
     public void Teil_IsOneWordOfPlainAscii(string? value, string expected) =>
         Assert.AreEqual(expected, ExportDateinamen.Teil(value, 30));
 }

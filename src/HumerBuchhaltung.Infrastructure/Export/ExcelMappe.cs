@@ -58,7 +58,7 @@ internal static class ExcelMappe
         blatt.Kopf($"Einnahmen-Ausgaben-Rechnung {daten.Kopf.Jahr}", daten.Kopf);
         if (!rechnung.Vollstaendig)
         {
-            blatt.Warnung($"Achtung: {Anzahl(rechnung.NichtZugeordnet.Count, "Posten ist", "Posten sind")} keiner Zeile zugeordnet (siehe unten). Das Ergebnis ist vorläufig.");
+            blatt.Warnung($"Achtung: {ExportText.Anzahl(rechnung.NichtZugeordnet.Count, "Posten ist", "Posten sind")} keiner Zeile zugeordnet (siehe unten). Das Ergebnis ist vorläufig.");
         }
 
         blatt.Leerzeile();
@@ -273,7 +273,11 @@ internal static class ExcelMappe
     // --- UVA -------------------------------------------------------------------------------------
 
     /// <summary>Where the sums of a period's sheet stand, for the cover sheet.</summary>
-    internal sealed record UvaZellen(ExcelBlatt Blatt, UvaAuswertungView Periode, IReadOnlyList<UvaKennzahlView> Kennzahlen, string? Einnahmen, string? Vorsteuer);
+    /// <param name="Blatt">The sheet of the period.</param>
+    /// <param name="Periode">The period as the service gave it.</param>
+    /// <param name="Kennzahlen">The Kennzahlen the sheet shows: as reported, or today's.</param>
+    /// <param name="Summen">The address of the sum of the items of a Kennzahl, by its number.</param>
+    internal sealed record UvaZellen(ExcelBlatt Blatt, UvaAuswertungView Periode, IReadOnlyList<UvaKennzahlView> Kennzahlen, IReadOnlyDictionary<string, string> Summen);
 
     /// <summary>
     /// One period as in the family's quarterly workbook: the income (here under Übergang der
@@ -309,7 +313,8 @@ internal static class ExcelMappe
         var kopfzeile = blatt.Spaltenkopf();
         blatt.Sheet.Column(8).Style.Alignment.WrapText = true;
 
-        string? summeEinnahmen = null;
+        // The sum of the items of each Kennzahl that lists them, by its number: 000 and every Kennzahl of Vorsteuer.
+        var summen = new Dictionary<string, string>(StringComparer.Ordinal);
         if (kennzahlen.FirstOrDefault(kennzahl => kennzahl.Nummer == "000") is { } gesamt)
         {
             blatt.Abschnitt("Einnahmen");
@@ -328,11 +333,10 @@ internal static class ExcelMappe
                 blatt.Weiter();
             }
 
-            summeEinnahmen = blatt.Summe($"Einnahmen netto (Kennzahl {gesamt.Nummer})", 4, erste, blatt.Zeile - 1, doppelt: true);
+            summen[gesamt.Nummer] = blatt.Summe($"Einnahmen netto (Kennzahl {gesamt.Nummer})", 4, erste, blatt.Zeile - 1, doppelt: true);
             blatt.Leerzeile();
         }
 
-        string? summeVorsteuer = null;
         foreach (var vorsteuer in kennzahlen.Where(kennzahl => kennzahl.Rolle == UvaKennzahlRole.Vorsteuer))
         {
             blatt.Abschnitt($"Ausgaben mit Vorsteuer (Kennzahl {vorsteuer.Nummer})");
@@ -355,16 +359,16 @@ internal static class ExcelMappe
                 blatt.Weiter();
             }
 
-            summeVorsteuer ??= blatt.Summe($"Vorsteuer (Kennzahl {vorsteuer.Nummer})", 6, erste, blatt.Zeile - 1, doppelt: true);
+            summen[vorsteuer.Nummer] = blatt.Summe($"Vorsteuer (Kennzahl {vorsteuer.Nummer})", 6, erste, blatt.Zeile - 1, doppelt: true);
             blatt.Leerzeile();
         }
 
-        Kennzahlen(blatt, periode, kennzahlen, summeEinnahmen, summeVorsteuer);
+        Kennzahlen(blatt, periode, kennzahlen, summen);
         Abweichungen(blatt, periode);
         Meldungen(blatt, periode);
         // On one page, as the family prints its quarter; a long period still shrinks only so far.
         blatt.Druck(daten.Kopf, $"UVA {zeitraum.Bezeichnung}", quer: true, kopfzeile, eineSeite: blatt.Zeile < 90);
-        return new UvaZellen(blatt, periode, kennzahlen, summeEinnahmen, summeVorsteuer);
+        return new UvaZellen(blatt, periode, kennzahlen, summen);
     }
 
     private static void UvaPostenZeile(ExcelBlatt blatt, UvaPostenView posten)
@@ -376,7 +380,7 @@ internal static class ExcelMappe
     }
 
     /// <summary>The Kennzahlen of the form with the service's figures; beside the two that have their items above, those items' sum and the difference.</summary>
-    private static void Kennzahlen(ExcelBlatt blatt, UvaAuswertungView periode, IReadOnlyList<UvaKennzahlView> kennzahlen, string? summeEinnahmen, string? summeVorsteuer)
+    private static void Kennzahlen(ExcelBlatt blatt, UvaAuswertungView periode, IReadOnlyList<UvaKennzahlView> kennzahlen, IReadOnlyDictionary<string, string> summen)
     {
         blatt.Abschnitt(periode.Zeitraum.Gemeldet is not null ? "Kennzahlen wie gemeldet" : "Kennzahlen");
         blatt.Spaltenkopf("Kennzahl", "Bezeichnung", string.Empty, "Betrag", string.Empty, "Steuer", "Summe der Posten", "Differenz");
@@ -390,8 +394,7 @@ internal static class ExcelMappe
                 blatt.Betrag(6, steuer);
             }
 
-            var probe = kennzahl.Nummer == "000" ? summeEinnahmen : kennzahl.Rolle == UvaKennzahlRole.Vorsteuer ? summeVorsteuer : null;
-            if (probe is not null)
+            if (summen.TryGetValue(kennzahl.Nummer, out var probe))
             {
                 blatt.Formel(7, $"={probe}");
                 blatt.Formel(8, $"=D{blatt.Zeile}-G{blatt.Zeile}");
@@ -415,7 +418,7 @@ internal static class ExcelMappe
             && (offen.Vorschlaege + offen.BelegeZuPruefen + offen.OhneBeleg.Count + offen.Unbezahlt.Count) > 0)
         {
             blatt.Leerzeile();
-            blatt.Info($"Vor dem Melden noch offen: {Anzahl(offen.Vorschlaege, "Vorschlag", "Vorschläge")}, {Anzahl(offen.BelegeZuPruefen, "Beleg", "Belege")} in der Belegprüfung, {Anzahl(offen.OhneBeleg.Count, "Position", "Positionen")} ohne Beleg, {Anzahl(offen.Unbezahlt.Count, "Position", "Positionen")} noch nicht bezahlt.");
+            blatt.Info($"Vor dem Melden noch offen: {ExportText.Anzahl(offen.Vorschlaege, "Vorschlag", "Vorschläge")}, {ExportText.Anzahl(offen.BelegeZuPruefen, "Beleg", "Belege")} in der Belegprüfung, {ExportText.Anzahl(offen.OhneBeleg.Count, "Position", "Positionen")} ohne Beleg, {ExportText.Anzahl(offen.Unbezahlt.Count, "Position", "Positionen")} noch nicht bezahlt.");
         }
 
         blatt.Leerzeile();
@@ -527,7 +530,7 @@ internal static class ExcelMappe
             blatt.Betrag(9, zeile.Abschreibung);
             blatt.Betrag(10, zeile.Abgang);
             blatt.Betrag(11, zeile.BuchwertEnde);
-            blatt.Text(12, AnlageHinweis(eintrag), umbrechen: true);
+            blatt.Text(12, ExportText.AnlageHinweis(eintrag), umbrechen: true);
             blatt.Weiter();
         }
 
@@ -550,42 +553,6 @@ internal static class ExcelMappe
         blatt.Info("Buchwert 01.01. + Zugang − AfA − Restbuchwert ausgeschiedener Anlagen = Buchwert 31.12. Abgeschrieben wird linear nach dem Regelwerk des Jahres.");
         blatt.Druck(daten.Kopf, $"Anlagenverzeichnis {jahr}", quer: true, kopfzeile);
         return new AnlagenZellen(blatt, afa, ende);
-    }
-
-    internal static string AnlageHinweis(Application.Anlagen.AnlagenverzeichnisEintrag eintrag)
-    {
-        var texte = new List<string>();
-        switch (eintrag.Zeile.Verlauf)
-        {
-            case Domain.Anlagen.AnlageVerlauf.EndetImJahr:
-                texte.Add("letztes Jahr der Abschreibung");
-                break;
-            case Domain.Anlagen.AnlageVerlauf.Abgeschrieben:
-                texte.Add("voll abgeschrieben");
-                break;
-            case Domain.Anlagen.AnlageVerlauf.ScheidetAus:
-                texte.Add(eintrag.AbgangDatum is { } datum ? $"Abgang am {ExportText.Datum(datum)}" : "Abgang im Jahr");
-                break;
-            default:
-                if (eintrag.Zeile.Zugang > 0m)
-                {
-                    texte.Add("im Jahr angeschafft");
-                }
-
-                break;
-        }
-
-        if (eintrag.Abweichung)
-        {
-            texte.Add("übernommener Buchwert weicht vom berechneten ab");
-        }
-
-        if (eintrag.Zeile.Rekonstruiert)
-        {
-            texte.Add("Jahr vor der Übernahme, nur zur Anzeige berechnet");
-        }
-
-        return string.Join("; ", texte);
     }
 
     // --- Übersicht -------------------------------------------------------------------------------
@@ -625,21 +592,20 @@ internal static class ExcelMappe
         foreach (var periode in uva)
         {
             var bezeichnung = periode.Periode.Zeitraum.Bezeichnung;
-            if (periode.Einnahmen is not null && periode.Kennzahlen.FirstOrDefault(kennzahl => kennzahl.Nummer == "000") is { } gesamt)
+            foreach (var kennzahl in periode.Kennzahlen)
             {
-                Kennzahl($"UVA {bezeichnung}: Einnahmen netto (Kz {gesamt.Nummer})", gesamt.Betrag, periode.Blatt.Verweis(periode.Einnahmen));
-            }
-
-            if (periode.Vorsteuer is not null && periode.Kennzahlen.FirstOrDefault(kennzahl => kennzahl.Rolle == UvaKennzahlRole.Vorsteuer) is { } vorsteuer)
-            {
-                Kennzahl($"UVA {bezeichnung}: Vorsteuer (Kz {vorsteuer.Nummer})", vorsteuer.Betrag, periode.Blatt.Verweis(periode.Vorsteuer));
+                if (periode.Summen.TryGetValue(kennzahl.Nummer, out var summe))
+                {
+                    var was = kennzahl.Rolle == UvaKennzahlRole.Vorsteuer ? "Vorsteuer" : "Einnahmen netto";
+                    Kennzahl($"UVA {bezeichnung}: {was} (Kz {kennzahl.Nummer})", kennzahl.Betrag, periode.Blatt.Verweis(summe));
+                }
             }
         }
 
         blatt.Leerzeile();
         blatt.Abschnitt("Stand");
         blatt.Text(1, "Einnahmen-Ausgaben-Rechnung");
-        blatt.Text(2, rechnung.Vollstaendig ? "vollständig" : $"vorläufig: {Anzahl(rechnung.NichtZugeordnet.Count, "Posten", "Posten")} keiner Zeile zugeordnet");
+        blatt.Text(2, rechnung.Vollstaendig ? "vollständig" : $"vorläufig: {ExportText.Anzahl(rechnung.NichtZugeordnet.Count, "Posten", "Posten")} keiner Zeile zugeordnet");
         blatt.Weiter();
         if (daten.MitBegruendungen)
         {
@@ -648,7 +614,7 @@ internal static class ExcelMappe
                 .SelectMany(zeile => zeile.Posten)
                 .Count(posten => daten.Begruendung(posten).Length == 0);
             blatt.Text(1, "Begründungen der Ausgaben");
-            blatt.Text(2, ohne == 0 ? "bei jeder Ausgabe erfasst" : $"{Anzahl(ohne, "Ausgabe", "Ausgaben")} ohne Begründung");
+            blatt.Text(2, ohne == 0 ? "bei jeder Ausgabe erfasst" : $"{ExportText.Anzahl(ohne, "Ausgabe", "Ausgaben")} ohne Begründung");
             blatt.Weiter();
         }
 
@@ -716,7 +682,6 @@ internal static class ExcelMappe
     /// <summary>„=D12+D20+D31“, or „=0“ when there is nothing to add.</summary>
     private static string Addiert(IReadOnlyList<string> zellen) => zellen.Count == 0 ? "=0" : "=" + string.Join('+', zellen);
 
-    internal static string Anzahl(int count, string eins, string mehrere) => count == 1 ? $"1 {eins}" : $"{count} {mehrere}";
 
     /// <summary>The moment a report was recorded, on the clock in Austria.</summary>
     private static DateTimeOffset BuchungenQueryZeit(DateTimeOffset moment) => Buchhaltung.BuchungenQuery.InAustria(moment);

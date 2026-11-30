@@ -30,7 +30,7 @@ internal static class PdfAuswertungen
             PdfBericht.Titel(column, titel, kopf, mitBegruendungen ? "mit der Begründung jeder Ausgabe" : string.Empty);
             if (!rechnung.Vollstaendig)
             {
-                PdfBericht.Warnung(column, $"Vorläufig: {ExcelMappe.Anzahl(rechnung.NichtZugeordnet.Count, "Posten ist", "Posten sind")} keiner Zeile zugeordnet (siehe am Ende). Das Ergebnis kann sich noch ändern.");
+                PdfBericht.Warnung(column, $"Vorläufig: {ExportText.Anzahl(rechnung.NichtZugeordnet.Count, "Posten ist", "Posten sind")} keiner Zeile zugeordnet (siehe am Ende). Das Ergebnis kann sich noch ändern.");
             }
 
             PdfBericht.Kennzahlen(column,
@@ -278,7 +278,7 @@ internal static class PdfAuswertungen
         var imVerzeichnis = anlagen.Where(anlage => anlage.Eintrag.Zeile.ImVerzeichnis).ToList();
         return PdfBericht.Erstellen(kopf, titel, quer: true, column =>
         {
-            PdfBericht.Titel(column, titel, kopf, verzeichnis.Abgeschlossen ? "Das Jahr ist abgeschlossen; die Erklärung ist eingereicht." : string.Empty);
+            PdfBericht.Titel(column, titel, kopf, verzeichnis.Abgeschlossen ? "Das Jahr ist abgeschlossen (Buchungen festgeschrieben)." : string.Empty);
             var zeilen = imVerzeichnis.Select((anlage, index) =>
             {
                 var zeile = anlage.Eintrag.Zeile;
@@ -295,7 +295,7 @@ internal static class PdfAuswertungen
                     Betrag(zeile.Abschreibung),
                     Betrag(zeile.Abgang),
                     Betrag(zeile.BuchwertEnde),
-                    ExcelMappe.AnlageHinweis(anlage.Eintrag),
+                    ExportText.AnlageHinweis(anlage.Eintrag),
                 ]);
             }).ToList();
             var summen = verzeichnis.Summen;
@@ -329,7 +329,9 @@ internal static class PdfAuswertungen
 
     private static void Plan(ColumnDescriptor column, int nummer, AnlageExport anlage, int jahr)
     {
-        column.Item().ShowEntire().Column(block =>
+        // Heading, facts and the first years start on one page; a long plan (a useful life of up to
+        // 100 years) runs on over the next pages, its table repeating the column header.
+        column.Item().EnsureSpace(150).Column(block =>
         {
             block.Spacing(4);
             PdfBericht.Ueberschrift(block, $"{nummer}. {anlage.Eintrag.Bezeichnung}");
