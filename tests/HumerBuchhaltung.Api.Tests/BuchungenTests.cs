@@ -560,6 +560,32 @@ public sealed class BuchungenTests
     }
 
     [TestMethod]
+    public async Task EaJahrAndEinordnung_AreClosedToOtherMandanten_AdministratorsWithoutAccess_PasswordOnlySessions_AndWithoutSession()
+    {
+        using var books = await NewBooksAsync();
+        using var stranger = await NewBooksAsync("Fremder Mandant");
+        var created = await PostOkAsync(books.Client, books.Buchungen, Ausgabe(books));
+        var (adminClient, _) = await s_factory.SignInNewUserAsync(isAdmin: true);
+        using var admin = adminClient;
+        using var anonymous = s_factory.CreateWebClient();
+        var email = ApiFactory.NewEmail();
+        await s_factory.CreateUserAsync(email, ApiFactory.GoodPassword);
+        using var passwordOnly = s_factory.CreateWebClient();
+        using var login = await ApiFactory.LoginAsync(passwordOnly, email, ApiFactory.GoodPassword);
+        var eaJahr = $"{books.Buchungen}/{created.GetProperty("id").GetGuid()}/ea-jahr";
+        var einordnung = $"{books.Buchungen}/einordnung";
+        var jahrBody = new { jahr = (int?)null, version = created.GetProperty("version").GetInt32() };
+        var frageBody = new { art = "Ausgabe", belegdatum = "2026-10-14" };
+
+        foreach (var (client, erwartet) in new[] { (stranger.Client, HttpStatusCode.NotFound), (admin, HttpStatusCode.NotFound), (passwordOnly, HttpStatusCode.Forbidden), (anonymous, HttpStatusCode.Unauthorized) })
+        {
+            using var put = await client.PutAsJsonAsync(eaJahr, jahrBody);
+            using var post = await client.PostAsJsonAsync(einordnung, frageBody);
+            Assert.AreEqual(erwartet, put.StatusCode, "ea-jahr");
+            Assert.AreEqual(erwartet, post.StatusCode, "einordnung");
+        }
+    }
+    [TestMethod]
     public async Task ChangeLog_RecordsEnteringChangingCancellingAndTakingBack()
     {
         using var books = await NewBooksAsync();
@@ -592,7 +618,7 @@ public sealed class BuchungenTests
         var list = await demo.GetFromJsonAsync<JsonElement>($"/api/mandanten/{sonnenstrom.Id}/buchungen?jahr=2026");
         var rows = list.GetProperty("buchungen").EnumerateArray().ToList();
 
-        Assert.HasCount(52, rows, "With the credit for December 2025 paid in January, a geringwertiges Wirtschaftsgut and an Ausgabe caught up in Q4.");
+        Assert.HasCount(53, rows, "With the credit for December 2025 paid in January, a geringwertiges Wirtschaftsgut, an Ausgabe caught up in Q4 and an innergemeinschaftlicher Erwerb.");
         Assert.IsTrue(rows.All(row => row.GetProperty("status").GetString() is "Geprueft" or "Gemeldet"));
         Assert.IsTrue(rows.Where(row => row.GetProperty("status").GetString() == "Gemeldet").All(row => string.CompareOrdinal(row.GetProperty("stichtag").GetString(), "2026-10-01") < 0), "Q1 to Q3 are reported.");
         var storno = rows.Single(row => row.GetProperty("stornoVonId").ValueKind == JsonValueKind.String);
@@ -753,7 +779,7 @@ public sealed class BuchungenTests
 
         var regelwerk = regelwerke!.Single(entry => entry.GetProperty("jahr").GetInt32() == 2026);
         var codes = regelwerk.GetProperty("steuerschluessel").EnumerateArray().Select(key => key.GetProperty("code").GetString()).ToArray();
-        CollectionAssert.AreEqual(new[] { "USt20", "USt10", "RC", "EVohneUSt", "EVUSt20", "VSt20", "VSt10", "VSt0" }, codes);
+        CollectionAssert.AreEqual(new[] { "USt20", "USt10", "RC", "EVohneUSt", "EVUSt20", "VSt20", "VSt10", "VSt0", "IGE20" }, codes);
         var vst20 = regelwerk.GetProperty("steuerschluessel")[5];
         Assert.AreEqual("Ausgabe", vst20.GetProperty("art").GetString());
         Assert.AreEqual(20m, vst20.GetProperty("satzProzent").GetDecimal());

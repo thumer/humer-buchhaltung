@@ -86,6 +86,8 @@ internal static class BuchungAnswers
             $"„{error.Name}“ gilt nur für Kategorien der Zeile „{error.Hinweis}“ ({error.Jahr}). Bitte einen anderen Steuerschlüssel wählen – sonst fiele die Einnahme aus der UVA – oder eine Kategorie dieser Zeile.",
         BuchungRule.EntnahmeNurEigenverbrauch =>
             $"„Entnahme“ heißt: Es fließt kein Geld, weil die Beteiligten etwas privat verbraucht haben. Das gibt es nur bei Einnahmen auf Kategorien der Zeile „{error.Hinweis}“; bitte einen anderen Zahlungsweg wählen.",
+        BuchungRule.JahrAbgeschlossen =>
+            $"Das Jahr {error.Jahr} ist abgeschlossen: Buchungen dieses Jahres sind mit der Jahreserklärung festgeschrieben. Die Zuordnung zu einem Jahr der Einnahmen-Ausgaben-Rechnung lässt sich dort nicht mehr ändern.",
         BuchungRule.BelegUnbekannt =>
             "Einen der Belege gibt es in diesem Mandanten nicht (mehr). Bitte ihn aus der Buchung nehmen und die Datei noch einmal hochladen.",
         BuchungRule.BelegVerworfen =>

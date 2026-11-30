@@ -14,6 +14,15 @@ public enum UvaQuelle
 
     /// <summary>The Umsatzsteuer of the position without its Privatanteil (<see cref="Privatanteil.BusinessShare"/>).</summary>
     AbziehbareVorsteuer,
+
+    /// <summary>
+    /// The Erwerbsteuer of an innergemeinschaftlicher Erwerb: not on the Beleg, calculated by the Fachkern from the net amount
+    /// at <see cref="Steuerschluessel.ErwerbsteuerProzent"/>, to the cent per position.
+    /// </summary>
+    Erwerbsteuer,
+
+    /// <summary>The Erwerbsteuer without the Privatanteil of the position: what may be deducted as Vorsteuer (Kennzahl 065).</summary>
+    AbziehbareErwerbsteuer,
 }
 
 /// <summary>
@@ -40,7 +49,8 @@ public sealed record Steuerschluessel
         string label,
         string explanation,
         IReadOnlyList<UvaZuordnung> uvaZuordnungen,
-        string? nurFuerZeile = null)
+        string? nurFuerZeile = null,
+        decimal erwerbsteuerProzent = 0m)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(code);
         ArgumentException.ThrowIfNullOrWhiteSpace(label);
@@ -48,6 +58,12 @@ public sealed record Steuerschluessel
         ArgumentNullException.ThrowIfNull(uvaZuordnungen);
         ArgumentOutOfRangeException.ThrowIfNegative(ratePercent);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(ratePercent, 100m);
+        ArgumentOutOfRangeException.ThrowIfNegative(erwerbsteuerProzent);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(erwerbsteuerProzent, 100m);
+        if (erwerbsteuerProzent > 0m && (ratePercent != 0m || kind != KategorieKind.Ausgabe))
+        {
+            throw new ArgumentException($"Steuerschluessel {code}: an innergemeinschaftlicher Erwerb is an Ausgabe whose Beleg shows no Umsatzsteuer.", nameof(erwerbsteuerProzent));
+        }
         if (!Enum.IsDefined(kind))
         {
             throw new ArgumentOutOfRangeException(nameof(kind));
@@ -60,6 +76,7 @@ public sealed record Steuerschluessel
         Explanation = explanation;
         UvaZuordnungen = [.. uvaZuordnungen];
         NurFuerZeile = string.IsNullOrWhiteSpace(nurFuerZeile) ? null : nurFuerZeile;
+        ErwerbsteuerProzent = erwerbsteuerProzent;
     }
 
     /// <summary>Stable code stored with a position: USt20, USt10, RC, VSt20 …</summary>
@@ -87,8 +104,24 @@ public sealed record Steuerschluessel
     /// </summary>
     public string? NurFuerZeile { get; }
 
+    /// <summary>
+    /// For an innergemeinschaftlicher Erwerb: the rate of the Erwerbsteuer the acquirer owes on the net amount (Art. 1 and
+    /// Art. 19 Abs. 2 of the Binnenmarktregelung in the annex to the UStG); 0 for every other key. The Beleg shows no
+    /// Umsatzsteuer (<see cref="RatePercent"/> is 0); the tax is calculated (<see cref="CalculateErwerbsteuer"/>).
+    /// </summary>
+    public decimal ErwerbsteuerProzent { get; }
+
+    /// <summary>
+    /// The key is for an innergemeinschaftlicher Erwerb: its tax arises with the invoice, at the latest on the 15th of the
+    /// month after the acquisition, independent of the Versteuerungsart (<see cref="Periodenzuordnung"/>).
+    /// </summary>
+    public bool IsInnergemeinschaftlicherErwerb => ErwerbsteuerProzent > 0m;
+
+    /// <summary>The Erwerbsteuer on a net amount, to the cent; 0 for a key that is no innergemeinschaftlicher Erwerb.</summary>
+    public decimal CalculateErwerbsteuer(decimal net) => MoneyRounding.Umsatzsteuer(net, ErwerbsteuerProzent);
+
     /// <summary>Whether the Umsatzsteuer of such a position can be claimed back as Vorsteuer.</summary>
-    public bool AllowsVorsteuerabzug => UvaZuordnungen.Any(zuordnung => zuordnung.Quelle == UvaQuelle.AbziehbareVorsteuer);
+    public bool AllowsVorsteuerabzug => UvaZuordnungen.Any(zuordnung => zuordnung.Quelle is UvaQuelle.AbziehbareVorsteuer or UvaQuelle.AbziehbareErwerbsteuer);
 
     /// <summary>
     /// The calculated Umsatzsteuer for a net amount, rounded to cents. A proposal and plausibility

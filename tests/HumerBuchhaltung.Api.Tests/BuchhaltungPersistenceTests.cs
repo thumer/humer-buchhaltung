@@ -413,6 +413,28 @@ public sealed class BuchhaltungPersistenceTests
     }
 
     [TestMethod]
+    public async Task ReportedBuchung_ItsYearInTheEinnahmenAusgabenRechnung_MayChangeAlone_NeverWithAnotherField()
+    {
+        var mitAnderem = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => InMandantAsync(First, async context =>
+        {
+            var buchung = await context.Set<Buchung>().SingleAsync(entry => entry.Id == s_first.Reported.Id);
+            context.Entry(buchung).Property(nameof(Buchung.EaJahr)).CurrentValue = 2027;
+            context.Entry(buchung).Property(nameof(Buchung.Begruendung)).CurrentValue = "Nachträglich geändert";
+            await context.SaveChangesAsync();
+        }));
+        await InMandantAsync(First, async context =>
+        {
+            var buchung = await context.Set<Buchung>().SingleAsync(entry => entry.Id == s_first.Reported.Id);
+            context.Entry(buchung).Property(nameof(Buchung.EaJahr)).CurrentValue = 2027;
+            await context.SaveChangesAsync();
+            context.Entry(buchung).Property(nameof(Buchung.EaJahr)).CurrentValue = null;
+            await context.SaveChangesAsync();
+            return 0;
+        });
+
+        StringAssert.Contains(mitAnderem.Message, "Storno");
+    }
+    [TestMethod]
     public async Task ReportedBuchung_CanStillBeFestgeschrieben()
     {
         var stammdaten = s_first.Stammdaten;

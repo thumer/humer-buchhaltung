@@ -145,6 +145,12 @@ internal static class DemoBuchungenSeeder
             .Position("Kabelbinder UV-beständig, Schrauben", "Kleinmaterial", 24.90m, "VSt20")
             .Book();
 
+        // An innergemeinschaftlicher Erwerb: parts from a supplier in Germany, invoiced without Umsatzsteuer to the UID of the
+        // business. The Erwerbsteuer is reported in 072 and deducted again in 065; the Zahllast does not change.
+        books.Ausgabe("Solarteile Muster GmbH", "SM-DE-2026-4471", Day(10, 19), leistung: Day(10, 16), zahlung: Day(11, 3), herkunft: Herkunft.Upload, anlage: "PV Tracker")
+            .Position("Steckverbinder und Solarkabel 6 mm²", "Kleinmaterial", 640.00m, "IGE20")
+            .Book();
+
         // A geringwertiges Wirtschaftsgut: below 1.000 € net, so an expense of the year in its own line.
         books.Ausgabe("Baumarkt Beispiel GmbH", "Kassenbon 4411-0583", Day(10, 27), zahlung: Day(10, 27), zahlungsweg: Zahlungsweg.Bar, herkunft: Herkunft.Foto)
             .Position("Akku-Bohrschrauber mit zwei Akkus", "Geringwertige Wirtschaftsgüter", 289.90m, "VSt20")

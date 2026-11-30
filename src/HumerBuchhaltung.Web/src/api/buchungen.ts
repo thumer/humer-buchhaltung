@@ -85,6 +85,10 @@ export interface BuchungView {
   nachgeholtAus: string | null
   /** The neighbouring year a person assigned it to in the Einnahmen-Ausgaben-Rechnung; null: the year of payment. */
   eaJahr: number | null
+  /** The day whose period it counts in (the start of the catching-up period, else the Stichtag); null while it counts nowhere. */
+  periodenTag: string | null
+  /** That period, „2026-Q4“; lists filter and sum periods by it, never by the Stichtag. */
+  zeitraum: string | null
 }
 
 export interface GemeldeterZeitraum {
@@ -172,6 +176,9 @@ export const deleteBuchung = (mandantId: string, id: string, version?: number) =
 export interface EinordnungPosition {
   kategorieId: string | null
   netto: number | null
+  steuerschluessel: string | null
+  umsatzsteuer: number | null
+  privatanteilProzent: number | null
 }
 
 /** The fields of a Buchung being typed; every one may still be missing. */
@@ -182,6 +189,7 @@ export interface EinordnungFrage {
   zahlungsdatum: string | null
   positionen: EinordnungPosition[]
   exceptBuchungId: string | null
+  geschaeftspartnerId: string | null
 }
 
 /**
@@ -195,6 +203,8 @@ export interface BuchungEinordnung {
   nurNachtrag: boolean
   jahreswechsel: { zahlungsjahr: number; zieljahr: number; zugeordnet: boolean } | null
   gwg: { index: number; kategorieName: string; grenze: number }[]
+  /** The country code of a supplier in another EU state while no position is booked as innergemeinschaftlicher Erwerb. */
+  erwerbAus: string | null
 }
 
 /** Asked once typing pauses; nothing is saved. Without Art or Belegdatum there is nothing to say. */

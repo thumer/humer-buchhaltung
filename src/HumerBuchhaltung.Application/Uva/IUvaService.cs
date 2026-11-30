@@ -158,9 +158,10 @@ public sealed record UvaAuswertungView(
 
 /// <summary>
 /// Marking a period as reported. <see cref="GemeldetAm"/> is the day it was filed in FinanzOnline, at the earliest the day
-/// after the period ended.
+/// after the period ended. <see cref="TrotzOffenerVorschlaege"/> confirms reporting although Vorschläge that would fall into
+/// the period still wait in the Eingang (they are then missing from the report and need a Berichtigung).
 /// </summary>
-public sealed record UvaMeldenEingabe(DateOnly? GemeldetAm);
+public sealed record UvaMeldenEingabe(DateOnly? GemeldetAm, bool TrotzOffenerVorschlaege = false);
 
 /// <summary>Marking a Berichtigung as reported; <see cref="GemeldetAm"/> is the day it was filed.</summary>
 public sealed record UvaBerichtigungEingabe(DateOnly? GemeldetAm);
@@ -193,6 +194,9 @@ public enum UvaFailure
 
     /// <summary>Someone reported or corrected the period at the same moment.</summary>
     Concurrent,
+
+    /// <summary>Vorschläge that would fall into the period wait in the Eingang (<see cref="UvaResult.OffeneVorschlaege"/>), and reporting anyway was not confirmed.</summary>
+    OffeneVorschlaege,
 }
 
 /// <summary>Why the day of filing was refused.</summary>
@@ -206,7 +210,8 @@ public enum UvaEingabeFehler
 
 public sealed record UvaFieldError(string Field, UvaEingabeFehler Fehler, DateOnly? Grenze = null);
 
-public sealed record UvaResult(UvaAuswertungView? Value, UvaFailure? Failure, IReadOnlyList<UvaFieldError> Errors)
+/// <param name="OffeneVorschlaege">With <see cref="UvaFailure.OffeneVorschlaege"/>: how many wait.</param>
+public sealed record UvaResult(UvaAuswertungView? Value, UvaFailure? Failure, IReadOnlyList<UvaFieldError> Errors, int? OffeneVorschlaege = null)
 {
     public static UvaResult Ok(UvaAuswertungView value) => new(value, null, []);
 
@@ -236,7 +241,8 @@ public interface IUvaService
 
     /// <summary>
     /// Stores the figures as reported and marks every Buchung of the period Gemeldet, together.
-    /// Refused before the day after the period ended (<see cref="Voranmeldungszeitraum.MeldbarAb"/>) and a second time.
+    /// Refused before the day after the period ended (<see cref="Voranmeldungszeitraum.MeldbarAb"/>), a second time, and while
+    /// Vorschläge for the period wait in the Eingang unless confirmed (<see cref="UvaMeldenEingabe.TrotzOffenerVorschlaege"/>).
     /// </summary>
     Task<UvaResult> MeldenAsync(string kennung, UvaMeldenEingabe eingabe, CancellationToken cancellationToken);
 

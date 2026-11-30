@@ -134,6 +134,9 @@ public enum BuchungRule
     /// </summary>
     JahreswechselNichtMoeglich,
 
+    /// <summary>The year (<see cref="BuchungRuleError.Jahr"/>) is closed: a Buchung of it is festgeschrieben, nothing of it changes.</summary>
+    JahrAbgeschlossen,
+
     /// <summary>
     /// The Steuerschlüssel is reserved for one line of the Einnahmen-Ausgaben-Rechnung (<see cref="BuchungRuleError.Hinweis"/>
     /// names it), and the Kategorie of the position does not feed that line in the year.

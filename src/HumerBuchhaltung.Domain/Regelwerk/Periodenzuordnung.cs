@@ -20,7 +20,8 @@ public enum Versteuerungsart
 /// <param name="Belegdatum">Date of the invoice or credit note.</param>
 /// <param name="Leistungsdatum">Day, or last day of the period, the service was rendered; when missing, the Belegdatum stands in.</param>
 /// <param name="Zahlungsdatum">Day the money was received or paid; missing while unpaid.</param>
-public sealed record Vorgangsdaten(KategorieKind Kind, DateOnly Belegdatum, DateOnly? Leistungsdatum, DateOnly? Zahlungsdatum);
+/// <param name="InnergemeinschaftlicherErwerb">A purchase from another EU state with Erwerbsteuer (<see cref="Steuerschluessel.IsInnergemeinschaftlicherErwerb"/>).</param>
+public sealed record Vorgangsdaten(KategorieKind Kind, DateOnly Belegdatum, DateOnly? Leistungsdatum, DateOnly? Zahlungsdatum, bool InnergemeinschaftlicherErwerb = false);
 
 /// <summary>
 /// Which period a transaction belongs to, separately for the Umsatzsteuer and for the
@@ -52,6 +53,10 @@ public static class Periodenzuordnung
     /// the following month. Anzahlungen (Mindest-Istbesteuerung) are not modelled here.</item>
     /// <item><b>Sollbesteuerung, Ausgabe</b>: the later of Leistungsdatum and Belegdatum (§ 12 Abs. 1 Z 1 lit. a UStG: service
     /// rendered and invoice at hand). The day the invoice arrives is not recorded; the Belegdatum stands in for it.</item>
+    /// <item><b>Innergemeinschaftlicher Erwerb</b>, whatever the Versteuerungsart: the Erwerbsteuer arises with the invoice, at
+    /// the latest on the 15th of the month after the acquisition (Art. 19 Abs. 2 Z 1 Binnenmarktregelung), and its Vorsteuer at
+    /// the same time (Art. 12 Abs. 1 Z 3 BMR); the payment does not matter. The day of the acquisition is the Leistungsdatum
+    /// (the Belegdatum when there is none). Simplification: an invoice dated before the acquisition counts on its own day.</item>
     /// </list>
     /// A Storno or a change of the Entgelt counts in the period in which it happens (§ 16 UStG); it brings its own dates.
     /// </summary>
@@ -59,6 +64,12 @@ public static class Periodenzuordnung
     {
         ArgumentNullException.ThrowIfNull(daten);
         var leistung = daten.Leistungsdatum ?? daten.Belegdatum;
+        if (daten.InnergemeinschaftlicherErwerb)
+        {
+            var spaetestens = new DateOnly(leistung.Year, leistung.Month, 15).AddMonths(1);
+            return daten.Belegdatum < spaetestens ? daten.Belegdatum : spaetestens;
+        }
+
         return (versteuerungsart, daten.Kind) switch
         {
             (Versteuerungsart.Istbesteuerung, KategorieKind.Einnahme) => daten.Zahlungsdatum,

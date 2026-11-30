@@ -37,10 +37,12 @@ internal static class UvaCalculator
                     UvaQuelle.Net => net,
                     UvaQuelle.Umsatzsteuer => umsatzsteuer,
                     UvaQuelle.AbziehbareVorsteuer => Privatanteil.BusinessShare(umsatzsteuer, position.PrivatanteilPercent),
+                    UvaQuelle.Erwerbsteuer => key.CalculateErwerbsteuer(net),
+                    UvaQuelle.AbziehbareErwerbsteuer => Privatanteil.BusinessShare(key.CalculateErwerbsteuer(net), position.PrivatanteilPercent),
                     _ => throw new InvalidOperationException($"Unknown UvaQuelle {zuordnung.Quelle}."),
                 };
 
-                var inSteuerColumn = kennzahl.HasSteuerColumn && zuordnung.Quelle == UvaQuelle.Umsatzsteuer;
+                var inSteuerColumn = kennzahl.HasSteuerColumn && zuordnung.Quelle is UvaQuelle.Umsatzsteuer or UvaQuelle.Erwerbsteuer;
                 (inSteuerColumn ? taxes : amounts)[kennzahl.Nummer].Add(new UvaPosten(position.PositionId, amount));
 
                 switch (kennzahl.Role)

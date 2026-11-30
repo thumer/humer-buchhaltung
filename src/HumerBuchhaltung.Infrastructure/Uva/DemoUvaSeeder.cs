@@ -92,7 +92,7 @@ internal static class DemoUvaSeeder
 
         var perioden = await BuchungenQuery.PeriodenAsync(context, cancellationToken);
         var stichtag = perioden.Stichtag(BuchungArt.Ausgabe, data.Belegdatum!.Value, data.Leistungsdatum, data.Zahlungsdatum);
-        var (sperre, eingeordnet) = BuchungChecks.Einordnen(BuchungArt.Ausgabe, stichtag, stichtag.Field, perioden);
+        var (sperre, eingeordnet) = BuchungChecks.Einordnen(data, stichtag, stichtag.Field, perioden);
         if (sperre is not null || eingeordnet.NachgeholtAb is null)
         {
             throw new InvalidOperationException("The demo Ausgabe of September should be caught up in the fourth quarter.");

@@ -39,15 +39,62 @@ internal static class BuchungenQuery
 
     /// <summary>
     /// The first day the books cover in the UVA (<see cref="BuchungPerioden.GefuehrtAb"/>), looking at the confirmed
-    /// Buchungen that may count up to <paramref name="bis"/>: a Buchung's period is never before the earliest of its dates.
+    /// Buchungen that may count up to <paramref name="bis"/>. A Buchung's period is never before the earliest of its dates, so
+    /// the Buchungen are read in the order of that date, a few at a time, only until no later one can be earlier: usually one
+    /// small query, never the whole history.
     /// </summary>
     public static async Task<DateOnly?> GefuehrtAbAsync(AppDbContext context, BuchungPerioden perioden, DateOnly bis, CancellationToken cancellationToken)
     {
-        var frueh = await context.Set<Buchung>().IgnoreAutoIncludes().AsNoTracking()
+        const int Schritt = 20;
+        DateOnly? frueheste = perioden.GefuehrtAb([]);
+        var reihe = context.Set<Buchung>().IgnoreAutoIncludes().AsNoTracking()
             .Where(buchung => buchung.Status != BuchungStatus.Vorschlag)
-            .Where(buchung => buchung.Belegdatum <= bis || buchung.Leistungsdatum <= bis || buchung.Zahlungsdatum <= bis)
+            .Select(buchung => new
+            {
+                buchung.Id,
+                Frueh = buchung.Leistungsdatum != null && buchung.Leistungsdatum < buchung.Belegdatum
+                    ? (buchung.Zahlungsdatum != null && buchung.Zahlungsdatum < buchung.Leistungsdatum ? buchung.Zahlungsdatum.Value : buchung.Leistungsdatum.Value)
+                    : (buchung.Zahlungsdatum != null && buchung.Zahlungsdatum < buchung.Belegdatum ? buchung.Zahlungsdatum.Value : buchung.Belegdatum),
+            })
+            .Where(entry => entry.Frueh <= bis)
+            .OrderBy(entry => entry.Frueh)
+            .ThenBy(entry => entry.Id);
+
+        for (var gelesen = 0; ; gelesen += Schritt)
+        {
+            var schritt = await reihe.Skip(gelesen).Take(Schritt).ToListAsync(cancellationToken);
+            if (schritt.Count == 0 || (frueheste is { } bisher && schritt[0].Frueh >= bisher))
+            {
+                return frueheste;
+            }
+
+            var ids = schritt.Select(entry => entry.Id).ToList();
+            var buchungen = await context.Set<Buchung>().AsNoTracking().Where(buchung => ids.Contains(buchung.Id)).ToListAsync(cancellationToken);
+
+            // A Buchung outside the UVA (no Kennzahl) does not make a period one of these books.
+            var stichtage = buchungen.Select(perioden.Stichtag).Where(stichtag => !stichtag.OhneUva).ToList();
+            var tag = perioden.GefuehrtAb(stichtage);
+            frueheste = (frueheste, tag) switch
+            {
+                ({ } a, { } b) => a < b ? a : b,
+                (null, var b) => b,
+                (var a, null) => a,
+            };
+        }
+    }
+
+    /// <summary>
+    /// The years that are closed: a Buchung of the year (by its day of payment, else its Belegdatum) is festgeschrieben with
+    /// the annual declaration. The same notion as for the Anlagen; nothing of such a year changes any more.
+    /// </summary>
+    public static async Task<IReadOnlySet<int>> AbgeschlosseneJahreAsync(AppDbContext context, CancellationToken cancellationToken)
+    {
+        var jahre = await context.Set<Buchung>().IgnoreAutoIncludes().AsNoTracking()
+            .Where(buchung => buchung.Status == BuchungStatus.Festgeschrieben)
+            .Select(buchung => (buchung.Zahlungsdatum ?? buchung.Belegdatum).Year)
+            .Distinct()
             .ToListAsync(cancellationToken);
-        return perioden.GefuehrtAb(frueh.Select(perioden.Stichtag));
+        return jahre.ToHashSet();
     }
 
     /// <summary>Today in Austria, where the books are kept.</summary>

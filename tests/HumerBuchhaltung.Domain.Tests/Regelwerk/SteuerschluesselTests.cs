@@ -41,7 +41,7 @@ public sealed class SteuerschluesselTests
     {
         var codes = Regelwerke.ForJahr(2025).Steuerschluessel.Select(key => key.Code).ToArray();
 
-        CollectionAssert.AreEqual(new[] { "USt20", "USt10", "USt0", "RC", "EVohneUSt", "EVUSt20", "VSt20", "VSt10", "VSt0" }, codes);
+        CollectionAssert.AreEqual(new[] { "USt20", "USt10", "USt0", "RC", "EVohneUSt", "EVUSt20", "VSt20", "VSt10", "VSt0", "IGE20" }, codes);
     }
 
     [TestMethod]
@@ -49,7 +49,7 @@ public sealed class SteuerschluesselTests
     {
         var regelwerk = Regelwerke.ForJahr(2026);
 
-        CollectionAssert.AreEqual(new[] { "USt20", "USt10", "RC", "EVohneUSt", "EVUSt20", "VSt20", "VSt10", "VSt0" }, regelwerk.Steuerschluessel.Select(key => key.Code).ToArray());
+        CollectionAssert.AreEqual(new[] { "USt20", "USt10", "RC", "EVohneUSt", "EVUSt20", "VSt20", "VSt10", "VSt0", "IGE20" }, regelwerk.Steuerschluessel.Select(key => key.Code).ToArray());
         Assert.IsFalse(regelwerk.TryGetSteuerschluessel("USt0", out _));
         var exception = Assert.ThrowsExactly<KeyNotFoundException>(() => regelwerk.GetSteuerschluessel("USt0"));
         Assert.Contains("2026", exception.Message);
@@ -70,7 +70,7 @@ public sealed class SteuerschluesselTests
         var regelwerk = Regelwerke.ForJahr(2026);
 
         CollectionAssert.AreEqual(new[] { "USt20", "USt10", "RC", "EVohneUSt", "EVUSt20" }, regelwerk.SteuerschluesselFor(KategorieKind.Einnahme).Select(key => key.Code).ToArray());
-        CollectionAssert.AreEqual(new[] { "VSt20", "VSt10", "VSt0" }, regelwerk.SteuerschluesselFor(KategorieKind.Ausgabe).Select(key => key.Code).ToArray());
+        CollectionAssert.AreEqual(new[] { "VSt20", "VSt10", "VSt0", "IGE20" }, regelwerk.SteuerschluesselFor(KategorieKind.Ausgabe).Select(key => key.Code).ToArray());
     }
 
     [TestMethod]

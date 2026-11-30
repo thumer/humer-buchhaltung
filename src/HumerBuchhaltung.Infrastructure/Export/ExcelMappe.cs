@@ -349,7 +349,7 @@ internal static class ExcelMappe
 
         foreach (var vorsteuer in kennzahlen.Where(kennzahl => kennzahl.Rolle == UvaKennzahlRole.Vorsteuer))
         {
-            blatt.Abschnitt($"Ausgaben mit Vorsteuer (Kennzahl {vorsteuer.Nummer})");
+            blatt.Abschnitt(vorsteuer.Nummer == "060" ? $"Ausgaben mit Vorsteuer (Kennzahl {vorsteuer.Nummer})" : $"{vorsteuer.Label} (Kennzahl {vorsteuer.Nummer})");
             var erste = blatt.Zeile;
             foreach (var posten in vorsteuer.Posten)
             {

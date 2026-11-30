@@ -199,9 +199,10 @@ internal sealed class JahresdatenLeser(
         }
     }
 
+    /// <summary>Per position its amounts and the rate that applies: for an innergemeinschaftlicher Erwerb the rate of the Erwerbsteuer.</summary>
     private static Dictionary<(Guid BuchungId, int Nr), PositionAngaben> Positionen(IEnumerable<BuchungView> liste, int jahr)
     {
-        var saetze = RegelwerkAuskunft.Alle.FirstOrDefault(regelwerk => regelwerk.Jahr == jahr)?.Steuerschluessel.ToDictionary(key => key.Code, key => key.SatzProzent, StringComparer.Ordinal) ?? [];
+        var saetze = RegelwerkAuskunft.Alle.FirstOrDefault(regelwerk => regelwerk.Jahr == jahr)?.Steuerschluessel.ToDictionary(key => key.Code, key => key.ErwerbsteuerProzent > 0m ? key.ErwerbsteuerProzent : key.SatzProzent, StringComparer.Ordinal) ?? [];
         var positionen = new Dictionary<(Guid BuchungId, int Nr), PositionAngaben>();
         foreach (var buchung in liste)
         {

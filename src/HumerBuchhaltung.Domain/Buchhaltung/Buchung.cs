@@ -286,6 +286,7 @@ public sealed class Buchung : IBuchhaltungsdaten
         }
 
         ThrowIfInvalid(Validate(data));
+        PruefeNachgeholt(data.Art, vorsteuerNachgeholtAb);
         Apply(data);
         SetNachgeholt(vorsteuerNachgeholtAb);
         if (EaJahr is { } jahr && (!jahreswechselErlaubt || Periodenzuordnung.JahreswechselJahr(Zahlungsdatum, Leistungsdatum) != jahr))
@@ -458,22 +459,33 @@ public sealed class Buchung : IBuchhaltungsdaten
         }
     }
 
-    private void SetNachgeholt(DateOnly? ab)
+    /// <summary>
+    /// The shape of a catching-up day: only an Ausgabe, only the first day of a month (a period starts there). Which period
+    /// it is – later than the Buchung's own Stichtag, in the same year, not reported – is decided by the rules of the
+    /// periods (<c>BuchungPerioden.Einordnen</c>), which know the Stichtag; the entity does not repeat that with other dates.
+    /// Checked before anything is applied, so that a refusal changes nothing.
+    /// </summary>
+    private static void PruefeNachgeholt(BuchungArt? art, DateOnly? ab)
     {
-        if (ab is { } tag)
+        if (ab is not { } tag)
         {
-            if (Art != BuchungArt.Ausgabe)
-            {
-                throw new ArgumentException("Only the Vorsteuer of an Ausgabe is caught up in a later period; an Einnahme goes into its reported period as a Nachtrag.", nameof(ab));
-            }
-
-            var eigenerTag = Zahlungsdatum ?? Belegdatum;
-            if (tag.Day != 1 || tag.Year != eigenerTag.Year || tag <= eigenerTag)
-            {
-                throw new ArgumentException("The Vorsteuer is caught up from the first day of a later period of the same year.", nameof(ab));
-            }
+            return;
         }
 
+        if (art != BuchungArt.Ausgabe)
+        {
+            throw new ArgumentException("Only the Vorsteuer of an Ausgabe is caught up in a later period; an Einnahme goes into its reported period as a Nachtrag.", nameof(ab));
+        }
+
+        if (tag.Day != 1)
+        {
+            throw new ArgumentException("The Vorsteuer is caught up from the first day of a period.", nameof(ab));
+        }
+    }
+
+    private void SetNachgeholt(DateOnly? ab)
+    {
+        PruefeNachgeholt(Art, ab);
         VorsteuerNachgeholtAb = ab;
     }
 

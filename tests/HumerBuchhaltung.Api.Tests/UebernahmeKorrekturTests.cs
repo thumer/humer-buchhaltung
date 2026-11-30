@@ -124,7 +124,7 @@ public sealed partial class UebernahmeTests
 
         // Only the first credit note of Q1 is confirmed before Q1 is reported.
         await ConfirmAsync(books, belegnummer => belegnummer is "Übernahme 1/2026 Z7" or "Übernahme 2/2026 Z7");
-        using (var melden = await books.Client.PostAsJsonAsync($"{books.Path}/uva/2026-Q1/meldung", new { gemeldetAm = "2026-05-12" }))
+        using (var melden = await books.Client.PostAsJsonAsync($"{books.Path}/uva/2026-Q1/meldung", new { gemeldetAm = "2026-05-12", trotzOffenerVorschlaege = true }))
         {
             Assert.AreEqual(HttpStatusCode.OK, melden.StatusCode, await melden.Content.ReadAsStringAsync());
         }

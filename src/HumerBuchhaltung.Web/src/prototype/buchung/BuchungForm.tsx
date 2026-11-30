@@ -231,8 +231,15 @@ function Formular({
           belegdatum: /^\d{4}-\d{2}-\d{2}$/.test(belegdatum) ? belegdatum : null,
           leistungsdatum: /^\d{4}-\d{2}-\d{2}$/.test(leistungsdatum) ? leistungsdatum : null,
           zahlungsdatum: /^\d{4}-\d{2}-\d{2}$/.test(zahlungsdatum) ? zahlungsdatum : null,
-          positionen: alleWerte.map((position, index) => ({ kategorieId: position.kategorieId || null, netto: jePosition?.[index]?.netto ?? null })),
+          positionen: alleWerte.map((position, index) => ({
+            kategorieId: position.kategorieId || null,
+            netto: jePosition?.[index]?.netto ?? null,
+            steuerschluessel: position.steuerschluessel || null,
+            umsatzsteuer: jePosition?.[index]?.umsatzsteuer ?? null,
+            privatanteilProzent: art === 'Ausgabe' ? position.privatanteilProzent : null,
+          })),
           exceptBuchungId: dublettenHinweise.ausserBuchungId ?? null,
+          geschaeftspartnerId: findePartner(stammdaten.partner, partnerName)?.id ?? null,
         }
       : null,
     400,
@@ -745,13 +752,13 @@ function Formular({
  * Nachtrag. Below it a payment around the turn of the year that may count in the other year.
  */
 function ZeitraumHinweis({ mandantId, art, einordnung }: { mandantId: string; art: BuchungArt; einordnung: BuchungEinordnung }) {
-  const { gemeldet, nachgeholtIn, nurNachtrag, jahreswechsel } = einordnung
+  const { gemeldet, nachgeholtIn, nurNachtrag, jahreswechsel, erwerbAus } = einordnung
   return (
     <>
       {gemeldet && nachgeholtIn ? (
         <Notice>
-          Das {gemeldet.bezeichnung} ist gemeldet. Die Vorsteuer zählt im laufenden Zeitraum ({nachgeholtIn}); die gemeldeten Werte bleiben, die Daten der Buchung
-          auch.
+          Das {gemeldet.bezeichnung} ist gemeldet. Die Vorsteuer zählt im {nachgeholtIn}, dem nächsten noch nicht gemeldeten Zeitraum; die gemeldeten Werte bleiben,
+          die Daten der Buchung auch.
         </Notice>
       ) : null}
       {gemeldet && nurNachtrag ? (
@@ -759,7 +766,7 @@ function ZeitraumHinweis({ mandantId, art, einordnung }: { mandantId: string; ar
           Das {gemeldet.bezeichnung} ist bereits gemeldet (am {formatDate(gemeldet.gemeldetAm)}).{' '}
           {art === 'Einnahme'
             ? 'Eine Einnahme kommt dort nur als Nachtrag hinein, gemeldet mit einer Berichtigung: '
-            : 'Im selben Jahr ist kein Zeitraum mehr offen; die Ausgabe kommt dort nur als Nachtrag hinein, gemeldet mit einer Berichtigung: '}
+            : 'Diese Ausgabe lässt sich nicht in einem späteren Zeitraum nachholen – sie verringert die Vorsteuer, schafft Steuer (innergemeinschaftlicher Erwerb), oder im Jahr ist kein Zeitraum mehr offen. Sie kommt dort nur als Nachtrag hinein, gemeldet mit einer Berichtigung: '}
           <Link to="/m/$mandantId/uva" params={{ mandantId }}>
             zur UVA
           </Link>
@@ -774,6 +781,12 @@ function ZeitraumHinweis({ mandantId, art, einordnung }: { mandantId: string; ar
           <Link to="/m/$mandantId/einnahmen-ausgaben" params={{ mandantId }} search={{ jahr: jahreswechsel.zahlungsjahr }}>
             Zur Einnahmen-Ausgaben-Rechnung {jahreswechsel.zahlungsjahr}
           </Link>
+        </Notice>
+      ) : null}
+      {erwerbAus ? (
+        <Notice>
+          Lieferant aus einem anderen EU-Land ({erwerbAus}): Steht auf der Rechnung keine Umsatzsteuer, aber eure UID, ist es ein innergemeinschaftlicher Erwerb.
+          Dann als Steuerschlüssel „Innergemeinschaftlicher Erwerb 20 %“ wählen; die Erwerbsteuer rechnet die Anwendung.
         </Notice>
       ) : null}
     </>

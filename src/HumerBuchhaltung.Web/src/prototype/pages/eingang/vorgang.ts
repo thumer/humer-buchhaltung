@@ -49,16 +49,16 @@ export function brauchtBlick(vorschlag: VorschlagView): boolean {
   )
 }
 
-/** „Das 3. Quartal 2026 ist gemeldet. Die Vorsteuer zählt im laufenden Zeitraum (4. Quartal 2026).“ */
+/** „Das 3. Quartal 2026 ist gemeldet. Die Vorsteuer zählt im 4. Quartal 2026, dem nächsten noch nicht gemeldeten Zeitraum.“ */
 export function nachgeholtText(buchung: BuchungView): string {
-  return `Das ${buchung.nachgeholtAus ?? 'Quartal'} ist gemeldet. Die Vorsteuer zählt im laufenden Zeitraum (${buchung.nachgeholtIn ?? ''}).`
+  return `Das ${buchung.nachgeholtAus ?? 'Quartal'} ist gemeldet. Die Vorsteuer zählt im ${buchung.nachgeholtIn ?? ''}, dem nächsten noch nicht gemeldeten Zeitraum.`
 }
 
 /** Why a Vorschlag cannot be confirmed into its reported period, by its Art. */
 export function gesperrtText(buchung: BuchungView): string {
   return buchung.art === 'Einnahme'
     ? `Gehört in den schon gemeldeten Zeitraum „${buchung.gemeldetIn ?? ''}“; eine Einnahme kommt dort nur als Nachtrag hinein.`
-    : `Gehört in den schon gemeldeten Zeitraum „${buchung.gemeldetIn ?? ''}“, und im Jahr ist kein Zeitraum mehr offen; die Ausgabe kommt dort nur als Nachtrag hinein.`
+    : `Gehört in den schon gemeldeten Zeitraum „${buchung.gemeldetIn ?? ''}“ und lässt sich nicht nachholen (sie verringert die Vorsteuer, schafft Steuer, oder im Jahr ist kein Zeitraum mehr offen); die Ausgabe kommt dort nur als Nachtrag hinein.`
 }
 
 /**

@@ -167,10 +167,13 @@ function useUvaMutation<Variables, Result>(mandantId: string, change: (variables
   })
 }
 
-/** Refused (409) before the day after the period ended (`meldbarAb`), and a second time. */
+/**
+ * Refused (409) before the day after the period ended (`meldbarAb`), a second time, and while Vorschläge of the period
+ * wait in the Eingang unless `trotzOffenerVorschlaege` confirms it.
+ */
 export function useMeldeUva(mandantId: string) {
-  return useUvaMutation(mandantId, ({ kennung, gemeldetAm }: { kennung: string; gemeldetAm: string }) =>
-    api<UvaAuswertung>(`${base(mandantId)}/${encodeURIComponent(kennung)}/meldung`, { body: { gemeldetAm } }),
+  return useUvaMutation(mandantId, ({ kennung, gemeldetAm, trotzOffenerVorschlaege }: { kennung: string; gemeldetAm: string; trotzOffenerVorschlaege?: boolean }) =>
+    api<UvaAuswertung>(`${base(mandantId)}/${encodeURIComponent(kennung)}/meldung`, { body: { gemeldetAm, trotzOffenerVorschlaege } }),
   )
 }
 

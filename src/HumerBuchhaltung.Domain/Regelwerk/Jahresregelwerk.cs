@@ -106,6 +106,37 @@ public sealed class Jahresregelwerk
         [.. Steuerschluessel.Where(key => key.Kind == kind)];
 
     /// <summary>
+    /// Whether the positions of a Buchung whose own Voranmeldungszeitraum is reported may count in a later period instead
+    /// („nachgeholt“), decided by what they feed, not by the Art or the names of the keys: only Vorsteuer (every other
+    /// Kennzahl they touch – a Bemessungsgrundlage, an Umsatzsteuer, the Erwerbsteuer of an innergemeinschaftlicher Erwerb –
+    /// belongs to the period of its own day and goes there only with a Berichtigung), and in total a Vorsteuer of at least
+    /// zero: a credit note that reduces the Vorsteuer is money owed to the tax office and is not postponed. Positions that
+    /// feed nothing do not count. False when a position cannot be calculated with this year's keys.
+    /// </summary>
+    public bool KannVorsteuerNachholen(IEnumerable<UvaPosition> positions)
+    {
+        ArgumentNullException.ThrowIfNull(positions);
+        UvaAuswertung auswertung;
+        try
+        {
+            auswertung = CalculateUva(positions);
+        }
+        catch (Exception exception) when (exception is ArgumentException or KeyNotFoundException)
+        {
+            return false;
+        }
+
+        var andere = auswertung.Kennzahlen.Where(wert => wert.Kennzahl.Role is not (UvaKennzahlRole.Vorsteuer or UvaKennzahlRole.Ergebnis));
+        if (andere.Any(wert => wert.Posten.Count > 0 || wert.SteuerPosten.Count > 0))
+        {
+            return false;
+        }
+
+        var vorsteuer = auswertung.Kennzahlen.Where(wert => wert.Kennzahl.Role == UvaKennzahlRole.Vorsteuer).ToList();
+        return vorsteuer.Any(wert => wert.Posten.Count > 0) && vorsteuer.Sum(wert => wert.Amount) >= 0m;
+    }
+
+    /// <summary>
     /// Whether a Storno in this year can mirror a position booked with <paramref name="key"/> of another year: every
     /// Kennzahl the key feeds exists in this year's form.
     /// </summary>
@@ -145,6 +176,11 @@ public sealed class Jahresregelwerk
             if (zuordnung.Quelle == UvaQuelle.AbziehbareVorsteuer && key.Kind != KategorieKind.Ausgabe)
             {
                 throw new ArgumentException($"Steuerschluessel {key.Code} is not for an Ausgabe and cannot carry Vorsteuer.");
+            }
+
+            if (zuordnung.Quelle is UvaQuelle.Erwerbsteuer or UvaQuelle.AbziehbareErwerbsteuer && !key.IsInnergemeinschaftlicherErwerb)
+            {
+                throw new ArgumentException($"Steuerschluessel {key.Code} is no innergemeinschaftlicher Erwerb and has no Erwerbsteuer.");
             }
         }
 

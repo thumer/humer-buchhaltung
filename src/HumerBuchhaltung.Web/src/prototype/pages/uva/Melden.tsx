@@ -40,12 +40,16 @@ export function Melden({
   const toast = useToast()
   const [fragen, setFragen] = useState(false)
   const [gemeldetAm, setGemeldetAm] = useState(heute)
+  // The server refuses while Vorschläge of the period wait. The dialog names them, so confirming it confirms them too;
+  // when the server knows of more than the page (an earlier Vorschlag caught up into this period), it asks once more.
+  const [vorschlaegeNachgefragt, setVorschlaegeNachgefragt] = useState(false)
   const wort = zeitraumWort(zeitraum)
   const laufend = zeitraum.lage === 'Laufend' || heute < zeitraum.meldbarAb
 
   function oeffnen() {
     melden.reset()
     setGemeldetAm(heute)
+    setVorschlaegeNachgefragt(false)
     setFragen(true)
   }
 
@@ -56,12 +60,15 @@ export function Melden({
 
   function bestaetigen() {
     melden.mutate(
-      { kennung: zeitraum.kennung, gemeldetAm },
+      { kennung: zeitraum.kennung, gemeldetAm, trotzOffenerVorschlaege: wartend.vorschlaege > 0 || vorschlaegeNachgefragt },
       {
         onSuccess: () => {
           setFragen(false)
           toast({ text: `${zeitraum.bezeichnung} ist als gemeldet markiert.` })
           onGemeldet()
+        },
+        onError: (error) => {
+          if (error instanceof ApiError && error.status === 409 && error.message.startsWith('Im Eingang wart')) setVorschlaegeNachgefragt(true)
         },
       },
     )
@@ -89,7 +96,8 @@ export function Melden({
               {[wartend.vorschlaege > 0 && `${formatCount(wartend.vorschlaege, 'Vorschlag', 'Vorschläge')} im Eingang`, wartend.belege > 0 && formatCount(wartend.belege, 'Beleg', 'Belege')]
                 .filter(Boolean)
                 .join(' und ')}{' '}
-              aus diesem {wort} {wartend.vorschlaege + wartend.belege === 1 ? 'ist' : 'sind'} dann nur noch als Nachtrag möglich.
+              aus diesem {wort} {wartend.vorschlaege + wartend.belege === 1 ? 'ist' : 'sind'} dann nur noch als Nachtrag möglich
+              {wartend.vorschlaege > 0 ? '; in den gemeldeten Werten fehlen sie' : ''}.
             </li>
           ) : null}
         </ul>
@@ -111,7 +119,7 @@ export function Melden({
             Abbrechen
           </Button>
           <Button type="submit" variant="danger" disabled={melden.isPending || gemeldetAm === ''}>
-            {melden.isPending ? 'Wird markiert …' : 'Ja, als gemeldet markieren'}
+            {melden.isPending ? 'Wird markiert …' : vorschlaegeNachgefragt ? 'Trotzdem als gemeldet markieren' : 'Ja, als gemeldet markieren'}
           </Button>
         </DialogActions>
       </form>

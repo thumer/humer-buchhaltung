@@ -117,10 +117,15 @@ function KeinBeleg() {
  * Belegdatum stands in and says so, in words as well as by its mark.
  */
 function Tag({ row }: { row: BuchungRow }) {
-  const { stichtag, stichtagVorlaeufig } = row.buchung
+  const { stichtag, stichtagVorlaeufig, nachgeholtIn, nachgeholtAus } = row.buchung
   return (
     <span className="whitespace-nowrap tabular-nums">
       {formatDate(stichtag)}
+      {nachgeholtIn ? (
+        <span className="block text-sm whitespace-normal text-ink-muted">
+          nachgeholt aus {nachgeholtAus} – zählt im {nachgeholtIn}
+        </span>
+      ) : null}
       {stichtagVorlaeufig ? (
         <>
           <span aria-hidden="true" title="Noch nicht bezahlt: Belegdatum, das Quartal steht noch nicht fest">

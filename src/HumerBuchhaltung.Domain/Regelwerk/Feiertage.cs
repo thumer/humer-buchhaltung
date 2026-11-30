@@ -14,9 +14,10 @@ namespace HumerBuchhaltung.Domain.Regelwerk;
 /// none either.
 /// </para>
 /// <para>
-/// <b>End of a deadline</b>: § 108 Abs. 3 BAO moves the end of a deadline that falls on a Saturday, Sunday, public holiday,
-/// Karfreitag or 24 December to the next day that is none of these. So for this purpose Karfreitag and 24.12. count like
-/// holidays although they are none; 31.12. does not. Steuerberater: confirm that the due date of the UVA is moved the same way.
+/// <b>End of a deadline, due date of a tax</b>: § 108 Abs. 3 BAO moves the end of a deadline, § 210 Abs. 3 BAO the
+/// Fälligkeitstag of a tax (such as the UVA payment), when it falls on a Saturday, Sunday, public holiday, Karfreitag or
+/// 24 December, to the next day that is none of these (wording checked in the RIS). So for this purpose Karfreitag and
+/// 24.12. count like holidays although they are none; 31.12. does not.
 /// </para>
 /// </remarks>
 public static class Feiertage

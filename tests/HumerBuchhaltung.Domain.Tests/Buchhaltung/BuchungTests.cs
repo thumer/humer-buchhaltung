@@ -378,7 +378,7 @@ public sealed class BuchungTests
     }
 
     [TestMethod]
-    public void Record_VorsteuerNachgeholt_OnlyForAnAusgabe_FromTheFirstDayOfALaterPeriodOfTheSameYear()
+    public void Record_VorsteuerNachgeholt_OnlyForAnAusgabe_FromTheFirstDayOfAPeriod()
     {
         var bezahlt = Wartung() with { Zahlungsdatum = new DateOnly(2026, 6, 20), Belegdatum = new DateOnly(2026, 6, 14), Leistungsdatum = null };
 
@@ -387,7 +387,41 @@ public sealed class BuchungTests
         Assert.AreEqual(new DateOnly(2026, 10, 1), nachgeholt.VorsteuerNachgeholtAb);
         Assert.AreEqual(new DateOnly(2026, 6, 20), nachgeholt.Zahlungsdatum, "Its own dates stay as they are.");
         Assert.ThrowsExactly<ArgumentException>(() => Buchung.Record(Guid.NewGuid(), Mandant, bezahlt with { Art = BuchungArt.Einnahme }, Herkunft.Manuell, ByAnna, new DateOnly(2026, 10, 1)));
-        Assert.ThrowsExactly<ArgumentException>(() => Buchung.Record(Guid.NewGuid(), Mandant, bezahlt, Herkunft.Manuell, ByAnna, new DateOnly(2027, 1, 1)));
         Assert.ThrowsExactly<ArgumentException>(() => Buchung.Record(Guid.NewGuid(), Mandant, bezahlt, Herkunft.Manuell, ByAnna, new DateOnly(2026, 10, 2)));
+    }
+
+    [TestMethod]
+    public void Change_WithACatchUpDayForAnEinnahme_IsRefused_AndChangesNothing()
+    {
+        var buchung = Recorded();
+        var vorher = buchung.ToData();
+
+        Assert.ThrowsExactly<ArgumentException>(() => buchung.Change(Wartung() with { Art = BuchungArt.Einnahme, Belegnummer = "ANDERS" }, ByBernd, new DateOnly(2026, 10, 1)));
+
+        Assert.AreEqual(vorher.Belegnummer, buchung.ToData().Belegnummer);
+        Assert.AreEqual(BuchungArt.Ausgabe, buchung.Art);
+    }
+
+    [TestMethod]
+    public void Unconfirm_ClearsTheCatchUp_ItIsDecidedAgainWhenConfirmed()
+    {
+        var vorschlag = Buchung.Propose(Guid.NewGuid(), Mandant, Wartung() with { Zahlungsdatum = new DateOnly(2026, 6, 20) }, Herkunft.Email, null, ByAnna.At);
+        vorschlag.Confirm(ByAnna, new DateOnly(2026, 7, 1));
+        Assert.AreEqual(new DateOnly(2026, 7, 1), vorschlag.VorsteuerNachgeholtAb);
+
+        vorschlag.Unconfirm();
+
+        Assert.IsNull(vorschlag.VorsteuerNachgeholtAb);
+    }
+
+    [TestMethod]
+    public void Change_WithAKategorieNoLongerRecurring_DropsTheYearAssignment()
+    {
+        var buchung = Buchung.Record(Guid.NewGuid(), Mandant, Netzrechnung(new DateOnly(2027, 1, 8)), Herkunft.Manuell, ByAnna);
+        buchung.ZuordnenEaJahr(2026);
+
+        buchung.Change(Netzrechnung(new DateOnly(2027, 1, 8)), ByBernd, jahreswechselErlaubt: false);
+
+        Assert.IsNull(buchung.EaJahr);
     }
 }

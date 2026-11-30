@@ -189,7 +189,7 @@ public sealed class UvaTests
         var q3 = await GetOkAsync(books.Client, $"{books.Uva}/2026-Q3");
 
         CollectionAssert.AreEqual(
-            new[] { "000", "001", "021", "022", "029", "060", "095" },
+            new[] { "000", "001", "021", "022", "029", "070", "072", "060", "065", "095" },
             q3.GetProperty("kennzahlen").EnumerateArray().Select(kennzahl => kennzahl.GetProperty("nummer").GetString()).ToArray(),
             "All Kennzahlen of the form, in its order.");
         Assert.AreEqual(674.16m, Betrag(q3, "000"));
@@ -361,7 +361,7 @@ public sealed class UvaTests
         Assert.AreEqual(-101.00m, meldung.Ergebnis);
         Assert.AreEqual("Regelwerk 2026", meldung.Regelwerk);
         CollectionAssert.AreEqual(
-            new[] { "000: 674.16", "001: 0.00", "021: 444.16", "022: 150.00 (Steuer 30.00)", "029: 80.00 (Steuer 8.00)", "060: 139.00", "095: -101.00" },
+            new[] { "000: 674.16", "001: 0.00", "021: 444.16", "022: 150.00 (Steuer 30.00)", "029: 80.00 (Steuer 8.00)", "070: 0.00", "072: 0.00 (Steuer 0.00)", "060: 139.00", "065: 0.00", "095: -101.00" },
             meldung.Kennzahlen.Select(wert => wert.ToString()).ToArray());
 
         var buchungen = await context.Set<Buchung>().AsNoTracking().Where(buchung => buchung.MandantId == books.MandantId).ToListAsync();
@@ -455,6 +455,207 @@ public sealed class UvaTests
         Assert.AreEqual("4. Quartal 2025", nachtrag.GetProperty("gemeldetIn").GetString());
     }
 
+    private static async Task<JsonElement> BuchungAsync(Books books, JsonElement buchung) =>
+        await GetOkAsync(books.Client, $"{books.Buchungen}/{buchung.GetProperty("id").GetGuid()}");
+
+    [TestMethod]
+    public async Task CatchUp_Soll_InvoiceOfAReportedQuarter_PaidLater_IsCaughtUp_NotAFault()
+    {
+        // Arrange: Sollbesteuerung; the invoice of 10 March counts in Q1 (reported), the payment of 20 July does not matter.
+        using var books = await NewBooksAsync(versteuerungsart: "Sollbesteuerung");
+        await PostOkAsync(books.Client, $"{books.Uva}/2026-Q1/meldung", new { gemeldetAm = "2026-04-10" });
+
+        // Act
+        var spaet = await PostOkAsync(books.Client, books.Buchungen, Eingabe(books, "Ausgabe", "RE-2026-0071", "2026-03-10", "2026-07-20", null, Position(books.Ausgabe, "Wartung", "VSt20", 200.00m, 40.00m)));
+
+        // Assert: caught up in the first unreported quarter after its own, Q2 – before the payment, which is fine.
+        Assert.AreEqual(("2. Quartal 2026", "1. Quartal 2026", "2026-Q2", "2026-04-01"), (spaet.GetProperty("nachgeholtIn").GetString(), spaet.GetProperty("nachgeholtAus").GetString(), spaet.GetProperty("zeitraum").GetString(), spaet.GetProperty("periodenTag").GetString()));
+        Assert.AreEqual(40.00m, Betrag(await GetOkAsync(books.Client, $"{books.Uva}/2026-Q2"), "060"));
+    }
+
+    [TestMethod]
+    public async Task CatchUp_Ist_PrepaidInTheYearBefore_InvoiceOfAReportedQuarter_IsCaughtUp_NotAFault()
+    {
+        // Arrange: paid in advance on 20.12.2025, invoiced on 10.02.2026: the invoice day decides (Q1/2026, reported).
+        using var books = await NewBooksAsync();
+        await PostOkAsync(books.Client, $"{books.Uva}/2026-Q1/meldung", new { gemeldetAm = "2026-04-10" });
+
+        var spaet = await PostOkAsync(books.Client, books.Buchungen, Eingabe(books, "Ausgabe", "RE-2026-0018", "2026-02-10", "2025-12-20", null, Position(books.Ausgabe, "Ersatzteile", "VSt20", 150.00m, 30.00m)));
+
+        Assert.AreEqual(("2. Quartal 2026", "2026-02-10"), (spaet.GetProperty("nachgeholtIn").GetString(), spaet.GetProperty("stichtag").GetString()));
+    }
+
+    [TestMethod]
+    public async Task CatchUp_Editing_KeepsThePeriod_ClearsItForAnOpenDate_AndRefusesAnEinnahme()
+    {
+        using var books = await NewBooksAsync();
+        await PostOkAsync(books.Client, $"{books.Uva}/2026-Q2/meldung", new { gemeldetAm = "2026-07-10" });
+        var spaet = await PostOkAsync(books.Client, books.Buchungen, Eingabe(books, "Ausgabe", "RE-2026-0150", "2026-05-10", "2026-05-12", null, Position(books.Ausgabe, "Wartung", "VSt20", 100.00m, 20.00m)));
+        var id = spaet.GetProperty("id").GetGuid();
+
+        // Another amount: still Q2's date, still caught up in Q3.
+        var mehr = Eingabe(books, "Ausgabe", "RE-2026-0150", "2026-05-10", "2026-05-12", null, Position(books.Ausgabe, "Wartung", "VSt20", 110.00m, 22.00m));
+        mehr["version"] = spaet.GetProperty("version").GetInt32();
+        using var aendern = await books.Client.PutAsJsonAsync($"{books.Buchungen}/{id}", mehr);
+        var geaendert = await aendern.Content.ReadFromJsonAsync<JsonElement>();
+
+        // Paid in an open quarter after all: no catching up any more.
+        var offen = Eingabe(books, "Ausgabe", "RE-2026-0150", "2026-05-10", "2026-08-03", null, Position(books.Ausgabe, "Wartung", "VSt20", 110.00m, 22.00m));
+        offen["version"] = geaendert.GetProperty("version").GetInt32();
+        using var verschieben = await books.Client.PutAsJsonAsync($"{books.Buchungen}/{id}", offen);
+        var verschoben = await verschieben.Content.ReadFromJsonAsync<JsonElement>();
+
+        // Turned into an Einnahme of Q2: refused, and nothing changes.
+        var einnahme = Eingabe(books, "Einnahme", "RE-2026-0150", "2026-05-10", "2026-05-12", null, Position(books.Einnahme, "Gutschrift", "USt20", 110.00m, 22.00m));
+        einnahme["version"] = verschoben.GetProperty("version").GetInt32();
+        using var umkehren = await books.Client.PutAsJsonAsync($"{books.Buchungen}/{id}", einnahme);
+        var danach = await GetOkAsync(books.Client, $"{books.Buchungen}/{id}");
+
+        Assert.AreEqual(HttpStatusCode.OK, aendern.StatusCode);
+        Assert.AreEqual("3. Quartal 2026", geaendert.GetProperty("nachgeholtIn").GetString());
+        Assert.AreEqual(HttpStatusCode.OK, verschieben.StatusCode);
+        Assert.AreEqual(JsonValueKind.Null, verschoben.GetProperty("nachgeholtIn").ValueKind);
+        Assert.AreEqual("2026-Q3", verschoben.GetProperty("zeitraum").GetString());
+        Assert.AreEqual(HttpStatusCode.Conflict, umkehren.StatusCode);
+        Assert.AreEqual(("Ausgabe", "2026-08-03"), (danach.GetProperty("art").GetString(), danach.GetProperty("zahlungsdatum").GetString()));
+    }
+
+    [TestMethod]
+    public async Task CatchUp_ReportingTheTarget_MarksItThere_AndTheOriginalPeriodNeedsNoBerichtigung()
+    {
+        // Arrange: Q2 reported; an invoice of May turns up and is caught up in Q3.
+        using var books = await NewBooksAsync();
+        await PostOkAsync(books.Client, $"{books.Uva}/2026-Q2/meldung", new { gemeldetAm = "2026-07-10" });
+        var spaet = await PostOkAsync(books.Client, books.Buchungen, Eingabe(books, "Ausgabe", "RE-2026-0151", "2026-05-10", "2026-05-12", null, Position(books.Ausgabe, "Wartung", "VSt20", 100.00m, 20.00m)));
+
+        // Act
+        var q3 = await PostOkAsync(books.Client, $"{books.Uva}/2026-Q3/meldung", new { gemeldetAm = "2026-11-10" });
+        using var berichtigung = await books.Client.PostAsJsonAsync($"{books.Uva}/2026-Q2/berichtigung", new { gemeldetAm = "2026-11-20" });
+        var gemeldet = await BuchungAsync(books, spaet);
+
+        // Assert
+        Assert.AreEqual(20.00m, Betrag(q3, "060", "gemeldet"));
+        Assert.AreEqual(("Gemeldet", "3. Quartal 2026"), (gemeldet.GetProperty("status").GetString(), gemeldet.GetProperty("gemeldetIn").GetString()));
+        Assert.AreEqual("Nichts zu berichtigen", (await ProblemAsync(berichtigung, HttpStatusCode.Conflict)).Title);
+    }
+
+    [TestMethod]
+    public async Task CatchUp_Monthly_GoesToTheNextOpenMonth_AndStaysThereWhenTheProfileTurnsQuarterly()
+    {
+        using var books = await NewBooksAsync(uvaZeitraum: "Monat", name: "Monatsmelder Muster");
+        await PostOkAsync(books.Client, $"{books.Uva}/2026-07/meldung", new { gemeldetAm = "2026-08-12" });
+        await PostOkAsync(books.Client, $"{books.Uva}/2026-08/meldung", new { gemeldetAm = "2026-09-11" });
+        var spaet = await PostOkAsync(books.Client, books.Buchungen, Eingabe(books, "Ausgabe", "RE-2026-0170", "2026-07-14", "2026-07-15", null, Position(books.Ausgabe, "Wartung", "VSt20", 50.00m, 10.00m)));
+
+        // The profile turns quarterly from July; the third quarter keeps the months it was reported with.
+        await CreateAsync(books.Client, $"{books.Path}/steuerprofile", new
+        {
+            validFrom = "2026-07-01",
+            gewinnermittlung = "EinnahmenAusgabenRechnung",
+            umsatzsteuer = "Regelbesteuerung",
+            verzichtAufKleinunternehmerbefreiung = true,
+            uvaZeitraum = "Quartal",
+            versteuerungsart = "Istbesteuerung",
+        });
+        var september = await GetOkAsync(books.Client, $"{books.Uva}/2026-09");
+        var danach = await BuchungAsync(books, spaet);
+
+        Assert.AreEqual("September 2026", spaet.GetProperty("nachgeholtIn").GetString(), "July and August are reported: the next open month.");
+        Assert.AreEqual(10.00m, Betrag(september, "060"));
+        Assert.AreEqual("2026-09", danach.GetProperty("zeitraum").GetString());
+    }
+
+    [TestMethod]
+    public async Task NegativeAusgabe_IntoAReportedQuarter_IsNotCaughtUp_OnlyANachtrag()
+    {
+        using var books = await NewBooksAsync();
+        await PostOkAsync(books.Client, $"{books.Uva}/2026-Q2/meldung", new { gemeldetAm = "2026-07-10" });
+
+        using var gutschrift = await books.Client.PostAsJsonAsync(books.Buchungen, Eingabe(books, "Ausgabe", "GS-2026-0099", "2026-05-20", "2026-05-25", null, Position(books.Ausgabe, "Gutschrift Jahresabrechnung", "VSt20", -80.00m, -16.00m)));
+
+        Assert.Contains("2. Quartal 2026", (await ErrorsAsync(gutschrift, HttpStatusCode.Conflict))["zahlungsdatum"][0]);
+    }
+
+    [TestMethod]
+    public async Task Melden_WithVorschlaegeOfThePeriodWaiting_IsRefusedUntilConfirmed()
+    {
+        using var books = await NewBooksAsync();
+        await ProposeAsync(books, new BuchungData(
+            BuchungArt.Einnahme, books.Partner, "GS-2026-0901", new DateOnly(2026, 9, 5), new DateOnly(2026, 8, 31), new DateOnly(2026, 9, 12), Zahlungsweg.Bank, null, null,
+            [new BuchungPositionData("Einspeisung August 2026", books.Einnahme, "RC", 98.40m, 0m, 98.40m, null)]));
+
+        using var abgewiesen = await books.Client.PostAsJsonAsync($"{books.Uva}/2026-Q3/meldung", new { gemeldetAm = "2026-11-10" });
+        var problem = await ProblemAsync(abgewiesen, HttpStatusCode.Conflict);
+        var bestaetigt = await PostOkAsync(books.Client, $"{books.Uva}/2026-Q3/meldung", new { gemeldetAm = "2026-11-10", trotzOffenerVorschlaege = true });
+
+        Assert.AreEqual("Vorschläge warten noch", problem.Title);
+        Assert.AreEqual(1, ((JsonElement)problem.Extensions["offeneVorschlaege"]!).GetInt32());
+        Assert.AreEqual("Gemeldet", bestaetigt.GetProperty("zeitraum").GetProperty("status").GetString());
+    }
+
+    [TestMethod]
+    public async Task Erwerb_CountsInTheQuarterOfItsInvoice_WhateverThePayment_AndIsReportedIn070And072And065()
+    {
+        // Arrange: invoice of 19 October, delivered 16 October, not paid yet – under Istbesteuerung.
+        using var books = await NewBooksAsync();
+        await PostOkAsync(books.Client, books.Buchungen, Eingabe(books, "Ausgabe", "EU-2026-0042", "2026-10-19", null, "2026-10-16", Position(books.Ausgabe, "Solarkabel", "IGE20", 640.00m, 0m)));
+        await PostOkAsync(books.Client, books.Buchungen, Eingabe(books, "Ausgabe", "WR-2026-130", "2026-10-20", "2026-10-22", null, Position(books.Ausgabe, "Wartung", "VSt20", 380.00m, 76.00m)));
+
+        // Act
+        var q4 = await GetOkAsync(books.Client, $"{books.Uva}/2026-Q4");
+
+        // Assert
+        Assert.AreEqual(640.00m, Betrag(q4, "070"));
+        Assert.AreEqual(640.00m, Betrag(q4, "072"));
+        Assert.AreEqual(128.00m, Steuer(q4, "072"));
+        Assert.AreEqual(128.00m, Betrag(q4, "065"));
+        Assert.AreEqual(76.00m, Betrag(q4, "060"));
+        Assert.AreEqual(-76.00m, Betrag(q4, "095"), "The Erwerb costs nothing in the Zahllast.");
+        Assert.AreEqual("EU-2026-0042", Kennzahl(q4.GetProperty("kennzahlen"), "065").GetProperty("posten")[0].GetProperty("belegnummer").GetString());
+        Assert.IsEmpty(q4.GetProperty("nochOffen").GetProperty("unbezahlt").EnumerateArray().ToList(), "Unpaid, but its tax arose with the invoice.");
+    }
+
+    [TestMethod]
+    public async Task Erwerb_OfAReportedQuarter_IsNeverCaughtUp_OnlyANachtrag()
+    {
+        using var books = await NewBooksAsync();
+        await PostOkAsync(books.Client, $"{books.Uva}/2026-Q3/meldung", new { gemeldetAm = "2026-11-10" });
+
+        using var spaet = await books.Client.PostAsJsonAsync(books.Buchungen, Eingabe(books, "Ausgabe", "EU-2026-0031", "2026-09-10", "2026-09-20", "2026-09-08", Position(books.Ausgabe, "Solarkabel", "IGE20", 300.00m, 0m)));
+        var einordnung = await PostOkAsync(books.Client, $"{books.Buchungen}/einordnung", new { art = "Ausgabe", belegdatum = "2026-09-10", leistungsdatum = "2026-09-08", zahlungsdatum = "2026-09-20", positionen = new[] { new { kategorieId = books.Ausgabe, netto = 300.00m, steuerschluessel = "IGE20", umsatzsteuer = 0m } } });
+
+        Assert.AreEqual(HttpStatusCode.Conflict, spaet.StatusCode);
+        Assert.IsTrue(einordnung.GetProperty("nurNachtrag").GetBoolean());
+        Assert.AreEqual(JsonValueKind.Null, einordnung.GetProperty("nachgeholtIn").ValueKind);
+    }
+
+    [TestMethod]
+    public async Task Einordnung_ASupplierFromAnotherEuState_SuggestsTheErwerb_UntilItIsChosen()
+    {
+        using var books = await NewBooksAsync();
+        var eu = await CreateAsync(books.Client, $"{books.Path}/geschaeftspartner", new { name = "Solarteile Muster GmbH", country = "DE", isSupplier = true, isCustomer = false });
+
+        var vorher = await PostOkAsync(books.Client, $"{books.Buchungen}/einordnung", new { art = "Ausgabe", belegdatum = "2026-10-19", geschaeftspartnerId = eu.Id, positionen = new[] { new { kategorieId = books.Ausgabe, netto = 640.00m, steuerschluessel = "VSt0", umsatzsteuer = 0m } } });
+        var gewaehlt = await PostOkAsync(books.Client, $"{books.Buchungen}/einordnung", new { art = "Ausgabe", belegdatum = "2026-10-19", geschaeftspartnerId = eu.Id, positionen = new[] { new { kategorieId = books.Ausgabe, netto = 640.00m, steuerschluessel = "IGE20", umsatzsteuer = 0m } } });
+        var inland = await PostOkAsync(books.Client, $"{books.Buchungen}/einordnung", new { art = "Ausgabe", belegdatum = "2026-10-19", geschaeftspartnerId = books.Partner, positionen = new[] { new { kategorieId = books.Ausgabe, netto = 640.00m, steuerschluessel = "VSt0", umsatzsteuer = 0m } } });
+
+        Assert.AreEqual("DE", vorher.GetProperty("erwerbAus").GetString());
+        Assert.AreEqual(JsonValueKind.Null, gewaehlt.GetProperty("erwerbAus").ValueKind);
+        Assert.AreEqual(JsonValueKind.Null, inland.GetProperty("erwerbAus").ValueKind);
+    }
+
+    [TestMethod]
+    public async Task Betraege_OfAnErwerb_NetIsGross_AndTheErwerbsteuerIsShown()
+    {
+        using var books = await NewBooksAsync();
+
+        var antwort = await PostOkAsync(books.Client, "/api/regelwerke/2026/betraege", new { positionen = new[] { new { steuerschluessel = "IGE20", betragsart = "Brutto", betrag = 333.33m, privatanteilProzent = 40m } } });
+
+        var position = antwort.GetProperty("positionen")[0];
+        Assert.AreEqual((333.33m, 0m, 333.33m), (position.GetProperty("netto").GetDecimal(), position.GetProperty("umsatzsteuer").GetDecimal(), position.GetProperty("brutto").GetDecimal()));
+        Assert.AreEqual(66.67m, position.GetProperty("erwerbsteuer").GetDecimal());
+        Assert.AreEqual(40.00m, position.GetProperty("abziehbareVorsteuer").GetDecimal());
+    }
     /// <summary>The periods the start page names as open, by Kennung.</summary>
     private static async Task<string[]> FristenAsync(Books books) =>
         [.. (await GetOkAsync(books.Client, $"{books.Path}/offene-punkte?jahr=2026")).GetProperty("fristen").EnumerateArray().Select(frist => frist.GetProperty("zeitraum").GetString()!)];
@@ -572,8 +773,8 @@ public sealed class UvaTests
         var gwg = await CreateAsync(books.Client, $"{books.Path}/kategorien", new { name = "Geringwertige Wirtschaftsgüter", kind = "Ausgabe", isActive = true, auswertungszeilen = new[] { new { jahr = 2026, zeile = "GeringwertigeWirtschaftsgueter" } } });
         var wiederkehrend = await CreateAsync(books.Client, $"{books.Path}/kategorien", new { name = "Netzentgelt", kind = "Ausgabe", isActive = true, regelmaessigWiederkehrend = true });
 
-        var ausgabe = await PostOkAsync(books.Client, $"{books.Buchungen}/einordnung", new { art = "Ausgabe", belegdatum = "2026-09-10", zahlungsdatum = "2026-09-12", positionen = new[] { new { kategorieId = gwg.Id, netto = 1_200.00m }, new { kategorieId = gwg.Id, netto = 450.00m } } });
-        var einnahme = await PostOkAsync(books.Client, $"{books.Buchungen}/einordnung", new { art = "Einnahme", belegdatum = "2026-09-10", zahlungsdatum = "2026-09-12", positionen = new[] { new { kategorieId = books.Einnahme, netto = 10.00m } } });
+        var ausgabe = await PostOkAsync(books.Client, $"{books.Buchungen}/einordnung", new { art = "Ausgabe", belegdatum = "2026-09-10", zahlungsdatum = "2026-09-12", positionen = new[] { new { kategorieId = gwg.Id, netto = 1_200.00m, steuerschluessel = "VSt20", umsatzsteuer = 240.00m }, new { kategorieId = gwg.Id, netto = 450.00m, steuerschluessel = "VSt20", umsatzsteuer = 90.00m } } });
+        var einnahme = await PostOkAsync(books.Client, $"{books.Buchungen}/einordnung", new { art = "Einnahme", belegdatum = "2026-09-10", zahlungsdatum = "2026-09-12", positionen = new[] { new { kategorieId = books.Einnahme, netto = 10.00m, steuerschluessel = "RC", umsatzsteuer = 0m } } });
         var offen = await PostOkAsync(books.Client, $"{books.Buchungen}/einordnung", new { art = "Ausgabe", belegdatum = "2026-10-10", zahlungsdatum = "2026-10-12", positionen = Array.Empty<object>() });
         var jahreswechsel = await PostOkAsync(books.Client, $"{books.Buchungen}/einordnung", new { art = "Ausgabe", belegdatum = "2026-01-03", leistungsdatum = "2025-12-31", zahlungsdatum = "2026-01-08", positionen = new[] { new { kategorieId = wiederkehrend.Id, netto = 38.90m } } });
         var leer = await PostOkAsync(books.Client, $"{books.Buchungen}/einordnung", new { art = "Ausgabe" });
