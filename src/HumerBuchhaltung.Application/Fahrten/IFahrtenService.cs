@@ -120,6 +120,9 @@ public enum FahrtenFailure
 
     /// <summary>The books refused the Buchung; see <see cref="FahrtenResult{T}.Buchung"/>.</summary>
     Buchung,
+
+    /// <summary>The Fahrtenliste could not be laid to the Buchung as its Beleg, or not taken off it; nothing changed.</summary>
+    Anhang,
 }
 
 public sealed record FahrtenResult<T>(T? Value, FahrtenFailure? Failure, IReadOnlyList<FieldError> Errors, int? Jahr = null, BuchungResult? Buchung = null)
@@ -155,10 +158,14 @@ public interface IFahrtenService
 
     /// <summary>
     /// Takes the year over into the books: one expense Buchung for its Kilometergeld, confirmed by the
-    /// signed-in person, and the snapshot of the figures. Refused a second time.
+    /// signed-in person, the snapshot of the figures, and the Fahrtenliste as a PDF that is the Beleg of
+    /// that Buchung – all in one transaction. Refused a second time.
     /// </summary>
     Task<FahrtenResult<FahrtenJahr>> UebernehmenAsync(int jahr, FahrtenUebernahmeEingabe eingabe, CancellationToken cancellationToken);
 
-    /// <summary>Takes a transfer back together with its Buchung, as long as the books still allow taking the Buchung back.</summary>
+    /// <summary>
+    /// Takes a transfer back together with its Buchung, as long as the books still allow taking the
+    /// Buchung back; the PDF of the Fahrtenliste is laid off the Buchung and discarded (it stays with its file).
+    /// </summary>
     Task<FahrtenResult<FahrtenJahr>> UebernahmeZuruecknehmenAsync(int jahr, CancellationToken cancellationToken);
 }

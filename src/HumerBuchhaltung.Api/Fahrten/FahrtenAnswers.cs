@@ -49,6 +49,9 @@ internal static class FahrtenAnswers
                 title: "Kein Regelwerk",
                 detail: $"Für {jahr} gibt es noch kein Regelwerk und damit keine Sätze für das Kilometergeld. Fahrten werden eingetragen, sobald die Regeln für dieses Jahr feststehen."),
             FahrtenFailure.Buchung => Buchung(result),
+            FahrtenFailure.Anhang => Conflict(
+                "Fahrtenliste nicht abgelegt",
+                "Die Fahrtenliste ließ sich nicht als PDF bei der Buchung ablegen oder von ihr lösen; es wurde nichts geändert. Bitte noch einmal versuchen."),
             _ => throw UnexpectedOutcome.Of(result.Failure),
         };
     }
