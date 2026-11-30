@@ -10,6 +10,7 @@ using HumerBuchhaltung.Domain.Fahrten;
 using HumerBuchhaltung.Domain.Mandanten;
 using HumerBuchhaltung.Domain.Meldungen;
 using HumerBuchhaltung.Domain.Stammdaten;
+using HumerBuchhaltung.Domain.Uebernahmen;
 using HumerBuchhaltung.Infrastructure.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -245,6 +246,11 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
                 zeile.Id.ToString(),
                 $"{await EigenverbrauchLabelAsync(context, await TrackedOrFindAsync<EigenverbrauchJahr>(context, zeile.EigenverbrauchJahrId, cancellationToken), cancellationToken)}, {zeile.DisplayLabel}",
                 await AllFieldChangesAsync(context, entry, [.. keys, nameof(EigenverbrauchRechnungszeile.EigenverbrauchJahrId)], cancellationToken)),
+
+            // The takeover: who handed in which file, the workbook totals, and each row with the Vorschlag it became.
+            Uebernahme uebernahme => Of(uebernahme, uebernahme.Id.ToString(), uebernahme.DisplayLabel, await AllFieldChangesAsync(context, entry, keys, cancellationToken)),
+            UebernahmeKontrollsumme summe => Of(summe, summe.Id.ToString(), summe.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, nameof(UebernahmeKontrollsumme.UebernahmeId)], cancellationToken)),
+            UebernahmeZeile zeile => Of(zeile, zeile.Id.ToString(), zeile.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, nameof(UebernahmeZeile.UebernahmeId), nameof(UebernahmeZeile.ErsetztDurchUebernahmeId)], cancellationToken)),
             _ => null,
         };
 

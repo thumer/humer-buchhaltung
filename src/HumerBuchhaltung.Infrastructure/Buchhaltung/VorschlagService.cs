@@ -580,6 +580,7 @@ internal sealed class VorschlagService(AppDbContext context, MandantScope scope,
                     vorschlag.Id)),
             ],
             cancellationToken);
+        var hinweise = await Uebernahmen.UebernahmeHinweise.FuerBuchungenAsync(context, [.. vorschlaege.Select(vorschlag => vorschlag.Id)], cancellationToken);
 
         var result = new List<VorschlagView>();
         for (var index = 0; index < vorschlaege.Count; index++)
@@ -588,7 +589,7 @@ internal sealed class VorschlagService(AppDbContext context, MandantScope scope,
             var stichtag = perioden.Stichtag(vorschlag);
             var zeitraum = stichtag.Vorlaeufig ? null : perioden.ZeitraeumeOf(stichtag.Tag.Year).FirstOrDefault(entry => entry.Contains(stichtag.Tag));
             var (invalid, _) = await _checks.CheckAsync(vorschlag.ToData(), perioden, [], cancellationToken);
-            result.Add(new VorschlagView(views[vorschlag.Id], vorschlag.Urheber, vorschlag.CreatedAt, zeitraum?.Label, dubletten[index], invalid?.RuleErrors ?? []));
+            result.Add(new VorschlagView(views[vorschlag.Id], vorschlag.Urheber, vorschlag.CreatedAt, zeitraum?.Label, dubletten[index], invalid?.RuleErrors ?? [], hinweise.GetValueOrDefault(vorschlag.Id) ?? []));
         }
 
         return result;

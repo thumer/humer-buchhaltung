@@ -11,6 +11,8 @@
   <ItemGroup>
     <!-- The tests build their workbooks with ClosedXML, which comes with the tool. -->
     <ProjectReference Include="..\..\tools\HumerBuchhaltung.Uebernahme\HumerBuchhaltung.Uebernahme.csproj" />
+    <!-- The application's reading of the transfer file: what the tool writes must pass it. -->
+    <ProjectReference Include="..\..\src\HumerBuchhaltung.Application\HumerBuchhaltung.Application.csproj" />
   </ItemGroup>
 
 </Project>

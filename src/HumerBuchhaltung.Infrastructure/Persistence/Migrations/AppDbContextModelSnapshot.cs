@@ -17,7 +17,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261130074433_AddFahrtenEigenverbrauch";
+    public override string LastMigrationId => "20261130131847_AddUebernahme";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1520,6 +1520,148 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Zaehlpunkte", "core");
             });
 
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Uebernahmen.Uebernahme", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("DateiPruefsumme")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("nchar(64)")
+                    .IsFixedLength();
+
+                b.Property<int>("Eingereicht")
+                    .HasColumnType("int");
+
+                b.Property<DateTimeOffset>("EingereichtAm")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("EingereichtVon")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Ersetzt")
+                    .HasColumnType("int");
+
+                b.Property<int>("Jahr")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Werkzeug")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId", "Jahr");
+
+                b.ToTable("Uebernahmen", "core");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Uebernahmen.UebernahmeKontrollsumme", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Bedeutung")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Quartal")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("UebernahmeId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<decimal>("Wert")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<string>("Zelle")
+                    .HasMaxLength(60)
+                    .HasColumnType("nvarchar(60)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId", "UebernahmeId");
+
+                b.ToTable("UebernahmeKontrollsummen", "core");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Uebernahmen.UebernahmeZeile", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Art")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)");
+
+                b.Property<Guid>("BuchungId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid?>("ErsetztDurchUebernahmeId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Fingerabdruck")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("nchar(64)")
+                    .IsFixedLength();
+
+                b.Property<string>("Hinweise")
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.Property<int>("Jahr")
+                    .HasColumnType("int");
+
+                b.Property<string>("Key")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<decimal>("Netto")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<int>("Quartal")
+                    .HasColumnType("int");
+
+                b.Property<string>("Quelle")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<Guid>("UebernahmeId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<decimal>("Umsatzsteuer")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId", "BuchungId");
+
+                b.HasIndex("MandantId", "UebernahmeId");
+
+                b.HasIndex("MandantId", "Jahr", "Key")
+                    .IsUnique();
+
+                b.ToTable("UebernahmeZeilen", "core");
+            });
+
         modelBuilder.Entity("HumerBuchhaltung.Infrastructure.Identity.AppUser", b =>
             {
                 b.Property<Guid>("Id")
@@ -2131,6 +2273,47 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("TechnischeAnlageId")
                     .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Uebernahmen.Uebernahme", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Uebernahmen.UebernahmeKontrollsumme", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("HumerBuchhaltung.Domain.Uebernahmen.Uebernahme", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId", "UebernahmeId")
+                    .HasPrincipalKey("MandantId", "Id")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Uebernahmen.UebernahmeZeile", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("HumerBuchhaltung.Domain.Uebernahmen.Uebernahme", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId", "UebernahmeId")
+                    .HasPrincipalKey("MandantId", "Id")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<System.Guid>", b =>
