@@ -367,7 +367,7 @@ public sealed class FahrtenTests
         var jahr = await JahrAsync(books);
         using var undo = await books.Client.DeleteAsync(books.Uebernahme());
 
-        Assert.AreEqual("2026-03-31", (await books.Client.GetFromJsonAsync<JsonElement>($"{gemeldet.Path}/buchungen/{intoReported.GetProperty("uebernahme").GetProperty("buchungId").GetGuid()}")).GetProperty("zahlungsdatum").GetString());
+        Assert.AreEqual("2026-03-31", (await gemeldet.Client.GetFromJsonAsync<JsonElement>($"{gemeldet.Path}/buchungen/{intoReported.GetProperty("uebernahme").GetProperty("buchungId").GetGuid()}")).GetProperty("zahlungsdatum").GetString());
         Assert.AreEqual(("Zuruecknehmen", true), (jahr.GetProperty("uebernahme").GetProperty("ruecknahme").GetString(), jahr.GetProperty("uebernahme").GetProperty("zuruecknehmbar").GetBoolean()));
         Assert.AreEqual(HttpStatusCode.OK, undo.StatusCode, "Kilometergeld without Vorsteuer is part of no reported figure.");
     }

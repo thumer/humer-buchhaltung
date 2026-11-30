@@ -2,12 +2,15 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using HumerBuchhaltung.Application.Buchhaltung;
 using HumerBuchhaltung.Domain.Buchhaltung;
 using HumerBuchhaltung.Domain.Meldungen;
 using HumerBuchhaltung.Infrastructure.Identity;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace HumerBuchhaltung.Api.Tests;
 
@@ -23,14 +26,14 @@ public sealed class EigenverbrauchTests
 
     private sealed record MandantRow(Guid Id, string Name);
 
-    private sealed record Stored(Guid Id, JsonElement Data);
+    internal sealed record Stored(Guid Id, JsonElement Data);
 
     private sealed record AuditRow(string EntityType, string EntityLabel, string Action);
 
     private sealed record AuditPageBody(AuditRow[] Entries);
 
     /// <summary>A Mandant with two sites, plants, the Kategorie „Eigenverbrauch“, two suppliers and the Beteiligten, and a client of a person who may work in it.</summary>
-    private sealed record Books(HttpClient Client, AppUser User, Guid MandantId, string Path, Guid Haus, Guid Wiese, Guid StromAlt, Guid StromNeu, Guid Beteiligte, Guid? Kategorie) : IDisposable
+    internal sealed record Books(HttpClient Client, AppUser User, Guid MandantId, string Path, Guid Haus, Guid Wiese, Guid StromAlt, Guid StromNeu, Guid Beteiligte, Guid? Kategorie) : IDisposable
     {
         public string Eigenverbrauch(int jahr = 2026) => $"{Path}/eigenverbrauch/{jahr}/{Haus}";
 
@@ -41,25 +44,42 @@ public sealed class EigenverbrauchTests
         public void Dispose() => Client.Dispose();
     }
 
+    /// <summary>February after the year: 2026 has ended and can be taken over, the fourth quarter is due for its UVA.</summary>
+    internal static readonly DateTimeOffset Heute = new(2027, 2, 20, 10, 0, 0, TimeSpan.Zero);
+
     [ClassInitialize]
     public static async Task StartAsync(TestContext context)
     {
-        s_factory = new ApiFactory();
+        s_factory = new ApiFactory
+        {
+            ConfigureTestServices = services =>
+            {
+                services.RemoveAll<TimeProvider>();
+                services.AddSingleton<TimeProvider>(new FixedTime(Heute));
+            },
+        };
         await s_factory.InitializeAsync();
+    }
+
+    /// <summary>A clock that stands still, so that a running or ended year does not depend on the day the tests run.</summary>
+    internal sealed class FixedTime(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
     }
 
     [ClassCleanup]
     public static async Task StopAsync() => await s_factory.DisposeAsync();
 
-    private static async Task<Books> NewBooksAsync(string name = "Sonnenstrom Muster", bool mitKategorie = true, AppUser? alsoFor = null)
+    internal static async Task<Books> NewBooksAsync(string name = "Sonnenstrom Muster", bool mitKategorie = true, AppUser? alsoFor = null, ApiFactory? factory = null)
     {
-        var (admin, _) = await s_factory.SignInNewUserAsync(isAdmin: true);
+        factory ??= s_factory;
+        var (admin, _) = await factory.SignInNewUserAsync(isAdmin: true);
         HttpClient client;
         AppUser user;
         Guid mandantId;
         using (admin)
         {
-            (client, user) = await s_factory.SignInNewUserAsync();
+            (client, user) = await factory.SignInNewUserAsync();
             using var create = await admin.PostAsJsonAsync("/api/admin/mandanten", new { name, type = "Personengemeinschaft" });
             mandantId = (await create.Content.ReadFromJsonAsync<MandantRow>())!.Id;
             var userIds = alsoFor is null ? new[] { user.Id } : [user.Id, alsoFor.Id];
@@ -101,20 +121,20 @@ public sealed class EigenverbrauchTests
         return new Books(client, user, mandantId, path, haus.Id, wiese.Id, alt.Id, neu.Id, beteiligte.Id, kategorie);
     }
 
-    private static async Task<Stored> CreateAsync(HttpClient client, string path, object data)
+    internal static async Task<Stored> CreateAsync(HttpClient client, string path, object data)
     {
         using var response = await client.PostAsJsonAsync(path, data);
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, await response.Content.ReadAsStringAsync());
         return (await response.Content.ReadFromJsonAsync<Stored>())!;
     }
 
-    private static async Task<JsonElement> OkAsync(HttpResponseMessage response)
+    internal static async Task<JsonElement> OkAsync(HttpResponseMessage response)
     {
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, await response.Content.ReadAsStringAsync());
         return await response.Content.ReadFromJsonAsync<JsonElement>();
     }
 
-    private static async Task<JsonElement> PostOkAsync(HttpClient client, string path, object body)
+    internal static async Task<JsonElement> PostOkAsync(HttpClient client, string path, object body)
     {
         using var response = await client.PostAsJsonAsync(path, body);
         return await OkAsync(response);
@@ -126,37 +146,38 @@ public sealed class EigenverbrauchTests
         return new Dictionary<string, string[]>((await response.Content.ReadFromJsonAsync<ValidationProblemDetails>())!.Errors);
     }
 
-    private static async Task<ProblemDetails> ProblemAsync(HttpResponseMessage response, HttpStatusCode expected = HttpStatusCode.Conflict)
+    internal static async Task<ProblemDetails> ProblemAsync(HttpResponseMessage response, HttpStatusCode expected = HttpStatusCode.Conflict)
     {
         Assert.AreEqual(expected, response.StatusCode, await response.Content.ReadAsStringAsync());
         return (await response.Content.ReadFromJsonAsync<ProblemDetails>())!;
     }
 
-    private static async Task<JsonElement> JahrAsync(Books books, int jahr = 2026) =>
+    internal static async Task<JsonElement> JahrAsync(Books books, int jahr = 2026) =>
         await books.Client.GetFromJsonAsync<JsonElement>(books.Get(jahr));
 
-    private static int Version(JsonElement jahr) => jahr.GetProperty("version").GetInt32();
+    internal static int Version(JsonElement jahr) => jahr.GetProperty("version").GetInt32();
 
-    private static object Quelle(string menge, string art, decimal kwh, int version, decimal? beginn = null, decimal? ende = null) =>
-        new { menge, art, kwh, zaehlerstandBeginn = beginn, zaehlerstandEnde = ende, von = "2026-01-01", bis = "2026-12-31", version };
+    internal static object Quelle(string menge, string art, decimal kwh, int version, decimal? beginn = null, decimal? ende = null, int jahr = 2026) =>
+        new { menge, art, kwh, zaehlerstandBeginn = beginn, zaehlerstandEnde = ende, von = $"{jahr}-01-01", bis = $"{jahr}-12-31", version };
 
-    private static object Rechnung(Guid lieferant, string von, string bis, decimal kwh, decimal kosten, int version) =>
+    internal static object Rechnung(Guid lieferant, string von, string bis, decimal kwh, decimal kosten, int version) =>
         new { von, bis, lieferantId = lieferant, kwh, energiekostenNetto = kosten, version };
 
     /// <summary>
     /// The worked year: Zukauf 2.815 kWh by the meter and 2.801,4 by the invoices, Erzeugung 6.930, Verkauf 3.560,
     /// three invoices across a change of supplier in June. 3.370 kWh × 5,9 Cent = 198,83 €.
     /// </summary>
-    private static async Task<JsonElement> WorkedYearAsync(Books books)
+    internal static async Task<JsonElement> WorkedYearAsync(Books books, int j = 2026)
     {
-        var jahr = await JahrAsync(books);
-        jahr = await PostOkAsync(books.Client, $"{books.Eigenverbrauch()}/quellen", Quelle("Zukauf", "Zaehlerstand", 2_815m, Version(jahr), 41_250m, 44_065m));
-        jahr = await PostOkAsync(books.Client, $"{books.Eigenverbrauch()}/quellen", Quelle("Zukauf", "Lieferantenrechnungen", 2_801.4m, Version(jahr)));
-        jahr = await PostOkAsync(books.Client, $"{books.Eigenverbrauch()}/quellen", Quelle("Erzeugung", "Wechselrichterportal", 6_930m, Version(jahr)));
-        jahr = await PostOkAsync(books.Client, $"{books.Eigenverbrauch()}/quellen", Quelle("Verkauf", "Netzbetreiber", 3_560m, Version(jahr)));
-        jahr = await PostOkAsync(books.Client, $"{books.Eigenverbrauch()}/rechnungen", Rechnung(books.StromAlt, "2026-01-01", "2026-04-30", 1_120m, 66.08m, Version(jahr)));
-        jahr = await PostOkAsync(books.Client, $"{books.Eigenverbrauch()}/rechnungen", Rechnung(books.StromAlt, "2026-05-01", "2026-05-31", 180m, 10.80m, Version(jahr)));
-        return await PostOkAsync(books.Client, $"{books.Eigenverbrauch()}/rechnungen", Rechnung(books.StromNeu, "2026-06-01", "2026-12-31", 1_501.4m, 87.08m, Version(jahr)));
+        var pfad = books.Eigenverbrauch(j);
+        var jahr = await JahrAsync(books, j);
+        jahr = await PostOkAsync(books.Client, $"{pfad}/quellen", Quelle("Zukauf", "Zaehlerstand", 2_815m, Version(jahr), 41_250m, 44_065m, j));
+        jahr = await PostOkAsync(books.Client, $"{pfad}/quellen", Quelle("Zukauf", "Lieferantenrechnungen", 2_801.4m, Version(jahr), jahr: j));
+        jahr = await PostOkAsync(books.Client, $"{pfad}/quellen", Quelle("Erzeugung", "Wechselrichterportal", 6_930m, Version(jahr), jahr: j));
+        jahr = await PostOkAsync(books.Client, $"{pfad}/quellen", Quelle("Verkauf", "Netzbetreiber", 3_560m, Version(jahr), jahr: j));
+        jahr = await PostOkAsync(books.Client, $"{pfad}/rechnungen", Rechnung(books.StromAlt, $"{j}-01-01", $"{j}-04-30", 1_120m, 66.08m, Version(jahr)));
+        jahr = await PostOkAsync(books.Client, $"{pfad}/rechnungen", Rechnung(books.StromAlt, $"{j}-05-01", $"{j}-05-31", 180m, 10.80m, Version(jahr)));
+        return await PostOkAsync(books.Client, $"{pfad}/rechnungen", Rechnung(books.StromNeu, $"{j}-06-01", $"{j}-12-31", 1_501.4m, 87.08m, Version(jahr)));
     }
 
     private static JsonElement Menge(JsonElement jahr, string menge) =>
@@ -167,7 +188,10 @@ public sealed class EigenverbrauchTests
     private static async Task<JsonElement> UebernehmenAsync(Books books, JsonElement jahr) =>
         await PostOkAsync(books.Client, books.Uebernahme(), new { geschaeftspartnerId = books.Beteiligte, version = Version(jahr) });
 
-    /// <summary>Marks a quarter as reported as the UVA does: a report, and every paid Buchung of the quarter marked Gemeldet with it.</summary>
+    /// <summary>
+    /// Marks a quarter as reported as the UVA does: a report, and every paid Buchung of the quarter that feeds a Kennzahl
+    /// marked Gemeldet with it.
+    /// </summary>
     private static async Task ReportAsync(Books books, int quartal, int jahr = 2026)
     {
         await using var context = StandaloneAppDbContext.Create(s_factory.ConnectionString);
@@ -180,13 +204,14 @@ public sealed class EigenverbrauchTests
             new DateOnly(jahr, 12, 31),
             [new("000", 0m), new("095", 0m)],
             0m,
-            "Regelwerk 2026",
+            $"Regelwerk {jahr}",
             new Confirmation(books.User.Id, DateTimeOffset.UtcNow));
         context.Add(meldung);
         var buchungen = await context.Set<Buchung>()
             .Where(buchung => buchung.MandantId == books.MandantId && buchung.Status == BuchungStatus.Geprueft && buchung.Zahlungsdatum != null)
             .ToListAsync();
-        foreach (var buchung in buchungen.Where(buchung => meldung.Von <= buchung.Zahlungsdatum && buchung.Zahlungsdatum <= meldung.Bis))
+        foreach (var buchung in buchungen.Where(buchung => meldung.Von <= buchung.Zahlungsdatum && buchung.Zahlungsdatum <= meldung.Bis
+            && !BuchungPerioden.BeruehrtKeineKennzahl(buchung.Positionen.Select(position => position.Steuerschluessel), jahr)))
         {
             buchung.MarkGemeldet(meldung.Id);
         }
@@ -212,7 +237,7 @@ public sealed class EigenverbrauchTests
         Assert.AreEqual(JsonValueKind.Null, Ergebnis(leer).ValueKind);
         Assert.AreEqual(books.Kategorie, leer.GetProperty("kategorien")[0].GetProperty("id").GetGuid());
         Assert.AreEqual(books.Beteiligte, leer.GetProperty("vorgeschlagenerPartnerId").GetGuid(), "Its usual Kategorie is the Eigenverbrauch.");
-        CollectionAssert.AreEqual(new[] { "USt20", "USt10" }, leer.GetProperty("steuerschluessel").EnumerateArray().Select(key => key.GetProperty("code").GetString()).ToArray());
+        CollectionAssert.AreEqual(new[] { "EVUSt20" }, leer.GetProperty("steuerschluessel").EnumerateArray().Select(key => key.GetProperty("code").GetString()).ToArray());
         Assert.Contains("Zehntelcent", leer.GetProperty("rundungsregel").GetString()!);
 
         Assert.IsTrue(erste.GetProperty("angelegt").GetBoolean());
@@ -300,14 +325,39 @@ public sealed class EigenverbrauchTests
         using var ohneSchluessel = await books.Client.PutAsJsonAsync($"{books.Eigenverbrauch()}/einstellungen", Einstellungen("Umsatzsteuerpflichtig", null, Version(jahr)));
         using var ohneSatz = await books.Client.PutAsJsonAsync($"{books.Eigenverbrauch()}/einstellungen", Einstellungen("Umsatzsteuerpflichtig", "EVohneUSt", Version(jahr)));
         using var ohneBegruendung = await books.Client.PutAsJsonAsync($"{books.Eigenverbrauch()}/einstellungen", new { methode = "Durchschnittspreis", preisbestandteile = "Energiepreis", umsatzsteuer = "KeineUmsatzsteuer", version = Version(jahr) });
-        using var mitUst = await books.Client.PutAsJsonAsync($"{books.Eigenverbrauch()}/einstellungen", Einstellungen("Umsatzsteuerpflichtig", "USt20", Version(jahr)));
+        using var allgemein = await books.Client.PutAsJsonAsync($"{books.Eigenverbrauch()}/einstellungen", Einstellungen("Umsatzsteuerpflichtig", "USt20", Version(jahr)));
+        using var mitUst = await books.Client.PutAsJsonAsync($"{books.Eigenverbrauch()}/einstellungen", Einstellungen("Umsatzsteuerpflichtig", "EVUSt20", Version(jahr)));
 
         Assert.Contains("Steuerschlüssel", (await ErrorsAsync(ohneSchluessel))["steuerschluessel"][0]);
         Assert.Contains("nicht für steuerpflichtige Einnahmen", (await ErrorsAsync(ohneSatz))["steuerschluessel"][0]);
+        Assert.Contains("nicht für steuerpflichtige Einnahmen", (await ErrorsAsync(allgemein))["steuerschluessel"][0], "Only a key marked for the Eigenverbrauch, so that it lands in Kennzahl 001.");
         CollectionAssert.AreEquivalent(new[] { "preisbestandteileBegruendung", "umsatzsteuerBegruendung" }, (await ErrorsAsync(ohneBegruendung)).Keys.ToArray());
         var steuerpflichtig = await OkAsync(mitUst);
         Assert.AreEqual((198.83m, 39.77m, 238.60m), (Ergebnis(steuerpflichtig).GetProperty("betragNetto").GetDecimal(), Ergebnis(steuerpflichtig).GetProperty("umsatzsteuer").GetDecimal(), Ergebnis(steuerpflichtig).GetProperty("betragBrutto").GetDecimal()));
-        Assert.AreEqual("USt20", steuerpflichtig.GetProperty("einstellungen").GetProperty("steuerschluessel").GetString());
+        Assert.AreEqual("EVUSt20", steuerpflichtig.GetProperty("einstellungen").GetProperty("steuerschluessel").GetString());
+    }
+
+    [TestMethod]
+    public async Task CarriedOverKeyMissingInTheYear_GivesNoResult_UntilANewOneIsChosen()
+    {
+        using var books = await NewBooksAsync();
+        var jahr = await WorkedYearAsync(books);
+
+        // A taxable year stored with a key this year's rule set no longer has for the Eigenverbrauch (as before „EVUSt20“).
+        await using (var context = StandaloneAppDbContext.Create(s_factory.ConnectionString))
+        {
+            var record = await context.Set<Domain.Eigenverbrauch.EigenverbrauchJahr>().SingleAsync(entry => entry.MandantId == books.MandantId);
+            record.Change(record.ToData() with { Umsatzsteuer = Domain.Eigenverbrauch.EigenverbrauchUmsatzsteuer.Umsatzsteuerpflichtig, Steuerschluessel = "USt20" });
+            await context.SaveChangesAsync();
+        }
+
+        var ohneSchluessel = await JahrAsync(books);
+        using var transfer = await books.Client.PostAsJsonAsync(books.Uebernahme(), new { geschaeftspartnerId = books.Beteiligte, version = Version(ohneSchluessel) });
+
+        CollectionAssert.AreEqual(new[] { "Steuerschluessel" }, ohneSchluessel.GetProperty("berechnung").GetProperty("fehlt").EnumerateArray().Select(entry => entry.GetString()).ToArray());
+        Assert.AreEqual(JsonValueKind.Null, Ergebnis(ohneSchluessel).ValueKind, "Never a silent 0 %.");
+        Assert.Contains("Steuerschlüssel", (await ProblemAsync(transfer)).Detail!);
+        Assert.AreEqual(Version(jahr) + 1, Version(ohneSchluessel));
     }
 
     [TestMethod]
@@ -341,14 +391,23 @@ public sealed class EigenverbrauchTests
         Assert.Contains("5,9 Cent", buchung.GetProperty("begruendung").GetString()!);
         Assert.AreEqual(("Eigenverbrauch", 2026), (buchung.GetProperty("jahresuebernahme").GetProperty("art").GetString(), buchung.GetProperty("jahresuebernahme").GetProperty("jahr").GetInt32()));
         CollectionAssert.AreEqual(new[] { anhangId }, buchung.GetProperty("belegIds").EnumerateArray().Select(id => id.GetGuid()).ToArray(), "The annex is the Beleg of the Buchung.");
-        Assert.IsTrue(uebernahme.GetProperty("zuruecknehmbar").GetBoolean());
+        Assert.AreEqual(("Zuruecknehmen", true), (uebernahme.GetProperty("ruecknahme").GetString(), uebernahme.GetProperty("zuruecknehmbar").GetBoolean()));
         Assert.AreEqual(198.83m, Ergebnis(jahr).GetProperty("betragNetto").GetDecimal(), "The calculation as taken over.");
 
         // The annex: a PDF of the Mandant, with the key figures.
         var beleg = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/belege/{anhangId}");
         using var datei = await books.Client.GetAsync($"{books.Path}/belege/{anhangId}/file");
         var pdf = await datei.Content.ReadAsByteArrayAsync();
-        Assert.AreEqual(("Berechnung Eigenverbrauch 2026.pdf", "application/pdf", "Zugeordnet"), (beleg.GetProperty("fileName").GetString(), beleg.GetProperty("mediaType").GetString(), beleg.GetProperty("zustand").GetString()));
+        Assert.AreEqual(("Berechnung Eigenverbrauch 2026.pdf", "application/pdf", "Zugeordnet", "Erzeugt"), (beleg.GetProperty("fileName").GetString(), beleg.GetProperty("mediaType").GetString(), beleg.GetProperty("zustand").GetString(), beleg.GetProperty("herkunft").GetString()));
+        Assert.Contains($"Buchung {buchungId:D}", Encoding.Latin1.GetString(pdf), "The Buchung names the file apart from every earlier one.");
+
+        // The annex stays with its Buchung while the transfer stands: not laid off, not discarded in the Belege.
+        using var loesen = await books.Client.DeleteAsync($"{books.Path}/belege/{anhangId}/buchung");
+        using var verwerfen = await books.Client.PostAsync($"{books.Path}/belege/{anhangId}/discard", null);
+        foreach (var refused in new[] { loesen, verwerfen })
+        {
+            Assert.Contains("„Eigenverbrauch“", (await ProblemAsync(refused)).Detail!);
+        }
         CollectionAssert.AreEqual("%PDF"u8.ToArray(), pdf[..4]);
         var text = Encoding.Latin1.GetString(pdf);
         foreach (var figure in new[] { "Eigenverbrauch 2026", "kWh 3370", "Preis 0.059 EUR/kWh", "Netto 198.83 EUR" })
@@ -398,6 +457,10 @@ public sealed class EigenverbrauchTests
             Assert.Contains("Übernahme zurücknehmen", problem.Detail!);
         }
 
+        // A Beleg a person laid to the Buchung does not block taking back: it goes back to the Belegprüfung.
+        using var weiterer = await BelegeTests.UploadAsync(books.Client, books.Path, TestFiles.Pdf("Zusatz Eigenverbrauch"), "Zusatz.pdf", $"?buchungId={buchungId}");
+        var weitererId = (await OkAsync(weiterer)).GetProperty("beleg").GetProperty("id").GetGuid();
+
         // Taken back: the Buchung goes, the annex stays as a discarded Beleg with its file, the year is open again.
         using var undo = await books.Client.DeleteAsync(books.Uebernahme());
         var offen = await OkAsync(undo);
@@ -409,39 +472,191 @@ public sealed class EigenverbrauchTests
         Assert.AreEqual(JsonValueKind.Null, offen.GetProperty("uebernahme").ValueKind);
         Assert.AreEqual(HttpStatusCode.NotFound, buchungGone.StatusCode);
         Assert.AreEqual("Verworfen", anhang.GetProperty("zustand").GetString());
+        Assert.AreEqual("Offen", (await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/belege/{weitererId}")).GetProperty("zustand").GetString());
         Assert.AreEqual(HttpStatusCode.OK, dateiDanach.StatusCode, "Nothing is physically deleted.");
         Assert.AreEqual("Nicht übernommen", (await ProblemAsync(undoAgain)).Title);
         Assert.AreEqual(0m, (await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/einnahmen-ausgaben?jahr=2026")).GetProperty("summeEinnahmen").GetDecimal());
 
-        // And it can be changed and taken over anew, with a new annex.
-        var geaendert = await PostOkAsync(books.Client, $"{books.Eigenverbrauch()}/rechnungen", Rechnung(books.StromNeu, "2026-12-31", "2026-12-31", 10m, 0.6m, Version(offen)));
-        var neu = await UebernehmenAsync(books, geaendert);
-        Assert.AreNotEqual(anhangId, neu.GetProperty("uebernahme").GetProperty("anhangBelegId").GetGuid());
+        // And it can be taken over anew – unchanged, under the same clock – with a new annex of its own.
+        var neu = await UebernehmenAsync(books, offen);
+        var neuerAnhang = neu.GetProperty("uebernahme").GetProperty("anhangBelegId").GetGuid();
+        Assert.AreNotEqual(anhangId, neuerAnhang);
+        Assert.AreEqual("Zugeordnet", (await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/belege/{neuerAnhang}")).GetProperty("zustand").GetString());
     }
 
-    [TestMethod]
-    public async Task Transfer_Taxable_GoesIntoTheUvaWithTwentyPercent()
-    {
-        using var books = await NewBooksAsync();
-        var jahr = await WorkedYearAsync(books);
-        jahr = await OkAsync(await books.Client.PutAsJsonAsync($"{books.Eigenverbrauch()}/einstellungen", new
+    /// <summary>Changes the year to the taxable treatment with the key of the Eigenverbrauch.</summary>
+    private static async Task<JsonElement> SteuerpflichtigAsync(Books books, JsonElement jahr, int j = 2026) =>
+        await OkAsync(await books.Client.PutAsJsonAsync($"{books.Eigenverbrauch(j)}/einstellungen", new
         {
             methode = "Durchschnittspreis",
             preisbestandteile = "Energiepreis",
             preisbestandteileBegruendung = "Nur der Energiepreis.",
             umsatzsteuer = "Umsatzsteuerpflichtig",
-            steuerschluessel = "USt20",
+            steuerschluessel = "EVUSt20",
             umsatzsteuerBegruendung = "Fiktive Annahme für den Test.",
             version = Version(jahr),
         }));
 
+    private static decimal Kennzahl(JsonElement uva, string nummer, string wert = "betrag") =>
+        uva.GetProperty("kennzahlen").EnumerateArray().Single(kennzahl => kennzahl.GetProperty("nummer").GetString() == nummer).GetProperty(wert).GetDecimal();
+
+    [TestMethod]
+    public async Task Transfer_Taxable_GoesIntoKennzahl001_WithTwentyPercentIn022()
+    {
+        using var books = await NewBooksAsync();
+        var jahr = await SteuerpflichtigAsync(books, await WorkedYearAsync(books));
+
         await UebernehmenAsync(books, jahr);
 
         var q4 = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/uva/2026-Q4");
-        var kz022 = q4.GetProperty("kennzahlen").EnumerateArray().Single(kennzahl => kennzahl.GetProperty("nummer").GetString() == "022");
-        Assert.AreEqual((198.83m, 39.77m), (kz022.GetProperty("betrag").GetDecimal(), kz022.GetProperty("steuer").GetDecimal()));
+        Assert.AreEqual((0m, 198.83m, 198.83m, 39.77m, 39.77m), (Kennzahl(q4, "000"), Kennzahl(q4, "001"), Kennzahl(q4, "022"), Kennzahl(q4, "022", "steuer"), q4.GetProperty("ergebnis").GetProperty("betrag").GetDecimal()));
         var rechnung = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/einnahmen-ausgaben?jahr=2026");
         Assert.AreEqual(198.83m, rechnung.GetProperty("zeilen").EnumerateArray().Single(entry => entry.GetProperty("code").GetString() == "Eigenverbrauch").GetProperty("summe").GetDecimal(), "Net method: the Umsatzsteuer is no income.");
+    }
+
+    [TestMethod]
+    public async Task KeysAndEntnahmeOfTheEigenverbrauch_AreRefusedForAnOrdinaryBuchung()
+    {
+        using var books = await NewBooksAsync();
+        var erloese = await CreateAsync(books.Client, $"{books.Path}/kategorien", new
+        {
+            name = "Sonstige Erlöse",
+            kind = "Einnahme",
+            isActive = true,
+            auswertungszeilen = new[] { new { jahr = 2026, zeile = "UebrigeErtraege" } },
+        });
+        object Verkauf(string steuerschluessel, string zahlungsweg, Guid kategorie) => new
+        {
+            art = "Einnahme",
+            geschaeftspartnerId = books.StromAlt,
+            belegnummer = $"AR-{steuerschluessel}-{zahlungsweg}",
+            belegdatum = "2026-09-02",
+            zahlungsdatum = "2026-09-09",
+            zahlungsweg,
+            positionen = new[] { new { kategorieId = kategorie, steuerschluessel, netto = 150.00m, umsatzsteuer = 0m, brutto = 150.00m } },
+        };
+
+        using var ohneUst = await books.Client.PostAsJsonAsync($"{books.Path}/buchungen", Verkauf("EVohneUSt", "Bank", erloese.Id));
+        using var entnahme = await books.Client.PostAsJsonAsync($"{books.Path}/buchungen", Verkauf("USt20", "Entnahme", erloese.Id));
+        using var eigenverbrauch = await books.Client.PostAsJsonAsync($"{books.Path}/buchungen", Verkauf("EVohneUSt", "Entnahme", books.Kategorie!.Value));
+
+        Assert.Contains("Eigenverbrauch", (await ErrorsAsync(ohneUst))["positionen.0.steuerschluessel"][0]);
+        Assert.Contains("Entnahme", (await ErrorsAsync(entnahme))["zahlungsweg"][0]);
+        Assert.AreEqual(HttpStatusCode.OK, eigenverbrauch.StatusCode, "On the Kategorie of the Eigenverbrauch both are right.");
+    }
+
+    [TestMethod]
+    public async Task Transfer_WithoutUmsatzsteuer_GoesIntoTheYear_AlsoWhenTheLastQuarterIsReported_AndCanBeTakenBack()
+    {
+        using var books = await NewBooksAsync();
+        var jahr = await WorkedYearAsync(books);
+        await ReportAsync(books, 4);
+
+        var uebernommen = await UebernehmenAsync(books, jahr);
+        var buchungId = uebernommen.GetProperty("uebernahme").GetProperty("buchungId").GetGuid();
+        var q4 = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/uva/2026-Q4");
+        var buchung = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/buchungen/{buchungId}");
+        using var undo = await books.Client.DeleteAsync(books.Uebernahme());
+
+        Assert.AreEqual(("Geprueft", false), (buchung.GetProperty("status").GetString(), buchung.GetProperty("gesperrt").GetBoolean()), "It feeds no Kennzahl: no report contains or locks it.");
+        Assert.AreEqual(0, q4.GetProperty("nachtraege").GetArrayLength(), "Not a Nachtrag: nothing differs from the report.");
+        Assert.AreEqual(HttpStatusCode.OK, undo.StatusCode, await undo.Content.ReadAsStringAsync());
+    }
+
+    [TestMethod]
+    public async Task Transfer_Taxable_IntoAReportedQuarter_IsANachtragForItsBerichtigung()
+    {
+        using var books = await NewBooksAsync();
+        var jahr = await SteuerpflichtigAsync(books, await WorkedYearAsync(books));
+        await ReportAsync(books, 4);
+
+        var uebernommen = await UebernehmenAsync(books, jahr);
+        var buchungId = uebernommen.GetProperty("uebernahme").GetProperty("buchungId").GetGuid();
+        var q4 = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/uva/2026-Q4");
+        using var undo = await books.Client.DeleteAsync(books.Uebernahme());
+
+        Assert.IsTrue(q4.GetProperty("nachtraege").EnumerateArray().Any(posten => posten.GetProperty("buchungId").GetGuid() == buchungId), "The UVA page shows it as a Nachtrag.");
+        Assert.IsTrue(q4.GetProperty("abweichungen").EnumerateArray().Any(entry => entry.GetProperty("nummer").GetString() == "001"));
+        Assert.AreEqual(HttpStatusCode.OK, undo.StatusCode, "A Nachtrag waiting for its Berichtigung is part of no report yet.");
+    }
+
+    [TestMethod]
+    public async Task StornoOfTheTransferBuchung_IsRefusedWhileItCanBeTakenBack_AndOnceReportedReleasesTheYear()
+    {
+        // 2025, so that the Storno can be dated in the following year, which has a rule set.
+        using var books = await NewBooksAsync();
+        var jahr = await SteuerpflichtigAsync(books, await WorkedYearAsync(books, 2025), 2025);
+        jahr = await PostOkAsync(books.Client, books.Uebernahme(2025), new { geschaeftspartnerId = books.Beteiligte, version = Version(jahr) });
+        var buchungId = jahr.GetProperty("uebernahme").GetProperty("buchungId").GetGuid();
+        var anhangId = jahr.GetProperty("uebernahme").GetProperty("anhangBelegId").GetGuid();
+
+        using var zuFrueh = await books.Client.PostAsJsonAsync($"{books.Path}/buchungen/{buchungId}/storno", new { datum = "2026-02-20" });
+        var problem = await ProblemAsync(zuFrueh);
+        Assert.AreEqual("Aus einer Jahresübernahme", problem.Title);
+        Assert.Contains("„Eigenverbrauch“", problem.Detail!);
+
+        await ReportAsync(books, 4, 2025);
+        var gemeldet = await JahrAsync(books, 2025);
+        using var undoGemeldet = await books.Client.DeleteAsync(books.Uebernahme(2025));
+        await PostOkAsync(books.Client, $"{books.Path}/buchungen/{buchungId}/storno", new { datum = "2026-02-20" });
+        var storniert = await JahrAsync(books, 2025);
+        using var freigeben = await books.Client.DeleteAsync(books.Uebernahme(2025));
+        var offen = await OkAsync(freigeben);
+        var neu = await PostOkAsync(books.Client, books.Uebernahme(2025), new { geschaeftspartnerId = books.Beteiligte, version = Version(offen) });
+        var alte = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/buchungen/{buchungId}");
+
+        Assert.AreEqual(("Gemeldet", false, "4. Quartal 2025"), (
+            gemeldet.GetProperty("uebernahme").GetProperty("ruecknahme").GetString(),
+            gemeldet.GetProperty("uebernahme").GetProperty("zuruecknehmbar").GetBoolean(),
+            gemeldet.GetProperty("uebernahme").GetProperty("gemeldetIn").GetString()));
+        Assert.AreEqual("Zeitraum gesperrt", (await ProblemAsync(undoGemeldet)).Title);
+        Assert.AreEqual("Freigeben", storniert.GetProperty("uebernahme").GetProperty("ruecknahme").GetString());
+        Assert.AreEqual(JsonValueKind.Null, offen.GetProperty("uebernahme").ValueKind, "Released: the year is open again.");
+        Assert.AreEqual(JsonValueKind.Object, alte.GetProperty("storniertDurch").ValueKind, "Buchung and Storno stay.");
+        Assert.AreEqual("Zugeordnet", (await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/belege/{anhangId}")).GetProperty("zustand").GetString(), "The annex stays with the cancelled Buchung.");
+        Assert.AreEqual("Eigenverbrauch 2025 (2)", neu.GetProperty("uebernahme").GetProperty("belegnummer").GetString(), "The new transfer passes the duplicate check with a number of its own.");
+    }
+
+    [TestMethod]
+    public async Task ParallelTransfers_AndParallelUndos_LeaveOneConsistentState_WithoutAServerError()
+    {
+        using var books = await NewBooksAsync();
+        var jahr = await WorkedYearAsync(books);
+
+        var transfers = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => books.Client.PostAsJsonAsync(books.Uebernahme(), new { geschaeftspartnerId = books.Beteiligte, version = Version(jahr) })));
+        var nachTransfer = await JahrAsync(books);
+        var undos = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => books.Client.DeleteAsync(books.Uebernahme())));
+        var nachUndo = await JahrAsync(books);
+        var buchungen = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/buchungen?jahr=2026");
+
+        foreach (var response in transfers.Concat(undos))
+        {
+            Assert.IsTrue(response.StatusCode is HttpStatusCode.OK or HttpStatusCode.Conflict, $"{response.RequestMessage!.Method}: {response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+            response.Dispose();
+        }
+
+        Assert.AreEqual(1, transfers.Count(response => response.StatusCode == HttpStatusCode.OK));
+        Assert.AreEqual(1, undos.Count(response => response.StatusCode == HttpStatusCode.OK));
+        Assert.AreEqual(JsonValueKind.Object, nachTransfer.GetProperty("uebernahme").ValueKind);
+        Assert.AreEqual(JsonValueKind.Null, nachUndo.GetProperty("uebernahme").ValueKind);
+        Assert.AreEqual(0, buchungen.GetProperty("buchungen").GetArrayLength(), "No Buchung of a refused or taken-back transfer stays.");
+    }
+
+    [TestMethod]
+    public async Task SecondSite_InTheSameYear_GetsItsOwnBelegnummer()
+    {
+        using var books = await NewBooksAsync();
+        await UebernehmenAsync(books, await WorkedYearAsync(books));
+        var wiese = $"{books.Path}/eigenverbrauch/2026/{books.Wiese}";
+        var jahr = await PostOkAsync(books.Client, $"{wiese}/quellen", Quelle("Zukauf", "Netzbetreiber", 400m, 0));
+        jahr = await PostOkAsync(books.Client, $"{wiese}/quellen", Quelle("Erzeugung", "Wechselrichterportal", 19_300m, Version(jahr)));
+        jahr = await PostOkAsync(books.Client, $"{wiese}/quellen", Quelle("Verkauf", "Netzbetreiber", 19_100m, Version(jahr)));
+        jahr = await PostOkAsync(books.Client, $"{wiese}/rechnungen", Rechnung(books.StromAlt, "2026-01-01", "2026-12-31", 400m, 24.00m, Version(jahr)));
+
+        var zweite = await PostOkAsync(books.Client, $"{wiese}/uebernahme", new { geschaeftspartnerId = books.Beteiligte, version = Version(jahr) });
+
+        Assert.AreEqual("Eigenverbrauch 2026 Musterwiese", zweite.GetProperty("uebernahme").GetProperty("belegnummer").GetString());
+        Assert.AreEqual(2, (await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/buchungen?jahr=2026")).GetProperty("buchungen").GetArrayLength());
     }
 
     [TestMethod]
@@ -466,30 +681,6 @@ public sealed class EigenverbrauchTests
         CollectionAssert.AreEqual(new[] { "geschaeftspartnerId" }, (await ErrorsAsync(ohnePartner)).Keys.ToArray());
         Assert.AreEqual("Inzwischen geändert", (await ProblemAsync(veraltet)).Title);
         Assert.AreEqual(JsonValueKind.Null, (await JahrAsync(books)).GetProperty("uebernahme").ValueKind, "Nothing of a refused transfer stays.");
-    }
-
-    [TestMethod]
-    public async Task Transfer_IsRefusedIntoAReportedQuarter_AndCannotBeTakenBackOnceItsQuarterIsReported()
-    {
-        using var gemeldet = await NewBooksAsync();
-        var jahr = await WorkedYearAsync(gemeldet);
-        await ReportAsync(gemeldet, 4);
-        using var intoReported = await gemeldet.Client.PostAsJsonAsync(gemeldet.Uebernahme(), new { geschaeftspartnerId = gemeldet.Beteiligte, version = Version(jahr) });
-
-        using var books = await NewBooksAsync();
-        await UebernehmenAsync(books, await WorkedYearAsync(books));
-        await ReportAsync(books, 4);
-        var danach = await JahrAsync(books);
-        using var undo = await books.Client.DeleteAsync(books.Uebernahme());
-
-        Assert.AreEqual("Zeitraum gesperrt", (await ProblemAsync(intoReported)).Title);
-        Assert.AreEqual(JsonValueKind.Null, (await JahrAsync(gemeldet)).GetProperty("uebernahme").ValueKind, "Nothing of a refused transfer stays, the annex neither.");
-        Assert.AreEqual(0, (await gemeldet.Client.GetFromJsonAsync<JsonElement[]>($"{gemeldet.Path}/belege?filter=Alle"))!.Length);
-        Assert.IsFalse(danach.GetProperty("uebernahme").GetProperty("zuruecknehmbar").GetBoolean());
-        Assert.AreEqual("Zeitraum gesperrt", (await ProblemAsync(undo)).Title);
-        var stehtNoch = await JahrAsync(books);
-        Assert.AreEqual(JsonValueKind.Object, stehtNoch.GetProperty("uebernahme").ValueKind, "The transfer stays with its Buchung and annex.");
-        Assert.AreEqual("Zugeordnet", (await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/belege/{stehtNoch.GetProperty("uebernahme").GetProperty("anhangBelegId").GetGuid()}")).GetProperty("zustand").GetString());
     }
 
     [TestMethod]
