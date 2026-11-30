@@ -201,7 +201,7 @@ Eine Buchung entspricht `BuchungData` ohne Kennungen; Partner, Kategorie und Anl
 
 ## Nur `.xlsx`
 
-Das Werkzeug liest ausschließlich Mappen im Format `.xlsx`, mit ClosedXML – derselben Bibliothek, die auch die Exporte schreibt. Alte `.xls`-Mappen werden vorher in Excel geöffnet und als `.xlsx` gespeichert („Speichern unter“ → „Excel-Arbeitsmappe“). Liegt im Ordner noch eine `.xls`, wird sie mit dem Hinweis „bitte in Excel als .xlsx speichern“ übersprungen; liegen `.xls` und `.xlsx` desselben Quartals nebeneinander, wird die `.xlsx` gelesen und die `.xls` nur als übersprungen gemeldet.
+Das Werkzeug liest ausschließlich Mappen im Format `.xlsx`, mit ClosedXML – derselben Bibliothek, die auch die Exporte schreibt. Alte `.xls`-Mappen werden vorher in Excel geöffnet und als `.xlsx` gespeichert („Speichern unter“ → „Excel-Arbeitsmappe“). Liegt im Ordner noch eine `.xls`, wird sie mit dem Hinweis „bitte in Excel als .xlsx speichern“ übersprungen; liegen `.xls` und `.xlsx` desselben Quartals nebeneinander, wird die `.xlsx` gelesen und die `.xls` nur als übersprungen gemeldet. Gibt es ein Quartal nur als `.xls`, fehlt es in der Übergabedatei: Der Bericht sagt das in einer eigenen Zeile („MISSING“), und das Werkzeug endet mit Rückgabewert 3.
 
 ## In der Anwendung: Seite „Übernahme“
 
@@ -215,8 +215,26 @@ Die Seite liegt beim Mandanten unter „Übernahme“ (`/m/<Mandant>/uebernahme`
 
 Regeln:
 
-- **Nie doppelt.** Eine Zeile (Jahr und Kennung in der Datei) wird nur einmal übernommen – auch nach dem Hochladen einer korrigierten Datei und auch, wenn ihr Vorschlag abgelehnt wurde. Eine Zeile, die sich seither geändert hat, wird nur gemeldet; ihren Vorschlag ersetzt sie nur, wenn sie dafür ausgewählt ist und solange er unbestätigt ist. Eine bestätigte Buchung ändert die Übernahme nie; sie wird wie jede andere Buchung korrigiert.
+- **Nie doppelt.** Eine Zeile wird nur einmal übernommen – auch nach dem Hochladen einer korrigierten Datei. Eine bestätigte Buchung ändert die Übernahme nie; sie wird wie jede andere Buchung korrigiert.
+- **Erst bestätigen, dann melden.** Ein Quartal wird auf der Seite „UVA“ erst gemeldet, wenn alle seine Vorschläge der Übernahme bestätigt (oder abgelehnt) sind. Eine Einnahme in einem schon gemeldeten Quartal lässt sich nur noch als Nachtrag mit Berichtigung buchen; die Vorsteuer einer Ausgabe wird im nächsten offenen Quartal nachgeholt. Der Vergleich nennt solche Zeilen, und die Seite warnt vor dem Verweis auf die UVA, solange ein Quartal offene Vorschläge hat.
 - **Negative Zeilen** (Gutschrift einer Jahresabrechnung, Storno und Neuausstellung einer Gutschrift) sind eigene Belege mit negativen Beträgen, jeder im Zeitraum seiner Zahlung – kein Storno der Anwendung. UVA und Einnahmen-Ausgaben-Rechnung rechnen sie gegen.
 - **Gespeichert** wird je Übernahme, wer welche Datei (Prüfsumme über ihren Inhalt) wann eingereicht hat, die Summen der Mappen je Quartal und je Zeile Kennung, Fingerabdruck, Betrag und Hinweise mit dem Vorschlag, den sie ergab. Alles steht im Änderungsprotokoll und in der Sicherung.
 
+### Korrigierte Mappen noch einmal übernehmen
+
+Werden die Mappen nach der ersten Übernahme korrigiert, schreibt das Werkzeug die Übergabedatei neu, und sie wird wieder hochgeladen. Der Probelauf vergleicht jede Zeile mit dem, was schon übernommen ist:
+
+- **Wiedererkannt** wird eine Zeile an ihrer Kennung (Quartal, Blatt, Zeile) und an ihrem Inhalt: Datum, Partner, eigene Belegnummer, Text, Beträge und Steuerschlüssel. Was nur vom Platz in der Mappe abhängt – die Zeilennummer und die Ersatz-Belegnummer „… Z7“ –, zählt für den Inhalt nicht.
+- **Schon übernommen:** gleiche Kennung, gleicher Inhalt. Nichts zu tun.
+- **Verschoben:** gleicher Inhalt in einer anderen Zeile desselben Quartals, weil darüber eine Zeile gelöscht oder eingefügt wurde. Es ist derselbe Beleg; nichts wird gebucht, die Zeile wird nur unter ihrer neuen Kennung geführt.
+- **Geändert:** gleiche Kennung, anderer Inhalt. Das wird nur gemeldet. Ist der Vorschlag noch unbestätigt, ersetzt die Zeile ihn auf Wunsch; dabei bleiben Partner, Kategorie, Anlage und Privatanteil, wie sie im Eingang zugeordnet sind, und Datum, Beträge und Text kommen aus der Mappe. Eine bestätigte Buchung wird nie ersetzt.
+- **Nicht mehr in der Mappe:** eine übernommene Zeile eines Quartals der Datei, die die Datei nicht mehr hat (geleert oder gelöscht). Sie bleibt, wie sie ist; der Probelauf sagt, was zu tun ist, wenn sie nicht zählen soll: im Eingang ablehnen, eine ungemeldete Buchung löschen oder stornieren, eine gemeldete im laufenden Zeitraum stornieren.
+- **Abgelehnt oder gelöscht:** Eine übernommene Zeile, deren Vorschlag abgelehnt oder deren Buchung gelöscht wurde, kommt nur auf ausdrücklichen Wunsch („noch einmal übernehmen“) wieder in den Eingang.
+- **Summen.** Eine Datei, die sich von der zuletzt übernommenen unterscheidet, wird auch ohne neue Zeile gespeichert, damit ihre Summen im Vergleich gelten. Je Quartal zählen die Summen der neuesten Übernahme, die dieses Quartal enthielt – Quartale dürfen also auch in getrennten Dateien kommen.
+
+**Zeilen leeren statt löschen.** Soll eine Zeile in einer Mappe nicht mehr zählen, ist es sicherer, sie zu leeren, als sie zu löschen: Beim Löschen rücken die Zeilen darunter nach. Das Werkzeug erkennt das an ihrem Inhalt, aber eine geleerte Zeile lässt keinen Zweifel.
+
+**Eine Zeile im falschen Quartal.** Stand ein Beleg in der Mappe eines Quartals, in das er nicht gehört, und ist die Mappe inzwischen korrigiert, die UVA aber damals so gemeldet worden: Den Beleg in diesem Quartal von Hand als eigene Buchung erfassen und, nachdem das Quartal als gemeldet eingetragen ist, im laufenden Zeitraum stornieren. Der Vergleich führt beide als „Von Hand gebucht … nicht aus der Mappe“ auf, so dass die Abweichung erklärt ist.
+
+**Der Vergleich** zählt jede Buchung in dem Zeitraum, in dem auch die UVA sie zählt: Die Vorsteuer einer Ausgabe, die erst nach dem Melden ihres Quartals bestätigt wurde, steht im Quartal, in dem sie nachgeholt wird, und beide Quartale nennen die Zeile. Ebenso einzeln genannt werden Zeilen, die beim Bestätigen geändert wurden, und ein Privatanteil, der die abziehbare Vorsteuer (Kennzahl 060) kürzt.
 Im Demo-Modus bietet die Seite eine erfundene Beispieldatei für 2025 an (die Quartale 2026 sind in der Demo schon gemeldet).
