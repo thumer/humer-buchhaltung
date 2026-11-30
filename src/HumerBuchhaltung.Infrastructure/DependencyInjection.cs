@@ -93,6 +93,8 @@ public static class DependencyInjection
         services.AddScoped<JahresdatenLeser>();
         services.AddScoped<IExportService, ExportService>();
         services.AddScoped<IJahresmappeService, JahresmappeService>();
+        services.AddSingleton<JahresmappeSperre>();
+        services.TryAddSingleton(JahresmappeGrenzen.Standard);
 
         // Files live in the storage account when one is configured (Azure), otherwise in a folder.
         var storageSection = configuration.GetSection(StorageOptions.SectionName);

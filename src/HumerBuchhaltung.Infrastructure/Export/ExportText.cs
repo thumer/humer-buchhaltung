@@ -1,5 +1,7 @@
 using System.Globalization;
+using HumerBuchhaltung.Application.Anlagen;
 using HumerBuchhaltung.Application.Uva;
+using HumerBuchhaltung.Domain.Anlagen;
 using HumerBuchhaltung.Domain.Auswertung;
 using HumerBuchhaltung.Domain.Buchhaltung;
 using HumerBuchhaltung.Domain.Regelwerk;
@@ -98,6 +100,46 @@ internal static class ExportText
             (UvaZeitraumStatus.Gemeldet, { } meldung) => $"Gemeldet am {Datum(meldung.GemeldetAm)}",
             _ => zeitraum.Lage == UvaLage.Laufend ? "Noch nicht gemeldet, der Zeitraum läuft noch" : "Noch nicht gemeldet",
         };
+
+    /// <summary>„1 Beleg“, „3 Belege“.</summary>
+    public static string Anzahl(int count, string eins, string mehrere) => count == 1 ? $"1 {eins}" : $"{count} {mehrere}";
+
+    /// <summary>What the register says beside a line: last year, fully depreciated, left, bought in the year, taken over differently.</summary>
+    public static string AnlageHinweis(AnlagenverzeichnisEintrag eintrag)
+    {
+        var texte = new List<string>();
+        switch (eintrag.Zeile.Verlauf)
+        {
+            case AnlageVerlauf.EndetImJahr:
+                texte.Add("letztes Jahr der Abschreibung");
+                break;
+            case AnlageVerlauf.Abgeschrieben:
+                texte.Add("voll abgeschrieben");
+                break;
+            case AnlageVerlauf.ScheidetAus:
+                texte.Add(eintrag.AbgangDatum is { } datum ? $"Abgang am {Datum(datum)}" : "Abgang im Jahr");
+                break;
+            default:
+                if (eintrag.Zeile.Zugang > 0m)
+                {
+                    texte.Add("im Jahr angeschafft");
+                }
+
+                break;
+        }
+
+        if (eintrag.Abweichung)
+        {
+            texte.Add("übernommener Buchwert weicht vom berechneten ab");
+        }
+
+        if (eintrag.Zeile.Rekonstruiert)
+        {
+            texte.Add("Jahr vor der Übernahme, nur zur Anzeige berechnet");
+        }
+
+        return string.Join("; ", texte);
+    }
 
     /// <summary>The name of the sheet of a period: „UVA 1. Quartal“, „UVA Jänner“ (at most 31 characters).</summary>
     public static string UvaBlatt(UvaZeitraumView zeitraum) =>

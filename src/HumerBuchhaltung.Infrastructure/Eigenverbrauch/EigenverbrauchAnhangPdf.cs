@@ -1,5 +1,6 @@
 using System.Globalization;
 using HumerBuchhaltung.Application.Eigenverbrauch;
+using HumerBuchhaltung.Infrastructure.PdfDokumente;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
@@ -16,15 +17,10 @@ internal static class EigenverbrauchAnhangPdf
     private const string Muted = "#616E7C";
     private const string Line = "#D9DEE3";
 
-    static EigenverbrauchAnhangPdf()
-    {
-        // The Community licence covers this private use of a family's books (see README).
-        QuestPDF.Settings.License = LicenseType.Community;
-    }
-
     public static byte[] Render(EigenverbrauchAnhang anhang, DateTimeOffset erstellt, TimeZoneInfo zeitzone)
     {
         ArgumentNullException.ThrowIfNull(anhang);
+        QuestPdfLizenz.Sicherstellen();
         var erstelltText = string.Create(CultureInfo.InvariantCulture, $"Erstellt am {TimeZoneInfo.ConvertTime(erstellt, zeitzone):dd.MM.yyyy} mit Humer Buchhaltung");
         return Document.Create(document => document.Page(page =>
             {

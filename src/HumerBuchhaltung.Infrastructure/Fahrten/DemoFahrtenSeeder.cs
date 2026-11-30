@@ -67,6 +67,10 @@ internal static class DemoFahrtenSeeder
         }
 
         scope.ServiceProvider.GetRequiredService<MandantScope>().Open(id);
+
+        // A year a demo user took over before the Fahrtenliste became the Beleg of its Buchung gets it now.
+        await ActivatorUtilities.CreateInstance<FahrtenService>(scope.ServiceProvider).AnhaengeNachtragenAsync(cancellationToken);
+
         if (await context.AuditEntries.AnyAsync(entry => entry.MandantId == id && entry.EntityType == nameof(Strecke), cancellationToken))
         {
             return;

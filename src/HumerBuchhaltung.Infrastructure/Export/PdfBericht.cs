@@ -1,3 +1,4 @@
+using HumerBuchhaltung.Infrastructure.PdfDokumente;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
@@ -26,15 +27,25 @@ internal static class PdfBericht
     public const string Warning = "#A23B12";
     public const string WarningSoft = "#FBEFE8";
 
-    static PdfBericht()
-    {
-        // QuestPDF asks every application to state its licence before the first document. The
-        // Community licence applies: a family's own books, no revenue (README, "Hinweise zu Bibliotheken").
-        QuestPDF.Settings.License = LicenseType.Community;
-    }
+    public static byte[] Erstellen(ExportKopf kopf, string titel, bool quer, Action<ColumnDescriptor> inhalt) =>
+        Erstellen(
+            kopf.Mandant,
+            titel,
+            $"Exportiert am {ExportText.Zeitpunkt(kopf.ExportiertAm)} von {kopf.ExportiertVon} · Humer Buchhaltung {kopf.Version}",
+            kopf.ExportiertAm,
+            quer,
+            inhalt);
 
-    public static byte[] Erstellen(ExportKopf kopf, string titel, bool quer, Action<ColumnDescriptor> inhalt)
+    /// <summary>
+    /// The same frame for a document that is no export, such as a Beleg the application writes: the
+    /// Mandant in the header, <paramref name="fusszeile"/> (who made it when) in the footer.
+    /// <paramref name="kennung"/> goes into the properties of the file: a Beleg written for one Buchung
+    /// names it there, so that the same content written for two Buchungen is never the same file – the
+    /// Belege recognise a file by its checksum.
+    /// </summary>
+    public static byte[] Erstellen(string mandant, string titel, string fusszeile, DateTimeOffset erstellt, bool quer, Action<ColumnDescriptor> inhalt, string? kennung = null)
     {
+        QuestPdfLizenz.Sicherstellen();
         var document = Document.Create(container => container.Page(page =>
         {
             page.Size(quer ? PageSizes.A4.Landscape() : PageSizes.A4);
@@ -45,7 +56,7 @@ internal static class PdfBericht
 
             page.Header().PaddingBottom(10).BorderBottom(0.5f).BorderColor(Line).PaddingBottom(4).Row(row =>
             {
-                row.RelativeItem().Text(kopf.Mandant).SemiBold();
+                row.RelativeItem().Text(mandant).SemiBold();
                 row.AutoItem().Text(titel).FontColor(Muted);
             });
 
@@ -57,8 +68,7 @@ internal static class PdfBericht
 
             page.Footer().PaddingTop(6).BorderTop(0.5f).BorderColor(Line).PaddingTop(4).Row(row =>
             {
-                row.RelativeItem().Text($"Exportiert am {ExportText.Zeitpunkt(kopf.ExportiertAm)} von {kopf.ExportiertVon} · Humer Buchhaltung {kopf.Version}")
-                    .FontSize(7).FontColor(Muted);
+                row.RelativeItem().Text(fusszeile).FontSize(7).FontColor(Muted);
                 row.AutoItem().Text(text =>
                 {
                     text.DefaultTextStyle(style => style.FontSize(7).FontColor(Muted));
@@ -73,12 +83,13 @@ internal static class PdfBericht
         return document
             .WithMetadata(new DocumentMetadata
             {
-                Title = $"{titel} – {kopf.Mandant}",
+                Title = $"{titel} – {mandant}",
+                Subject = kennung,
                 Author = "Humer Buchhaltung",
                 Creator = "Humer Buchhaltung",
                 Producer = "Humer Buchhaltung",
-                CreationDate = kopf.ExportiertAm,
-                ModifiedDate = kopf.ExportiertAm,
+                CreationDate = erstellt,
+                ModifiedDate = erstellt,
             })
             .GeneratePdf();
     }

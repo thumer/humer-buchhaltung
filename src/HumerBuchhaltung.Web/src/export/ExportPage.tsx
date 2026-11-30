@@ -1,14 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { ApiError } from '../api/client.ts'
-import { exportPfad, herunterladen, jahresmappeUmfangQuery, type ExportArt, type Heruntergeladen, type JahresmappeUmfang } from '../api/export.ts'
+import { exportPfad, herunterladen, jahresmappeHerunterladen, jahresmappeUmfangQuery, type ExportArt, type Heruntergeladen, type JahresmappeUmfang } from '../api/export.ts'
 import { uvaJahrQuery } from '../api/uva.ts'
 import { useJahr, useMandantId } from '../app/mandantContext.ts'
 import { Button, TextButton } from '../ui/Button.tsx'
 import { ChoiceCards } from '../ui/ChoiceCards.tsx'
 import { CheckField, SelectField } from '../ui/Field.tsx'
 import { Loading, Notice } from '../ui/Feedback.tsx'
-import { Progress } from '../ui/Figures.tsx'
 import { formatBytes, formatCount } from '../ui/format.ts'
 import { Card, PageHeader } from '../ui/Layout.tsx'
 
@@ -64,8 +63,9 @@ const wahlen: Wahl[] = [
 
 type Zustand =
   | { stand: 'bereit' }
-  | { stand: 'laedt'; bytes: number }
+  | { stand: 'laedt' }
   | { stand: 'fertig'; datei: Heruntergeladen }
+  | { stand: 'gestartet' }
   | { stand: 'fehler'; text: string }
 
 export function ExportPage() {
@@ -100,14 +100,17 @@ function Export({ mandantId, jahr }: { mandantId: string; jahr: number }) {
       return
     }
 
+    const pfad = exportPfad(mandantId, { art, jahr, begruendungen, zeitraum: zeitraumGewaehlt })
+    if (art === 'jahresmappe') {
+      await jahresmappeStarten(pfad)
+      return
+    }
+
     const controller = new AbortController()
     abbruch.current = controller
-    setZustand({ stand: 'laedt', bytes: 0 })
+    setZustand({ stand: 'laedt' })
     try {
-      const datei = await herunterladen(exportPfad(mandantId, { art, jahr, begruendungen, zeitraum: zeitraumGewaehlt }), {
-        signal: controller.signal,
-        onProgress: (bytes) => setZustand({ stand: 'laedt', bytes }),
-      })
+      const datei = await herunterladen(pfad, { signal: controller.signal })
       setZustand({ stand: 'fertig', datei })
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') {
@@ -119,6 +122,31 @@ function Export({ mandantId, jahr }: { mandantId: string; jahr: number }) {
     } finally {
       abbruch.current = null
     }
+  }
+
+  // The Jahresmappe goes straight from the server to the browser's download folder (it can be up to
+  // 2 GB). An error after the click would only show as a failed download there, so everything that
+  // can be checked is checked right before: rule set, size, a Mappe still running.
+  async function jahresmappeStarten(pfad: string) {
+    setZustand({ stand: 'laedt' })
+    const frisch = await umfang.refetch()
+    if (frisch.error || !frisch.data) {
+      setZustand({ stand: 'fehler', text: frisch.error instanceof ApiError ? frisch.error.message : 'Der Umfang der Jahresmappe ließ sich nicht prüfen. Bitte noch einmal versuchen.' })
+      return
+    }
+
+    if (frisch.data.zuGross) {
+      setZustand({ stand: 'fehler', text: 'Die Jahresmappe wäre zu groß. Bitte die Auswertungen einzeln herunterladen; jeder Beleg lässt sich bei seiner Buchung oder in der Belegprüfung einzeln speichern.' })
+      return
+    }
+
+    if (frisch.data.laeuft) {
+      setZustand({ stand: 'fehler', text: 'Für Sie wird gerade schon eine Jahresmappe erstellt. Bitte warten, bis dieser Download in der Download-Liste des Browsers fertig ist, und es dann noch einmal versuchen.' })
+      return
+    }
+
+    jahresmappeHerunterladen(pfad)
+    setZustand({ stand: 'gestartet' })
   }
 
   return (
@@ -180,7 +208,7 @@ function Export({ mandantId, jahr }: { mandantId: string; jahr: number }) {
 
         <div className="grid justify-items-start gap-4">
           {laedt ? (
-            <Fortschritt art={art} bytes={zustand.bytes} umfang={umfang.data} onAbbrechen={() => abbruch.current?.abort()} />
+            <Fortschritt art={art} onAbbrechen={() => abbruch.current?.abort()} />
           ) : (
             <Button variant="primary" onClick={() => void exportieren()} disabled={art === 'jahresmappe' && umfang.data?.zuGross === true}>
               {gewaehlt.aktion}
@@ -190,6 +218,12 @@ function Export({ mandantId, jahr }: { mandantId: string; jahr: number }) {
           {zustand.stand === 'fertig' ? (
             <Notice kind="success">
               „{zustand.datei.fileName}“ ({formatBytes(zustand.datei.bytes)}) ist heruntergeladen; der Browser legt die Datei in seinen Download-Ordner.
+            </Notice>
+          ) : null}
+          {zustand.stand === 'gestartet' ? (
+            <Notice kind="success">
+              Die Jahresmappe wird erstellt und vom Browser direkt in den Download-Ordner geladen; wie weit sie ist, zeigt die Download-Liste des Browsers. Meldet der Browser dort einen
+              Fehler, bitte hier noch einmal herunterladen.
             </Notice>
           ) : null}
           {zustand.stand === 'fehler' ? <Notice kind="error">{zustand.text}</Notice> : null}
@@ -211,13 +245,14 @@ function UmfangText({ umfang, fehler, laedt }: { umfang: JahresmappeUmfang | und
   ]
   const hinweise = [
     umfang.buchungenOhneBeleg > 0 ? `${formatCount(umfang.buchungenOhneBeleg, 'Buchung', 'Buchungen')} ohne Beleg` : null,
-    umfang.belegeOhneBuchung > 0 ? `${formatCount(umfang.belegeOhneBuchung, 'Beleg', 'Belege')} noch ohne Buchung (eigener Ordner)` : null,
+    umfang.belegeOhneBuchung > 0 ? `${formatCount(umfang.belegeOhneBuchung, 'Beleg', 'Belege')} noch ohne bestätigte Buchung (eigener Ordner): ${wartet(umfang)}` : null,
     umfang.verworfeneBelege > 0 ? `${formatCount(umfang.verworfeneBelege, 'verworfener Beleg bleibt', 'verworfene Belege bleiben')} draußen` : null,
   ].filter(Boolean)
 
   return (
     <span className="mt-1 block">
       {teile.join(', ')}.{hinweise.length > 0 ? ` ${hinweise.join('; ')}.` : null}
+      {umfang.laeuft ? <span className="mt-1 block font-semibold">Für Sie wird gerade eine Jahresmappe erstellt.</span> : null}
       {umfang.zuGross ? (
         <span className="mt-1 block font-semibold text-danger">
           Zu groß für eine Mappe (höchstens {formatCount(umfang.maxBelege, 'Beleg', 'Belege')} und {formatBytes(umfang.maxBytes)}). Bitte die Auswertungen einzeln herunterladen.
@@ -227,25 +262,28 @@ function UmfangText({ umfang, fehler, laedt }: { umfang: JahresmappeUmfang | und
   )
 }
 
-/** While a file arrives: for the Jahresmappe how far it has come, for the rest a busy line; both can be stopped. */
-function Fortschritt({ art, bytes, umfang, onAbbrechen }: { art: ExportArt; bytes: number; umfang: JahresmappeUmfang | undefined; onAbbrechen: () => void }) {
-  // The evaluations add about half a megabyte to the stored Belege.
-  const erwartet = (umfang?.bytes ?? 0) + 500_000
+/** Where the Belege without a confirmed Buchung wait: in the Belegprüfung, or at a Vorschlag in the Eingang. */
+function wartet(umfang: JahresmappeUmfang): string {
+  const amVorschlag = umfang.belegeAnVorschlaegen
+  const inPruefung = umfang.belegeOhneBuchung - amVorschlag
+  return [
+    inPruefung > 0 ? `${inPruefung} in der Belegprüfung` : null,
+    amVorschlag > 0 ? `${amVorschlag} an einem Vorschlag im Eingang` : null,
+  ]
+    .filter(Boolean)
+    .join(', ')
+}
+
+/** While a file is made: a busy line that can be stopped. The Jahresmappe shows its progress in the browser's own download list. */
+function Fortschritt({ art, onAbbrechen }: { art: ExportArt; onAbbrechen: () => void }) {
   return (
     <div className="grid w-full max-w-md gap-3">
-      {art === 'jahresmappe' ? (
-        <Progress
-          label={bytes === 0 ? 'Die Jahresmappe wird zusammengestellt …' : 'Die Jahresmappe wird geladen …'}
-          value={Math.min(bytes, erwartet)}
-          max={erwartet}
-          valueText={`${formatBytes(bytes)} von etwa ${formatBytes(erwartet)}`}
-        />
-      ) : (
-        <Loading>Die Datei wird erstellt …</Loading>
+      <Loading>{art === 'jahresmappe' ? 'Der Umfang der Jahresmappe wird geprüft …' : 'Die Datei wird erstellt …'}</Loading>
+      {art === 'jahresmappe' ? null : (
+        <div>
+          <TextButton onClick={onAbbrechen}>Abbrechen</TextButton>
+        </div>
       )}
-      <div>
-        <TextButton onClick={onAbbrechen}>Abbrechen</TextButton>
-      </div>
     </div>
   )
 }

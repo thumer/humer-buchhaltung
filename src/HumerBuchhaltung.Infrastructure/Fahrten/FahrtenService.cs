@@ -1,6 +1,7 @@
 using System.Data;
 using System.Globalization;
 using HumerBuchhaltung.Application.Audit;
+using HumerBuchhaltung.Application.Belege;
 using HumerBuchhaltung.Application.Buchhaltung;
 using HumerBuchhaltung.Application.Fahrten;
 using HumerBuchhaltung.Application.Mandanten;
@@ -25,10 +26,15 @@ namespace HumerBuchhaltung.Infrastructure.Fahrten;
 /// The transfer creates its Buchung through <see cref="IBuchungService"/> with all the rules of the
 /// books (Kategorie, Steuerschlüssel, reported periods, duplicates), and stores the transfer in the
 /// same database transaction: either both are there or neither. The transaction is serializable, so
-/// that no trip of the year can be added between reading the trips and storing their sum.
+/// that no trip of the year can be added between reading the trips and storing their sum. In the same
+/// transaction the Fahrtenliste is stored as a PDF through <see cref="IBelegService"/> and laid to the
+/// Buchung as its Beleg: the trips are what proves the Kilometergeld. If anything fails, nothing of it
+/// stays – except the file in the document store, which is never deleted and without its row is seen by
+/// nobody (as with every upload). Taking back lays the PDF off the Buchung and discards it; it stays
+/// with its file among the discarded Belege.
 /// </para>
 /// </remarks>
-internal sealed class FahrtenService(AppDbContext context, MandantScope scope, IBuchungService buchungen, IActorProvider actors, TimeProvider time) : IFahrtenService
+internal sealed class FahrtenService(AppDbContext context, MandantScope scope, IBuchungService buchungen, IBelegService belege, IActorProvider actors, TimeProvider time) : IFahrtenService
 {
     /// <summary>The Steuerschlüssel of the Buchung: Kilometergeld carries no Umsatzsteuer.</summary>
     public const string OhneVorsteuer = "VSt0";
@@ -224,8 +230,7 @@ internal sealed class FahrtenService(AppDbContext context, MandantScope scope, I
         return refused ?? FahrtenResult<FahrtenJahr>.Ok(await JahrAsync(jahr, cancellationToken));
     }
 
-    /// <summary>Buchung and transfer in one serializable transaction; returns the refusal, or null when both are stored.</summary>
-    /// <summary>Buchung and transfer in one serializable transaction; returns the refusal, or null when both are stored.</summary>
+    /// <summary>Buchung, transfer and the PDF of the Fahrtenliste in one serializable transaction; returns the refusal, or null when all are stored.</summary>
     private async Task<FahrtenResult<FahrtenJahr>?> TransferAsync(
         int jahr,
         Guid mandantId,
@@ -264,8 +269,80 @@ internal sealed class FahrtenService(AppDbContext context, MandantScope scope, I
             return FahrtenResult<FahrtenJahr>.Failed(FahrtenFailure.Uebernommen, jahr);
         }
 
+        if (!await AnhangAblegenAsync(jahr, buchung.Value, auswertung, confirmation, cancellationToken))
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return FahrtenResult<FahrtenJahr>.Failed(FahrtenFailure.Anhang, jahr);
+        }
+
         await transaction.CommitAsync(cancellationToken);
         return null;
+    }
+
+    /// <summary>
+    /// Stores the Fahrtenliste of the year as a PDF and lays it to the Buchung of the transfer as its
+    /// Beleg. False when the store refused it or it did not end up at that Buchung.
+    /// </summary>
+    internal async Task<bool> AnhangAblegenAsync(int jahr, BuchungView buchung, FahrtenAuswertung auswertung, Confirmation confirmation, CancellationToken cancellationToken)
+    {
+        var (views, _) = await ViewsAsync(jahr, cancellationToken);
+        var mandant = await context.Mandanten.AsNoTracking().Where(entry => entry.Id == MandantId).Select(entry => entry.Name).SingleAsync(cancellationToken);
+        var von = await context.Users.AsNoTracking().Where(user => user.Id == confirmation.UserId).Select(user => user.DisplayName).FirstOrDefaultAsync(cancellationToken);
+        var pdf = FahrtenlisteAnhangPdf.Render(new FahrtenlisteAnhangDaten(
+            mandant,
+            jahr,
+            views,
+            Summen(auswertung.Summe),
+            Saetze(auswertung.Saetze),
+            buchung.Id,
+            buchung.Belegnummer,
+            buchung.Belegdatum,
+            buchung.PartnerName,
+            buchung.Positionen.FirstOrDefault()?.KategorieName ?? string.Empty,
+            confirmation.At,
+            string.IsNullOrWhiteSpace(von) ? "unbekannt" : von));
+        await using var content = new MemoryStream(pdf, writable: false);
+        var upload = await belege.UploadAsync(new BelegUpload(content, FahrtenlisteAnhangPdf.Dateiname(jahr), Herkunft.Upload, buchung.Id), cancellationToken);
+        return upload.Beleg is { } beleg && beleg.BuchungId == buchung.Id;
+    }
+
+    /// <summary>
+    /// For transfers stored before the Fahrtenliste became the Beleg of its Buchung: lays the PDF to every
+    /// Buchung of a transfer of the open Mandant that has none yet, as the transfer then would have. The
+    /// trips of a transferred year no longer change, so the PDF shows what was taken over. Returns how
+    /// many were added. Used by the demo data; real books get it the same way should they need it.
+    /// </summary>
+    internal async Task<int> AnhaengeNachtragenAsync(CancellationToken cancellationToken)
+    {
+        _ = MandantId;
+        var nachgetragen = 0;
+        foreach (var uebernahme in await context.Set<FahrtenJahresuebernahme>().AsNoTracking().OrderBy(entry => entry.Jahr).ToListAsync(cancellationToken))
+        {
+            if ((await AnhaengeAsync(uebernahme.BuchungId, uebernahme.Jahr, cancellationToken)).Count > 0
+                || await buchungen.GetAsync(uebernahme.BuchungId, cancellationToken) is not { } buchung
+                || !Regelwerke.Exists(uebernahme.Jahr))
+            {
+                continue;
+            }
+
+            var confirmation = new Confirmation(uebernahme.UebernommenVon, uebernahme.UebernommenAm);
+            if (await AnhangAblegenAsync(uebernahme.Jahr, buchung, await AuswertungAsync(uebernahme.Jahr, cancellationToken), confirmation, cancellationToken))
+            {
+                nachgetragen++;
+            }
+        }
+
+        return nachgetragen;
+    }
+
+    /// <summary>The Belege of the Buchung that are its PDF of the Fahrtenliste, written by the transfer.</summary>
+    private async Task<List<Guid>> AnhaengeAsync(Guid buchungId, int jahr, CancellationToken cancellationToken)
+    {
+        var name = FahrtenlisteAnhangPdf.Dateiname(jahr);
+        return await context.Set<Beleg>().AsNoTracking()
+            .Where(beleg => beleg.BuchungId == buchungId && beleg.FileName == name)
+            .Select(beleg => beleg.Id)
+            .ToListAsync(cancellationToken);
     }
 
     public async Task<FahrtenResult<FahrtenJahr>> UebernahmeZuruecknehmenAsync(int jahr, CancellationToken cancellationToken)
@@ -294,6 +371,18 @@ internal sealed class FahrtenService(AppDbContext context, MandantScope scope, I
 
         context.Remove(uebernahme);
         await context.SaveChangesAsync(cancellationToken);
+
+        // The PDF no longer proves anything; it stays with its file among the discarded Belege.
+        foreach (var anhang in await AnhaengeAsync(uebernahme.BuchungId, jahr, cancellationToken))
+        {
+            var unlinked = await belege.UnlinkAsync(anhang, cancellationToken);
+            var discarded = unlinked.Failure is null ? await belege.DiscardAsync(anhang, cancellationToken) : null;
+            if (unlinked.Failure is not null || discarded?.Failure is not null)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return FahrtenResult<FahrtenJahr>.Failed(FahrtenFailure.Anhang, jahr);
+            }
+        }
 
         // The books decide whether their Buchung can still be taken back: not once its period is reported.
         var buchung = await buchungen.DeleteAsync(uebernahme.BuchungId, null, cancellationToken);
@@ -430,6 +519,7 @@ internal sealed class FahrtenService(AppDbContext context, MandantScope scope, I
     private async Task<FahrtenUebernahmeView> UebernahmeViewAsync(FahrtenJahresuebernahme uebernahme, CancellationToken cancellationToken)
     {
         var buchung = await buchungen.GetAsync(uebernahme.BuchungId, cancellationToken);
+        var anhaenge = await AnhaengeAsync(uebernahme.BuchungId, uebernahme.Jahr, cancellationToken);
         var name = await context.Users.AsNoTracking()
             .Where(user => user.Id == uebernahme.UebernommenVon)
             .Select(user => user.DisplayName)
@@ -442,7 +532,7 @@ internal sealed class FahrtenService(AppDbContext context, MandantScope scope, I
             buchung?.Belegdatum,
             Summen(uebernahme.Summe),
             new KilometergeldSaetze(uebernahme.RatePerKm, uebernahme.MitfahrerSurchargePerKm, uebernahme.MaxKmPerJahr),
-            buchung is { Gesperrt: false, StorniertDurch: null, BelegIds.Count: 0 });
+            buchung is { Gesperrt: false, StorniertDurch: null } && buchung.BelegIds.All(anhaenge.Contains));
     }
 
     private async Task<List<Reisekategorie>> ReisekategorienAsync(int jahr, CancellationToken cancellationToken) =>

@@ -1,4 +1,5 @@
 using HumerBuchhaltung.Application.Anlagen;
+using HumerBuchhaltung.Application.Audit;
 using HumerBuchhaltung.Application.Export;
 using HumerBuchhaltung.Application.Uva;
 using Microsoft.Extensions.Logging;
@@ -14,6 +15,7 @@ internal sealed partial class ExportService(
     JahresdatenLeser leser,
     IUvaService uva,
     IAnlagenverzeichnisService anlagenverzeichnis,
+    IActorProvider actors,
     ILogger<ExportService> logger) : IExportService
 {
     public const string Xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -81,11 +83,11 @@ internal sealed partial class ExportService(
 
     private ExportResult Fertig(string art, int jahr, ExportDatei datei)
     {
-        LogExported(logger, art, jahr, datei.Content.Length);
+        LogExported(logger, art, jahr, datei.Content.Length, actors.Current.Id);
         return ExportResult.Ok(datei);
     }
 
-    // Log lines carry the kind of export, the year and the size; never a name or a figure.
-    [LoggerMessage(Level = LogLevel.Information, Message = "Export {Art} of {Jahr} written ({Bytes} bytes).")]
-    private static partial void LogExported(ILogger logger, string art, int jahr, int bytes);
+    // Log lines carry the kind of export, the year, the size and the ID of the person; never a name or a figure.
+    [LoggerMessage(Level = LogLevel.Information, Message = "Export {Art} of {Jahr} written for {ActorId} ({Bytes} bytes).")]
+    private static partial void LogExported(ILogger logger, string art, int jahr, int bytes, Guid? actorId);
 }

@@ -107,6 +107,8 @@ public sealed class ExportController(IExportService export, IJahresmappeService 
             return Problem(result.Failure!.Value, year, result.Umfang);
         }
 
+        // Ends the one Mappe this person may have running once the response is over, however it ends.
+        Response.RegisterForDisposeAsync(mappe);
         Attachment(mappe.FileName);
         return TypedResults.Stream(
             async stream =>
@@ -157,6 +159,9 @@ public sealed class ExportController(IExportService export, IJahresmappeService 
 
     private static string Zahl(long value) => value.ToString("#,##0", Austrian);
 
+    private static string Groesse(long bytes) =>
+        bytes >= 1024 * 1024 ? $"{Zahl(bytes / (1024 * 1024))} MB" : $"{Zahl(Math.Max(1, bytes / 1024))} KB";
+
     private static ValidationProblem InvalidJahr() => InvalidInput.Field("jahr", "Bitte ein Jahr zwischen 2000 und 2100 angeben.");
 
     private static ProblemHttpResult KeinRegelwerk(int jahr) =>
@@ -175,8 +180,12 @@ public sealed class ExportController(IExportService export, IJahresmappeService 
         ExportFailure.ZuGross => TypedResults.Problem(
             statusCode: StatusCodes.Status422UnprocessableEntity,
             title: "Zu groß für eine Mappe",
-            detail: $"Die Jahresmappe hätte {Zahl(umfang?.Belege ?? 0)} Belege mit {Zahl((umfang?.Bytes ?? 0) / (1024 * 1024))} MB; eine Mappe fasst höchstens {Zahl(JahresmappeGrenzen.MaxBelege)} Belege und {Zahl(JahresmappeGrenzen.MaxBytes / (1024 * 1024))} MB. " +
-                "Bitte die Auswertungen einzeln als Excel oder PDF herunterladen; jeder Beleg lässt sich in der Belegprüfung einzeln speichern."),
+            detail: $"Die Jahresmappe hätte {Zahl(umfang?.Belege ?? 0)} Belege mit {Groesse(umfang?.Bytes ?? 0)}; eine Mappe fasst höchstens {Zahl(umfang?.MaxBelege ?? 0)} Belege und {Groesse(umfang?.MaxBytes ?? 0)}. " +
+                "Bitte die Auswertungen einzeln als Excel oder PDF herunterladen; jeder Beleg lässt sich bei seiner Buchung oder in der Belegprüfung einzeln speichern."),
+        ExportFailure.LaeuftSchon => TypedResults.Problem(
+            statusCode: StatusCodes.Status429TooManyRequests,
+            title: "Läuft schon",
+            detail: "Für Sie wird gerade schon eine Jahresmappe erstellt. Bitte warten, bis dieser Download fertig ist, und es dann noch einmal versuchen."),
         _ => throw UnexpectedOutcome.Of(failure),
     };
 }

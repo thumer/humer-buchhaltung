@@ -28,6 +28,13 @@ public static class ExportDateinamen
     public static string Windows(string name, int maxLength = 120)
     {
         ArgumentNullException.ThrowIfNull(name);
+        var cleaned = Sauber(name, maxLength);
+        return cleaned.Length == 0 ? "Export" : cleaned;
+    }
+
+    /// <summary>Like <see cref="Windows"/>, but empty when nothing is left.</summary>
+    private static string Sauber(string name, int maxLength)
+    {
         var text = new StringBuilder(name.Length);
         foreach (var character in name)
         {
@@ -43,7 +50,7 @@ public static class ExportDateinamen
         cleaned = cleaned.TrimEnd(' ', '.');
         if (cleaned.Length == 0)
         {
-            return "Export";
+            return cleaned;
         }
 
         var stem = cleaned.Split('.')[0];
@@ -58,6 +65,11 @@ public static class ExportDateinamen
     public static string Ascii(string name, int maxLength = 120)
     {
         ArgumentNullException.ThrowIfNull(name);
+        return Windows(AsciiZeichen(name), maxLength);
+    }
+
+    private static string AsciiZeichen(string name)
+    {
         var text = new StringBuilder(name.Length);
         foreach (var character in name)
         {
@@ -87,10 +99,13 @@ public static class ExportDateinamen
             ascii.Append(character is >= ' ' and <= '~' ? character : '_');
         }
 
-        return Windows(ascii.ToString(), maxLength);
+        return ascii.ToString();
     }
 
-    /// <summary>One part of a composed name (partner, Belegnummer): ASCII, no spaces, at most <paramref name="maxLength"/> characters.</summary>
+    /// <summary>
+    /// One part of a composed name (partner, Belegnummer): ASCII letters, digits, dots and single dashes
+    /// for everything else, at most <paramref name="maxLength"/> characters; empty when nothing is left.
+    /// </summary>
     public static string Teil(string? value, int maxLength)
     {
         if (string.IsNullOrWhiteSpace(value))
@@ -98,7 +113,7 @@ public static class ExportDateinamen
             return string.Empty;
         }
 
-        var ascii = Ascii(value, maxLength * 2).Replace(' ', '-').Replace('_', '-');
+        var ascii = new string([.. Sauber(AsciiZeichen(value), maxLength * 2).Select(character => char.IsAsciiLetterOrDigit(character) || character == '.' ? character : '-')]);
         while (ascii.Contains("--", StringComparison.Ordinal))
         {
             ascii = ascii.Replace("--", "-", StringComparison.Ordinal);
