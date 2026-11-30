@@ -23,6 +23,7 @@ import { useBuchungZuruecknehmen } from '../buchung/useBuchungZuruecknehmen.ts'
 import { useFokusDanach } from '../buchung/useFokusDanach.ts'
 import { jahrVon, meldezeitraumIdVon, summeBuchung } from '../calc.ts'
 import { StatusBadge } from '../components/StatusBadge.tsx'
+import { gesperrtText } from './eingang/vorgang.ts'
 import type { BuchungArt, BuchungEingabe } from '../model.ts'
 import { prototypRoutes } from '../routes.ts'
 
@@ -356,7 +357,7 @@ function VorschlagBestaetigen({ vorschlag }: { vorschlag: VorschlagView }) {
       <Kopf lead={lead} eingang={buchung.id} />
       {buchung.gesperrt ? (
         <Notice kind="warning" className="mt-6">
-          So gehört der Vorschlag in den schon gemeldeten Zeitraum „{buchung.gemeldetIn}“. Bitte das Datum prüfen; gebucht wird nur in einen offenen Zeitraum.
+          {gesperrtText(buchung)} Bitte das Datum prüfen, oder den Beleg auf der Seite „UVA“ als Nachtrag erfassen.
         </Notice>
       ) : null}
       <div className="mt-8">

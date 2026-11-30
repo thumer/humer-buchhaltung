@@ -148,6 +148,8 @@ function Zeitraum({ zeitraum: ausListe, heute }: { zeitraum: UvaZeitraum; heute:
               gemeldet am {formatDate(erste?.gemeldetAm ?? zeitraum.gemeldet.gemeldetAm)}
               {zeitraum.status === 'Berichtigt' ? `, berichtigt am ${formatDate(zeitraum.gemeldet.gemeldetAm)}` : ''}
             </span>
+          ) : zeitraum.vorDerAnwendung ? (
+            <span>vor der Anwendung – außerhalb gemeldet, hier nicht fällig</span>
           ) : (
             <span className={frist.warnen ? 'font-semibold text-warning' : undefined}>{frist.text}</span>
           )}

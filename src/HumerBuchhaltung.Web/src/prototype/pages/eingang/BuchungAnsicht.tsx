@@ -87,13 +87,19 @@ export function BuchungAnsicht({
           label="Gehört zu"
           hint={
             buchung.gesperrt
-              ? 'Dieser Zeitraum ist schon gemeldet; dorthin lässt sich nichts mehr buchen.'
-              : vorschlag.zeitraum
+              ? 'Dieser Zeitraum ist schon gemeldet; dorthin kommt der Beleg nur als Nachtrag auf der Seite „UVA“.'
+              : buchung.nachgeholtIn
+                ? `Das ${buchung.nachgeholtAus ?? ''} ist schon gemeldet; die Vorsteuer zählt im laufenden Zeitraum.`
+                : vorschlag.zeitraum
                 ? 'Die Umsatzsteuer-Voranmeldung dieses Zeitraums.'
                 : 'Erst das Zahlungsdatum entscheidet, in welchen Zeitraum die Buchung fällt.'
           }
         >
-          {buchung.gemeldetIn ? `${buchung.gemeldetIn} – schon gemeldet` : (vorschlag.zeitraum ?? 'Noch keinem Zeitraum')}
+          {buchung.gemeldetIn
+            ? `${buchung.gemeldetIn} – schon gemeldet`
+            : buchung.nachgeholtIn
+              ? `${buchung.nachgeholtIn}, nachgeholt aus ${buchung.nachgeholtAus ?? ''}`
+              : (vorschlag.zeitraum ?? 'Noch keinem Zeitraum')}
         </Angabe>
       </dl>
 

@@ -1,82 +1,81 @@
-using NPOI.HSSF.UserModel;
-using NPOI.SS.UserModel;
-using NPOI.SS.Util;
+using System.Globalization;
+using System.IO.Compression;
+using System.Text.RegularExpressions;
+using ClosedXML.Excel;
 
 namespace HumerBuchhaltung.Uebernahme.Tests;
 
 /// <summary>
-/// Builds a quarterly workbook in the old binary .xls format, as the family's workbooks are, with
-/// invented content. Formulas get their cached values the way Excel stores them on saving.
+/// Builds a quarterly workbook (.xlsx) with invented content. Formulas get their stored values
+/// the way Excel keeps them on saving.
 /// </summary>
 internal sealed class TestWorkbook
 {
-    private readonly HSSFWorkbook _workbook = new();
-    private readonly ICellStyle _dateStyle;
-    private readonly List<(string Address, double Value)> _afterEvaluation = [];
-    private ISheet _sheet;
+    private readonly XLWorkbook _workbook = new();
+    private readonly List<(string Sheet, string Address, double Value)> _afterCalculation = [];
+    private IXLWorksheet _sheet;
 
     public TestWorkbook(string sheetName = "Tabelle1")
     {
-        _sheet = _workbook.CreateSheet(sheetName);
-        _dateStyle = _workbook.CreateCellStyle();
-        _dateStyle.DataFormat = _workbook.CreateDataFormat().GetFormat("dd.mm.yyyy");
+        _sheet = _workbook.AddWorksheet(sheetName);
     }
 
     public TestWorkbook Sheet(string name)
     {
-        _sheet = _workbook.CreateSheet(name);
+        _sheet = _workbook.AddWorksheet(name);
         return this;
     }
 
     public TestWorkbook Text(string address, string text)
     {
-        Cell(address).SetCellValue(text);
+        _sheet.Cell(address).Value = text;
         return this;
     }
 
     /// <summary>A plain number; a formula in the cell is replaced, as when a total is typed over.</summary>
     public TestWorkbook Number(string address, double value)
     {
-        var cell = Cell(address);
-        if (cell.CellType == CellType.Formula)
-        {
-            cell.SetCellType(CellType.Numeric);
-        }
-
-        cell.SetCellValue(value);
+        _sheet.Cell(address).Value = value;
         return this;
     }
 
     public TestWorkbook Date(string address, int year, int month, int day)
     {
-        var cell = Cell(address);
-        cell.SetCellValue(new DateTime(year, month, day, 0, 0, 0, DateTimeKind.Unspecified));
-        cell.CellStyle = _dateStyle;
+        _sheet.Cell(address).Value = new DateTime(year, month, day, 0, 0, 0, DateTimeKind.Unspecified);
+        return this;
+    }
+
+    /// <summary>A date as a serial number with the built-in format "mmm-yy", which ClosedXML does not take for a date by itself.</summary>
+    public TestWorkbook MonthYearDate(string address, int year, int month, int day)
+    {
+        var cell = _sheet.Cell(address);
+        cell.Value = new DateTime(year, month, day, 0, 0, 0, DateTimeKind.Unspecified).ToOADate();
+        cell.Style.NumberFormat.NumberFormatId = 17;
         return this;
     }
 
     public TestWorkbook Formula(string address, string formula)
     {
-        Cell(address).SetCellFormula(formula);
+        _sheet.Cell(address).FormulaA1 = formula;
         return this;
     }
 
-    /// <summary>Changes a value after the formulas were calculated, so that a cached result is stale, as after an edit with manual calculation.</summary>
+    /// <summary>Changes a value in the saved file after the formulas were calculated, so that a stored result is stale, as after an edit with manual calculation.</summary>
     public TestWorkbook ChangeAfterCalculation(string address, double value)
     {
-        _afterEvaluation.Add((address, value));
+        _afterCalculation.Add((_sheet.Name, address, value));
         return this;
     }
 
     public TestWorkbook Merge(string range)
     {
-        _sheet.AddMergedRegion(CellRangeAddress.ValueOf(range));
+        _sheet.Range(range).Merge();
         return this;
     }
 
     public TestWorkbook Hide(int row)
     {
-        (_sheet.GetRow(row - 1) ?? _sheet.CreateRow(row - 1)).ZeroHeight = true;
+        _sheet.Row(row).Hide();
         return this;
     }
 
@@ -91,23 +90,46 @@ internal sealed class TestWorkbook
 
     public string Save(string folder, string fileName)
     {
-        HSSFFormulaEvaluator.EvaluateAllFormulaCells(_workbook);
-        foreach (var (address, value) in _afterEvaluation)
+        var path = Path.Combine(folder, fileName);
+        _workbook.SaveAs(path, new SaveOptions { EvaluateFormulasBeforeSaving = true });
+        if (_afterCalculation.Count > 0)
         {
-            Cell(address).SetCellValue(value);
+            PatchValues(path);
         }
 
-        var path = Path.Combine(folder, fileName);
-        using var stream = File.Create(path);
-        _workbook.Write(stream);
         return path;
     }
 
-    private ICell Cell(string address)
+    /// <summary>Writes new values straight into the sheet XML, leaving the stored formula results as they are.</summary>
+    private void PatchValues(string path)
     {
-        var reference = new CellReference(address);
-        var row = _sheet.GetRow(reference.Row) ?? _sheet.CreateRow(reference.Row);
-        return row.GetCell(reference.Col) ?? row.CreateCell(reference.Col);
+        using var zip = ZipFile.Open(path, ZipArchiveMode.Update);
+        foreach (var group in _afterCalculation.GroupBy(change => change.Sheet))
+        {
+            var entryName = $"xl/worksheets/sheet{_workbook.Worksheet(group.Key).Position.ToString(CultureInfo.InvariantCulture)}.xml";
+            var entry = zip.GetEntry(entryName) ?? throw new InvalidOperationException($"No {entryName} in the test workbook.");
+            string xml;
+            using (var reader = new StreamReader(entry.Open()))
+            {
+                xml = reader.ReadToEnd();
+            }
+
+            foreach (var (_, address, value) in group)
+            {
+                // The sheet XML may carry a namespace prefix ("x:c").
+                var pattern = new Regex($"(<(?:\\w+:)?c r=\"{address}\"[^>]*>(?:<(?:\\w+:)?f>[^<]*</(?:\\w+:)?f>)?<(?:\\w+:)?v>)[^<]*(</(?:\\w+:)?v>)");
+                if (!pattern.IsMatch(xml))
+                {
+                    throw new InvalidOperationException($"Cell {address} has no stored value to change.");
+                }
+
+                xml = pattern.Replace(xml, match => match.Groups[1].Value + value.ToString("R", CultureInfo.InvariantCulture) + match.Groups[2].Value);
+            }
+
+            entry.Delete();
+            using var writer = new StreamWriter(zip.CreateEntry(entryName).Open());
+            writer.Write(xml);
+        }
     }
 }
 

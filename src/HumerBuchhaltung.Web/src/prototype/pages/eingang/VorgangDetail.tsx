@@ -314,7 +314,7 @@ function WasTun({
       <span className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
         <span className="basis-full">
           {vorschlag.buchung.gesperrt
-            ? 'Was tun: Im Formular mit einem Datum im laufenden Zeitraum buchen, oder den Vorschlag ablehnen.'
+            ? 'Was tun: Auf der Seite „UVA“ als Nachtrag erfassen und mit einer Berichtigung melden, oder den Vorschlag ablehnen.'
             : 'Was tun: Die Seite neu laden und noch einmal ansehen, oder den Vorschlag ablehnen.'}
         </span>
         <TextButton onClick={onAblehnen}>Vorschlag ablehnen</TextButton>

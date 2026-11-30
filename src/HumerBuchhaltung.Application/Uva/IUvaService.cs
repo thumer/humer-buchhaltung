@@ -53,6 +53,8 @@ public sealed record UvaMeldungView(
 /// for a reported period <see cref="Gemeldet"/> is what counts now (the last report of the chain) and
 /// <see cref="Abweichung"/> says whether today's data differ from it. <see cref="FaelligAm"/> is the due date moved past
 /// weekends and holidays; <see cref="MeldbarAb"/> the first day it can be marked as reported (the day after it ended).
+/// <see cref="VorDerAnwendung"/>: a period of a past year before the books of the application begin
+/// (<see cref="Buchhaltung.BuchungPerioden.VorDerAnwendung"/>); its UVA was filed outside, it is never due here.
 /// </summary>
 public sealed record UvaZeitraumView(
     string Kennung,
@@ -67,7 +69,8 @@ public sealed record UvaZeitraumView(
     UvaMeldungView? Gemeldet,
     UvaErgebnisView? Ergebnis,
     bool Abweichung,
-    DateOnly MeldbarAb);
+    DateOnly MeldbarAb,
+    bool VorDerAnwendung = false);
 
 /// <summary>The periods of a year in order. <see cref="Heute"/> is today in Austria, which decides <see cref="UvaLage"/>.</summary>
 public sealed record UvaJahr(int Jahr, DateOnly Heute, bool Regelwerk, IReadOnlyList<UvaZeitraumView> Zeitraeume);
@@ -78,8 +81,8 @@ public sealed record UvaOffenerZeitraum(string Kennung, string Bezeichnung, Date
 /// <summary>
 /// Where the UVA of the Mandant stands today. <see cref="Offen"/>: the periods of the current year that
 /// have begun and are not reported, the earliest due first (the running one among them); those of the
-/// previous year as well when these books were kept in it (a report or a Buchung there), since before
-/// that the UVA was filed outside the application. <see cref="Laufend"/>: the period today falls into, with the result of today's data (null
+/// previous year as well, but only from the first period these books cover (a report, or a Buchung that
+/// counts in it); the periods before were filed outside the application. <see cref="Laufend"/>: the period today falls into, with the result of today's data (null
 /// result for a year without rule set); null when the Mandant has no UVA today. Both empty for a
 /// Mandant without UVA (no Steuerprofil, or Kleinunternehmer).
 /// </summary>

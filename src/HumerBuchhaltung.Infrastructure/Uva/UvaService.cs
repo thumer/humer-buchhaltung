@@ -49,11 +49,12 @@ internal sealed class UvaService(AppDbContext context, MandantScope scope, IActo
 
         var daten = await LoadAsync(zeitraeume[0].Von, zeitraeume[^1].Bis, perioden, tracked: false, cancellationToken);
         var namen = await NamenAsync(perioden.Meldungen, cancellationToken);
+        var gefuehrtAb = await BuchungenQuery.GefuehrtAbAsync(context, perioden, zeitraeume[^1].Bis, cancellationToken);
         return new UvaJahr(
             jahr,
             heute,
             Regelwerke.Exists(jahr),
-            [.. zeitraeume.Select(zeitraum => ZeitraumView(zeitraum, Berechne(zeitraum, daten), perioden.KetteOf(zeitraum), heute, namen))]);
+            [.. zeitraeume.Select(zeitraum => ZeitraumView(zeitraum, Berechne(zeitraum, daten), perioden.KetteOf(zeitraum), heute, namen, gefuehrtAb))]);
     }
 
     public async Task<UvaStand> StandAsync(CancellationToken cancellationToken)
@@ -62,17 +63,14 @@ internal sealed class UvaService(AppDbContext context, MandantScope scope, IActo
         var perioden = await BuchungenQuery.PeriodenAsync(context, cancellationToken);
         var heute = BuchungenQuery.Today(time);
 
-        // The previous year too, its last period is due in the new year; but only when these books were
-        // kept in it (a report or a Buchung there). Before that, the UVA was filed outside the application.
+        // The previous year too, its last period is due in the new year; but only from the first period these
+        // books cover, by the one rule for periods (a report, or a Buchung that counts in it). A credit of
+        // December paid in January does not make the old year one of these books.
         var vorjahr = heute.Year - 1;
-        var vorjahrVon = new DateOnly(vorjahr, 1, 1);
-        var vorjahrBis = new DateOnly(vorjahr, 12, 31);
-        var vorjahrGefuehrt = perioden.Meldungen.Any(meldung => meldung.Jahr == vorjahr)
-            || await context.Set<Buchung>().IgnoreAutoIncludes().AnyAsync(
-                buchung => (buchung.Belegdatum >= vorjahrVon && buchung.Belegdatum <= vorjahrBis) || (buchung.Leistungsdatum >= vorjahrVon && buchung.Leistungsdatum <= vorjahrBis),
-                cancellationToken);
-        var offen = (vorjahrGefuehrt ? new[] { vorjahr, heute.Year } : [heute.Year])
+        var gefuehrtAb = await BuchungenQuery.GefuehrtAbAsync(context, perioden, new DateOnly(vorjahr, 12, 31), cancellationToken);
+        var offen = new[] { vorjahr, heute.Year }
             .SelectMany(perioden.ZeitraeumeOf)
+            .Where(zeitraum => !BuchungPerioden.VorDerAnwendung(zeitraum, heute, gefuehrtAb))
             .Where(zeitraum => zeitraum.Von <= heute && perioden.KetteOf(zeitraum).Count == 0)
             .OrderBy(zeitraum => zeitraum.Faelligkeit)
             .ThenBy(zeitraum => zeitraum.Von)
@@ -272,7 +270,8 @@ internal sealed class UvaService(AppDbContext context, MandantScope scope, IActo
         var kette = perioden.KetteOf(zeitraum);
         var namen = await NamenAsync(kette, cancellationToken);
         var heute = BuchungenQuery.Today(time);
-        var view = ZeitraumView(zeitraum, berechnung, kette, heute, namen);
+        var gefuehrtAb = zeitraum.Jahr < heute.Year ? await BuchungenQuery.GefuehrtAbAsync(context, perioden, zeitraum.Bis, cancellationToken) : null;
+        var view = ZeitraumView(zeitraum, berechnung, kette, heute, namen, gefuehrtAb);
         var gemeldeteIds = kette.Select(meldung => meldung.Id).ToHashSet();
         var meldungJe = berechnung.ImZeitraum.ToDictionary(buchung => buchung.Id, buchung => buchung.MeldungId);
         bool Gemeldet(Guid buchungId) => meldungJe.GetValueOrDefault(buchungId) is { } id && gemeldeteIds.Contains(id);
@@ -338,7 +337,8 @@ internal sealed class UvaService(AppDbContext context, MandantScope scope, IActo
     private static UvaNochOffen NochOffen(Voranmeldungszeitraum zeitraum, Berechnung berechnung)
     {
         var daten = berechnung.Daten;
-        var vorschlaege = daten.Buchungen.Count(buchung => buchung.Status == BuchungStatus.Vorschlag && zeitraum.Contains(daten.Stichtage[buchung.Id].Tag));
+        // A Vorschlag counts where confirming it would put it, an Ausgabe of a reported period in the period it is caught up in.
+        var vorschlaege = daten.Buchungen.Count(buchung => buchung.Status == BuchungStatus.Vorschlag && zeitraum.Contains(daten.Stichtage[buchung.Id].PeriodenTag));
         var belege = daten.OffeneBelege.Count(eingang => zeitraum.Contains(eingang));
         var ohneBeleg = berechnung.ImZeitraum.Where(buchung => !daten.MitBeleg.Contains(buchung.Id));
         var unbezahlt = daten.Buchungen.Where(buchung =>
@@ -351,7 +351,8 @@ internal sealed class UvaService(AppDbContext context, MandantScope scope, IActo
         Berechnung berechnung,
         IReadOnlyList<UvaMeldung> kette,
         DateOnly heute,
-        IReadOnlyDictionary<Guid, string> namen) =>
+        IReadOnlyDictionary<Guid, string> namen,
+        DateOnly? gefuehrtAb = null) =>
         new(
             zeitraum.Kennung,
             zeitraum.Art,
@@ -365,7 +366,8 @@ internal sealed class UvaService(AppDbContext context, MandantScope scope, IActo
             kette.Count == 0 ? null : MeldungView(kette[^1], namen),
             berechnung.Auswertung is { } auswertung ? UvaErgebnisView.From(auswertung.Ergebnis) : null,
             kette.Count > 0 && berechnung.Auswertung is { } aktuell && UvaVergleich.Compare(kette[^1], aktuell).Count > 0,
-            zeitraum.MeldbarAb);
+            zeitraum.MeldbarAb,
+            kette.Count == 0 && BuchungPerioden.VorDerAnwendung(zeitraum, heute, gefuehrtAb));
 
     private static UvaMeldungView MeldungView(UvaMeldung meldung, IReadOnlyDictionary<Guid, string> namen) =>
         new(
@@ -456,6 +458,15 @@ internal sealed class UvaService(AppDbContext context, MandantScope scope, IActo
         var set = context.Set<Buchung>();
         var query = BuchungenQuery.Kandidaten(tracked ? set : set.AsNoTracking(), von, bis);
         var liste = await query.ToListAsync(cancellationToken);
+
+        // Vorschläge dated earlier in the year may be caught up into this period once confirmed.
+        var jahresbeginn = new DateOnly(von.Year, 1, 1);
+        var bekannt = liste.Select(buchung => buchung.Id).ToHashSet();
+        var frueher = await set.AsNoTracking()
+            .Where(buchung => buchung.Status == BuchungStatus.Vorschlag && buchung.Art == BuchungArt.Ausgabe)
+            .Where(buchung => (buchung.Zahlungsdatum >= jahresbeginn && buchung.Zahlungsdatum < von) || (buchung.Belegdatum >= jahresbeginn && buchung.Belegdatum < von))
+            .ToListAsync(cancellationToken);
+        liste.AddRange(frueher.Where(buchung => !bekannt.Contains(buchung.Id)));
         var ids = liste.Select(buchung => buchung.Id).ToList();
         var partnerIds = liste.Select(buchung => buchung.GeschaeftspartnerId).Distinct().ToList();
         var partnerNamen = await context.Set<Geschaeftspartner>().AsNoTracking()
@@ -477,7 +488,7 @@ internal sealed class UvaService(AppDbContext context, MandantScope scope, IActo
 
         return new Daten(
             liste,
-            liste.ToDictionary(buchung => buchung.Id, perioden.Stichtag),
+            liste.ToDictionary(buchung => buchung.Id, perioden.StichtagWieBestaetigt),
             partnerNamen,
             kategorieNamen,
             mitBeleg,

@@ -32,11 +32,32 @@ export function titelVon(vorschlag: VorschlagView): string {
 
 /**
  * Whether a person should look at a Vorschlag before it is booked: it may be the same document as
- * an existing Buchung, it breaks a rule of its year as it is, or it falls into a reported period.
- * Such Vorschläge are never confirmed in a bulk action unless the person includes them explicitly.
+ * an existing Buchung, it breaks a rule of its year as it is, or it falls into a reported period –
+ * also an Ausgabe whose Vorsteuer is caught up in the open period: it counts elsewhere than its date
+ * says, which a person should see once. Such Vorschläge are never confirmed in a bulk action unless
+ * the person includes them explicitly.
  */
 export function brauchtBlick(vorschlag: VorschlagView): boolean {
-  return vorschlag.dubletten.length > 0 || vorschlag.regelverstoesse.length > 0 || vorschlag.buchung.gesperrt
+  // Notes of an import (a Storno link, a date outside the workbook's quarter) are read before confirming, never in bulk.
+  return (
+    vorschlag.dubletten.length > 0 ||
+    vorschlag.regelverstoesse.length > 0 ||
+    vorschlag.buchung.gesperrt ||
+    vorschlag.buchung.nachgeholtIn !== null ||
+    (vorschlag.hinweise ?? []).length > 0
+  )
+}
+
+/** „Das 3. Quartal 2026 ist gemeldet. Die Vorsteuer zählt im laufenden Zeitraum (4. Quartal 2026).“ */
+export function nachgeholtText(buchung: BuchungView): string {
+  return `Das ${buchung.nachgeholtAus ?? 'Quartal'} ist gemeldet. Die Vorsteuer zählt im laufenden Zeitraum (${buchung.nachgeholtIn ?? ''}).`
+}
+
+/** Why a Vorschlag cannot be confirmed into its reported period, by its Art. */
+export function gesperrtText(buchung: BuchungView): string {
+  return buchung.art === 'Einnahme'
+    ? `Gehört in den schon gemeldeten Zeitraum „${buchung.gemeldetIn ?? ''}“; eine Einnahme kommt dort nur als Nachtrag hinein.`
+    : `Gehört in den schon gemeldeten Zeitraum „${buchung.gemeldetIn ?? ''}“, und im Jahr ist kein Zeitraum mehr offen; die Ausgabe kommt dort nur als Nachtrag hinein.`
 }
 
 /**
@@ -104,7 +125,8 @@ export function regelJahrVon(vorschlag: VorschlagView): number {
 export function hinweisTexte(vorschlag: VorschlagView): string[] {
   const buchung = vorschlag.buchung
   return [
-    ...(buchung.gesperrt ? [`Gehört in den schon gemeldeten Zeitraum „${buchung.gemeldetIn}“.`] : []),
+    ...(buchung.nachgeholtIn ? [nachgeholtText(buchung)] : []),
+    ...(buchung.gesperrt ? [gesperrtText(buchung)] : []),
     ...vorschlag.regelverstoesse,
     ...vorschlag.dubletten.map((hint) => dublettenText(hint)),
   ]

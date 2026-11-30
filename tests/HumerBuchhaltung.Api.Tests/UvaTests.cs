@@ -455,6 +455,115 @@ public sealed class UvaTests
         Assert.AreEqual("4. Quartal 2025", nachtrag.GetProperty("gemeldetIn").GetString());
     }
 
+    /// <summary>The periods the start page names as open, by Kennung.</summary>
+    private static async Task<string[]> FristenAsync(Books books) =>
+        [.. (await GetOkAsync(books.Client, $"{books.Path}/offene-punkte?jahr=2026")).GetProperty("fristen").EnumerateArray().Select(frist => frist.GetProperty("zeitraum").GetString()!)];
+
+    private static async Task<bool[]> VorDerAnwendungAsync(Books books, int jahr) =>
+        [.. (await GetOkAsync(books.Client, $"{books.Uva}?jahr={jahr}")).GetProperty("zeitraeume").EnumerateArray().Select(zeitraum => zeitraum.GetProperty("vorDerAnwendung").GetBoolean())];
+
+    [TestMethod]
+    public async Task OpenPeriods_ACreditOfDecemberPaidInJanuary_MakesNothingOfTheOldYearDue()
+    {
+        // Arrange: the books begin with the credit for December 2025, paid on 12 January 2026 – as after the takeover.
+        using var books = await NewBooksAsync();
+        await PostOkAsync(books.Client, books.Buchungen, Eingabe(books, "Einnahme", "GS-2025-1201", "2026-01-05", "2026-01-12", "2025-12-31", Position(books.Einnahme, "Einspeisung Dezember 2025", "RC", 48.96m, 0m)));
+
+        // Act
+        var fristen = await FristenAsync(books);
+        var jahr2025 = await VorDerAnwendungAsync(books, 2025);
+        var q1 = await GetOkAsync(books.Client, $"{books.Uva}/2025-Q1");
+
+        // Assert: 2025 was filed outside the application; only the open periods of 2026 are due.
+        Assert.IsFalse(fristen.Any(kennung => kennung.StartsWith("2025", StringComparison.Ordinal)), string.Join(", ", fristen));
+        CollectionAssert.AreEqual(new[] { "2026-Q1", "2026-Q2", "2026-Q3", "2026-Q4" }, fristen);
+        Assert.IsTrue(jahr2025.All(vorher => vorher));
+        Assert.IsTrue(q1.GetProperty("zeitraum").GetProperty("vorDerAnwendung").GetBoolean());
+    }
+
+    [TestMethod]
+    public async Task OpenPeriods_ABuchungThatCountsInTheLastQuarterOfTheOldYear_MakesOnlyThatQuarterDue()
+    {
+        using var books = await NewBooksAsync();
+        await PostOkAsync(books.Client, books.Buchungen, Eingabe(books, "Ausgabe", "RE-2025-0390", "2025-11-14", "2025-11-20", null, Position(books.Ausgabe, "Wartung", "VSt20", 100.00m, 20.00m)));
+
+        var fristen = await FristenAsync(books);
+        var jahr2025 = await VorDerAnwendungAsync(books, 2025);
+
+        Assert.AreEqual("2025-Q4", fristen[0], "The oldest due first.");
+        Assert.IsFalse(fristen.Any(kennung => kennung is "2025-Q1" or "2025-Q2" or "2025-Q3"));
+        CollectionAssert.AreEqual(new[] { true, true, true, false }, jahr2025);
+    }
+
+    [TestMethod]
+    public async Task OpenPeriods_AReportInTheOldYear_MakesItsLaterPeriodsDue()
+    {
+        using var books = await NewBooksAsync();
+        await PostOkAsync(books.Client, $"{books.Uva}/2025-Q2/meldung", new { gemeldetAm = "2025-08-12" });
+
+        var fristen = await FristenAsync(books);
+        var jahr2025 = await VorDerAnwendungAsync(books, 2025);
+
+        CollectionAssert.AreEqual(new[] { "2025-Q3", "2025-Q4" }, fristen.Where(kennung => kennung.StartsWith("2025", StringComparison.Ordinal)).ToArray());
+        CollectionAssert.AreEqual(new[] { true, false, false, false }, jahr2025, "Q2 is reported here; Q1 lies before.");
+    }
+
+    [TestMethod]
+    public async Task Vorschlag_AnAusgabeOfAReportedQuarter_ShowsTheQuarterItWillBeCaughtUpIn()
+    {
+        // Arrange: Q3 reported, then an import proposes an invoice paid in August.
+        using var books = await NewBooksAsync();
+        await PostOkAsync(books.Client, $"{books.Uva}/2026-Q3/meldung", new { gemeldetAm = "2026-11-10" });
+        await ProposeAsync(books, new BuchungData(
+            BuchungArt.Ausgabe, books.Partner, "WR-2026-120", new DateOnly(2026, 8, 14), null, new DateOnly(2026, 8, 20), Zahlungsweg.Bank, null, null,
+            [new BuchungPositionData("Wartung Wechselrichter", books.Ausgabe, "VSt20", 380.00m, 76.00m, 456.00m, null)]));
+
+        // Act
+        var eingang = await GetOkAsync(books.Client, $"{books.Path}/vorschlaege");
+        var q4 = await GetOkAsync(books.Client, $"{books.Uva}/2026-Q4");
+        var q3 = await GetOkAsync(books.Client, $"{books.Uva}/2026-Q3");
+
+        // Assert: a hint, not a refusal; it counts where confirming will put it.
+        var vorschlag = eingang.EnumerateArray().Single();
+        var buchung = vorschlag.GetProperty("buchung");
+        Assert.AreEqual("4. Quartal 2026", vorschlag.GetProperty("zeitraum").GetString());
+        Assert.IsFalse(buchung.GetProperty("gesperrt").GetBoolean());
+        Assert.AreEqual(JsonValueKind.Null, buchung.GetProperty("gemeldetIn").ValueKind);
+        Assert.AreEqual("4. Quartal 2026", buchung.GetProperty("nachgeholtIn").GetString());
+        Assert.AreEqual("3. Quartal 2026", buchung.GetProperty("nachgeholtAus").GetString());
+        Assert.AreEqual("2026-08-20", buchung.GetProperty("stichtag").GetString());
+        Assert.IsEmpty(vorschlag.GetProperty("regelverstoesse").EnumerateArray().ToList());
+        Assert.AreEqual(1, q4.GetProperty("nochOffen").GetProperty("vorschlaege").GetInt32());
+        Assert.AreEqual(0, q3.GetProperty("nochOffen").GetProperty("vorschlaege").GetInt32());
+    }
+
+    [TestMethod]
+    public async Task Vorschlag_AnEinnahmeOfAReportedQuarter_IsShownAsLocked()
+    {
+        using var books = await NewBooksAsync();
+        await PostOkAsync(books.Client, $"{books.Uva}/2026-Q3/meldung", new { gemeldetAm = "2026-11-10" });
+        await ProposeAsync(books, new BuchungData(
+            BuchungArt.Einnahme, books.Partner, "GS-2026-0801", new DateOnly(2026, 8, 5), new DateOnly(2026, 7, 31), new DateOnly(2026, 8, 12), Zahlungsweg.Bank, null, null,
+            [new BuchungPositionData("Einspeisung Juli 2026", books.Einnahme, "RC", 98.40m, 0m, 98.40m, null)]));
+
+        var vorschlag = (await GetOkAsync(books.Client, $"{books.Path}/vorschlaege")).EnumerateArray().Single();
+        var buchung = vorschlag.GetProperty("buchung");
+
+        Assert.IsTrue(buchung.GetProperty("gesperrt").GetBoolean());
+        Assert.AreEqual("3. Quartal 2026", buchung.GetProperty("gemeldetIn").GetString());
+        Assert.AreEqual(JsonValueKind.Null, buchung.GetProperty("nachgeholtIn").ValueKind);
+        Assert.AreEqual("3. Quartal 2026", vorschlag.GetProperty("zeitraum").GetString());
+    }
+
+    /// <summary>Hands a Vorschlag in as an importer does: through the service, in the open Mandant.</summary>
+    private static async Task ProposeAsync(Books books, BuchungData data)
+    {
+        await using var scope = s_factory.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<Application.Mandanten.MandantScope>().Open(books.MandantId);
+        var eingereicht = await scope.ServiceProvider.GetRequiredService<Application.Buchhaltung.IVorschlagService>()
+            .ProposeAsync(new Application.Buchhaltung.VorschlaegeEinreichen(Herkunft.Uebernahme, "Übernahme Testjahr", [new Application.Buchhaltung.VorschlagEingabe(data, null)]), CancellationToken.None);
+        Assert.IsTrue(eingereicht.Succeeded, string.Join(", ", eingereicht.Fehler.Select(fehler => fehler.Result.Failure)));
+    }
     [TestMethod]
     public async Task Einordnung_SaysWhereABuchungGoes_WhileTyping()
     {

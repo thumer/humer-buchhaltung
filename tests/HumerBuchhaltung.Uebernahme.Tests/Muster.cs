@@ -30,7 +30,7 @@ internal static class Muster
     private static readonly string[] Abbreviations = ["Jän", "Feb", "März", "April", "Mai", "Juni", "Juli", "Aug", "Sept", "Okt", "Nov", "Dez"];
 
     public static string FileName(int quartal, int jahr = 2026) =>
-        string.Create(CultureInfo.InvariantCulture, $"USTVoranmeldung {quartal}.Quartal {jahr % 100:00}.xls");
+        string.Create(CultureInfo.InvariantCulture, $"USTVoranmeldung {quartal}.Quartal {jahr % 100:00}.xlsx");
 
     /// <summary>The first day of month <paramref name="offset"/> (0 to 2) of the quarter.</summary>
     public static DateOnly Day(int quartal, int offset, int day, int jahr = 2026) => new(jahr, ((quartal - 1) * 3) + 1 + offset, day);

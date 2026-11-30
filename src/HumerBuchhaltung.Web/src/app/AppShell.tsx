@@ -9,6 +9,7 @@ import {
   ChevronsUpDown,
   DatabaseBackup,
   FileDown,
+  FileInput,
   FileSearch,
   FolderCog,
   History,
@@ -256,6 +257,13 @@ function MandantNavItems({ mandantId, onNavigate }: { mandantId: string; onNavig
             Stammdaten
           </Link>
         </NavItem>
+        {bereiche.betrieb ? (
+          <NavItem icon={<FileInput />} onNavigate={onNavigate}>
+            <Link to="/m/$mandantId/uebernahme" params={{ mandantId }}>
+              Übernahme
+            </Link>
+          </NavItem>
+        ) : null}
         <NavItem icon={<History />} onNavigate={onNavigate}>
           <Link to="/m/$mandantId/protokoll" params={{ mandantId }}>
             Änderungsprotokoll

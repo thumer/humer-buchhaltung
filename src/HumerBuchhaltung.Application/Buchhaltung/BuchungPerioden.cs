@@ -86,6 +86,45 @@ public sealed class BuchungPerioden
     }
 
     /// <summary>
+    /// The Stichtag of a Buchung as it counts or will count: for a stored Buchung its own (<see cref="Stichtag(Buchung)"/>);
+    /// for a Vorschlag the one confirming it now would give, with the open period an Ausgabe of a reported period catches
+    /// its Vorsteuer up in (<see cref="Einordnen"/>). So the Eingang, the form and the UVA say what confirming will do.
+    /// </summary>
+    public BuchungStichtag StichtagWieBestaetigt(Buchung buchung)
+    {
+        var stichtag = Stichtag(buchung);
+        return buchung.Status == BuchungStatus.Vorschlag && Einordnen(buchung.Art, stichtag).NachholenIn is { } zeitraum
+            ? stichtag with { NachgeholtAb = zeitraum.Von }
+            : stichtag;
+    }
+
+    /// <summary>
+    /// The first day the books of the Mandant cover in the UVA: the start of the first reported period, or the day the
+    /// first confirmed Buchung counts in (<see cref="BuchungStichtag.PeriodenTag"/>), whichever is earlier; null when
+    /// there is neither. Periods of past years that end before it were filed outside the application.
+    /// </summary>
+    /// <param name="stichtage">The Stichtage of confirmed Buchungen that may be the earliest; unpaid ones count nowhere.</param>
+    public DateOnly? GefuehrtAb(IEnumerable<BuchungStichtag> stichtage)
+    {
+        ArgumentNullException.ThrowIfNull(stichtage);
+        var tage = Erstmeldungen().Select(meldung => meldung.Von)
+            .Concat(stichtage.Where(stichtag => !stichtag.Vorlaeufig).Select(stichtag => stichtag.PeriodenTag))
+            .ToList();
+        return tage.Count == 0 ? null : tage.Min();
+    }
+
+    /// <summary>
+    /// A period of a past year that lies before the books of the application (<paramref name="gefuehrtAb"/>): its UVA was
+    /// filed outside, so it is never open or due here. Every period of the current year counts as kept in the application,
+    /// so that a new year's first periods are due even before anything is booked in them.
+    /// </summary>
+    public static bool VorDerAnwendung(Voranmeldungszeitraum zeitraum, DateOnly heute, DateOnly? gefuehrtAb)
+    {
+        ArgumentNullException.ThrowIfNull(zeitraum);
+        return zeitraum.Jahr < heute.Year && (gefuehrtAb is not { } ab || zeitraum.Bis < ab);
+    }
+
+    /// <summary>
     /// The first report of the period the Buchung counts in (<see cref="BuchungStichtag.PeriodenTag"/>), or null while that
     /// period is open, the Buchung belongs to no period yet, or it touches no Kennzahl (<see cref="BeruehrtKeineKennzahl"/>).
     /// A reported period locks what lies in it.
