@@ -12,6 +12,7 @@ import {
   FolderCog,
   History,
   Home,
+  HousePlug,
   Inbox,
   Landmark,
   Menu as MenuIcon,
@@ -211,6 +212,11 @@ function PrototypeNavItems({ mandantId, onNavigate }: { mandantId: string; onNav
       <NavItem icon={<Car />} onNavigate={onNavigate}>
         <Link to="/m/$mandantId/fahrten" params={{ mandantId }}>
           Fahrten
+        </Link>
+      </NavItem>
+      <NavItem icon={<HousePlug />} onNavigate={onNavigate}>
+        <Link to="/m/$mandantId/eigenverbrauch" params={{ mandantId }}>
+          Eigenverbrauch
         </Link>
       </NavItem>
       <NavItem icon={<Landmark />} onNavigate={onNavigate}>
