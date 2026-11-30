@@ -133,6 +133,7 @@ public sealed class ExportLayoutTests
             new GewinnverteilungView(365, 365, false, [], [], null),
             new GrundfreibetragView(15m, 33000m, 0m, 0m),
             -summe,
+            [],
             []);
     }
 

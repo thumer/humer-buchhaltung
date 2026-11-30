@@ -210,6 +210,29 @@ public sealed class EinnahmenAusgabenTests
     }
 
     [TestMethod]
+    public async Task PositionOnAKategorieNotEntered_IsListedApartWithItsKindOfCost_AndDoesNotMakeTheStatementIncomplete()
+    {
+        using var books = await NewBooksAsync();
+        var vorher = await RechnungAsync(books);
+        await using (var context = StandaloneAppDbContext.Create(s_factory.ConnectionString))
+        {
+            // Taken over from the records kept before: own work, which these books deliberately do not enter.
+            var eigenleistung = Kategorie.Create(Guid.CreateVersion7(), books.MandantId, new KategorieData("Eigenleistung", KategorieKind.Ausgabe, true, 90, [], null, NichtAnsetzbar: true, NichtAnsetzbareKostenart: "EigeneArbeitsleistung"));
+            var data = new BuchungData(BuchungArt.Ausgabe, books.Ids["Partner"], "EL-2026-03", new DateOnly(2026, 3, 14), null, new DateOnly(2026, 3, 14), Zahlungsweg.Bank, null, null, [new BuchungPositionData("Trackerwartung in Eigenleistung", eigenleistung.Id, "VSt0", 240.00m, 0m, 240.00m, null)]);
+            context.AddRange(eigenleistung, Buchung.Record(Guid.CreateVersion7(), books.MandantId, data, Herkunft.Manuell, new Confirmation(books.User.Id, DateTimeOffset.UtcNow)));
+            await context.SaveChangesAsync();
+        }
+
+        var rechnung = await RechnungAsync(books);
+
+        var posten = rechnung.NichtAngesetzt.Single();
+        Assert.AreEqual(("EL-2026-03", 240.00m, "Eigene Arbeitsleistung der Beteiligten"), (posten.Posten.Belegnummer, posten.Posten.Betrag, posten.Kostenart));
+        Assert.HasCount(vorher.NichtZugeordnet.Count, rechnung.NichtZugeordnet, "Not entered on purpose is not missing.");
+        Assert.AreEqual(vorher.Vollstaendig, rechnung.Vollstaendig);
+        Assert.AreEqual(vorher.Ergebnis, rechnung.Ergebnis, "It counts nowhere.");
+    }
+
+    [TestMethod]
     public async Task Musterjahr_ItemsNameTheirBuchungAndWirtschaftsgut_AndAddUpToTheirLine()
     {
         using var books = await NewBooksAsync();

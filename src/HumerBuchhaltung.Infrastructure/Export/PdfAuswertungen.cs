@@ -157,6 +157,7 @@ internal static class PdfAuswertungen
         var listen = new (string Titel, IReadOnlyList<(EinnahmenAusgabenPostenView Posten, string Hinweis)> Posten)[]
         {
             ("Keiner Zeile zugeordnet – bitte die Kategorie prüfen", [.. rechnung.NichtZugeordnet.Select(entry => (entry.Posten, Grund(entry.Grund)))]),
+            ("Nicht angesetzt – bewusst, zur Information (die Rechnung ist damit vollständig)", [.. rechnung.NichtAngesetzt.Select(entry => (entry.Posten, entry.Kostenart))]),
             ("Anschaffungen von Wirtschaftsgütern (zählen über die Abschreibung)", [.. rechnung.Anlagenzugaenge.Select(posten => (posten, string.Empty))]),
             ("Bis Jahresende nicht bezahlt (zählen im Jahr der Zahlung)", [.. rechnung.NichtBezahlt.Select(posten => (posten, string.Empty))]),
             ("Vorschläge, noch nicht bestätigt (zählen erst nach der Bestätigung)", [.. rechnung.Vorschlaege.Select(posten => (posten, string.Empty))]),

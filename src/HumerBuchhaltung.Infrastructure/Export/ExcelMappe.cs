@@ -198,13 +198,14 @@ internal static class ExcelMappe
     /// <summary>What is in the books of the year but counts in no line, each with the reason; no sums, it is not part of the result.</summary>
     private static void NichtEnthalten(ExcelBlatt blatt, EinnahmenAusgabenView rechnung)
     {
-        if (rechnung.NichtZugeordnet.Count + rechnung.Anlagenzugaenge.Count + rechnung.NichtBezahlt.Count + rechnung.Vorschlaege.Count == 0)
+        if (rechnung.NichtZugeordnet.Count + rechnung.NichtAngesetzt.Count + rechnung.Anlagenzugaenge.Count + rechnung.NichtBezahlt.Count + rechnung.Vorschlaege.Count == 0)
         {
             return;
         }
 
         blatt.Abschnitt("Nicht in der Rechnung enthalten");
         Liste("Keiner Zeile zugeordnet – bitte die Kategorie prüfen", rechnung.NichtZugeordnet.Select(entry => (entry.Posten, (string?)ExportText.Grund(entry.Grund))));
+        Liste("Nicht angesetzt – bewusst, zur Information (die Rechnung ist damit vollständig)", rechnung.NichtAngesetzt.Select(entry => (entry.Posten, (string?)entry.Kostenart)));
         Liste("Anschaffungen von Wirtschaftsgütern (zählen über die Abschreibung)", rechnung.Anlagenzugaenge.Select(posten => (posten, (string?)null)));
         Liste("Bis Jahresende nicht bezahlt (zählen im Jahr der Zahlung)", rechnung.NichtBezahlt.Select(posten => (posten, (string?)null)));
         Liste("Vorschläge, noch nicht bestätigt (zählen erst nach der Bestätigung)", rechnung.Vorschlaege.Select(posten => (posten, (string?)null)));

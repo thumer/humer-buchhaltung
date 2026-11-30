@@ -155,6 +155,37 @@ function Rechnung({ rechnung }: { rechnung: EinnahmenAusgabenRechnung }) {
         </Section>
       ) : null}
 
+      {rechnung.nichtAngesetzt.length > 0 ? (
+        <Section
+          title={`Nicht angesetzt ${jahr}`}
+          lead="Bewusst nicht angesetzt, weil ihre Kategorie so markiert ist, etwa die eigene Arbeit der Beteiligten. Sie zählen in keiner Zeile, und die Rechnung ist mit ihnen vollständig; hier stehen sie zur Information."
+        >
+          <DataTable
+            caption={`Nicht angesetzt ${jahr}`}
+            dense
+            rows={rechnung.nichtAngesetzt}
+            rowKey={(entry) => `${entry.posten.buchungId}/${entry.posten.nr}`}
+            onOpen={(entry) =>
+              entry.posten.buchungId ? void navigate({ to: '/m/$mandantId/buchungen/$buchungId', params: { mandantId, buchungId: entry.posten.buchungId } }) : undefined
+            }
+            columns={[
+              { key: 'datum', header: 'Bezahlt', hideOnPhone: true, cell: (entry) => (entry.posten.datum ? formatDate(entry.posten.datum) : '–') },
+              {
+                key: 'posten',
+                header: 'Posten und Kostenart',
+                cell: (entry) => (
+                  <span className="grid gap-1">
+                    <PostenText posten={entry.posten} jahr={jahr} />
+                    <span className="text-sm text-ink-muted">{entry.kostenart}</span>
+                  </span>
+                ),
+              },
+              { key: 'betrag', header: 'Betrag', align: 'right', cell: (entry) => <Amount value={entry.posten.betrag} /> },
+            ]}
+          />
+        </Section>
+      ) : null}
+
       <Section title="Begriffe">
         <Begriffe />
       </Section>

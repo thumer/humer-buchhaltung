@@ -126,12 +126,16 @@ public sealed record GrundfreibetragAbzug(GrundfreibetragRegel Regel, decimal Be
 /// <param name="SummeAbschreibung">The line of depreciation: the register of the year and what is booked to that line.</param>
 /// <param name="Ergebnis">Einnahmen minus Ausgaben minus Abschreibung: Gewinn when positive, Verlust when negative.</param>
 /// <param name="NachAnlage">The result per technische Anlage; empty when no item names one.</param>
-/// <param name="NichtZugeordnet">Positions of the year that count in no line. While there are any, the statement is incomplete.</param>
+/// <param name="NichtZugeordnet">Positions of the year that count in no line by mistake. While there are any, the statement is incomplete.</param>
 /// <param name="Anlagenzugaenge">Purchases of Wirtschaftsgüter paid in the year: no expense, they count through the depreciation.</param>
 /// <param name="NichtBezahlt">Dated up to the end of the year, but not paid by then: they count in the year they are paid.</param>
 /// <param name="Vorschlaege">Prepared but not confirmed by a person: they count nowhere until they are.</param>
 /// <param name="Grundfreibetrag">The Grundfreibetrag deducted from the result (<see cref="ErgebnisNachGrundfreibetrag"/>).</param>
 /// <param name="Jahreswechsel">Buchungen that may be assigned to the neighbouring year, or were.</param>
+/// <param name="NichtAngesetzt">
+/// Positions of the year on a Kategorie marked „nicht ansetzbar“: deliberately not entered, so they count in no line and
+/// the statement is complete with them. Listed for information, with their kind of cost.
+/// </param>
 public sealed record EinnahmenAusgabenRechnung(
     int Jahr,
     IReadOnlyList<EinnahmenAusgabenZeile> Zeilen,
@@ -146,7 +150,8 @@ public sealed record EinnahmenAusgabenRechnung(
     IReadOnlyList<EinnahmenAusgabenPosten> Vorschlaege,
     Gewinnverteilung Verteilung,
     GrundfreibetragAbzug Grundfreibetrag,
-    IReadOnlyList<JahreswechselPosten> Jahreswechsel)
+    IReadOnlyList<JahreswechselPosten> Jahreswechsel,
+    IReadOnlyList<EinnahmenAusgabenPosten> NichtAngesetzt)
 {
     /// <summary>The result less the Grundfreibetrag; for a loss the result itself.</summary>
     public decimal ErgebnisNachGrundfreibetrag => Ergebnis - Grundfreibetrag.Betrag;
@@ -154,7 +159,10 @@ public sealed record EinnahmenAusgabenRechnung(
     /// <summary>The code of the line that takes the depreciation of the asset register.</summary>
     public const string AbschreibungZeile = "Abschreibung";
 
-    /// <summary>Every Position of the year counts in a line; otherwise the result is not final.</summary>
+    /// <summary>
+    /// Every Position of the year counts in a line or is deliberately not entered (<see cref="NichtAngesetzt"/>); otherwise
+    /// the result is not final.
+    /// </summary>
     public bool Vollstaendig => NichtZugeordnet.Count == 0;
 
     public EinnahmenAusgabenZeile Zeile(string code) =>
