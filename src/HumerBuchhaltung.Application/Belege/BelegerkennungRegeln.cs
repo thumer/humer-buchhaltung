@@ -391,7 +391,7 @@ public static class BelegerkennungRegeln
                 var bezeichnung = Bezeichnung(gruppe, gruppen.Count);
                 if (bezeichnung is not null)
                 {
-                    Merke($"{prefix}.bezeichnung", "Bezeichnung", bezeichnung, null, null, mark: false);
+                    Merke($"{prefix}.bezeichnung", "Bezeichnung", bezeichnung, Schwaecher([.. beleg.Positionen.Select(position => position.Bezeichnung?.Konfidenz)]), null);
                 }
 
                 result.Add(new BuchungPositionData(bezeichnung, kategorieId, schluessel, netto, umsatzsteuer, brutto, null));
@@ -684,19 +684,19 @@ public static class BelegerkennungRegeln
         {
             if (beleg.Iban is { } iban)
             {
-                Merke("iban", "IBAN", iban.Wert.Trim(), iban.Konfidenz, iban.Stelle, mark: false);
+                Merke("iban", "IBAN", iban.Wert.Trim(), iban.Konfidenz, iban.Stelle);
             }
 
             if (beleg.Zahlungsreferenz is { } referenz)
             {
-                Merke("zahlungsreferenz", "Zahlungsreferenz", referenz.Wert.Trim(), referenz.Konfidenz, referenz.Stelle, mark: false);
+                Merke("zahlungsreferenz", "Zahlungsreferenz", referenz.Wert.Trim(), referenz.Konfidenz, referenz.Stelle);
             }
         }
 
-        private void Merke(string feld, string label, string? text, double? konfidenz, ErkannteStelle? stelle, bool mark = true)
+        private void Merke(string feld, string label, string? text, double? konfidenz, ErkannteStelle? stelle)
         {
             _felder.RemoveAll(entry => entry.Feld == feld);
-            _felder.Add(new ErkanntesBuchungsfeld(feld, label, text, mark ? Sicherheit(konfidenz) : ErkennungsSicherheit.Hoch, konfidenz, stelle));
+            _felder.Add(new ErkanntesBuchungsfeld(feld, label, text, Sicherheit(konfidenz), konfidenz, stelle));
         }
     }
 }
