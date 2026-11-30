@@ -688,6 +688,38 @@ public sealed class BuchungenTests
     }
 
     [TestMethod]
+    public async Task Betraege_AreCalculatedByTheRuleSetOfTheYear_OnlyWithACompleteSession()
+    {
+        var (client, _) = await s_factory.SignInNewUserAsync();
+        using var _ = client;
+        using var anonymous = s_factory.CreateWebClient();
+        var anfrage = new
+        {
+            positionen = new object[]
+            {
+                new { steuerschluessel = "VSt20", betragsart = "Brutto", betrag = 278.40m },
+                new { steuerschluessel = "VSt10", betragsart = "Netto", betrag = 38.18m, privatanteilProzent = 40m },
+                new { steuerschluessel = "VSt20", betragsart = "Brutto" },
+            },
+        };
+
+        var antwort = await PostOkAsync(client, "/api/regelwerke/2026/betraege", anfrage);
+        using var withoutRules = await client.PostAsJsonAsync("/api/regelwerke/2024/betraege", anfrage);
+        using var tooMany = await client.PostAsJsonAsync("/api/regelwerke/2026/betraege", new { positionen = Enumerable.Repeat(new { steuerschluessel = "VSt20" }, 101) });
+        using var withoutSession = await anonymous.PostAsJsonAsync("/api/regelwerke/2026/betraege", anfrage);
+
+        var positionen = antwort.GetProperty("positionen");
+        Assert.AreEqual(46.40m, positionen[0].GetProperty("umsatzsteuer").GetDecimal());
+        Assert.AreEqual(42.00m, positionen[1].GetProperty("brutto").GetDecimal());
+        Assert.AreEqual(2.29m, positionen[1].GetProperty("abziehbareVorsteuer").GetDecimal());
+        Assert.AreEqual(JsonValueKind.Null, positionen[2].ValueKind);
+        Assert.AreEqual(320.40m, antwort.GetProperty("summe").GetProperty("brutto").GetDecimal());
+        Assert.AreEqual(HttpStatusCode.NotFound, withoutRules.StatusCode);
+        Assert.IsTrue((await ErrorsAsync(tooMany)).ContainsKey("positionen"));
+        Assert.AreEqual(HttpStatusCode.Unauthorized, withoutSession.StatusCode);
+    }
+
+    [TestMethod]
     public async Task Regelwerke_GiveTheSteuerschluesselOfEachYear_InTheShapeOfTheBuchungForm_AndNoYearOnItsOwn()
     {
         var (client, _) = await s_factory.SignInNewUserAsync();
