@@ -145,6 +145,12 @@ internal sealed partial class ContentUnderstandingBelegErkennung : IBelegErkennu
 
     private async Task<BelegErkennungProblem?> EnsureAnalyzerAsync(CancellationToken cancellationToken)
     {
+        // A prebuilt analyzer (fallback, for example prebuilt-invoice) belongs to the service and is never written.
+        if (_options.AnalyzerId.StartsWith("prebuilt-", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
         var definition = AnalyzerDefinition(_options);
         var version = definition["tags"]![SchemaTag]!.GetValue<string>();
         if (s_analyzerReady == version)

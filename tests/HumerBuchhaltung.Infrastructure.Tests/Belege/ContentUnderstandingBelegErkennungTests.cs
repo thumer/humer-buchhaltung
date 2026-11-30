@@ -85,6 +85,27 @@ public sealed class ContentUnderstandingBelegErkennungTests
     }
 
     [TestMethod]
+    public async Task Erkennen_WithAPrebuiltAnalyzer_NeverWritesIt()
+    {
+        var service = new FakeService(request => (request.Method.Method, request.RequestUri!.AbsolutePath) switch
+        {
+            ("POST", "/contentunderstanding/analyzers/prebuilt-invoice:analyze") => Accepted(HttpStatusCode.Accepted, "https://beispiel.cognitiveservices.azure.com/contentunderstanding/analyzerResults/res-3?api-version=2025-11-01"),
+            ("GET", "/contentunderstanding/analyzerResults/res-3") => Json(Result),
+            _ => new HttpResponseMessage(HttpStatusCode.NoContent),
+        });
+        var erkennung = new ContentUnderstandingBelegErkennung(
+            new HttpClient(service),
+            new FakeCredential(),
+            Options.Create(new BelegerkennungOptions { Enabled = true, Endpoint = Endpoint, AnalyzerId = "prebuilt-invoice" }),
+            NullLogger<ContentUnderstandingBelegErkennung>.Instance);
+
+        var antwort = await erkennung.ErkennenAsync(Pdf(), CancellationToken.None);
+
+        Assert.IsNotNull(antwort.Beleg);
+        Assert.IsFalse(service.Requests.Any(request => request.Uri.Contains("/analyzers/prebuilt-invoice?", StringComparison.Ordinal)), "Neither read nor written.");
+    }
+
+    [TestMethod]
     public async Task Erkennen_TooManyPages_IsRefusedBeforeAnythingIsSent()
     {
         var service = new FakeService(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError));
