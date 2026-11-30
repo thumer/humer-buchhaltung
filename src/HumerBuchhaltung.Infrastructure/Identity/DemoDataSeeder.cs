@@ -74,6 +74,7 @@ internal sealed partial class DemoDataSeeder(
         await SeedBackupAsync(scope.ServiceProvider, context, timeProvider.GetUtcNow(), cancellationToken);
         await Belege.DemoBelegeSeeder.SeedAsync(scopeFactory, cancellationToken);
         await DemoAnlagenSeeder.SeedAsync(scopeFactory, cancellationToken);
+        await Fahrten.DemoFahrtenSeeder.SeedAsync(scopeFactory, cancellationToken);
     }
 
     /// <summary>
