@@ -1,0 +1,302 @@
+using HumerBuchhaltung.Domain.Buchhaltung;
+using HumerBuchhaltung.Domain.Eigenverbrauch;
+
+namespace HumerBuchhaltung.Domain.Tests.Eigenverbrauch;
+
+/// <summary>
+/// The calculation of the Eigenverbrauch by the average price of the invoices, and its findings.
+/// Fictitious figures of a house with a 6,6 kWp roof plant and a storage; a second site has a
+/// tracker plant of 18,4 kWp, which does not count here. The supplier changes in May.
+/// </summary>
+[TestClass]
+public sealed class EigenverbrauchRechnerTests
+{
+    private static readonly Guid AlterLieferant = Guid.CreateVersion7();
+    private static readonly Guid NeuerLieferant = Guid.CreateVersion7();
+
+    private static readonly EigenverbrauchAnlage Dach = new("PV Dach", AmStandort: true, IstSpeicher: false, 6.6m, new DateOnly(2024, 9, 16));
+    private static readonly EigenverbrauchAnlage Speicher = new("Speicher", AmStandort: true, IstSpeicher: true, null, new DateOnly(2024, 8, 12));
+    private static readonly EigenverbrauchAnlage Tracker = new("PV Tracker", AmStandort: false, IstSpeicher: false, 18.4m, new DateOnly(2013, 5, 14));
+
+    private static EigenverbrauchQuelleSnapshot Quelle(EigenverbrauchMenge menge, EigenverbrauchQuellenArt art, decimal kwh, bool gewaehlt = true) =>
+        new(Guid.CreateVersion7(), menge, art, kwh, null, null, null, null, gewaehlt, null);
+
+    private static EigenverbrauchRechnungszeileSnapshot Rechnung(DateOnly von, DateOnly bis, Guid lieferant, decimal kwh, decimal kosten) =>
+        new(Guid.CreateVersion7(), von, bis, lieferant, lieferant == AlterLieferant ? "Strom Muster AG" : "Energie Beispiel GmbH", kwh, kosten, null, null, null);
+
+    /// <summary>Three invoices of 2026 across the change of supplier: 2.801,4 kWh for 163,96 € net, 5,8528 Cent exactly.</summary>
+    private static readonly EigenverbrauchRechnungszeileSnapshot[] Rechnungen2026 =
+    [
+        Rechnung(new DateOnly(2026, 1, 1), new DateOnly(2026, 4, 30), AlterLieferant, 1_120m, 66.08m),
+        Rechnung(new DateOnly(2026, 5, 1), new DateOnly(2026, 5, 31), AlterLieferant, 180m, 10.80m),
+        Rechnung(new DateOnly(2026, 6, 1), new DateOnly(2026, 12, 31), NeuerLieferant, 1_501.4m, 87.08m),
+    ];
+
+    /// <summary>
+    /// Bought 2.815 kWh by the meter (the invoices say 2.801,4), produced 6.930 kWh, fed in 3.560 kWh:
+    /// 3.370 kWh self-consumed.
+    /// </summary>
+    private static EigenverbrauchGrundlagen Haus(
+        EigenverbrauchUmsatzsteuer umsatzsteuer = EigenverbrauchUmsatzsteuer.KeineUmsatzsteuer,
+        IReadOnlyList<EigenverbrauchQuelleSnapshot>? quellen = null,
+        IReadOnlyList<EigenverbrauchRechnungszeileSnapshot>? rechnungen = null,
+        IReadOnlyList<EigenverbrauchAnlage>? anlagen = null,
+        EigenverbrauchVorjahr? vorjahr = null) =>
+        new(
+            2026,
+            umsatzsteuer,
+            umsatzsteuer == EigenverbrauchUmsatzsteuer.Umsatzsteuerpflichtig ? 20m : 0m,
+            quellen ??
+            [
+                Quelle(EigenverbrauchMenge.Zukauf, EigenverbrauchQuellenArt.Zaehlerstand, 2_815m),
+                Quelle(EigenverbrauchMenge.Zukauf, EigenverbrauchQuellenArt.Lieferantenrechnungen, 2_801.4m, gewaehlt: false),
+                Quelle(EigenverbrauchMenge.Erzeugung, EigenverbrauchQuellenArt.Wechselrichterportal, 6_930m),
+                Quelle(EigenverbrauchMenge.Verkauf, EigenverbrauchQuellenArt.Netzbetreiber, 3_560m),
+            ],
+            rechnungen ?? Rechnungen2026,
+            anlagen ?? [Dach, Speicher, Tracker],
+            vorjahr);
+
+    private static EigenverbrauchBefund[] Befunde(EigenverbrauchBerechnung berechnung, EigenverbrauchBefundCode code) =>
+        [.. berechnung.Befunde.Where(befund => befund.Code == code)];
+
+    [TestMethod]
+    public void Berechnen_TheFamilysWay_GivesQuantitiesPriceAndAmountToTheCent()
+    {
+        var berechnung = EigenverbrauchRechner.Berechnen(Haus());
+
+        Assert.AreEqual(3_370m, berechnung.EigenverbrauchKwh, "Erzeugung − Verkauf.");
+        Assert.AreEqual(6_185m, berechnung.StandortverbrauchKwh, "Zukauf + Erzeugung − Verkauf.");
+        Assert.AreEqual((2_801.4m, 163.96m), (berechnung.Preis.KwhSumme, berechnung.Preis.KostenSumme), "Across the change of supplier.");
+        Assert.AreEqual(0.058528m, berechnung.Preis.Exakt);
+        Assert.AreEqual(0.059m, berechnung.Preis.Gerundet, "To a tenth of a cent, as the family worked: 5,9 Cent.");
+        Assert.AreEqual(new EigenverbrauchErgebnis(3_370m, 0.059m, 198.83m, 0m, 198.83m), berechnung.Ergebnis, "3.370 kWh × 0,059 € = 198,83 €.");
+        Assert.AreEqual(197.24m, berechnung.BetragMitExaktemPreis, "With the exact price, for information.");
+        Assert.IsEmpty(berechnung.Fehlt);
+        Assert.Contains("197,24 € statt 198,83 €", Befunde(berechnung, EigenverbrauchBefundCode.ExakterPreis).Single().Text);
+        Assert.IsFalse(berechnung.Befunde.Any(befund => befund.Stufe != EigenverbrauchBefundStufe.Information), string.Join(" | ", berechnung.Befunde.Select(befund => befund.Text)));
+    }
+
+    [TestMethod]
+    public void Berechnen_WithUmsatzsteuer_AddsTwentyPercentOnTheRoundedNetAmount()
+    {
+        var berechnung = EigenverbrauchRechner.Berechnen(Haus(EigenverbrauchUmsatzsteuer.Umsatzsteuerpflichtig));
+
+        Assert.AreEqual(new EigenverbrauchErgebnis(3_370m, 0.059m, 198.83m, 39.77m, 238.60m), berechnung.Ergebnis);
+        Assert.AreEqual(20m, berechnung.UmsatzsteuerSatzProzent);
+    }
+
+    [TestMethod]
+    public void Preis_IsRoundedFromTheExactQuotient_NeverTwice()
+    {
+        // 58,50 € for 1.000,001 kWh: 5,84999… Cent. Rounded twice (to six, then three decimals) it would be 5,9 Cent.
+        var preis = EigenverbrauchRechner.Preis([EigenverbrauchRechner.Anteil(Rechnung(new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), AlterLieferant, 1_000.001m, 58.50m), 2026)]);
+
+        Assert.AreEqual(0.058500m, preis.Exakt);
+        Assert.AreEqual(0.058m, preis.Gerundet);
+        Assert.AreEqual("5,8 Cent", EigenverbrauchRechner.Cent(preis.Gerundet!.Value));
+    }
+
+    [TestMethod]
+    public void InvoiceAcrossTheYearBoundary_CountsWithItsDaysInTheYear_AndKeepsItsOwnPrice()
+    {
+        // November to February: 120 days, 59 of them in 2026.
+        var winter = Rechnung(new DateOnly(2025, 11, 1), new DateOnly(2026, 2, 28), AlterLieferant, 960m, 57.60m);
+
+        var anteil = EigenverbrauchRechner.Anteil(winter, 2026);
+        var vorjahr = EigenverbrauchRechner.Anteil(winter, 2025);
+
+        Assert.AreEqual((120, 59, 472m, 28.32m), (anteil.Tage, anteil.TageImJahr, anteil.KwhAngesetzt, anteil.KostenAngesetzt));
+        Assert.AreEqual((61, 488m, 29.28m), (vorjahr.TageImJahr, vorjahr.KwhAngesetzt, vorjahr.KostenAngesetzt), "Together exactly the invoice, nothing twice.");
+        Assert.AreEqual(0.06m, anteil.Preis);
+        Assert.AreEqual(0.06m, EigenverbrauchRechner.Preis([anteil]).Exakt, "Only the weight of the line changes, not its price.");
+    }
+
+    [TestMethod]
+    public void SourcesOfAQuantity_ShowTheirDifferenceToTheChosenOne()
+    {
+        var berechnung = EigenverbrauchRechner.Berechnen(Haus(quellen:
+        [
+            Quelle(EigenverbrauchMenge.Zukauf, EigenverbrauchQuellenArt.Zaehlerstand, 2_815m),
+            Quelle(EigenverbrauchMenge.Zukauf, EigenverbrauchQuellenArt.Lieferantenrechnungen, 2_801.4m, gewaehlt: false),
+            Quelle(EigenverbrauchMenge.Erzeugung, EigenverbrauchQuellenArt.Wechselrichterportal, 6_930m),
+            Quelle(EigenverbrauchMenge.Erzeugung, EigenverbrauchQuellenArt.Zaehlerstand, 6_790m, gewaehlt: false),
+            Quelle(EigenverbrauchMenge.Verkauf, EigenverbrauchQuellenArt.Netzbetreiber, 3_560m),
+        ]));
+
+        var zukauf = berechnung.Menge(EigenverbrauchMenge.Zukauf);
+        var rechnungen = zukauf.Quellen.Single(quelle => !quelle.Gewaehlt);
+        Assert.AreEqual(2_815m, zukauf.Kwh);
+        Assert.AreEqual((-13.6m, -0.48m), (rechnungen.DifferenzKwh!.Value, rechnungen.DifferenzProzent!.Value));
+        Assert.IsNull(zukauf.Quellen.Single(quelle => quelle.Gewaehlt).DifferenzKwh);
+
+        var abweichungen = Befunde(berechnung, EigenverbrauchBefundCode.QuellenWeichenAb);
+        Assert.AreEqual(EigenverbrauchBefundStufe.Information, abweichungen.Single(befund => befund.Bereich == EigenverbrauchBereich.Zukauf).Stufe, "Below 2 %.");
+        var erzeugung = abweichungen.Single(befund => befund.Bereich == EigenverbrauchBereich.Erzeugung);
+        Assert.AreEqual(EigenverbrauchBefundStufe.Pruefen, erzeugung.Stufe, "140 kWh are 2,02 %.");
+        Assert.Contains("Zählerstand −140 kWh (−2,02 %)", erzeugung.Text);
+    }
+
+    [TestMethod]
+    public void WhatIsMissing_IsListed_AndThereIsNoResultUntilItIsThere()
+    {
+        var leer = EigenverbrauchRechner.Berechnen(Haus(quellen: [], rechnungen: []));
+        var mehrAlsErzeugt = EigenverbrauchRechner.Berechnen(Haus(quellen:
+        [
+            Quelle(EigenverbrauchMenge.Zukauf, EigenverbrauchQuellenArt.Zaehlerstand, 2_815m),
+            Quelle(EigenverbrauchMenge.Erzeugung, EigenverbrauchQuellenArt.Wechselrichterportal, 3_560m),
+            Quelle(EigenverbrauchMenge.Verkauf, EigenverbrauchQuellenArt.Netzbetreiber, 6_930m),
+        ]));
+        var keineGewaehlt = EigenverbrauchRechner.Berechnen(Haus(quellen:
+        [
+            Quelle(EigenverbrauchMenge.Zukauf, EigenverbrauchQuellenArt.Zaehlerstand, 2_815m, gewaehlt: false),
+            Quelle(EigenverbrauchMenge.Zukauf, EigenverbrauchQuellenArt.Lieferantenrechnungen, 2_801.4m, gewaehlt: false),
+            Quelle(EigenverbrauchMenge.Erzeugung, EigenverbrauchQuellenArt.Wechselrichterportal, 6_930m),
+            Quelle(EigenverbrauchMenge.Verkauf, EigenverbrauchQuellenArt.Netzbetreiber, 3_560m),
+        ]));
+
+        CollectionAssert.AreEqual(new[] { EigenverbrauchFehlt.Zukauf, EigenverbrauchFehlt.Erzeugung, EigenverbrauchFehlt.Verkauf, EigenverbrauchFehlt.Rechnungen }, leer.Fehlt.ToArray());
+        Assert.IsNull(leer.Ergebnis);
+        Assert.IsNull(leer.Preis.Gerundet);
+        Assert.AreEqual(4, leer.Befunde.Count(befund => befund.Stufe == EigenverbrauchBefundStufe.Fehlt));
+        CollectionAssert.AreEqual(new[] { EigenverbrauchFehlt.VerkaufUeberErzeugung }, mehrAlsErzeugt.Fehlt.ToArray());
+        Assert.IsNull(mehrAlsErzeugt.Ergebnis);
+        Assert.Contains("mehr eingespeist (6.930 kWh) als erzeugt (3.560 kWh)", Befunde(mehrAlsErzeugt, EigenverbrauchBefundCode.VerkaufUeberErzeugung).Single().Text);
+        Assert.AreEqual(EigenverbrauchBereich.Verkauf, Befunde(mehrAlsErzeugt, EigenverbrauchBefundCode.VerkaufUeberErzeugung).Single().Bereich);
+        Assert.Contains("aber keine gewählt", Befunde(keineGewaehlt, EigenverbrauchBefundCode.QuelleFehlt).Single().Text);
+        Assert.IsNull(keineGewaehlt.Ergebnis);
+        Assert.AreEqual(3_370m, keineGewaehlt.EigenverbrauchKwh, "The quantities that are there are shown.");
+    }
+
+    [TestMethod]
+    public void ProductionPerKwp_InsideTheBand_IsAnInformation()
+    {
+        var berechnung = EigenverbrauchRechner.Berechnen(Haus());
+
+        Assert.AreEqual((6.6m, 1_050m), (berechnung.LeistungKwp!.Value, berechnung.ErtragJeKwp!.Value));
+        var befund = Befunde(berechnung, EigenverbrauchBefundCode.ErtragJeKwp).Single();
+        Assert.AreEqual(EigenverbrauchBefundStufe.Information, befund.Stufe);
+        Assert.Contains("1.050 kWh je kWp", befund.Text);
+    }
+
+    [TestMethod]
+    public void ProductionOfAllPlants_EnteredForTheHouse_IsFlagged_AndNamedAsSuch()
+    {
+        // 27.300 kWh would be 4.136 kWh per kWp of the roof, but 1.092 per kWp of roof and trackers together.
+        var berechnung = EigenverbrauchRechner.Berechnen(Haus(quellen:
+        [
+            Quelle(EigenverbrauchMenge.Zukauf, EigenverbrauchQuellenArt.Zaehlerstand, 2_815m),
+            Quelle(EigenverbrauchMenge.Erzeugung, EigenverbrauchQuellenArt.Wechselrichterportal, 27_300m),
+            Quelle(EigenverbrauchMenge.Verkauf, EigenverbrauchQuellenArt.Netzbetreiber, 23_930m),
+        ]));
+
+        Assert.AreEqual(4_136m, berechnung.ErtragJeKwp);
+        Assert.AreEqual(EigenverbrauchBefundStufe.Pruefen, Befunde(berechnung, EigenverbrauchBefundCode.ErtragJeKwpHoch).Single().Stufe);
+        Assert.Contains("25 kWp, 1.092 kWh je kWp", Befunde(berechnung, EigenverbrauchBefundCode.ErtragPasstZuAllenAnlagen).Single().Text);
+        Assert.IsNotNull(berechnung.Ergebnis, "A finding never refuses.");
+    }
+
+    [TestMethod]
+    public void ProductionPerKwp_LowOrNotComparable_OrWithoutPower_SaysSo()
+    {
+        var wenig = EigenverbrauchRechner.Berechnen(Haus(quellen:
+        [
+            Quelle(EigenverbrauchMenge.Zukauf, EigenverbrauchQuellenArt.Zaehlerstand, 2_815m),
+            Quelle(EigenverbrauchMenge.Erzeugung, EigenverbrauchQuellenArt.Wechselrichterportal, 3_000m),
+            Quelle(EigenverbrauchMenge.Verkauf, EigenverbrauchQuellenArt.Netzbetreiber, 1_200m),
+        ]));
+        var neu = EigenverbrauchRechner.Berechnen(Haus(anlagen: [Dach with { InBetriebSeit = new DateOnly(2026, 5, 4) }, Tracker]));
+        var ohne = EigenverbrauchRechner.Berechnen(Haus(anlagen: [Dach with { PowerKwp = null }, Tracker]));
+
+        Assert.AreEqual(EigenverbrauchBefundStufe.Pruefen, Befunde(wenig, EigenverbrauchBefundCode.ErtragJeKwpNiedrig).Single().Stufe);
+        Assert.Contains("seit 04.05.2026", Befunde(neu, EigenverbrauchBefundCode.AnlageUnterjaehrig).Single().Text);
+        Assert.IsNull(neu.ErtragJeKwp);
+        Assert.AreEqual(EigenverbrauchBefundStufe.Pruefen, Befunde(ohne, EigenverbrauchBefundCode.KeineLeistung).Single().Stufe);
+        Assert.IsNull(ohne.LeistungKwp);
+    }
+
+    [TestMethod]
+    public void SelfConsumedShare_HasItsBand_WiderWithAStorage()
+    {
+        var mitSpeicher = EigenverbrauchRechner.Berechnen(Haus());
+        var ohneSpeicherViel = EigenverbrauchRechner.Berechnen(Haus(
+            quellen:
+            [
+                Quelle(EigenverbrauchMenge.Zukauf, EigenverbrauchQuellenArt.Zaehlerstand, 2_815m),
+                Quelle(EigenverbrauchMenge.Erzeugung, EigenverbrauchQuellenArt.Wechselrichterportal, 6_930m),
+                Quelle(EigenverbrauchMenge.Verkauf, EigenverbrauchQuellenArt.Netzbetreiber, 1_386m),
+            ],
+            anlagen: [Dach, Tracker]));
+
+        Assert.AreEqual(48.6m, mitSpeicher.EigenverbrauchsanteilProzent);
+        Assert.AreEqual(EigenverbrauchBefundStufe.Information, Befunde(mitSpeicher, EigenverbrauchBefundCode.Eigenverbrauchsanteil).Single().Stufe);
+        Assert.AreEqual(80m, ohneSpeicherViel.EigenverbrauchsanteilProzent);
+        var befund = Befunde(ohneSpeicherViel, EigenverbrauchBefundCode.Eigenverbrauchsanteil).Single();
+        Assert.AreEqual(EigenverbrauchBefundStufe.Pruefen, befund.Stufe);
+        Assert.Contains("10 bis 70 % (ohne Speicher)", befund.Text);
+    }
+
+    [TestMethod]
+    public void InvoicesAndZukauf_AreCompared_AndAMissingInvoiceShows()
+    {
+        var alle = EigenverbrauchRechner.Berechnen(Haus());
+        var ohneMai = EigenverbrauchRechner.Berechnen(Haus(rechnungen: [Rechnungen2026[0], Rechnungen2026[2]]));
+
+        var befund = Befunde(alle, EigenverbrauchBefundCode.RechnungenUndZukauf).Single();
+        Assert.AreEqual(EigenverbrauchBefundStufe.Information, befund.Stufe);
+        Assert.Contains("Unterschied −13,6 kWh (−0,48 %)", befund.Text);
+        Assert.AreEqual(EigenverbrauchBefundStufe.Pruefen, Befunde(ohneMai, EigenverbrauchBefundCode.RechnungenUndZukauf).Single().Stufe, "Without May the invoices are 193,6 kWh short: 6,88 %.");
+    }
+
+    [TestMethod]
+    public void PriceOutsideWhatAnEnergyPriceCanBe_IsFlagged()
+    {
+        // The cost typed in cent instead of euro.
+        var berechnung = EigenverbrauchRechner.Berechnen(Haus(rechnungen: [Rechnung(new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), AlterLieferant, 2_801.4m, 16_396m)]));
+
+        Assert.AreEqual(EigenverbrauchBefundStufe.Pruefen, Befunde(berechnung, EigenverbrauchBefundCode.PreisUngewoehnlich).Single().Stufe);
+    }
+
+    [TestMethod]
+    public void LastYear_IsCompared_AndABigChangeIsWorthALook()
+    {
+        var vorjahr = new EigenverbrauchVorjahr(2025, 2_900m, 6_700m, 3_400m, 0.091m, Uebernommen: true);
+
+        var berechnung = EigenverbrauchRechner.Berechnen(Haus(vorjahr: vorjahr));
+
+        var vergleiche = Befunde(berechnung, EigenverbrauchBefundCode.Vorjahr);
+        Assert.AreEqual(3, vergleiche.Length);
+        var erzeugung = vergleiche.Single(befund => befund.Bereich == EigenverbrauchBereich.Erzeugung);
+        Assert.AreEqual(EigenverbrauchBefundStufe.Information, erzeugung.Stufe);
+        Assert.Contains("Erzeugung 2025: 6.700 kWh, jetzt 6.930 kWh (+3,4 %)", erzeugung.Text);
+        var preis = vergleiche.Single(befund => befund.Bereich == EigenverbrauchBereich.Rechnungen);
+        Assert.AreEqual(EigenverbrauchBefundStufe.Pruefen, preis.Stufe, "9,1 to 5,85 Cent is −35,7 %.");
+        Assert.Contains("9,1 Cent", preis.Text);
+    }
+
+    [TestMethod]
+    public void Transfer_WithTheCalculation_KeepsItInTheSnapshot()
+    {
+        var mandant = Guid.CreateVersion7();
+        var jahr = EigenverbrauchJahr.Create(Guid.CreateVersion7(), mandant, 2026, Guid.CreateVersion7(), EigenverbrauchJahrData.Standard);
+        jahr.AddQuelle(Guid.CreateVersion7(), new EigenverbrauchQuelleData(EigenverbrauchMenge.Zukauf, EigenverbrauchQuellenArt.Netzbetreiber, 2_815m, null, null, null, null, null));
+        jahr.AddQuelle(Guid.CreateVersion7(), new EigenverbrauchQuelleData(EigenverbrauchMenge.Erzeugung, EigenverbrauchQuellenArt.Wechselrichterportal, 6_930m, null, null, null, null, null));
+        jahr.AddQuelle(Guid.CreateVersion7(), new EigenverbrauchQuelleData(EigenverbrauchMenge.Verkauf, EigenverbrauchQuellenArt.Netzbetreiber, 3_560m, null, null, null, null, null));
+        foreach (var zeile in Rechnungen2026)
+        {
+            jahr.AddRechnungszeile(Guid.CreateVersion7(), new EigenverbrauchRechnungszeileData(zeile.Von, zeile.Bis, zeile.LieferantId, zeile.Kwh, zeile.EnergiekostenNetto, null, null, null));
+        }
+
+        var grundlagen = Haus(quellen: [.. jahr.Quellen.Select(quelle => quelle.ToSnapshot())], rechnungen: [.. jahr.Rechnungszeilen.Select(zeile => zeile.ToSnapshot(null))]);
+        var berechnung = EigenverbrauchRechner.Berechnen(grundlagen);
+        var leer = EigenverbrauchRechner.Berechnen(grundlagen with { Rechnungszeilen = [] });
+
+        Assert.AreEqual(EigenverbrauchViolation.QuelleFehlt, Assert.ThrowsExactly<EigenverbrauchException>(() => jahr.Uebernehmen(leer, Guid.CreateVersion7(), new Confirmation(Guid.CreateVersion7(), DateTimeOffset.UnixEpoch), "Wohnhaus", _ => null)).Violation);
+
+        jahr.Uebernehmen(berechnung, Guid.CreateVersion7(), new Confirmation(Guid.CreateVersion7(), DateTimeOffset.UnixEpoch), "Wohnhaus", _ => null);
+
+        Assert.AreEqual(berechnung.Ergebnis, jahr.Ergebnis);
+        Assert.AreSame(berechnung, jahr.Snapshot!.Berechnung);
+        Assert.AreEqual(0.059m, jahr.ErgebnisPreis);
+    }
+}

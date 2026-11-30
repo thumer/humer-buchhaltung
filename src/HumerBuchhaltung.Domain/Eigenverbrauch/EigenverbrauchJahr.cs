@@ -331,6 +331,29 @@ public sealed class EigenverbrauchJahr : IBuchhaltungsdaten
         Version++;
     }
 
+    /// <summary>
+    /// Takes the year over with the whole calculation of <see cref="EigenverbrauchRechner"/>: its result as
+    /// in <see cref="Uebernehmen(EigenverbrauchErgebnis, Guid, Confirmation, string?, Func{Guid, string?})"/>,
+    /// and the calculation with its findings kept in the snapshot, so that screen and annex keep saying the same.
+    /// </summary>
+    public void Uebernehmen(EigenverbrauchBerechnung berechnung, Guid buchungId, Confirmation confirmation, string? standortName, Func<Guid, string?> lieferantName)
+    {
+        ArgumentNullException.ThrowIfNull(berechnung);
+        EnsureOffen();
+        if (berechnung.Ergebnis is not { } ergebnis)
+        {
+            throw new EigenverbrauchException(EigenverbrauchViolation.QuelleFehlt, "The calculation has no result yet; see what it lacks.");
+        }
+
+        if (berechnung.Jahr != Jahr)
+        {
+            throw new ArgumentException("The calculation belongs to another year.", nameof(berechnung));
+        }
+
+        Uebernehmen(ergebnis, buchungId, confirmation, standortName, lieferantName);
+        Snapshot = Snapshot! with { Berechnung = berechnung };
+    }
+
     /// <summary>Opens the year again: the result, the snapshot, the Buchung and the annex are gone. The service deletes the Buchung.</summary>
     public void UebernahmeZuruecknehmen()
     {

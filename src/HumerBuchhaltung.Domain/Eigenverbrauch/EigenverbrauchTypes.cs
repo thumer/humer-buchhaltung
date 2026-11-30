@@ -170,7 +170,8 @@ public sealed record EigenverbrauchRechnungszeileSnapshot(
 /// <summary>
 /// The whole calculation of a year as it was taken over into the books: settings, every source
 /// (the chosen ones marked), every invoice line and the result. Stays readable exactly so, whatever
-/// changes later in master data or rules.
+/// changes later in master data or rules. <see cref="Berechnung"/> is the whole calculation with its findings
+/// as the screen showed it and the annex printed it; null in a snapshot taken without it.
 /// </summary>
 public sealed record EigenverbrauchSnapshot(
     int Jahr,
@@ -185,7 +186,8 @@ public sealed record EigenverbrauchSnapshot(
     string UmsatzsteuerBegruendung,
     IReadOnlyList<EigenverbrauchQuelleSnapshot> Quellen,
     IReadOnlyList<EigenverbrauchRechnungszeileSnapshot> Rechnungszeilen,
-    EigenverbrauchErgebnis Ergebnis);
+    EigenverbrauchErgebnis Ergebnis,
+    EigenverbrauchBerechnung? Berechnung = null);
 
 /// <summary>Why the Eigenverbrauch of a year refuses a change. The service turns it into an answer (usually 409).</summary>
 public enum EigenverbrauchViolation
