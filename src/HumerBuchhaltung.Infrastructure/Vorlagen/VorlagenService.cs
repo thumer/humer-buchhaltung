@@ -17,37 +17,13 @@ internal sealed class VorlagenService(AppDbContext context, MandantScope scope, 
     public async Task<IReadOnlyList<FehlendeVorlageBuchung>> ListFehlendeAsync(int jahr, CancellationToken cancellationToken)
     {
         EnsureMandant();
-        var vorlagen = await context.Set<Vorlage>().AsNoTracking().Where(vorlage => vorlage.IsActive).ToListAsync(cancellationToken);
+        var vorlagen = await AktiveVorlagenAsync(cancellationToken);
         if (vorlagen.Count == 0)
         {
             return [];
         }
 
-        var von = new DateOnly(jahr, 1, 1);
-        var bis = new DateOnly(jahr, 12, 31);
-        var buchungen = context.Set<Buchung>();
-
-        // Counts: every Buchung of the year that is no Storno and is not cancelled by one, also a Vorschlag
-        // waiting in the Eingang. Its Stichtag is the Leistungsdatum, else the Belegdatum (VorlagenAbgleich.Stichtag).
-        var rows = await buchungen.AsNoTracking()
-            .Where(buchung => buchung.StornoVonId == null)
-            .Where(buchung => !buchungen.Any(storno => storno.StornoVonId == buchung.Id))
-            .Where(buchung => (buchung.Leistungsdatum ?? buchung.Belegdatum) >= von && (buchung.Leistungsdatum ?? buchung.Belegdatum) <= bis)
-            .Select(buchung => new
-            {
-                buchung.GeschaeftspartnerId,
-                buchung.TechnischeAnlageId,
-                buchung.Belegdatum,
-                buchung.Leistungsdatum,
-                Kategorien = buchung.Positionen.Select(position => position.KategorieId).ToList(),
-            })
-            .ToListAsync(cancellationToken);
-        var vorhanden = rows.Select(row => new VorhandeneBuchung(
-            row.GeschaeftspartnerId,
-            row.TechnischeAnlageId,
-            row.Kategorien,
-            VorlagenAbgleich.Stichtag(row.Belegdatum, row.Leistungsdatum)));
-
+        var vorhanden = await VorhandenAsync(new DateOnly(jahr, 1, 1), new DateOnly(jahr, 12, 31), cancellationToken);
         return
         [
             .. VorlagenAbgleich.Fehlende(vorlagen, vorhanden, jahr, Heute()).Select(fehlend => new FehlendeVorlageBuchung(
@@ -61,6 +37,55 @@ internal sealed class VorlagenService(AppDbContext context, MandantScope scope, 
                 fehlend.Zeitraum.Bis,
                 fehlend.Vorlage.ErwartetBrutto,
                 fehlend.Zeitraum.Bis)),
+        ];
+    }
+
+    public async Task<VorlagenStand> StandAsync(DateOnly von, DateOnly bis, CancellationToken cancellationToken)
+    {
+        EnsureMandant();
+        if (bis < von || von.Year < 2000 || bis.Year > 2100)
+        {
+            return new VorlagenStand(0, 0);
+        }
+
+        var vorlagen = await AktiveVorlagenAsync(cancellationToken);
+        return vorlagen.Count == 0
+            ? new VorlagenStand(0, 0)
+            : VorlagenAbgleich.Stand(vorlagen, await VorhandenAsync(von, bis, cancellationToken), von, bis);
+    }
+
+    private Task<List<Vorlage>> AktiveVorlagenAsync(CancellationToken cancellationToken) =>
+        context.Set<Vorlage>().AsNoTracking().Where(vorlage => vorlage.IsActive).ToListAsync(cancellationToken);
+
+    /// <summary>
+    /// The Buchungen that count for the Vorlagen, with a Stichtag between the two days: every one that is
+    /// no Storno and is not cancelled by one, also a Vorschlag waiting in the Eingang. Its Stichtag is the
+    /// Leistungsdatum, else the Belegdatum (<see cref="VorlagenAbgleich.Stichtag"/>). Read in one query,
+    /// only the fields the comparison needs.
+    /// </summary>
+    private async Task<List<VorhandeneBuchung>> VorhandenAsync(DateOnly von, DateOnly bis, CancellationToken cancellationToken)
+    {
+        var buchungen = context.Set<Buchung>();
+        var rows = await buchungen.AsNoTracking()
+            .Where(buchung => buchung.StornoVonId == null)
+            .Where(buchung => !buchungen.Any(storno => storno.StornoVonId == buchung.Id))
+            .Where(buchung => (buchung.Leistungsdatum ?? buchung.Belegdatum) >= von && (buchung.Leistungsdatum ?? buchung.Belegdatum) <= bis)
+            .Select(buchung => new
+            {
+                buchung.GeschaeftspartnerId,
+                buchung.TechnischeAnlageId,
+                buchung.Belegdatum,
+                buchung.Leistungsdatum,
+                Kategorien = buchung.Positionen.Select(position => position.KategorieId).ToList(),
+            })
+            .ToListAsync(cancellationToken);
+        return
+        [
+            .. rows.Select(row => new VorhandeneBuchung(
+                row.GeschaeftspartnerId,
+                row.TechnischeAnlageId,
+                row.Kategorien,
+                VorlagenAbgleich.Stichtag(row.Belegdatum, row.Leistungsdatum))),
         ];
     }
 

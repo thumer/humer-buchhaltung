@@ -70,6 +70,18 @@ public sealed record UvaZeitraumView(
 /// <summary>The periods of a year in order. <see cref="Heute"/> is today in Austria, which decides <see cref="UvaLage"/>.</summary>
 public sealed record UvaJahr(int Jahr, DateOnly Heute, bool Regelwerk, IReadOnlyList<UvaZeitraumView> Zeitraeume);
 
+/// <summary>A period that has begun and is not reported, with the day its UVA is due.</summary>
+public sealed record UvaOffenerZeitraum(string Kennung, string Bezeichnung, DateOnly Von, DateOnly Bis, DateOnly FaelligAm);
+
+/// <summary>
+/// Where the UVA of the Mandant stands today. <see cref="Offen"/>: the periods of the previous and the
+/// current year that have begun and are not reported, the earliest due first (the running one among
+/// them). <see cref="Laufend"/>: the period today falls into, with the result of today's data (null
+/// result for a year without rule set); null when the Mandant has no UVA today. Both empty for a
+/// Mandant without UVA (no Steuerprofil, or Kleinunternehmer).
+/// </summary>
+public sealed record UvaStand(DateOnly Heute, IReadOnlyList<UvaOffenerZeitraum> Offen, UvaZeitraumView? Laufend);
+
 /// <summary>
 /// One item behind a figure: a position of a Buchung with what it adds to that figure.
 /// <see cref="Datum"/> is the Stichtag of the Buchung (the Belegdatum while unpaid).
@@ -205,6 +217,12 @@ public interface IUvaService
 {
     /// <summary>The periods of the year; null for a year outside 2000 to 2100.</summary>
     Task<UvaJahr?> ListAsync(int jahr, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// What is due and the result of the running period, for the start page. Cheaper than
+    /// <see cref="ListAsync"/>: only the running period is calculated, without the items behind its figures.
+    /// </summary>
+    Task<UvaStand> StandAsync(CancellationToken cancellationToken);
 
     /// <summary>The UVA of one period (<see cref="Voranmeldungszeitraum.Kennung"/>); null for a period the Mandant does not have.</summary>
     Task<UvaAuswertungView?> GetAsync(string kennung, CancellationToken cancellationToken);
