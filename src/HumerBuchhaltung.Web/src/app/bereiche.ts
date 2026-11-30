@@ -33,12 +33,14 @@ export function profileImJahr(profile: readonly StoredRecord[], jahr: number): S
 
 /**
  * The rule: UVA when a profile of the year names a UVA period; a business when a profile of the
- * year has a Gewinnermittlung, or, without any profile, unless the Mandant is a Privatperson.
+ * year has a Gewinnermittlung. A year before the first profile has neither (the business did not
+ * exist yet). Without any profile at all the kind of Mandant decides: everything but a Privatperson
+ * counts as a business, so that a new Mandant finds its pages before the Stammdaten are complete.
  */
 export function bereicheVon(mandant: Mandant, profile: readonly StoredRecord[], standorte: readonly StoredRecord[], jahr: number): Bereiche {
   const imJahr = profileImJahr(profile, jahr)
   const uva = imJahr.some((profil) => profil.data['uvaZeitraum'] !== 'Keiner')
-  const betrieb = imJahr.length > 0 ? imJahr.some((profil) => profil.data['gewinnermittlung'] !== 'Keine') : mandant.type !== 'Privatperson'
+  const betrieb = profile.length === 0 ? mandant.type !== 'Privatperson' : imJahr.some((profil) => profil.data['gewinnermittlung'] !== 'Keine')
   return { uva, betrieb, eigenverbrauch: betrieb && standorte.length > 0 }
 }
 
