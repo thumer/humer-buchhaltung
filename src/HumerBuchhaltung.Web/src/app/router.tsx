@@ -10,6 +10,7 @@ import {
 } from '@tanstack/react-router'
 import type { CurrentUser } from '../api/auth.ts'
 import { ownMandantenQuery } from '../api/queries.ts'
+import { EinnahmenAusgabenPage } from '../auswertung/EinnahmenAusgabenPage.tsx'
 import { AccountPage } from '../pages/AccountPage.tsx'
 import { AdminAuditPage, MandantAuditPage } from '../pages/AuditPages.tsx'
 import { BackupPage } from '../pages/BackupPage.tsx'
@@ -92,6 +93,7 @@ const prototypPages = [
   createRoute({ getParentRoute: () => prototypRoute, path: 'anlagen', validateSearch: validateAnlagenSuche, component: AnlagenPage }),
   createRoute({ getParentRoute: () => prototypRoute, path: 'uva', validateSearch: validateUvaSuche, component: UvaPage }),
   createRoute({ getParentRoute: () => prototypRoute, path: 'beleg-aufnehmen', component: BelegAufnehmenPage }),
+  createRoute({ getParentRoute: () => prototypRoute, path: 'einnahmen-ausgaben', component: EinnahmenAusgabenPage }),
 ] as const
 
 const stammdatenIndexRoute = createRoute({

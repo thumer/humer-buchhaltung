@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, Outlet, useLocation, useNavigate, useParams, useRouteContext, useSearch, type ErrorComponentProps } from '@tanstack/react-router'
 import {
   Building2,
+  Calculator,
   CalendarDays,
   Camera,
   ChevronsUpDown,
@@ -218,6 +219,11 @@ function PrototypeNavItems({ mandantId, onNavigate }: { mandantId: string; onNav
       <NavItem icon={<Landmark />} onNavigate={onNavigate}>
         <Link to="/m/$mandantId/uva" params={{ mandantId }}>
           UVA
+        </Link>
+      </NavItem>
+      <NavItem icon={<Calculator />} onNavigate={onNavigate}>
+        <Link to="/m/$mandantId/einnahmen-ausgaben" params={{ mandantId }}>
+          Einnahmen-Ausgaben
         </Link>
       </NavItem>
     </>
