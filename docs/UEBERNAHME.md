@@ -5,7 +5,7 @@ Bis zum Start der Anwendung wurde die Umsatzsteuervoranmeldung in Excel geführt
 Das geschieht in zwei Teilen:
 
 1. **Das Werkzeug `hb-uebernahme`** (`tools/HumerBuchhaltung.Uebernahme`) läuft einmal lokal, liest die Mappen eines Jahres und schreibt **eine Übergabedatei** (JSON). Es prüft dabei jede Zeile und vergleicht die Summen der Mappe mit seinen eigenen.
-2. **Die Anwendung** nimmt die Übergabedatei später per Hochladen entgegen (Teil 2, noch nicht gebaut, siehe unten).
+2. **Die Anwendung** nimmt die Übergabedatei auf der Seite „Übernahme“ entgegen, legt ihre Zeilen als Vorschläge in den Eingang und vergleicht jedes Quartal mit den Mappen (siehe unten).
 
 Die Mappen und die Übergabedatei enthalten echte Namen und Beträge. Sie liegen **außerhalb des Repositorys**, zum Beispiel in `D:\Src\eingabe_ausgaben_software\privat\`, und kommen nie hinein.
 
@@ -203,9 +203,20 @@ Eine Buchung entspricht `BuchungData` ohne Kennungen; Partner, Kategorie und Anl
 
 Das Werkzeug liest ausschließlich Mappen im Format `.xlsx`, mit ClosedXML – derselben Bibliothek, die auch die Exporte schreibt. Alte `.xls`-Mappen werden vorher in Excel geöffnet und als `.xlsx` gespeichert („Speichern unter“ → „Excel-Arbeitsmappe“). Liegt im Ordner noch eine `.xls`, wird sie mit dem Hinweis „bitte in Excel als .xlsx speichern“ übersprungen; liegen `.xls` und `.xlsx` desselben Quartals nebeneinander, wird die `.xlsx` gelesen und die `.xls` nur als übersprungen gemeldet.
 
-## Wie es weitergeht (Teil 2 in der Anwendung)
+## In der Anwendung: Seite „Übernahme“
 
-1. **Hochladen mit Probelauf:** Die Übergabedatei wird in der Anwendung beim Mandanten hochgeladen und zuerst nur geprüft; angezeigt wird je Quartal, was entstünde, und jede Zeile mit Hinweis oder ohne Zuordnung.
-2. **Vorschläge:** Jede Buchung wird ein Vorschlag (`Buchung.Propose`, Herkunft Übernahme). Partner, Kategorie und Anlage werden über Namen gefunden oder erfragt; nichts zählt, bevor eine Person es bestätigt.
-3. **Vergleich je Quartal:** Die Anwendung rechnet die UVA jedes Quartals aus den bestätigten Buchungen und stellt sie den Kontrollsummen der Mappe gegenüber; jede Abweichung wird einzeln erklärt.
-4. **Als gemeldet kennzeichnen:** Stimmt ein Quartal, wird es als gemeldet eingetragen; danach wird darin nichts mehr geändert.
+Die Seite liegt beim Mandanten unter „Übernahme“ (`/m/<Mandant>/uebernahme`). Gebucht wird dort nichts: Jede Zeile wird ein Vorschlag im Eingang und zählt erst, wenn eine Person ihn bestätigt.
+
+1. **Datei wählen.** Die Übergabedatei (höchstens 5 MB). Sie wird sofort geprüft – Format, Version, ein Jahr mit Regelwerk, jede Zeile und jeder Betrag (Netto plus Umsatzsteuer ergibt Brutto auf den Cent, Steuerschlüssel aus dem Regelwerk des Jahres, höchstens 2.000 Zeilen). Fehler nennen Quartal und Zeile der Mappe und sagen, was zu tun ist.
+2. **Probelauf.** Je Quartal jede Zeile mit Status: *neu*, *schon übernommen*, *geändert seit der Übernahme* oder *nicht übernommen* (Eigenleistung: eigene Arbeitszeit ist keine Ausgabe). Dazu die Hinweise der Mappe, die Zeilen, die das Werkzeug nicht zuordnen konnte, und die Summen der Mappe. Gespeichert wird nichts.
+3. **Zuordnen.** Einmal je Partnername der Datei: ein bestehender Geschäftspartner (vorgeschlagen, wenn der Name gleich ist) oder „neu anlegen“ mit dem Namen aus der Mappe, und die Kategorie für seine Einnahmen und seine Ausgaben (vorbelegt aus der Standard-Kategorie des Partners oder seinen Vorlagen). Je Überschrift eines Einnahmenblocks eine technische Anlage oder keine (vorgeschlagen, wenn die Überschrift genau eine Anlage oder deren Standort nennt). Einzelne Zeilen lassen sich danach im Eingang ändern.
+4. **Übernehmen.** Alle neuen Zeilen werden Vorschläge, alle oder keine: Herkunft „Übernahme“, je Quartal benannt („Übernahme 2026, 1. Quartal“), Belegnummer aus der Mappe oder der Ersatz („Übernahme 1/2026 Z7“), Belegdatum und Zahlungsdatum aus der Mappe, Leistungsdatum laut Text, Zahlungsweg Bank, Steuerschlüssel und Umsatzsteuer wie in der Mappe – der Beleg ist maßgeblich. Was eine Person vor dem Bestätigen ansehen soll (Hinweise der Stufe „Prüfen“, die Verknüpfung von Storno und Neuausstellung), steht beim Vorschlag im Eingang unter „Hinweise der Übernahme“ – getrennt von der Begründung, die der eigene Text der Person ist.
+5. **Vergleich je Quartal.** Unter der Seite: je Quartal die Summen der Mappe (Einnahmen netto, Vorsteuer, und die Summe der Ausgabenzeilen) neben den bestätigten Buchungen des Quartals und den Kennzahlen der UVA (000 und 060), mit „stimmt“ oder der Differenz. Was eine Differenz erklärt, steht einzeln darunter: noch nicht bestätigte oder abgelehnte Zeilen, Zeilen, die laut Datum in ein anderes Quartal fallen als ihre Mappe, und Buchungen des Quartals, die nicht aus der Übernahme kommen. Gemeldet wird ein Quartal weiterhin auf der Seite „UVA“ (Verweis je Quartal).
+
+Regeln:
+
+- **Nie doppelt.** Eine Zeile (Jahr und Kennung in der Datei) wird nur einmal übernommen – auch nach dem Hochladen einer korrigierten Datei und auch, wenn ihr Vorschlag abgelehnt wurde. Eine Zeile, die sich seither geändert hat, wird nur gemeldet; ihren Vorschlag ersetzt sie nur, wenn sie dafür ausgewählt ist und solange er unbestätigt ist. Eine bestätigte Buchung ändert die Übernahme nie; sie wird wie jede andere Buchung korrigiert.
+- **Negative Zeilen** (Gutschrift einer Jahresabrechnung, Storno und Neuausstellung einer Gutschrift) sind eigene Belege mit negativen Beträgen, jeder im Zeitraum seiner Zahlung – kein Storno der Anwendung. UVA und Einnahmen-Ausgaben-Rechnung rechnen sie gegen.
+- **Gespeichert** wird je Übernahme, wer welche Datei (Prüfsumme über ihren Inhalt) wann eingereicht hat, die Summen der Mappen je Quartal und je Zeile Kennung, Fingerabdruck, Betrag und Hinweise mit dem Vorschlag, den sie ergab. Alles steht im Änderungsprotokoll und in der Sicherung.
+
+Im Demo-Modus bietet die Seite eine erfundene Beispieldatei für 2025 an (die Quartale 2026 sind in der Demo schon gemeldet).
