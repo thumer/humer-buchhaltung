@@ -37,59 +37,75 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
             return null;
         }
 
-        var versteuerungsart = await VersteuerungsartAsync(cancellationToken);
-        var from = new DateOnly(jahr, 1, 1);
-        var to = new DateOnly(jahr, 12, 31);
+        var perioden = await BuchungenQuery.PeriodenAsync(context, cancellationToken);
 
-        // A coarse filter in the database, the exact one by the rule set below. The day that
-        // decides is one of the three dates, or (Sollbesteuerung) the end of the month after a
-        // service rendered in December of the year before.
-        var leistungFrom = from.AddMonths(-1);
-        var candidates = await context.Set<Buchung>().AsNoTracking()
+        // A coarse filter in the database, the exact one by the rule set below.
+        var candidates = await BuchungenQuery.Kandidaten(context.Set<Buchung>().AsNoTracking(), new DateOnly(jahr, 1, 1), new DateOnly(jahr, 12, 31))
             .Where(buchung => buchung.Status != BuchungStatus.Vorschlag)
-            .Where(buchung =>
-                (buchung.Belegdatum >= from && buchung.Belegdatum <= to)
-                || (buchung.Zahlungsdatum >= from && buchung.Zahlungsdatum <= to)
-                || (buchung.Leistungsdatum >= leistungFrom && buchung.Leistungsdatum <= to))
             .ToListAsync(cancellationToken);
-        var imJahr = candidates.Where(buchung => BuchungStichtag.Of(versteuerungsart, buchung).Tag.Year == jahr).ToList();
+        var imJahr = candidates.Where(buchung => perioden.Stichtag(buchung).Tag.Year == jahr).ToList();
 
-        var views = await ToViewsAsync(imJahr, versteuerungsart, cancellationToken);
-        var gemeldet = (await MeldungenAsync([jahr], cancellationToken))
-            .Where(meldung => !meldung.IsBerichtigung)
+        var views = await ToViewsAsync(imJahr, perioden, cancellationToken);
+        var gemeldet = perioden.Meldungen
+            .Where(meldung => meldung.Jahr == jahr && !meldung.IsBerichtigung)
             .OrderBy(meldung => meldung.Von)
             .Select(meldung => new GemeldeterZeitraum(meldung.Bezeichnung, meldung.Von, meldung.Bis, meldung.GemeldetAm))
             .ToList();
-        return new BuchungenJahr(jahr, versteuerungsart, views, gemeldet);
+
+        // What the screen says about the books in general: the way of taxing that applies now, or at the end of a past year.
+        var today = BuchungenQuery.Today(time);
+        var stand = jahr == today.Year ? today : new DateOnly(jahr, 12, 31);
+        return new BuchungenJahr(jahr, perioden.VersteuerungsartOn(stand), views, gemeldet);
     }
 
     public async Task<BuchungView?> GetAsync(Guid id, CancellationToken cancellationToken)
     {
         _ = MandantId;
         var buchung = await context.Set<Buchung>().AsNoTracking().SingleOrDefaultAsync(candidate => candidate.Id == id, cancellationToken);
-        return buchung is null ? null : (await ToViewsAsync([buchung], await VersteuerungsartAsync(cancellationToken), cancellationToken))[0];
+        return buchung is null ? null : (await ToViewsAsync([buchung], await BuchungenQuery.PeriodenAsync(context, cancellationToken), cancellationToken))[0];
     }
 
-    public async Task<BuchungResult> CreateAsync(BuchungEingabe eingabe, CancellationToken cancellationToken)
+    public Task<BuchungResult> CreateAsync(BuchungEingabe eingabe, CancellationToken cancellationToken) =>
+        RecordAsync(eingabe, nachtragIn: null, cancellationToken);
+
+    public Task<BuchungResult> CreateNachtragAsync(BuchungEingabe eingabe, Voranmeldungszeitraum zeitraum, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(zeitraum);
+        return RecordAsync(eingabe, zeitraum, cancellationToken);
+    }
+
+    /// <summary>
+    /// Enters a Buchung. Into a reported period only as a Nachtrag that names exactly that period;
+    /// it is then neither reported nor part of the report until a Berichtigung reports it.
+    /// </summary>
+    private async Task<BuchungResult> RecordAsync(BuchungEingabe eingabe, Voranmeldungszeitraum? nachtragIn, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(eingabe);
         var mandantId = MandantId;
         var data = eingabe.ToData();
         var herkunft = eingabe.Herkunft ?? Herkunft.Manuell;
-        var versteuerungsart = await VersteuerungsartAsync(cancellationToken);
+        var perioden = await BuchungenQuery.PeriodenAsync(context, cancellationToken);
 
-        var (invalid, stichtag) = await CheckAsync(data, versteuerungsart, Enum.IsDefined(herkunft) ? [] : [new FieldError("herkunft", FieldErrorCode.InvalidValue)], cancellationToken);
+        var (invalid, stichtag) = await CheckAsync(data, perioden, Enum.IsDefined(herkunft) ? [] : [new FieldError("herkunft", FieldErrorCode.InvalidValue)], cancellationToken);
         if (invalid is not null)
         {
             return invalid;
         }
 
-        if (await SperreAsync(stichtag!, stichtag!.Field, cancellationToken) is { } sperre)
+        if (nachtragIn is not null)
+        {
+            if (stichtag!.Vorlaeufig || !nachtragIn.Contains(stichtag.Tag) || perioden.GemeldetIn(stichtag) is null)
+            {
+                // A Nachtrag goes into the reported period it names, or nowhere: anything else is booked the usual way.
+                return BuchungResult.Invalid([], [new BuchungRuleError(stichtag.Vorlaeufig ? "zahlungsdatum" : stichtag.Field, BuchungRule.NachtragNichtImZeitraum, nachtragIn.Label)]);
+            }
+        }
+        else if (Sperre(stichtag!, stichtag!.Field, perioden) is { } sperre)
         {
             return BuchungResult.Locked(sperre);
         }
 
-        if (!eingabe.TrotzdemSpeichern && await DuplicateAsync(data, cancellationToken) is { } existing)
+        if (!eingabe.TrotzdemSpeichern && await DuplicateAsync(data, perioden, cancellationToken) is { } existing)
         {
             return BuchungResult.Duplicate(existing);
         }
@@ -97,7 +113,7 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
         var buchung = Buchung.Record(Guid.CreateVersion7(), mandantId, data, herkunft, Confirm());
         context.Add(buchung);
         await context.SaveChangesAsync(cancellationToken);
-        return BuchungResult.Ok((await ToViewsAsync([buchung], versteuerungsart, cancellationToken))[0]);
+        return BuchungResult.Ok((await ToViewsAsync([buchung], perioden, cancellationToken))[0]);
     }
 
     public async Task<BuchungResult> UpdateAsync(Guid id, BuchungEingabe eingabe, CancellationToken cancellationToken)
@@ -130,22 +146,21 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
             return BuchungResult.Failed(BuchungFailure.Stale);
         }
 
-        var versteuerungsart = await VersteuerungsartAsync(cancellationToken);
+        var perioden = await BuchungenQuery.PeriodenAsync(context, cancellationToken);
         var data = eingabe.ToData();
-        var (invalid, stichtag) = await CheckAsync(data, versteuerungsart, [], cancellationToken);
+        var (invalid, stichtag) = await CheckAsync(data, perioden, [], cancellationToken);
         if (invalid is not null)
         {
             return invalid;
         }
 
         // Neither out of a reported period nor into one.
-        var bisher = BuchungStichtag.Of(versteuerungsart, buchung);
-        if (await SperreAsync(bisher, null, cancellationToken) is { } alt)
+        if (Sperre(perioden.Stichtag(buchung), null, perioden) is { } alt)
         {
             return BuchungResult.Locked(alt);
         }
 
-        if (await SperreAsync(stichtag!, stichtag!.Field, cancellationToken) is { } neu)
+        if (Sperre(stichtag!, stichtag!.Field, perioden) is { } neu)
         {
             return BuchungResult.Locked(neu);
         }
@@ -161,7 +176,7 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
             return BuchungResult.Failed(BuchungFailure.Stale);
         }
 
-        return BuchungResult.Ok((await ToViewsAsync([buchung], versteuerungsart, cancellationToken))[0]);
+        return BuchungResult.Ok((await ToViewsAsync([buchung], perioden, cancellationToken))[0]);
     }
 
     public async Task<BuchungResult> StornoAsync(Guid id, StornoEingabe eingabe, CancellationToken cancellationToken)
@@ -184,7 +199,7 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
             return BuchungResult.Failed(BuchungFailure.AlreadyCancelled);
         }
 
-        var datum = eingabe.Datum ?? Today();
+        var datum = eingabe.Datum ?? BuchungenQuery.Today(time);
         var zahlungsdatum = eingabe.Zahlungsdatum ?? (original.Zahlungsdatum is null ? null : datum);
         var check = new Checker()
             .Day("datum", datum, required: true)
@@ -196,8 +211,8 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
         }
 
         // The Storno counts in its own period, with the rules of its own year (§ 16 UStG).
-        var versteuerungsart = await VersteuerungsartAsync(cancellationToken);
-        var stichtag = BuchungStichtag.Of(versteuerungsart, original.Art, datum, datum, zahlungsdatum);
+        var perioden = await BuchungenQuery.PeriodenAsync(context, cancellationToken);
+        var stichtag = perioden.Stichtag(original.Art, datum, datum, zahlungsdatum);
         var field = eingabe.Zahlungsdatum is not null && stichtag.Field == "zahlungsdatum" ? "zahlungsdatum" : "datum";
         var ruleErrors = new List<BuchungRuleError>();
         var jahr = stichtag.Tag.Year;
@@ -220,7 +235,7 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
             return BuchungResult.Invalid([], ruleErrors);
         }
 
-        if (await SperreAsync(stichtag, field, cancellationToken) is { } sperre)
+        if (Sperre(stichtag, field, perioden) is { } sperre)
         {
             return BuchungResult.Locked(sperre);
         }
@@ -237,7 +252,7 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
             return BuchungResult.Failed(BuchungFailure.AlreadyCancelled);
         }
 
-        return BuchungResult.Ok((await ToViewsAsync([storno], versteuerungsart, cancellationToken))[0]);
+        return BuchungResult.Ok((await ToViewsAsync([storno], perioden, cancellationToken))[0]);
     }
 
     public async Task<BuchungResult> DeleteAsync(Guid id, int? version, CancellationToken cancellationToken)
@@ -259,12 +274,9 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
             return BuchungResult.Locked(new BuchungSperre(null, null, buchung.Status));
         }
 
-        var versteuerungsart = await VersteuerungsartAsync(cancellationToken);
-        if (await SperreAsync(BuchungStichtag.Of(versteuerungsart, buchung), null, cancellationToken) is { } sperre)
-        {
-            return BuchungResult.Locked(sperre);
-        }
-
+        // What is not reported itself may go even from a reported period: a Nachtrag waiting for its
+        // Berichtigung is part of no report yet, so taking it back changes nothing that was reported.
+        var perioden = await BuchungenQuery.PeriodenAsync(context, cancellationToken);
         var referenced =
             await context.Set<Beleg>().AnyAsync(beleg => beleg.BuchungId == id, cancellationToken)
             || await context.Set<Buchung>().IgnoreAutoIncludes().AnyAsync(storno => storno.StornoVonId == id, cancellationToken)
@@ -274,7 +286,7 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
             return BuchungResult.Failed(BuchungFailure.InUse);
         }
 
-        var view = (await ToViewsAsync([buchung], versteuerungsart, cancellationToken))[0];
+        var view = (await ToViewsAsync([buchung], perioden, cancellationToken))[0];
         buchung.EnsureDeletable();
         if (version is { } original)
         {
@@ -298,17 +310,6 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
         return BuchungResult.Ok(view);
     }
 
-    /// <summary>
-    /// The Versteuerungsart of the open Mandant. The Steuerprofil does not store it yet; until it
-    /// does, every Mandant counts as ist-taxed, as the PV-Firma is. Once the Steuerprofil has the
-    /// field, this reads it from the profile valid now and nothing else changes.
-    /// </summary>
-    private static Task<Versteuerungsart> VersteuerungsartAsync(CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(Versteuerungsart.Istbesteuerung);
-    }
-
     /// <summary>The signed-in person confirms what is entered: no Buchung without a person.</summary>
     private Confirmation Confirm()
     {
@@ -321,27 +322,13 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
         return new Confirmation(userId, time.GetUtcNow());
     }
 
-    /// <summary>Today in Austria, where the books are kept.</summary>
-    private DateOnly Today()
-    {
-        var now = time.GetUtcNow();
-        try
-        {
-            return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, TimeZoneInfo.FindSystemTimeZoneById("Europe/Vienna")).DateTime);
-        }
-        catch (TimeZoneNotFoundException)
-        {
-            return DateOnly.FromDateTime(now.UtcDateTime);
-        }
-    }
-
     /// <summary>
     /// The shape of the fields, the references within the open Mandant and the rules of the year
     /// the Buchung belongs to. Returns the refusal, or the Stichtag of a valid input.
     /// </summary>
     private async Task<(BuchungResult? Invalid, BuchungStichtag? Stichtag)> CheckAsync(
         BuchungData data,
-        Versteuerungsart versteuerungsart,
+        BuchungPerioden perioden,
         IReadOnlyList<FieldError> more,
         CancellationToken cancellationToken)
     {
@@ -371,7 +358,7 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
         }
 
         var art = data.Art!.Value;
-        var stichtag = BuchungStichtag.Of(versteuerungsart, art, data.Belegdatum!.Value, data.Leistungsdatum, data.Zahlungsdatum);
+        var stichtag = perioden.Stichtag(art, data.Belegdatum!.Value, data.Leistungsdatum, data.Zahlungsdatum);
         var ruleErrors = Rules(data, art, stichtag, kategorien);
         return ruleErrors.Count > 0 ? (BuchungResult.Invalid([], ruleErrors), null) : (null, stichtag);
     }
@@ -428,22 +415,14 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
     }
 
     /// <summary>The report that locks the day that decides, or null while its period is open (or it belongs to none yet).</summary>
-    private async Task<BuchungSperre?> SperreAsync(BuchungStichtag stichtag, string? field, CancellationToken cancellationToken)
-    {
-        if (stichtag.Vorlaeufig)
-        {
-            return null;
-        }
-
-        var meldung = Containing(await MeldungenAsync([stichtag.Tag.Year], cancellationToken), stichtag);
-        return meldung is null ? null : new BuchungSperre(meldung.Bezeichnung, field, null);
-    }
+    private static BuchungSperre? Sperre(BuchungStichtag stichtag, string? field, BuchungPerioden perioden) =>
+        perioden.GemeldetIn(stichtag) is { } meldung ? new BuchungSperre(meldung.Bezeichnung, field, null) : null;
 
     /// <summary>
     /// Another Buchung of the same document: same partner and Belegnummer, neither a Storno nor
     /// cancelled. Booking it again would count it twice.
     /// </summary>
-    private async Task<BuchungVerweis?> DuplicateAsync(BuchungData data, CancellationToken cancellationToken)
+    private async Task<BuchungVerweis?> DuplicateAsync(BuchungData data, BuchungPerioden perioden, CancellationToken cancellationToken)
     {
         var partnerId = data.GeschaeftspartnerId!.Value;
         var nummer = Checker.Clean(data.Belegnummer)!;
@@ -454,25 +433,17 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
             .Where(buchung => !buchungen.Any(storno => storno.StornoVonId == buchung.Id))
             .OrderBy(buchung => buchung.CreatedAt)
             .FirstOrDefaultAsync(cancellationToken);
-        return existing is null ? null : Verweis(existing, await VersteuerungsartAsync(cancellationToken));
+        return existing is null ? null : Verweis(existing, perioden);
     }
 
-    private async Task<List<UvaMeldung>> MeldungenAsync(IReadOnlyCollection<int> jahre, CancellationToken cancellationToken) =>
-        await context.Set<UvaMeldung>().AsNoTracking().Where(meldung => jahre.Contains(meldung.Jahr)).ToListAsync(cancellationToken);
-
-    private static UvaMeldung? Containing(IEnumerable<UvaMeldung> meldungen, BuchungStichtag stichtag) =>
-        stichtag.Vorlaeufig
-            ? null
-            : meldungen.Where(meldung => !meldung.IsBerichtigung).FirstOrDefault(meldung => meldung.Von <= stichtag.Tag && stichtag.Tag <= meldung.Bis);
-
-    private static BuchungVerweis Verweis(Buchung buchung, Versteuerungsart versteuerungsart) =>
-        new(buchung.Id, buchung.Belegnummer, BuchungStichtag.Of(versteuerungsart, buchung).Tag);
+    private static BuchungVerweis Verweis(Buchung buchung, BuchungPerioden perioden) =>
+        new(buchung.Id, buchung.Belegnummer, perioden.Stichtag(buchung).Tag);
 
     /// <summary>
     /// The shape the screens read, oldest first: names of partner and Kategorien, Belege, the
     /// Storno pair (also across years) and whether a reported period locks the Buchung.
     /// </summary>
-    private async Task<List<BuchungView>> ToViewsAsync(IReadOnlyList<Buchung> buchungen, Versteuerungsart versteuerungsart, CancellationToken cancellationToken)
+    private async Task<List<BuchungView>> ToViewsAsync(IReadOnlyList<Buchung> buchungen, BuchungPerioden perioden, CancellationToken cancellationToken)
     {
         var ids = buchungen.Select(buchung => buchung.Id).ToList();
         var partnerIds = buchungen.Select(buchung => buchung.GeschaeftspartnerId).Distinct().ToList();
@@ -493,8 +464,7 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
         var originalIds = buchungen.Where(buchung => buchung.StornoVonId is not null).Select(buchung => buchung.StornoVonId!.Value).Distinct().ToList();
         var originale = await buchungenSet.Where(original => originalIds.Contains(original.Id)).ToDictionaryAsync(original => original.Id, cancellationToken);
 
-        var stichtage = buchungen.ToDictionary(buchung => buchung.Id, buchung => BuchungStichtag.Of(versteuerungsart, buchung));
-        var meldungen = await MeldungenAsync([.. stichtage.Values.Select(stichtag => stichtag.Tag.Year).Distinct()], cancellationToken);
+        var stichtage = buchungen.ToDictionary(buchung => buchung.Id, perioden.Stichtag);
 
         return
         [
@@ -502,7 +472,7 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
                 .Select(buchung =>
                 {
                     var stichtag = stichtage[buchung.Id];
-                    var meldung = Containing(meldungen, stichtag);
+                    var meldung = perioden.GemeldetIn(stichtag);
                     return new BuchungView(
                         buchung.Id,
                         buchung.Art,
@@ -523,8 +493,8 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
                         meldung?.Bezeichnung,
                         [.. belege[buchung.Id].OrderBy(beleg => beleg.EingegangenAm).Select(beleg => beleg.Id)],
                         buchung.StornoVonId,
-                        buchung.StornoVonId is { } originalId && originale.TryGetValue(originalId, out var original) ? Verweis(original, versteuerungsart) : null,
-                        stornos.TryGetValue(buchung.Id, out var storno) ? Verweis(storno, versteuerungsart) : null,
+                        buchung.StornoVonId is { } originalId && originale.TryGetValue(originalId, out var original) ? Verweis(original, perioden) : null,
+                        stornos.TryGetValue(buchung.Id, out var storno) ? Verweis(storno, perioden) : null,
                         buchung.ConfirmedAt,
                         buchung.Version,
                         [

@@ -6,6 +6,7 @@ using HumerBuchhaltung.Domain.Meldungen;
 using HumerBuchhaltung.Infrastructure.Identity;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace HumerBuchhaltung.Api.Tests;
 
@@ -138,11 +139,14 @@ public sealed class BuchungenTests
     private static IEnumerable<string> Belegnummern(JsonElement list) =>
         list.GetProperty("buchungen").EnumerateArray().Select(buchung => buchung.GetProperty("belegnummer").GetString()!);
 
-    /// <summary>Marks a quarter as reported, as the UVA of the next stage will.</summary>
+    /// <summary>
+    /// Marks a quarter as reported as the UVA does: a report, and every paid Buchung of the quarter
+    /// (ist-taxed, the payment decides) marked Gemeldet with it. The figures do not matter here.
+    /// </summary>
     private static async Task ReportAsync(Books books, int quartal, int jahr = 2026)
     {
         await using var context = StandaloneAppDbContext.Create(s_factory.ConnectionString);
-        context.Add(UvaMeldung.Create(
+        var meldung = UvaMeldung.Create(
             Guid.CreateVersion7(),
             books.MandantId,
             jahr,
@@ -151,8 +155,23 @@ public sealed class BuchungenTests
             new DateOnly(jahr, quartal * 3, 1).AddMonths(1).AddDays(9),
             [new("000", 0m), new("095", 0m)],
             0m,
-            "2026.1",
-            new Confirmation(books.User.Id, DateTimeOffset.UtcNow)));
+            "Regelwerk 2026",
+            new Confirmation(books.User.Id, DateTimeOffset.UtcNow));
+        context.Add(meldung);
+        var von = meldung.Von;
+        var bis = meldung.Bis;
+        var buchungen = await context.Set<Buchung>()
+            .Where(buchung => buchung.MandantId == books.MandantId && buchung.Status == BuchungStatus.Geprueft && buchung.Zahlungsdatum != null)
+            .ToListAsync();
+        foreach (var buchung in buchungen)
+        {
+            var stichtag = buchung.Art == BuchungArt.Einnahme || buchung.Zahlungsdatum > buchung.Belegdatum ? buchung.Zahlungsdatum!.Value : buchung.Belegdatum;
+            if (von <= stichtag && stichtag <= bis)
+            {
+                buchung.MarkGemeldet(meldung.Id);
+            }
+        }
+
         await context.SaveChangesAsync();
     }
 

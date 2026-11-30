@@ -105,6 +105,14 @@ public interface IBuchungService
 
     Task<BuchungResult> CreateAsync(BuchungEingabe eingabe, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Enters a Buchung into the reported <paramref name="zeitraum"/> as a Nachtrag: a receipt that
+    /// belongs there but was missing from the report. It is confirmed, but reported only with the
+    /// Berichtigung of that period; until then it is the difference the UVA shows. Refused when the
+    /// Buchung does not fall into that period or the period is not reported.
+    /// </summary>
+    Task<BuchungResult> CreateNachtragAsync(BuchungEingabe eingabe, Voranmeldungszeitraum zeitraum, CancellationToken cancellationToken);
+
     /// <summary>Only while the Buchung is Geprueft, no Storno and not in a reported period; refused when <see cref="BuchungEingabe.Version"/> is not the stored one.</summary>
     Task<BuchungResult> UpdateAsync(Guid id, BuchungEingabe eingabe, CancellationToken cancellationToken);
 

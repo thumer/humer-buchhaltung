@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using HumerBuchhaltung.Domain.Stammdaten;
 
@@ -85,6 +86,37 @@ public sealed record Voranmeldungszeitraum
         CheckArt(art);
         var count = art == UvaZeitraum.Quartal ? 4 : 12;
         return [.. Enumerable.Range(1, count).Select(nummer => Create(jahr, art, nummer))];
+    }
+
+    /// <summary>Reads a <see cref="Kennung"/> („2026-Q4“, „2026-01“); false for anything else.</summary>
+    public static bool TryParse(string? kennung, [NotNullWhen(true)] out Voranmeldungszeitraum? zeitraum)
+    {
+        zeitraum = null;
+        if (kennung is not { Length: 7 } || kennung[4] != '-'
+            || !int.TryParse(kennung.AsSpan(0, 4), NumberStyles.None, CultureInfo.InvariantCulture, out var jahr)
+            || jahr is < 2000 or > 2100)
+        {
+            return false;
+        }
+
+        if (kennung[5] == 'Q')
+        {
+            if (kennung[6] is < '1' or > '4')
+            {
+                return false;
+            }
+
+            zeitraum = Create(jahr, UvaZeitraum.Quartal, kennung[6] - '0');
+            return true;
+        }
+
+        if (!int.TryParse(kennung.AsSpan(5, 2), NumberStyles.None, CultureInfo.InvariantCulture, out var monat) || monat is < 1 or > 12)
+        {
+            return false;
+        }
+
+        zeitraum = Create(jahr, UvaZeitraum.Monat, monat);
+        return true;
     }
 
     public bool Contains(DateOnly day) => day >= Von && day <= Bis;

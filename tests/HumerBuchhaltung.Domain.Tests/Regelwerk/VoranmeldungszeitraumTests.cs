@@ -91,5 +91,34 @@ public sealed class VoranmeldungszeitraumTests
         Assert.AreEqual(Voranmeldungszeitraum.Create(2026, UvaZeitraum.Quartal, 4), Voranmeldungszeitraum.Containing(new DateOnly(2026, 11, 29), UvaZeitraum.Quartal));
     }
 
+    [TestMethod]
+    [DataRow("2026-Q4")]
+    [DataRow("2026-Q1")]
+    [DataRow("2026-01")]
+    [DataRow("2025-12")]
+    public void TryParse_ReadsItsOwnKennung(string kennung)
+    {
+        Assert.IsTrue(Voranmeldungszeitraum.TryParse(kennung, out var zeitraum));
+        Assert.AreEqual(kennung, zeitraum.Kennung);
+    }
+
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow("")]
+    [DataRow("2026-Q5")]
+    [DataRow("2026-Q0")]
+    [DataRow("2026-13")]
+    [DataRow("2026-00")]
+    [DataRow("2026-q4")]
+    [DataRow("1999-Q1")]
+    [DataRow("2026/Q4")]
+    [DataRow("2026-Q4 ")]
+    [DataRow("+026-01")]
+    public void TryParse_RefusesEverythingElse(string? kennung)
+    {
+        Assert.IsFalse(Voranmeldungszeitraum.TryParse(kennung, out var zeitraum));
+        Assert.IsNull(zeitraum);
+    }
+
     private static DateOnly D(string iso) => DateOnly.ParseExact(iso, "yyyy-MM-dd", CultureInfo.InvariantCulture);
 }
