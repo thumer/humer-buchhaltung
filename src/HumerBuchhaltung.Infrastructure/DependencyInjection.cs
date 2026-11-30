@@ -5,6 +5,7 @@ using HumerBuchhaltung.Application.Belege;
 using HumerBuchhaltung.Application.Buchhaltung;
 using HumerBuchhaltung.Application.Diagnostics;
 using HumerBuchhaltung.Application.Email;
+using HumerBuchhaltung.Application.Fahrten;
 using HumerBuchhaltung.Application.Mandanten;
 using HumerBuchhaltung.Application.Stammdaten;
 using HumerBuchhaltung.Application.Vorlagen;
@@ -14,6 +15,7 @@ using HumerBuchhaltung.Infrastructure.Backup;
 using HumerBuchhaltung.Infrastructure.Belege;
 using HumerBuchhaltung.Infrastructure.Buchhaltung;
 using HumerBuchhaltung.Infrastructure.Email;
+using HumerBuchhaltung.Infrastructure.Fahrten;
 using HumerBuchhaltung.Infrastructure.Identity;
 using HumerBuchhaltung.Infrastructure.Mandanten;
 using HumerBuchhaltung.Infrastructure.Persistence;
@@ -72,6 +74,7 @@ public static class DependencyInjection
         services.AddScoped<IAnlagenverzeichnisService, AnlagenverzeichnisService>();
         services.AddScoped<IVorlagenService, VorlagenService>();
         services.AddScoped<IBuchungService, BuchungService>();
+        services.AddScoped<IFahrtenService, FahrtenService>();
 
         // Files live in the storage account when one is configured (Azure), otherwise in a folder.
         var storageSection = configuration.GetSection(StorageOptions.SectionName);
