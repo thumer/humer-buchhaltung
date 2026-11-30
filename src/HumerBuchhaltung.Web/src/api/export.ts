@@ -17,11 +17,15 @@ export interface JahresmappeUmfang {
   belegeOhneBuchung: number
   /** Discarded Belege stay out of the Mappe; only counted. */
   verworfeneBelege: number
+  /** Of `belegeOhneBuchung`, those laid to a Vorschlag that waits in the Eingang; the rest wait in the Belegprüfung. */
+  belegeAnVorschlaegen: number
   /** Size of the stored Belege; the evaluations add a few hundred kilobytes. */
   bytes: number
   zuGross: boolean
   maxBelege: number
   maxBytes: number
+  /** A Jahresmappe for the signed-in person is being written right now; a second one waits for it. */
+  laeuft: boolean
 }
 
 export interface ExportAuswahl {
@@ -121,15 +125,30 @@ export async function herunterladen(
 /** Offers the file for saving, from the page's own address, so that the security headers allow it. */
 function speichern(blob: Blob, fileName: string) {
   const url = URL.createObjectURL(blob)
+  klicken(url, fileName)
+  // The browser has taken the file once the click is handled; the address is freed a little later.
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
+/**
+ * Lets the browser itself fetch the Jahresmappe and write it to disk as it arrives: it can be up to
+ * 2 GB, far too much to collect in the page first. A plain GET of the same origin carries the session
+ * cookie and needs no client header. The `download` attribute keeps the page where it is even when the
+ * answer is an error – the browser then reports a failed download instead of navigating – so the page
+ * checks everything it can beforehand (`jahresmappeUmfangQuery`), and says where to look afterwards.
+ */
+export function jahresmappeHerunterladen(path: string) {
+  klicken(`/api${path}`, '')
+}
+
+function klicken(href: string, fileName: string) {
   const link = document.createElement('a')
-  link.href = url
+  link.href = href
   link.download = fileName
   link.rel = 'noopener'
   document.body.append(link)
   link.click()
   link.remove()
-  // The browser has taken the file once the click is handled; the address is freed a little later.
-  window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
 
 /** The name from `filename*` (UTF-8, with umlauts), else from `filename`. */
