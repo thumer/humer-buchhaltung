@@ -50,6 +50,13 @@ public interface IVorlagenService
     Task<IReadOnlyList<FehlendeVorlageBuchung>> ListFehlendeAsync(int jahr, CancellationToken cancellationToken);
 
     /// <summary>
+    /// How many Buchungen the Vorlagen expect between <paramref name="von"/> and <paramref name="bis"/>, also
+    /// in periods still running, and how many are there (<see cref="VorlagenAbgleich.Stand"/>), counted like
+    /// <see cref="ListFehlendeAsync"/>: a Vorschlag waiting in the Eingang counts, a Storno and what it cancels do not.
+    /// </summary>
+    Task<VorlagenStand> StandAsync(DateOnly von, DateOnly bis, CancellationToken cancellationToken);
+
+    /// <summary>
     /// The Buchung the Vorlage stands for, dated today, with <paramref name="leistungsdatum"/> (for a missing
     /// period its last day) and the expected gross amount unless <paramref name="brutto"/> is given.
     /// Not found for a Vorlage of another Mandant; invalid for an impossible date or amount.

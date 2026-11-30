@@ -57,6 +57,12 @@ public enum Herkunft
     Bank,
     Upload,
     Foto,
+
+    /// <summary>
+    /// Taken over from the records kept before this application, for example the spreadsheets of a
+    /// business year; <c>Urheber</c> names the takeover. Always a Vorschlag until a person confirms it.
+    /// </summary>
+    Uebernahme,
 }
 
 /// <summary>Who confirmed something and when: the person behind "no Buchung without human confirmation".</summary>

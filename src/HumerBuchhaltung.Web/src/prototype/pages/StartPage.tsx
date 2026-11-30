@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Camera, ChevronRight } from 'lucide-react'
 import { useState } from 'react'
+import { useOffenePunkte, type Frist, type LaufenderZeitraum, type OffenePunkte } from '../../api/offenePunkte.ts'
 import { errorText, mandantQuery } from '../../api/queries.ts'
 import { useJahr, useMandantId } from '../../app/mandantContext.ts'
 import { Button, TextButton } from '../../ui/Button.tsx'
@@ -8,34 +9,24 @@ import { Loading, Notice } from '../../ui/Feedback.tsx'
 import { Progress, Stat } from '../../ui/Figures.tsx'
 import { formatCount, formatDate } from '../../ui/format.ts'
 import { Amount, Card, PageHeader, RowButton, RowList, RowTitle, Section } from '../../ui/Layout.tsx'
-import { offeneVorgaenge, summeEinzelposten, tageBis } from '../calc.ts'
-import { PrototypeNotice } from '../components/PrototypeNotice.tsx'
-import { heute } from '../heute.ts'
-import type { Frist, Meldezeitraum, OffenePunkte, VorlagenStand } from '../model.ts'
-import { eingangQuery, offenePunkteQuery, uvaQuery } from '../queries.ts'
 import { fristKurz, fristZiel, naechsterSchritt, type Schritt } from './start/naechsterSchritt.ts'
 import { NaechsterSchrittCard } from './start/NaechsterSchrittCard.tsx'
 import { useGeheZu } from './start/ziele.ts'
 
 /**
- * Start of a Mandant in the prototype: "What is to do?". First the one step that helps most,
- * then the rest of what is open as quiet rows, then where the running quarter stands. Every
- * number leads to the list behind it.
+ * Start of a Mandant: "What is to do?". First the one step that helps most, then the rest of what is
+ * open as quiet rows, then where the running period stands. Every number comes from the server and
+ * leads to the list behind it; what does not apply to the Mandant (a UVA) does not appear.
  */
 export function StartPage() {
   const mandantId = useMandantId()
   const jahr = useJahr()
   const gehe = useGeheZu()
   const { data: mandant } = useQuery(mandantQuery(mandantId))
-  const punkte = useQuery(offenePunkteQuery(mandantId, jahr))
-  const { data: aeltesterImEingang } = useQuery({
-    ...eingangQuery(mandantId),
-    select: (eingang) => offeneVorgaenge(eingang).reduce<string | undefined>((aeltester, vorgang) => (!aeltester || vorgang.eingegangenAm < aeltester ? vorgang.eingegangenAm : aeltester), undefined),
-  })
+  const punkte = useOffenePunkte(mandantId, jahr)
 
   return (
     <>
-      <PrototypeNotice />
       <PageHeader title="Was ist zu tun?" lead={mandant ? `${mandant.name} · Jahr ${jahr}` : `Jahr ${jahr}`} />
 
       {/* On a phone the camera is at hand: taking a picture of a receipt is the action of this page there. */}
@@ -51,23 +42,24 @@ export function StartPage() {
           {errorText(punkte.error)}
         </Notice>
       ) : (
-        <Inhalt punkte={punkte.data} schritt={naechsterSchritt(punkte.data, heute, aeltesterImEingang)} />
+        <Inhalt punkte={punkte.data} schritt={naechsterSchritt(punkte.data)} />
       )}
     </>
   )
 }
 
 function Inhalt({ punkte, schritt }: { punkte: OffenePunkte; schritt: Schritt }) {
+  const naechsteFrist = punkte.fristen[0]
   return (
     <>
       <NaechsterSchrittCard schritt={schritt} />
       <AusserdemOffen punkte={punkte} schritt={schritt} />
-      {punkte.laufenderMeldezeitraum ? (
-        <LaufendesQuartal zeitraum={punkte.laufenderMeldezeitraum} stand={punkte.laufenderStand} frist={punkte.naechsteFrist} />
-      ) : punkte.naechsteFrist ? (
+      {punkte.laufend ? (
+        <LaufenderZeitraumSection zeitraum={punkte.laufend} frist={naechsteFrist} />
+      ) : naechsteFrist ? (
         <Section title="Fristen">
           <div className="grid gap-4 sm:grid-cols-2">
-            <FristStat frist={punkte.naechsteFrist} />
+            <FristStat frist={naechsteFrist} />
           </div>
         </Section>
       ) : null}
@@ -83,14 +75,13 @@ function AusserdemOffen({ punkte, schritt }: { punkte: OffenePunkte; schritt: Sc
   const gehe = useGeheZu()
   const [alleFehlenden, setAlleFehlenden] = useState(false)
 
-  const ohneBelegBuchungen = new Set(punkte.ohneBeleg.map((posten) => posten.buchungId)).size
   // The first missing Buchung is the next step already when that step is about missing Buchungen.
-  const fehlend = schritt.art === 'fehlend' ? punkte.fehlend.slice(1) : punkte.fehlend
+  const fehlend = schritt.art === 'Fehlend' ? punkte.fehlend.slice(1) : punkte.fehlend
   const sichtbar = alleFehlenden ? fehlend : fehlend.slice(0, fehlendSichtbar)
 
-  const zeigeEingang = punkte.eingang > 0 && schritt.art !== 'eingang'
-  const zeigeBelege = punkte.belegeZuPruefen > 0 && schritt.art !== 'belege'
-  const zeigeOhneBeleg = ohneBelegBuchungen > 0 && schritt.art !== 'ohneBeleg'
+  const zeigeEingang = punkte.eingang.anzahl > 0 && schritt.art !== 'Eingang'
+  const zeigeBelege = punkte.belege.anzahl > 0 && schritt.art !== 'Belege'
+  const zeigeOhneBeleg = punkte.ohneBeleg.anzahl > 0 && schritt.art !== 'OhneBeleg'
 
   if (!zeigeEingang && !zeigeBelege && !zeigeOhneBeleg && fehlend.length === 0) {
     return null
@@ -102,13 +93,13 @@ function AusserdemOffen({ punkte, schritt }: { punkte: OffenePunkte; schritt: Sc
         {zeigeEingang ? (
           <RowButton onClick={() => gehe({ seite: 'eingang' })}>
             <RowTitle title="Im Eingang" sub="Vorbereitete Buchungen, die auf eine Bestätigung warten" />
-            <Anzahl n={punkte.eingang} />
+            <Anzahl n={punkte.eingang.anzahl} />
           </RowButton>
         ) : null}
         {zeigeBelege ? (
           <RowButton onClick={() => gehe({ seite: 'belege' })}>
             <RowTitle title="Belege zu prüfen" sub="Hochgeladen, aber noch keiner Buchung zugeordnet" />
-            <Anzahl n={punkte.belegeZuPruefen} />
+            <Anzahl n={punkte.belege.anzahl} />
           </RowButton>
         ) : null}
         {zeigeOhneBeleg ? (
@@ -117,15 +108,15 @@ function AusserdemOffen({ punkte, schritt }: { punkte: OffenePunkte; schritt: Sc
               title="Buchungen ohne Beleg"
               sub={
                 <>
-                  Zusammen <Amount value={summeEinzelposten(punkte.ohneBeleg)} />. Der Beleg lässt sich nachreichen.
+                  Zusammen <Amount value={punkte.ohneBeleg.summe} />. Der Beleg lässt sich nachreichen.
                 </>
               }
             />
-            <Anzahl n={ohneBelegBuchungen} />
+            <Anzahl n={punkte.ohneBeleg.anzahl} />
           </RowButton>
         ) : null}
         {sichtbar.map((eintrag) => (
-          <RowButton key={`${eintrag.vorlageId}/${eintrag.von}`} onClick={() => gehe({ seite: 'vorlage', vorlageId: eintrag.vorlageId, leistungsdatum: eintrag.bis })}>
+          <RowButton key={`${eintrag.vorlageId}/${eintrag.von}`} onClick={() => gehe({ seite: 'vorlage', vorlageId: eintrag.vorlageId, leistungsdatum: eintrag.leistungsdatum })}>
             <RowTitle
               title={`${eintrag.bezeichnung} fehlt`}
               sub={
@@ -151,7 +142,6 @@ function AusserdemOffen({ punkte, schritt }: { punkte: OffenePunkte; schritt: Sc
   )
 }
 
-
 /** A count at the end of a row, with the arrow that says the row opens something. */
 function Anzahl({ n }: { n: number }) {
   return (
@@ -162,44 +152,65 @@ function Anzahl({ n }: { n: number }) {
   )
 }
 
-/** Where the running quarter stands: the UVA so far, the next deadline, and what has arrived. */
-function LaufendesQuartal({ zeitraum, stand, frist }: { zeitraum: Meldezeitraum; stand?: VorlagenStand; frist?: Frist }) {
-  const mandantId = useMandantId()
+/** The quarter a period lies in, as the Buchungsliste names it ("2026-Q4"). */
+function quartalVon(von: string): string {
+  const monat = Number(von.slice(5, 7))
+  return `${von.slice(0, 4)}-Q${Math.floor((monat - 1) / 3) + 1}`
+}
+
+/**
+ * Where the running period stands: the UVA so far, the next deadline, and what has arrived. Without
+ * UVA only the arrivals; with nothing to show the section is left out.
+ */
+function LaufenderZeitraumSection({ zeitraum, frist }: { zeitraum: LaufenderZeitraum; frist?: Frist }) {
   const gehe = useGeheZu()
-  const uva = useQuery(uvaQuery(mandantId, zeitraum.id))
+  const { uva, vorlagen } = zeitraum
+  const jahr = Number(zeitraum.von.slice(0, 4))
+  if (!uva && !frist && vorlagen.erwartet === 0) {
+    return null
+  }
 
   return (
     <Section title={zeitraum.bezeichnung} lead={`Läuft bis ${formatDate(zeitraum.bis)}. Die Zahlen zeigen, was bisher gebucht ist.`}>
-      <div className="grid gap-4 sm:grid-cols-2">
-        {uva.isPending ? (
-          <Card className="px-5 py-4">
-            <Loading>Die UVA wird berechnet …</Loading>
-          </Card>
-        ) : uva.error ? (
-          <Notice kind="error">{errorText(uva.error)}</Notice>
-        ) : (
-          <Stat
-            label={`${uva.data.ergebnis.art} bisher`}
-            amount={uva.data.ergebnis.betrag}
-            tone={uva.data.ergebnis.art === 'Guthaben' ? 'accent' : 'neutral'}
-            sub={
-              uva.data.ergebnis.art === 'Zahllast'
-                ? 'Umsatzsteuer minus Vorsteuer: so viel wäre ans Finanzamt zu zahlen.'
-                : 'Mehr Vorsteuer als Umsatzsteuer: das Finanzamt zahlt zurück.'
-            }
-            onOpen={() => gehe({ seite: 'uva', zeitraum: zeitraum.id })}
-            openHint={`UVA für das ${zeitraum.bezeichnung} öffnen`}
-          />
-        )}
-        {frist ? <FristStat frist={frist} /> : null}
-      </div>
+      {uva || frist ? (
+        <div className="grid gap-4 sm:grid-cols-2">
+          {uva ? (
+            uva.ergebnis ? (
+              <Stat
+                label={`${uva.ergebnis.art} bisher`}
+                amount={uva.ergebnis.betrag}
+                tone={uva.ergebnis.art === 'Guthaben' ? 'accent' : 'neutral'}
+                sub={
+                  uva.ergebnis.art === 'Zahllast'
+                    ? 'Umsatzsteuer minus Vorsteuer: so viel wäre ans Finanzamt zu zahlen.'
+                    : 'Mehr Vorsteuer als Umsatzsteuer: das Finanzamt zahlt zurück.'
+                }
+                onOpen={() => gehe({ seite: 'uva', zeitraum: uva.kennung, jahr })}
+                openHint={`UVA für ${uva.bezeichnung} öffnen`}
+              />
+            ) : (
+              <Stat
+                label="UVA bisher"
+                value="noch nicht gerechnet"
+                sub={`Für ${jahr} gibt es noch kein Regelwerk. Gerechnet wird, sobald die Regeln feststehen.`}
+                onOpen={() => gehe({ seite: 'uva', zeitraum: uva.kennung, jahr })}
+                openHint={`UVA für ${uva.bezeichnung} öffnen`}
+              />
+            )
+          ) : null}
+          {frist ? <FristStat frist={frist} /> : null}
+        </div>
+      ) : null}
 
-      {stand && stand.erwartet > 0 ? (
+      {vorlagen.erwartet > 0 ? (
         <Card className="mt-4 px-5 py-5">
-          <Progress label="Regelmäßige Buchungen" value={stand.da} max={stand.erwartet} valueText={`${stand.da} von ${stand.erwartet} da`} />
+          <Progress label="Regelmäßige Buchungen" value={vorlagen.da} max={vorlagen.erwartet} valueText={`${vorlagen.da} von ${vorlagen.erwartet} da`} />
           <p className="mt-2 text-sm text-ink-muted">
             Gezählt aus den Vorlagen: was jeden Monat oder jedes Quartal kommt, auch für Monate, die noch laufen. Was im Eingang wartet, zählt schon mit.
           </p>
+          <TextButton className="mt-3" onClick={() => gehe({ seite: 'buchungen', zeitraum: quartalVon(zeitraum.von) })}>
+            Buchungen des Quartals ansehen
+          </TextButton>
         </Card>
       ) : null}
     </Section>
@@ -209,7 +220,7 @@ function LaufendesQuartal({ zeitraum, stand, frist }: { zeitraum: Meldezeitraum;
 /** The next deadline with the days until then; a UVA deadline opens the UVA of its period. */
 function FristStat({ frist }: { frist: Frist }) {
   const gehe = useGeheZu()
-  const tage = tageBis(frist.faelligAm, heute)
+  const tage = frist.tageBis
   const ziel = fristZiel(frist)
   const sub =
     tage < 0

@@ -174,4 +174,33 @@ public sealed class VorlagenAbgleichTests
         Assert.AreEqual(new DateOnly(2026, 10, 31), VorlagenAbgleich.Stichtag(new DateOnly(2026, 11, 5), new DateOnly(2026, 10, 31)));
         Assert.AreEqual(new DateOnly(2026, 11, 5), VorlagenAbgleich.Stichtag(new DateOnly(2026, 11, 5), null));
     }
+
+    [TestMethod]
+    public void Stand_OfAQuarter_CountsEveryExpectedPeriodInIt_AlsoTheRunningMonth()
+    {
+        var wiese = GutschriftWiese();
+        var haftpflicht = Haftpflicht();
+        var buchungen = new[]
+        {
+            Gutschrift(new DateOnly(2026, 10, 31)),
+            new VorhandeneBuchung(Versicherer, null, [Versicherung], new DateOnly(2026, 10, 1)),
+            Gutschrift(new DateOnly(2026, 11, 30), anlage: Dach),
+        };
+
+        var stand = VorlagenAbgleich.Stand([wiese, haftpflicht], buchungen, new DateOnly(2026, 10, 1), new DateOnly(2026, 12, 31));
+
+        Assert.AreEqual(new VorlagenStand(Erwartet: 4, Da: 2), stand, "October, November, December and the quarter's premium; November came for the other Anlage.");
+    }
+
+    [TestMethod]
+    public void Stand_OfAMonth_LeavesOutAQuarterlyVorlage_AndAnInactiveOne_AndWhatStartsLater()
+    {
+        var wiese = GutschriftWiese();
+        var spaeter = GutschriftWiese(ab: new DateOnly(2026, 12, 1));
+        var inaktiv = Neu("Alte Gutschrift", Abnehmer, Einspeisung, Rhythmus.Monatlich, new DateOnly(2025, 1, 1), Wiese, aktiv: false);
+
+        var stand = VorlagenAbgleich.Stand([wiese, spaeter, inaktiv, Haftpflicht()], [Gutschrift(new DateOnly(2026, 11, 30))], new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30));
+
+        Assert.AreEqual(new VorlagenStand(Erwartet: 1, Da: 1), stand);
+    }
 }

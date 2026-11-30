@@ -1,24 +1,25 @@
-import { useQuery } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
+import type { BuchungEingabe, BuchungView } from '../../api/buchungen.ts'
+import { errorText } from '../../api/queries.ts'
+import { betraegeQuery } from '../../api/regelwerke.ts'
+import {
+  useConfirmVorschlaege,
+  useRejectVorschlaege,
+  useRestoreVorschlaege,
+  useUnconfirmVorschlaege,
+  vorschlaegeQuery,
+  zurWiederherstellung,
+  type VorschlagBestaetigung,
+  type VorschlagView,
+} from '../../api/vorschlaege.ts'
 import { useJahr, useMandantId } from '../../app/mandantContext.ts'
 import { Loading, Notice } from '../../ui/Feedback.tsx'
 import { useHotkey } from '../../ui/Keyboard.tsx'
 import { PageHeader, WidePage } from '../../ui/Layout.tsx'
 import { useToast } from '../../ui/Toast.tsx'
 import { useMediaQuery, wideScreen } from '../../ui/useMediaQuery.ts'
-import { jahrVon, offeneVorgaenge, stichtag } from '../calc.ts'
-import { PrototypeNotice } from '../components/PrototypeNotice.tsx'
-import type { BuchungEingabe, Eingangsvorgang, EingangRueckgaengig } from '../model.ts'
-import {
-  eingangQuery,
-  meldezeitraeumeQuery,
-  prototypStammdatenQuery,
-  useConfirmEingang,
-  useDatenstand,
-  useRejectEingang,
-  useUndoEingang,
-} from '../queries.ts'
+import { useEchteStammdaten } from '../buchung/echteDaten.ts'
 import { prototypRoutes } from '../routes.ts'
 import { AllesErledigt } from './eingang/AllesErledigt.tsx'
 import type { BetragFokus } from './eingang/BuchungAnsicht.tsx'
@@ -26,52 +27,56 @@ import { VorgangDetail, type Aktion } from './eingang/VorgangDetail.tsx'
 import { VorgangListe } from './eingang/VorgangListe.tsx'
 import {
   alsFehler,
-  brauchtBlick,
+  betragsAnfrage,
   eingabeMitKorrektur,
   gleichartige,
   korrekturAus,
   naechster,
+  regelJahrVon,
   reihenfolge,
+  titelVon,
   type Fehler,
   type Korrektur,
 } from './eingang/vorgang.ts'
 
-/** Key of a refusal that belongs to the selection, not to one Vorgang. */
+/** Key of a refusal that belongs to the selection, not to one Vorschlag. */
 const auswahlFehler = 'auswahl'
 
-type Laufend = { aktion: Aktion | 'auswahl-bestaetigen' | 'auswahl-ablehnen'; vorgang?: Eingangsvorgang }
+type Laufend = { aktion: Aktion | 'auswahl-bestaetigen' | 'auswahl-ablehnen'; vorschlag?: VorschlagView }
 
 /** Where the focus goes once the page has drawn what an action changed. */
 type FokusZiel = 'detail' | 'liste' | 'fertig'
+
+/** What „Rückgängig“ takes back: the Buchungen a confirmation made, or the Vorschläge a rejection removed. */
+type Rueckgaengig = { aktion: 'bestaetigt'; buchungen: BuchungView[] } | { aktion: 'abgelehnt'; vorschlaege: VorschlagView[] }
 
 function ohne<T>(record: Readonly<Record<string, T>>, keys: readonly string[]): Record<string, T> {
   return Object.fromEntries(Object.entries(record).filter(([key]) => !keys.includes(key)))
 }
 
+const idVon = (vorschlag: VorschlagView) => vorschlag.buchung.id
+
 /**
- * The Eingang: what came in and was prepared as a Buchung waits here until a person confirms
- * or rejects it. Wide screens show the next Vorgang with its Beleg on top and all waiting ones
- * below; on a phone the list comes first and a Vorgang opens in its place. The opened Vorgang
+ * The Eingang: Vorschläge an import prepared wait here until a person confirms or rejects them;
+ * nothing counts before. Wide screens show the next Vorschlag with its Beleg on top and all waiting
+ * ones below; on a phone the list comes first and a Vorschlag opens in its place. The opened one
  * lives in the address (`?vorgang=`), so that reload and back work. Corrections and the selection
- * belong to the data they were made on: „Daten zurücksetzen“ drops them.
+ * stay in the page until the Vorschlag is done.
  */
 export function EingangPage() {
-  return <Eingang key={useDatenstand() ?? 0} />
-}
-
-function Eingang() {
   const mandantId = useMandantId()
   const jahrDerSeite = useJahr()
   const { vorgang: gewaehltId } = prototypRoutes.eingang.useSearch()
   const navigate = prototypRoutes.eingang.useNavigate()
   const breit = useMediaQuery(wideScreen)
   const toast = useToast()
+  const queryClient = useQueryClient()
 
-  const eingang = useQuery(eingangQuery(mandantId))
-  const stammdaten = useQuery(prototypStammdatenQuery(mandantId))
-  const confirm = useConfirmEingang(mandantId)
-  const reject = useRejectEingang(mandantId)
-  const undo = useUndoEingang(mandantId)
+  const eingang = useQuery(vorschlaegeQuery(mandantId))
+  const confirm = useConfirmVorschlaege(mandantId)
+  const reject = useRejectVorschlaege(mandantId)
+  const unconfirm = useUnconfirmVorschlaege(mandantId)
+  const restore = useRestoreVorschlaege(mandantId)
 
   const [auswahl, setAuswahl] = useState<ReadonlySet<string>>(new Set())
   const [mitBlick, setMitBlick] = useState(false)
@@ -80,26 +85,25 @@ function Eingang() {
   const [betragFokus, setBetragFokus] = useState<BetragFokus>()
   const [laufend, setLaufend] = useState<Laufend>()
 
-  const order = reihenfolge(offeneVorgaenge(eingang.data ?? []))
-  // While an action runs, the Vorgang it is about stays on screen until the next one is chosen.
-  const gewaehlt = order.find((vorgang) => vorgang.id === gewaehltId) ?? (laufend?.vorgang?.id === gewaehltId ? laufend?.vorgang : undefined)
-  const schonErledigt = gewaehltId && !gewaehlt && !laufend ? eingang.data?.find((vorgang) => vorgang.id === gewaehltId) : undefined
+  const order = reihenfolge(eingang.data ?? [])
+  // While an action runs, the Vorschlag it is about stays on screen until the next one is chosen.
+  const gewaehlt = order.find((vorschlag) => idVon(vorschlag) === gewaehltId) ?? (laufend?.vorschlag && idVon(laufend.vorschlag) === gewaehltId ? laufend.vorschlag : undefined)
+  const nichtMehrDa = gewaehltId !== undefined && eingang.data !== undefined && !gewaehlt && !laufend
   const aktuell = gewaehlt ?? (breit ? order[0] : undefined)
-  const nummer = Math.max(order.findIndex((vorgang) => vorgang.id === aktuell?.id), 0) + 1
+  const aktuellId = aktuell ? idVon(aktuell) : undefined
+  const nummer = Math.max(order.findIndex((vorschlag) => idVon(vorschlag) === aktuellId), 0) + 1
   const gruppe = aktuell ? gleichartige(order, aktuell) : []
-  const gruppeSicher = gruppe.every((vorgang) => !brauchtBlick(vorgang)) ? gruppe : []
   const beschaeftigt = laufend !== undefined
 
-  // The periods of the year the Vorgang belongs to, which need not be the year chosen.
-  const jahr = aktuell ? jahrVon(stichtag(aktuell.vorschlag)) : jahrDerSeite
-  const meldezeitraeume = useQuery({ ...meldezeitraeumeQuery(mandantId, jahr), enabled: aktuell !== undefined })
+  // Names of Kategorien and Anlagen and the Steuerschlüssel of the year the Vorschlag belongs to.
+  const stammdaten = useEchteStammdaten(mandantId, aktuell ? regelJahrVon(aktuell) : jahrDerSeite)
 
   // --- Focus --------------------------------------------------------------------------------------
 
   const detailHeading = useRef<HTMLHeadingElement>(null)
   const listeHeading = useRef<HTMLHeadingElement>(null)
   const fertigHeading = useRef<HTMLHeadingElement>(null)
-  // On arrival the first Vorgang gets the focus, so that Enter confirms it right away.
+  // On arrival the first Vorschlag gets the focus, so that Enter confirms it right away.
   const fokus = useRef<FokusZiel | null>('detail')
   const gemountet = useRef(false)
 
@@ -127,88 +131,98 @@ function Eingang() {
     return navigate({ search: (previous) => ({ ...previous, vorgang: id }), replace })
   }
 
-  function zeigen(vorgang: Eingangsvorgang) {
+  function zeigen(vorschlag: VorschlagView) {
     fokus.current = 'detail'
     setBetragFokus(undefined)
-    void oeffnen(vorgang.id)
+    void oeffnen(idVon(vorschlag))
   }
 
   function blaettern(schritt: 1 | -1) {
-    const index = order.findIndex((vorgang) => vorgang.id === aktuell?.id)
+    const index = order.findIndex((vorschlag) => idVon(vorschlag) === aktuellId)
     const ziel = order[index + schritt]
     if (ziel) zeigen(ziel)
   }
 
   // --- Actions ------------------------------------------------------------------------------------
 
-  /** After confirming or rejecting: tidy up, move on to the next Vorgang, offer „Rückgängig“. */
-  async function danach(ids: readonly string[], rueckgaengig: EingangRueckgaengig, titel: string) {
+  /** After confirming or rejecting: tidy up, move on to the next Vorschlag, offer „Rückgängig“. */
+  async function danach(ids: readonly string[], rueckgaengig: Rueckgaengig, titel: string) {
     setKorrekturen((current) => ohne(current, ids))
     setFehler((current) => ohne(current, [...ids, auswahlFehler]))
     setAuswahl((current) => new Set([...current].filter((id) => !ids.includes(id))))
     setMitBlick(false)
 
-    if (aktuell && ids.includes(aktuell.id)) {
-      const next = naechster(order, aktuell.id, ids)
+    if (aktuellId && ids.includes(aktuellId)) {
+      const next = naechster(order, aktuellId, ids)
       fokus.current = next ? 'detail' : 'fertig'
-      await oeffnen(next?.id, true)
+      await oeffnen(next ? idVon(next) : undefined, true)
     } else {
       fokus.current = order.length > ids.length ? 'liste' : 'fertig'
     }
     setLaufend(undefined)
 
-    const gebucht = rueckgaengig.aktion === 'Bestaetigt'
+    const gebucht = rueckgaengig.aktion === 'bestaetigt'
+    const belegZurueck = !gebucht && rueckgaengig.vorschlaege.some((vorschlag) => vorschlag.buchung.belegIds.length > 0)
     toast({
-      text: ids.length === 1 ? `„${titel}“ ist ${gebucht ? 'gebucht' : 'abgelehnt'}.` : `${ids.length} Vorgänge sind ${gebucht ? 'gebucht' : 'abgelehnt'}.`,
+      text:
+        (ids.length === 1 ? `„${titel}“ ist ${gebucht ? 'gebucht' : 'abgelehnt'}.` : `${ids.length} Vorschläge sind ${gebucht ? 'gebucht' : 'abgelehnt'}.`) +
+        (belegZurueck ? ' Der Beleg wartet in der Belegprüfung.' : ''),
       undo: () => void zuruecknehmen(rueckgaengig),
     })
   }
 
-  async function zuruecknehmen(rueckgaengig: EingangRueckgaengig) {
+  async function zuruecknehmen(rueckgaengig: Rueckgaengig) {
     try {
-      await undo.mutateAsync(rueckgaengig)
-      const anzahl = rueckgaengig.vorgangIds.length
-      toast({ text: anzahl === 1 ? 'Rückgängig gemacht – der Vorgang wartet wieder.' : `Rückgängig gemacht – ${anzahl} Vorgänge warten wieder.` })
-      if (!gemountet.current) return
+      const wieder =
+        rueckgaengig.aktion === 'bestaetigt'
+          ? await unconfirm.mutateAsync(rueckgaengig.buchungen.map((buchung) => ({ id: buchung.id, version: buchung.version })))
+          : await restore.mutateAsync(rueckgaengig.vorschlaege.map(zurWiederherstellung))
+      toast({ text: wieder.length === 1 ? 'Rückgängig gemacht – der Vorschlag wartet wieder.' : `Rückgängig gemacht – ${wieder.length} Vorschläge warten wieder.` })
+      if (!gemountet.current || !wieder[0]) return
       fokus.current = 'detail'
-      await oeffnen(rueckgaengig.vorgangIds[0])
+      await oeffnen(idVon(wieder[0]))
     } catch (error) {
-      toast({ text: alsFehler(error).message })
+      toast({ text: errorText(error) })
     }
   }
 
-  function titelVon(ids: readonly string[]): string {
-    return order.find((vorgang) => vorgang.id === ids[0])?.titel ?? ''
+  function titelVonIds(ids: readonly string[]): string {
+    const vorschlag = order.find((entry) => idVon(entry) === ids[0])
+    return vorschlag ? titelVon(vorschlag) : ''
   }
 
-  async function bestaetigen(ids: readonly string[], aktion: Laufend['aktion'], eingabe?: BuchungEingabe) {
+  /** The correction of a Vorschlag as the server takes it, with a changed amount split by the server. */
+  async function mitKorrektur(vorschlag: VorschlagView, korrektur: Korrektur): Promise<BuchungEingabe | undefined> {
+    const anfrage = betragsAnfrage(vorschlag.buchung, korrektur)
+    const betraege = await queryClient.fetchQuery(betraegeQuery(regelJahrVon(vorschlag), anfrage))
+    return eingabeMitKorrektur(vorschlag.buchung, korrektur, betraege.positionen)
+  }
+
+  async function bestaetigen(ids: readonly string[], aktion: Laufend['aktion'], optionen: { eingabe?: BuchungEingabe; trotzdem?: boolean } = {}) {
     if (beschaeftigt || ids.length === 0) return
-    const fehlerKey = aktion.startsWith('auswahl') ? auswahlFehler : (aktuell?.id ?? auswahlFehler)
-
-    // Corrections made before go along; an incomplete one stops before anything is booked.
-    const geaendert: Record<string, BuchungEingabe> = {}
-    for (const id of ids) {
-      const vorgang = order.find((entry) => entry.id === id)
-      const korrektur = korrekturen[id]
-      if (eingabe && id === aktuell?.id) geaendert[id] = eingabe
-      else if (vorgang && korrektur) {
-        const korrigiert = eingabeMitKorrektur(vorgang.vorschlag, korrektur)
-        if (!korrigiert) {
-          setFehler((current) => ({
-            ...current,
-            [fehlerKey]: { status: 400, message: `Die Korrektur von „${vorgang.titel}“ ist unvollständig. Bitte diesen Vorgang öffnen und ergänzen.`, details: [], vorgangIds: [id] },
-          }))
-          return
-        }
-        geaendert[id] = korrigiert
-      }
-    }
-
-    setLaufend({ aktion, vorgang: aktuell })
+    const fehlerKey = aktion.startsWith('auswahl') ? auswahlFehler : (aktuellId ?? auswahlFehler)
+    setLaufend({ aktion, vorschlag: aktuell })
     setFehler((current) => ohne(current, [fehlerKey]))
     try {
-      const rueckgaengig = await confirm.mutateAsync({ vorgangIds: ids, geaendert })
-      await danach(ids, rueckgaengig, titelVon(ids))
+      // Corrections made before go along; an incomplete one stops before anything is booked.
+      const bestaetigungen: VorschlagBestaetigung[] = []
+      for (const id of ids) {
+        const vorschlag = order.find((entry) => idVon(entry) === id)
+        if (!vorschlag) continue
+        const korrektur = korrekturen[id]
+        const buchung = optionen.eingabe && id === aktuellId ? optionen.eingabe : korrektur ? await mitKorrektur(vorschlag, korrektur) : undefined
+        if (korrektur && !buchung) {
+          setFehler((current) => ({
+            ...current,
+            [fehlerKey]: { status: 400, message: `Die Korrektur von „${titelVon(vorschlag)}“ ist unvollständig. Bitte diesen Vorschlag öffnen und ergänzen.`, details: [], vorschlagIds: [id], doppelt: false },
+          }))
+          setLaufend(undefined)
+          return
+        }
+        bestaetigungen.push({ id, version: vorschlag.buchung.version, buchung, trotzdemSpeichern: optionen.trotzdem })
+      }
+      const gebucht = await confirm.mutateAsync(bestaetigungen)
+      await danach(ids, { aktion: 'bestaetigt', buchungen: gebucht }, titelVonIds(ids))
     } catch (error) {
       setFehler((current) => ({ ...current, [fehlerKey]: alsFehler(error) }))
       setLaufend(undefined)
@@ -217,11 +231,12 @@ function Eingang() {
 
   async function ablehnen(ids: readonly string[], aktion: Laufend['aktion']) {
     if (beschaeftigt || ids.length === 0) return
-    const fehlerKey = aktion.startsWith('auswahl') ? auswahlFehler : (aktuell?.id ?? auswahlFehler)
-    setLaufend({ aktion, vorgang: aktuell })
+    const fehlerKey = aktion.startsWith('auswahl') ? auswahlFehler : (aktuellId ?? auswahlFehler)
+    setLaufend({ aktion, vorschlag: aktuell })
     try {
-      const rueckgaengig = await reject.mutateAsync(ids)
-      await danach(ids, rueckgaengig, titelVon(ids))
+      const versionen = ids.map((id) => ({ id, version: order.find((entry) => idVon(entry) === id)?.buchung.version ?? 0 }))
+      const abgelehnt = await reject.mutateAsync(versionen)
+      await danach(ids, { aktion: 'abgelehnt', vorschlaege: abgelehnt }, titelVonIds(ids))
     } catch (error) {
       setFehler((current) => ({ ...current, [fehlerKey]: alsFehler(error) }))
       setLaufend(undefined)
@@ -229,27 +244,28 @@ function Eingang() {
   }
 
   function aktuellBestaetigen() {
-    if (!aktuell) return
-    if (korrekturen[aktuell.id]) {
+    if (!aktuellId) return
+    if (korrekturen[aktuellId]) {
       // The correction form checks its fields first and then confirms with them.
-      const form = document.getElementById(`korrektur-${aktuell.id}`)
+      const form = document.getElementById(`korrektur-${aktuellId}`)
       if (form instanceof HTMLFormElement) form.requestSubmit()
     } else {
-      void bestaetigen([aktuell.id], 'bestaetigen')
+      void bestaetigen([aktuellId], 'bestaetigen')
     }
   }
 
-  function korrigieren(vorgang: Eingangsvorgang, betrag: boolean) {
-    setKorrekturen((current) => (current[vorgang.id] ? current : { ...current, [vorgang.id]: korrekturAus(vorgang.vorschlag) }))
-    if (betrag) setBetragFokus((current) => ({ vorgangId: vorgang.id, mal: (current?.mal ?? 0) + 1 }))
+  function korrigieren(vorschlag: VorschlagView, betrag: boolean) {
+    const id = idVon(vorschlag)
+    setKorrekturen((current) => (current[id] ? current : { ...current, [id]: korrekturAus(vorschlag.buchung) }))
+    if (betrag) setBetragFokus((current) => ({ vorschlagId: id, mal: (current?.mal ?? 0) + 1 }))
   }
 
   // --- Keys ---------------------------------------------------------------------------------------
 
   const detailBereit = aktuell !== undefined && stammdaten.data !== undefined
   useHotkey('Enter', aktuellBestaetigen, { enabled: detailBereit && !beschaeftigt })
-  useHotkey('Shift+Enter', () => void bestaetigen(gruppeSicher.map((vorgang) => vorgang.id), 'gruppe'), {
-    enabled: detailBereit && !beschaeftigt && gruppeSicher.length > 1,
+  useHotkey('Shift+Enter', () => void bestaetigen(gruppe.map(idVon), 'gruppe'), {
+    enabled: detailBereit && !beschaeftigt && gruppe.length > 1,
   })
   useHotkey('j', () => blaettern(1), { enabled: detailBereit })
   useHotkey('k', () => blaettern(-1), { enabled: detailBereit })
@@ -257,15 +273,14 @@ function Eingang() {
 
   // --- Page ---------------------------------------------------------------------------------------
 
-  const geladen = eingang.data !== undefined && stammdaten.data !== undefined
-  const vorgangAufHandy = !breit && aktuell !== undefined
+  const geladen = eingang.data !== undefined && (aktuell === undefined || stammdaten.data !== undefined)
+  const vorschlagAufHandy = !breit && aktuell !== undefined
 
-  const liste = stammdaten.data ? (
+  const liste = (
     <VorgangListe
       order={order}
-      stammdaten={stammdaten.data}
       korrekturen={korrekturen}
-      aktuellId={breit ? aktuell?.id : undefined}
+      aktuellId={breit ? aktuellId : undefined}
       breit={breit}
       auswahl={auswahl}
       mitBlick={mitBlick}
@@ -281,32 +296,39 @@ function Eingang() {
       onBestaetigen={(ids) => void bestaetigen(ids, 'auswahl-bestaetigen')}
       onAblehnen={(ids) => void ablehnen(ids, 'auswahl-ablehnen')}
     />
-  ) : null
+  )
 
   const detail =
-    aktuell && stammdaten.data ? (
+    aktuell && aktuellId && stammdaten.data ? (
       <VorgangDetail
-        key={aktuell.id}
-        vorgang={aktuell}
+        key={aktuellId}
+        vorschlag={aktuell}
         nummer={nummer}
         anzahl={order.length}
         breit={breit}
         stammdaten={stammdaten.data}
-        meldezeitraeume={meldezeitraeume.data ?? []}
-        gruppe={gruppeSicher}
-        korrektur={korrekturen[aktuell.id]}
+        gruppe={gruppe}
+        korrektur={korrekturen[aktuellId]}
         betragFokus={betragFokus}
-        fehler={fehler[aktuell.id]}
+        fehler={fehler[aktuellId]}
         laufend={laufend && !laufend.aktion.startsWith('auswahl') ? (laufend.aktion as Aktion) : undefined}
         headingRef={detailHeading}
-        onBestaetigen={(eingabe) => void bestaetigen([aktuell.id], 'bestaetigen', eingabe)}
-        onGruppeBestaetigen={() => void bestaetigen(gruppeSicher.map((vorgang) => vorgang.id), 'gruppe')}
-        onAblehnen={() => void ablehnen([aktuell.id], 'ablehnen')}
+        onBestaetigen={(eingabe) => void bestaetigen([aktuellId], 'bestaetigen', { eingabe })}
+        onTrotzdemBestaetigen={() => {
+          const korrektur = korrekturen[aktuellId]
+          if (korrektur) {
+            void mitKorrektur(aktuell, korrektur).then((eingabe) => bestaetigen([aktuellId], 'bestaetigen', { eingabe, trotzdem: true }))
+          } else {
+            void bestaetigen([aktuellId], 'bestaetigen', { trotzdem: true })
+          }
+        }}
+        onGruppeBestaetigen={() => void bestaetigen(gruppe.map(idVon), 'gruppe')}
+        onAblehnen={() => void ablehnen([aktuellId], 'ablehnen')}
         onKorrigieren={(betrag) => korrigieren(aktuell, betrag ?? false)}
-        onKorrekturChange={(korrektur) => setKorrekturen((current) => ({ ...current, [aktuell.id]: korrektur }))}
+        onKorrekturChange={(korrektur) => setKorrekturen((current) => ({ ...current, [aktuellId]: korrektur }))}
         onVerwerfen={() => {
-          setKorrekturen((current) => ohne(current, [aktuell.id]))
-          setFehler((current) => ohne(current, [aktuell.id]))
+          setKorrekturen((current) => ohne(current, [aktuellId]))
+          setFehler((current) => ohne(current, [aktuellId]))
         }}
         onZurListe={() => {
           fokus.current = 'liste'
@@ -317,33 +339,25 @@ function Eingang() {
 
   return (
     <>
-      <PrototypeNotice />
-      {vorgangAufHandy ? null : (
+      {vorschlagAufHandy ? null : (
         <PageHeader
           title="Eingang"
           lead={
             <>
-              {eingang.data ? (order.length === 1 ? 'Ein Vorgang wartet. ' : order.length > 1 ? `${order.length} Vorgänge warten. ` : '') : ''}
-              Vorbereitet aus E-Mails, Zeilen vom Bankkonto und Fotos; gebucht wird erst, was hier bestätigt ist.
+              {eingang.data ? (order.length === 1 ? 'Ein Vorschlag wartet. ' : order.length > 1 ? `${order.length} Vorschläge warten. ` : '') : ''}
+              Vorbereitet aus der Übernahme der bisherigen Aufzeichnungen; gebucht wird erst, was hier bestätigt ist.
             </>
           }
         />
       )}
 
-      {schonErledigt ? (
-        <Notice className="mt-6">
-          „{schonErledigt.titel}“ ist schon {schonErledigt.status === 'Bestaetigt' ? 'gebucht' : 'abgelehnt'}.{' '}
-          {schonErledigt.buchungId ? (
-            <Link to="/m/$mandantId/buchungen/$buchungId" params={{ mandantId, buchungId: schonErledigt.buchungId }}>
-              Buchung ansehen
-            </Link>
-          ) : null}
-        </Notice>
+      {nichtMehrDa ? (
+        <Notice className="mt-6">Dieser Vorschlag wartet nicht mehr: Er ist schon bestätigt oder abgelehnt. Bestätigte stehen in der Buchungsliste.</Notice>
       ) : null}
 
-      {eingang.isError || stammdaten.isError ? (
+      {eingang.isError || stammdaten.error ? (
         <Notice kind="error" className="mt-8">
-          Der Eingang lässt sich gerade nicht laden. Bitte die Seite neu laden.
+          {errorText(eingang.error ?? stammdaten.error, 'Der Eingang lässt sich gerade nicht laden. Bitte die Seite neu laden.')}
         </Notice>
       ) : !geladen ? (
         <Loading className="mt-8" />
@@ -356,7 +370,7 @@ function Eingang() {
           <div className="mt-16 border-t border-line pt-10">{liste}</div>
         </WidePage>
       ) : (
-        <div className={vorgangAufHandy ? undefined : 'mt-8'}>{vorgangAufHandy ? detail : liste}</div>
+        <div className={vorschlagAufHandy ? undefined : 'mt-8'}>{vorschlagAufHandy ? detail : liste}</div>
       )}
     </>
   )

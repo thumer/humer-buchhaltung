@@ -1,15 +1,17 @@
 import { useNavigate } from '@tanstack/react-router'
 import { useMandantId } from '../../../app/mandantContext.ts'
-import type { IsoDate } from '../../model.ts'
 
-/** Where a number or the next step on the start page leads. The year stays as chosen. */
+/** Where a number or the next step on the start page leads. The year stays as chosen unless a target names its own. */
 export type Ziel =
   | { seite: 'eingang' }
   | { seite: 'belege' }
   | { seite: 'ohneBeleg' }
+  /** The Buchungsliste of a quarter ("2026-Q4"). */
+  | { seite: 'buchungen'; zeitraum: string }
   /** A Buchung from a Vorlage; for a missing period with its last day as Leistungsdatum. */
-  | { seite: 'vorlage'; vorlageId: string; leistungsdatum?: IsoDate }
-  | { seite: 'uva'; zeitraum: string }
+  | { seite: 'vorlage'; vorlageId: string; leistungsdatum?: string }
+  /** The UVA of a period, in the year it belongs to (a deadline can lie in the year before the chosen one). */
+  | { seite: 'uva'; zeitraum: string; jahr: number }
   | { seite: 'belegAufnehmen' }
 
 /** Returns the function that opens a Ziel, through the typed routes and search parameters. */
@@ -29,11 +31,14 @@ export function useGeheZu(): (ziel: Ziel) => void {
       case 'ohneBeleg':
         void navigate({ to: '/m/$mandantId/buchungen', params, search: { ohneBeleg: true } })
         return
+      case 'buchungen':
+        void navigate({ to: '/m/$mandantId/buchungen', params, search: { zeitraum: ziel.zeitraum } })
+        return
       case 'vorlage':
         void navigate({ to: '/m/$mandantId/buchungen/neu', params, search: { vorlage: ziel.vorlageId, leistungsdatum: ziel.leistungsdatum } })
         return
       case 'uva':
-        void navigate({ to: '/m/$mandantId/uva', params, search: { zeitraum: ziel.zeitraum } })
+        void navigate({ to: '/m/$mandantId/uva', params, search: { zeitraum: ziel.zeitraum, jahr: ziel.jahr } })
         return
       case 'belegAufnehmen':
         void navigate({ to: '/m/$mandantId/beleg-aufnehmen', params })

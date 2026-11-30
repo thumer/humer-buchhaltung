@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="MSTest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting" />
+  </ItemGroup>
+
+  <!-- NPOI comes with the tool; the same accepted advisories apply. -->
+  <Import Project="..\..\tools\HumerBuchhaltung.Uebernahme\NpoiAudit.props" />
+
+  <ItemGroup>
+    <!-- The tests build their workbooks with NPOI, which comes with the tool. -->
+    <ProjectReference Include="..\..\tools\HumerBuchhaltung.Uebernahme\HumerBuchhaltung.Uebernahme.csproj" />
+  </ItemGroup>
+
+</Project>

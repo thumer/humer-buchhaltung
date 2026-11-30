@@ -1,0 +1,114 @@
+using HumerBuchhaltung.Application.Belege;
+using HumerBuchhaltung.Application.Buchhaltung;
+using HumerBuchhaltung.Application.Mandanten;
+using HumerBuchhaltung.Application.Start;
+using HumerBuchhaltung.Application.Uva;
+using HumerBuchhaltung.Application.Vorlagen;
+using HumerBuchhaltung.Domain.Buchhaltung;
+using HumerBuchhaltung.Infrastructure.Buchhaltung;
+using HumerBuchhaltung.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace HumerBuchhaltung.Infrastructure.Start;
+
+/// <remarks>
+/// Composes the answer from the services that own each figure and calculates none itself: the
+/// Buchungen without Beleg are those of <see cref="IBuchungService.ListAsync"/> (the Buchungsliste) by
+/// <see cref="BelegPflicht"/>, the waiting Belege those of the Belegprüfung, missing Buchungen and the
+/// progress of the running period come from <see cref="IVorlagenService"/>, deadlines and the result so far
+/// from <see cref="IUvaService.StandAsync"/>, which calculates only the running period. Only the Eingang
+/// has no service of its own yet; it is read here in one query by its rule (status Vorschlag).
+/// Everything runs one after the other on the context of the request, with a fixed number of queries
+/// whatever the number of Buchungen.
+/// </remarks>
+internal sealed class OffenePunkteService(
+    AppDbContext context,
+    MandantScope scope,
+    IBuchungService buchungen,
+    IBelegService belege,
+    IVorlagenService vorlagen,
+    IUvaService uva) : IOffenePunkteService
+{
+    public async Task<OffenePunkteView?> GetAsync(int jahr, CancellationToken cancellationToken)
+    {
+        if (scope.CurrentMandantId is null)
+        {
+            throw new InvalidOperationException("No Mandant is open; the access check must run first.");
+        }
+
+        if (jahr is < 2000 or > 2100)
+        {
+            return null;
+        }
+
+        var eingang = await EingangAsync(cancellationToken);
+
+        // The queue of the Belegprüfung, oldest first, as that screen shows it.
+        var offeneBelege = await belege.ListAsync(BelegFilter.Offen, null, IBelegService.MaxListSize, cancellationToken);
+        var belegeWartend = new Wartend(offeneBelege.Count, offeneBelege.Count == 0 ? null : Tag(offeneBelege.Min(beleg => beleg.EingegangenAm)));
+
+        var jahresliste = await buchungen.ListAsync(jahr, cancellationToken) ?? throw new InvalidOperationException("The year was checked above.");
+        var ohneBelegListe = jahresliste.Buchungen.Where(BelegPflicht.FehltBeleg).ToList();
+        var ohneBeleg = new OhneBeleg(ohneBelegListe.Count, ohneBelegListe.SelectMany(buchung => buchung.Positionen).Sum(position => position.Brutto));
+
+        var fehlend = await vorlagen.ListFehlendeAsync(jahr, cancellationToken);
+
+        var stand = await uva.StandAsync(cancellationToken);
+        var heute = stand.Heute;
+        List<Frist> fristen =
+        [
+            .. stand.Offen.Select(zeitraum => new Frist(
+                FristArt.Uva,
+                $"UVA {zeitraum.Bezeichnung}",
+                zeitraum.FaelligAm,
+                zeitraum.FaelligAm.DayNumber - heute.DayNumber,
+                zeitraum.Von.Year,
+                zeitraum.Kennung)),
+        ];
+
+        var laufend = heute.Year == jahr ? await LaufendAsync(stand, cancellationToken) : null;
+
+        return new OffenePunkteView(
+            jahr,
+            heute,
+            eingang,
+            belegeWartend,
+            ohneBeleg,
+            fehlend,
+            fristen,
+            laufend,
+            NaechsterSchrittRegel.Bestimme(eingang.Anzahl, belegeWartend.Anzahl, fristen.FirstOrDefault(), fehlend.Count, ohneBeleg.Anzahl));
+    }
+
+    /// <summary>The Vorschläge waiting in the Eingang for a confirmation, whatever their year, in one query.</summary>
+    private async Task<Wartend> EingangAsync(CancellationToken cancellationToken)
+    {
+        var wartend = await context.Set<Buchung>().IgnoreAutoIncludes().AsNoTracking()
+            .Where(buchung => buchung.Status == BuchungStatus.Vorschlag)
+            .GroupBy(_ => 1)
+            .Select(gruppe => new { Anzahl = gruppe.Count(), Aeltester = gruppe.Min(buchung => buchung.CreatedAt) })
+            .SingleOrDefaultAsync(cancellationToken);
+        return wartend is null ? new Wartend(0, null) : new Wartend(wartend.Anzahl, Tag(wartend.Aeltester));
+    }
+
+    /// <summary>
+    /// The UVA period today falls into or, without UVA, the calendar quarter, with what the Vorlagen
+    /// expect in it.
+    /// </summary>
+    private async Task<LaufenderZeitraum> LaufendAsync(UvaStand stand, CancellationToken cancellationToken)
+    {
+        var (bezeichnung, von, bis) = stand.Laufend is { } zeitraum
+            ? (zeitraum.Bezeichnung, zeitraum.Von, zeitraum.Bis)
+            : Quartal(stand.Heute);
+        return new LaufenderZeitraum(bezeichnung, von, bis, stand.Laufend, await vorlagen.StandAsync(von, bis, cancellationToken));
+    }
+
+    private static (string Bezeichnung, DateOnly Von, DateOnly Bis) Quartal(DateOnly heute)
+    {
+        var quartal = Erwartungszeitraum.OfJahr(Rhythmus.Quartal, heute.Year).Single(zeitraum => zeitraum.Contains(heute));
+        return (quartal.Bezeichnung, quartal.Von, quartal.Bis);
+    }
+
+    /// <summary>The day a moment falls on in Austria.</summary>
+    private static DateOnly Tag(DateTimeOffset moment) => DateOnly.FromDateTime(BuchungenQuery.InAustria(moment).DateTime);
+}
