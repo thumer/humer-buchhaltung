@@ -7,10 +7,11 @@ import type { BuchungEingabe } from '../../model.ts'
 export const tastenWeiter = ['j', 'Alt+j'] as const
 export const tastenZurueck = ['k', 'Alt+k'] as const
 
-/** What was just done, with the way to the Buchung it became, if it became one. */
+/** What was just done, with the way to the Buchung or the Vorschlag in the Eingang it became, if any. */
 export interface Zuletzt {
   text: string
   buchungId?: string
+  vorschlagId?: string
 }
 
 /**

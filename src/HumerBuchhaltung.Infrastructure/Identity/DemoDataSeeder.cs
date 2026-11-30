@@ -12,6 +12,7 @@ using HumerBuchhaltung.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -220,7 +221,14 @@ public static class DemoSeed
 
 public static class DemoDataExtensions
 {
-    /// <summary>Demo mode only: fills an empty demo database with fictitious data at startup.</summary>
-    public static IServiceCollection AddDemoData(this IServiceCollection services) =>
-        services.AddHostedService<DemoDataSeeder>();
+    /// <summary>
+    /// Demo mode only: fills an empty demo database with fictitious data at startup. The Belegerkennung
+    /// is replaced by a stand-in that knows the demo documents, so that nothing ever goes outside.
+    /// </summary>
+    public static IServiceCollection AddDemoData(this IServiceCollection services)
+    {
+        services.RemoveAll<Application.Belege.IBelegErkennung>();
+        services.AddSingleton<Application.Belege.IBelegErkennung, Belege.Erkennung.DemoBelegErkennung>();
+        return services.AddHostedService<DemoDataSeeder>();
+    }
 }

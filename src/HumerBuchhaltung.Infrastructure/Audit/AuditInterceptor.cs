@@ -229,6 +229,13 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
                 $"{(await TrackedOrFindAsync<Buchung>(context, position.BuchungId, cancellationToken))?.DisplayLabel ?? position.BuchungId.ToString()}, {position.DisplayLabel}",
                 await AllFieldChangesAsync(context, entry, [.. keys, nameof(BuchungPosition.BuchungId), nameof(BuchungPosition.Nr)], cancellationToken)),
             Beleg beleg => Of(beleg, beleg.Id.ToString(), beleg.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version], cancellationToken)),
+
+            // When, by which service, how many pages and which Vorschlag; the prepared result itself is the Vorschlag's business.
+            BelegErkennung erkennung => Of(
+                erkennung,
+                erkennung.Id.ToString(),
+                $"Erkennung von {(await TrackedOrFindAsync<Beleg>(context, erkennung.BelegId, cancellationToken))?.DisplayLabel ?? erkennung.BelegId.ToString()}",
+                await AllFieldChangesAsync(context, entry, [.. keys, nameof(BelegErkennung.Ergebnis)], cancellationToken)),
             Wirtschaftsgut gut => Of(gut, gut.Id.ToString(), gut.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version], cancellationToken)),
             UvaMeldung meldung => Of(meldung, meldung.Id.ToString(), meldung.DisplayLabel, await AllFieldChangesAsync(context, entry, keys, cancellationToken)),
             Fahrt fahrt => Of(fahrt, fahrt.Id.ToString(), fahrt.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version], cancellationToken)),

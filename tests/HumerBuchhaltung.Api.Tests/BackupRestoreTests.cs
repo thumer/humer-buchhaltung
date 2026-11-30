@@ -94,6 +94,14 @@ public sealed class BackupRestoreTests
             using var upload = await BelegeTests.UploadAsync(person, $"/api/mandanten/{mandant}", TestFiles.Pdf(Marker), "Eingangsrechnung.pdf");
             Assert.AreEqual(HttpStatusCode.OK, upload.StatusCode, await upload.Content.ReadAsStringAsync());
             s_uploaded = (await upload.Content.ReadFromJsonAsync<BelegeTests.UploadBody>())!.Beleg;
+
+            // A recognition of a demo Beleg (by the stand-in of the demo mode): a kept result and its Vorschlag.
+            var sonnenstrom = (await person.GetFromJsonAsync<System.Text.Json.JsonElement[]>("/api/mandanten"))!
+                .Single(entry => entry.GetProperty("name").GetString() == "Sonnenstrom Muster GesbR").GetProperty("id").GetGuid();
+            var offen = await person.GetFromJsonAsync<BelegeTests.BelegBody[]>($"/api/mandanten/{sonnenstrom}/belege");
+            var gutschrift = offen!.Single(beleg => beleg.FileName == "Gutschrift-Einspeisung-November.pdf");
+            using var erkannt = await person.PostAsJsonAsync($"/api/mandanten/{sonnenstrom}/belege/{gutschrift.Id}/erkennung", new { });
+            Assert.AreEqual(HttpStatusCode.OK, erkannt.StatusCode, await erkannt.Content.ReadAsStringAsync());
         }
 
         // Every file in the store when the backup runs: the ones written above, the uploaded and the demo Belege.
@@ -158,7 +166,7 @@ public sealed class BackupRestoreTests
             Assert.IsNotEmpty(before["[audit].[Entries]"]);
             foreach (var table in new[]
                      {
-                         "Buchungen", "BuchungPositionen", "Belege", "Wirtschaftsgueter", "UvaMeldungen", "Vorlagen",
+                         "Buchungen", "BuchungPositionen", "Belege", "BelegErkennungen", "Wirtschaftsgueter", "UvaMeldungen", "Vorlagen",
                          "Strecken", "Fahrten", "FahrtenJahresuebernahmen", "EigenverbrauchJahre", "EigenverbrauchQuellen", "EigenverbrauchRechnungszeilen",
                          "Uebernahmen", "UebernahmeKontrollsummen", "UebernahmeZeilen",
                      })

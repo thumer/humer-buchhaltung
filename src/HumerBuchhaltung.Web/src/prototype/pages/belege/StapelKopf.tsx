@@ -52,6 +52,10 @@ export function StapelKopf({
               <Link to="/m/$mandantId/buchungen/$buchungId" params={{ mandantId, buchungId: zuletzt.buchungId }}>
                 Buchung ansehen
               </Link>
+            ) : zuletzt.vorschlagId ? (
+              <Link to="/m/$mandantId/eingang" params={{ mandantId }} search={{ vorgang: zuletzt.vorschlagId }}>
+                Im Eingang prüfen
+              </Link>
             ) : null}
           </p>
         ) : null}

@@ -69,6 +69,12 @@ public enum Herkunft
     /// Buchung of a yearly transfer. Stored as text: a new member, no change of the schema.
     /// </summary>
     Erzeugt,
+
+    /// <summary>
+    /// Read off a stored Beleg by the Belegerkennung; <c>Urheber</c> names it. Always a Vorschlag
+    /// until a person confirms it.
+    /// </summary>
+    Erkennung,
 }
 
 /// <summary>Who confirmed something and when: the person behind "no Buchung without human confirmation".</summary>

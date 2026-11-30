@@ -1,3 +1,5 @@
+using Azure.Core;
+using Azure.Identity;
 using HumerBuchhaltung.Application.Anlagen;
 using HumerBuchhaltung.Application.Audit;
 using HumerBuchhaltung.Application.Auswertung;
@@ -20,6 +22,7 @@ using HumerBuchhaltung.Infrastructure.Audit;
 using HumerBuchhaltung.Infrastructure.Auswertung;
 using HumerBuchhaltung.Infrastructure.Backup;
 using HumerBuchhaltung.Infrastructure.Belege;
+using HumerBuchhaltung.Infrastructure.Belege.Erkennung;
 using HumerBuchhaltung.Infrastructure.Buchhaltung;
 using HumerBuchhaltung.Infrastructure.Eigenverbrauch;
 using HumerBuchhaltung.Infrastructure.Email;
@@ -64,6 +67,19 @@ public static class DependencyInjection
             services.AddSingleton<IEmailSender, LoggingEmailSender>();
         }
 
+        // Belegerkennung only when set up; otherwise it is off and the Belegprüfung says so.
+        var erkennungSection = configuration.GetSection(BelegerkennungOptions.SectionName);
+        services.Configure<BelegerkennungOptions>(erkennungSection);
+        if (erkennungSection.Get<BelegerkennungOptions>() is { IsConfigured: true })
+        {
+            services.TryAddSingleton<TokenCredential>(_ => new DefaultAzureCredential());
+            services.AddHttpClient<IBelegErkennung, ContentUnderstandingBelegErkennung>();
+        }
+        else
+        {
+            services.AddSingleton<IBelegErkennung, NichtEingerichteteBelegErkennung>();
+        }
+
         var connectionString = configuration.GetConnectionString(AppDbContext.ConnectionStringName);
         if (string.IsNullOrWhiteSpace(connectionString))
         {
@@ -83,6 +99,8 @@ public static class DependencyInjection
         services.AddScoped<IStammdatenService, StammdatenService>();
         services.AddScoped<IStammdatenImportService, StammdatenImportService>();
         services.AddScoped<IBelegService, BelegService>();
+        services.AddScoped<IBelegerkennungService, BelegerkennungService>();
+        services.AddSingleton<BelegerkennungSperre>();
         services.AddScoped<IAnlagenverzeichnisService, AnlagenverzeichnisService>();
         services.AddScoped<IVorlagenService, VorlagenService>();
         services.AddScoped<IBuchungService, BuchungService>();

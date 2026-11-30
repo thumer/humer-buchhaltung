@@ -17,7 +17,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261130131847_AddUebernahme";
+    public override string LastMigrationId => "20261130175306_BelegErkennungen";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -341,6 +341,45 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("Belege", "core");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Buchhaltung.BelegErkennung", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("BelegId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Ergebnis")
+                    .IsRequired()
+                    .HasColumnType("nvarchar(max)");
+
+                b.Property<DateTimeOffset>("ErkanntAm")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Quelle")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<int?>("Seiten")
+                    .HasColumnType("int");
+
+                b.Property<Guid?>("VorschlagId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId", "BelegId")
+                    .IsUnique();
+
+                b.HasIndex("MandantId", "VorschlagId");
+
+                b.ToTable("BelegErkennungen", "core");
             });
 
         modelBuilder.Entity("HumerBuchhaltung.Domain.Buchhaltung.Buchung", b =>
@@ -1925,6 +1964,22 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("MandantId", "BuchungId")
                     .HasPrincipalKey("MandantId", "Id")
                     .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Buchhaltung.BelegErkennung", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("HumerBuchhaltung.Domain.Buchhaltung.Beleg", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId", "BelegId")
+                    .HasPrincipalKey("MandantId", "Id")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("HumerBuchhaltung.Domain.Buchhaltung.Buchung", b =>

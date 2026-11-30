@@ -585,6 +585,10 @@ internal sealed class VorschlagService(AppDbContext context, MandantScope scope,
             ],
             cancellationToken);
         var hinweise = await Uebernahmen.UebernahmeHinweise.FuerBuchungenAsync(context, [.. vorschlaege.Select(vorschlag => vorschlag.Id)], cancellationToken);
+        foreach (var (id, erkannt) in await BelegerkennungHinweise.HinweiseFuerVorschlaegeAsync(context, [.. vorschlaege.Select(vorschlag => vorschlag.Id)], cancellationToken))
+        {
+            hinweise[id] = [.. hinweise.GetValueOrDefault(id) ?? [], .. erkannt];
+        }
 
         var result = new List<VorschlagView>();
         for (var index = 0; index < vorschlaege.Count; index++)
