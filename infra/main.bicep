@@ -37,6 +37,16 @@ param deployEmail bool = true
 @description('E-mail address of the first administrator. Personal data: supplied by the workflow from a repository variable, never written into this repository.')
 param initialAdminEmail string = ''
 
+@description('Provision the Belegerkennung (Azure AI Content Understanding). Documents go there only when a person clicks „Erkennen“.')
+param deployBelegerkennung bool = true
+
+@description('Region of the Belegerkennung; in the EU Content Understanding runs only in Sweden Central and West Europe.')
+@allowed(['swedencentral', 'westeurope'])
+param belegerkennungLocation string = 'swedencentral'
+
+@description('Object ID of an Entra user who may run the recognition from a development machine (trial). Empty: nobody but the application.')
+param belegerkennungDeveloperPrincipalId string = ''
+
 var compactName = replace(environmentName, '-', '')
 var tags = {
   application: 'humer-buchhaltung'
@@ -94,6 +104,18 @@ module email 'modules/email.bicep' = if (deployEmail) {
   }
 }
 
+module belegerkennung 'modules/belegerkennung.bicep' = if (deployBelegerkennung) {
+  name: 'belegerkennung'
+  params: {
+    environmentName: environmentName
+    location: belegerkennungLocation
+    tags: tags
+    appPrincipalId: appIdentity.properties.principalId
+    developerPrincipalIds: empty(belegerkennungDeveloperPrincipalId) ? [] : [belegerkennungDeveloperPrincipalId]
+    logWorkspaceId: monitoring.outputs.workspaceId
+  }
+}
+
 module app'modules/app-service.bicep' = {
   name: 'app-service'
   params: {
@@ -111,6 +133,11 @@ module app'modules/app-service.bicep' = {
     emailEndpoint: deployEmail ? email!.outputs.endpoint : ''
     emailSender: deployEmail ? email!.outputs.sender : ''
     initialAdminEmail: initialAdminEmail
+    belegerkennungEndpoint: deployBelegerkennung ? belegerkennung!.outputs.endpoint : ''
+    belegerkennungCompletionModel: deployBelegerkennung ? belegerkennung!.outputs.completionModel : ''
+    belegerkennungCompletionDeployment: deployBelegerkennung ? belegerkennung!.outputs.completionDeployment : ''
+    belegerkennungEmbeddingModel: deployBelegerkennung ? belegerkennung!.outputs.embeddingModel : ''
+    belegerkennungEmbeddingDeployment: deployBelegerkennung ? belegerkennung!.outputs.embeddingDeployment : ''
   }
 }
 
@@ -132,3 +159,4 @@ output databaseName string = database.outputs.databaseName
 output appIdentityName string = appIdentity.name
 output appIdentityClientId string = appIdentity.properties.clientId
 output storageAccountName string = storage.outputs.name
+output belegerkennungEndpoint string = deployBelegerkennung ? belegerkennung!.outputs.endpoint : ''
