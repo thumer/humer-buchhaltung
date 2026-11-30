@@ -51,6 +51,8 @@ export interface UvaZeitraum {
   abweichung: boolean
   /** The first day it can be marked as reported: the day after it ended. */
   meldbarAb: string
+  /** A period of a past year before the books of the application begin: filed outside, never due here. */
+  vorDerAnwendung: boolean
 }
 
 export interface UvaJahr {
