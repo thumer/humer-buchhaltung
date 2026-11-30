@@ -43,7 +43,8 @@ export function startVon(beleg: Pick<Beleg, 'herkunft' | 'eingegangenAm'>): Buch
     belegnummer: '',
     belegdatum: tagVon(beleg.eingegangenAm),
     zahlungsweg: beleg.herkunft === 'Foto' ? 'Bar' : 'Bank',
-    herkunft: beleg.herkunft,
+    // A file the application made is booked by hand like any other Beleg.
+    herkunft: beleg.herkunft === 'Erzeugt' ? 'Manuell' : beleg.herkunft,
     positionen: [],
   }
 }

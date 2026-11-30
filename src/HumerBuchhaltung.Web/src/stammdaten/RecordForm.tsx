@@ -411,8 +411,9 @@ function SteuerschluesselInput({ field, control, error, values }: { field: Field
   const jahr = new Date().getFullYear()
   const regelwerk = regelwerkFor(regelwerke, jahr)
   const seite = field.seite?.(values)
-  const options = (regelwerk?.steuerschluessel ?? []).filter((key) => seite === undefined || key.art === seite)
   const stored = typeof values[field.name] === 'string' ? (values[field.name] as string) : ''
+  // Keys of the Eigenverbrauch only come with its transfer: never a default of a partner or a Vorlage.
+  const options = (regelwerk?.steuerschluessel ?? []).filter((key) => (seite === undefined || key.art === seite) && (!key.nurFuerZeile || key.code === stored))
   const chosen = options.find((key) => key.code === stored)
   const unknown = stored !== '' && !chosen && regelwerk !== undefined
   const explanation = unknown

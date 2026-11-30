@@ -227,6 +227,7 @@ export function useEchteStammdaten(mandantId: string, jahr: number): EchteStammd
         satzProzent: key.satzProzent,
         // The form only asks whether the tax is claimed back as Vorsteuer (Kennzahl 060).
         kennzahl: key.vorsteuerabzug ? '060' : undefined,
+        nurFuerZeile: key.nurFuerZeile ?? undefined,
       })),
     },
   }

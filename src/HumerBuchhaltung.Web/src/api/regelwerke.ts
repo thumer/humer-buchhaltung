@@ -18,6 +18,8 @@ export interface SteuerschluesselInfo {
   erklaerung: string
   /** Whether the Umsatzsteuer of such a position is claimed back as Vorsteuer. */
   vorsteuerabzug: boolean
+  /** Set when the key belongs to one line only (the Eigenverbrauch): never offered in the general pickers. */
+  nurFuerZeile?: string | null
 }
 
 export interface AuswertungszeileInfo {

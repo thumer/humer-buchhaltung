@@ -16,6 +16,13 @@ export interface BuchungJahresuebernahme {
   jahr: number
 }
 
+/**
+ * Whether and how a yearly transfer can be taken back: Zuruecknehmen on its page; Freigeben once its Buchung is cancelled
+ * (the year opens again, Buchung and Storno stay); Gemeldet while its Buchung is part of a report; Festgeschrieben once
+ * the year is.
+ */
+export type Ruecknahme = 'Zuruecknehmen' | 'Freigeben' | 'Gemeldet' | 'Festgeschrieben'
+
 /** Where a Buchung came from; Uebernahme: taken over from the records kept before (a Vorschlag until confirmed). */
 export type Herkunft = 'Manuell' | 'Email' | 'Bank' | 'Upload' | 'Foto' | 'Uebernahme'
 

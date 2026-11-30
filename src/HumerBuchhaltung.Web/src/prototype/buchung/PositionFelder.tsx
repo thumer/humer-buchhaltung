@@ -71,7 +71,8 @@ export function PositionFelder({
   }
 
   const kategorien = stammdaten.kategorien.filter((kategorie) => kategorie.art === art)
-  const schluessel = stammdaten.steuerschluessel.filter((entry) => entry.art === art)
+  // Keys of the Eigenverbrauch only come with its transfer: shown on a Buchung that has one, never offered.
+  const schluessel = stammdaten.steuerschluessel.filter((entry) => entry.art === art && (!entry.nurFuerZeile || entry.key === position.steuerschluessel))
   const kategorie = kategorieVon(stammdaten.kategorien, position.kategorieId)
   const gewaehlterSchluessel = schluesselVon(stammdaten.steuerschluessel, position.steuerschluessel)
   const ohneSteuer = gewaehlterSchluessel?.satzProzent === 0

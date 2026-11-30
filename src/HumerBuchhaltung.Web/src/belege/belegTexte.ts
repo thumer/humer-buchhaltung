@@ -19,6 +19,7 @@ const herkunftTexte: Record<BelegHerkunft, string> = {
   Bank: 'von der Bank',
   Upload: 'hochgeladen',
   Foto: 'mit dem Handy fotografiert',
+  Erzeugt: 'von der Anwendung erstellt',
 }
 
 /** Kind and origin in one line: „PDF · hochgeladen am 05.11.2026“. */
