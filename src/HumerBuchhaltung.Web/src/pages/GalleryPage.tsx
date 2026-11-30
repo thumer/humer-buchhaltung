@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { BottomBar } from '../ui/BottomBar.tsx'
-import { Button, TextButton } from '../ui/Button.tsx'
+import { Button, buttonLook, TextButton } from '../ui/Button.tsx'
 import { Dialog, DialogActions } from '../ui/Dialog.tsx'
 import { Disclosure } from '../ui/Disclosure.tsx'
 import { Badge, EmptyState, Loading, Notice } from '../ui/Feedback.tsx'
@@ -244,6 +244,18 @@ export function GalleryPage() {
           </Button>
           <Button size="sm">Klein</Button>
           <TextButton>Aktion als Verweis</TextButton>
+        </div>
+        <p className="mt-4 max-w-prose text-sm text-ink-muted">Ein Verweis, der wie ein Knopf aussieht, führt woandershin, etwa zum nächsten Schritt oder zu einer Datei:</p>
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          <a href="#knoepfe" className={buttonLook({ variant: 'primary' })}>
+            Beleg aufnehmen
+          </a>
+          <a href="#knoepfe" className={buttonLook()}>
+            In neuem Tab öffnen
+          </a>
+          <a href="#knoepfe" className={buttonLook({ size: 'sm' })}>
+            Herunterladen
+          </a>
         </div>
       </Section>
 
