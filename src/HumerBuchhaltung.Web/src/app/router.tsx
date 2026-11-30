@@ -29,6 +29,7 @@ import { BuchungFormPage } from '../prototype/pages/BuchungFormPage.tsx'
 import { EingangPage } from '../prototype/pages/EingangPage.tsx'
 import { UvaPage } from '../prototype/pages/UvaPage.tsx'
 import { MandantStart, PrototypeGate } from '../prototype/PrototypeGate.tsx'
+import { UebernahmePage } from '../uebernahme/UebernahmePage.tsx'
 import {
   validateAnlagenSuche,
   validateBelegSuche,
@@ -99,6 +100,7 @@ const prototypPages = [
   createRoute({ getParentRoute: () => prototypRoute, path: 'fahrten', component: FahrtenPage }),
   createRoute({ getParentRoute: () => prototypRoute, path: 'eigenverbrauch', component: EigenverbrauchPage }),
   createRoute({ getParentRoute: () => prototypRoute, path: 'export', component: ExportPage }),
+  createRoute({ getParentRoute: () => prototypRoute, path: 'uebernahme', component: UebernahmePage }),
 ] as const
 
 const stammdatenIndexRoute = createRoute({

@@ -9,6 +9,7 @@ import {
   ChevronsUpDown,
   DatabaseBackup,
   FileDown,
+  FileInput,
   FileSearch,
   FolderCog,
   History,
@@ -233,6 +234,11 @@ function PrototypeNavItems({ mandantId, onNavigate }: { mandantId: string; onNav
       <NavItem icon={<FileDown />} onNavigate={onNavigate}>
         <Link to="/m/$mandantId/export" params={{ mandantId }}>
           Export
+        </Link>
+      </NavItem>
+      <NavItem icon={<FileInput />} onNavigate={onNavigate}>
+        <Link to="/m/$mandantId/uebernahme" params={{ mandantId }}>
+          Übernahme
         </Link>
       </NavItem>
     </>

@@ -227,6 +227,7 @@ internal sealed class UebernahmeService(
             new UebernahmeErklaerung(zeile.Quelle, $"Aus der Mappe des {UebernahmeRegeln.QuartalLabel(zeile.Quartal)}s; zählt laut Datum in diesem Quartal.", zeile.Netto, zeile.Umsatzsteuer)));
 
         var uebernommen = zeilen.Select(zeile => zeile.BuchungId).ToHashSet();
+        erklaerungen.Sort((left, right) => ZeilenOrdnung(left.Quelle).CompareTo(ZeilenOrdnung(right.Quelle)));
         erklaerungen.AddRange(buchungen.Where(buchung => !uebernommen.Contains(buchung.Id)).Select(buchung =>
             new UebernahmeErklaerung(
                 buchung.Belegnummer,
@@ -246,6 +247,12 @@ internal sealed class UebernahmeService(
             werte,
             erklaerungen);
     }
+
+    /// <summary>Rows of the workbooks in sheet and row order („Tabelle1!7“ before „Tabelle1!23“).</summary>
+    private static (string Blatt, int Zeile) ZeilenOrdnung(string quelle) =>
+        quelle.LastIndexOf('!') is var bang and > 0 && int.TryParse(quelle[(bang + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out var zeile)
+            ? (quelle[..bang], zeile)
+            : (quelle, int.MaxValue);
 
     private static UebernahmeVergleichsZeile Wert(UebernahmeBedeutung bedeutung, string bezeichnung, List<UebernahmeKontrollsumme> summen, int quartal, decimal buchungen, string? kennzahl, decimal? uvaWert)
     {
