@@ -31,7 +31,7 @@ public sealed class BuchungenController(IBuchungService buchungen) : MandantScop
         await buchungen.GetAsync(id, cancellationToken) is { } view ? TypedResults.Ok(view) : BuchungAnswers.NotFound();
 
     [HttpPost(Name = "CreateBuchung")]
-    [EndpointSummary("Enters a Buchung, confirmed by the signed-in person. Refused into a reported period and, unless confirmed, for a Beleg booked already.")]
+    [EndpointSummary("Enters a Buchung, confirmed by the signed-in person, with the waiting Belege named in one step. Refused into a reported period and, unless confirmed, for a Beleg booked already.")]
     public async Task<Results<Ok<BuchungView>, ValidationProblem, ProblemHttpResult>> CreateAsync(
         [FromBody] BuchungEingabe eingabe,
         CancellationToken cancellationToken) =>

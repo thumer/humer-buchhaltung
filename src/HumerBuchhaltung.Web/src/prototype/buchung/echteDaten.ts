@@ -1,6 +1,6 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { buchungenJahrQuery, regelwerkQuery, type BuchungEingabe as ApiEingabe, type BuchungView, type GemeldeterZeitraum } from '../../api/buchungen.ts'
-import { ApiError } from '../../api/client.ts'
+import { buchungenJahrQuery, type BuchungEingabe as ApiEingabe, type BuchungView, type GemeldeterZeitraum } from '../../api/buchungen.ts'
+import { regelwerkDesJahres, regelwerkeQuery } from '../../api/regelwerke.ts'
 import { stammdatenQuery, type StoredRecord } from '../../api/stammdaten.ts'
 import { uvaFaelligkeit } from '../calc.ts'
 import type { Buchung, BuchungArt, BuchungEingabe, IsoDate, Meldezeitraum, PrototypStammdaten, SteuerschluesselKey, TechnischeAnlage } from '../model.ts'
@@ -170,13 +170,14 @@ export function useEchteStammdaten(mandantId: string, jahr: number): EchteStammd
   const listen = useQueries({
     queries: (['geschaeftspartner', 'kategorien', 'anlagen', 'standorte'] as const).map((path) => stammdatenQuery(mandantId, path)),
   })
-  const regelwerk = useQuery({ ...regelwerkQuery(jahr), retry: false })
-  const ohneRegelwerk = regelwerk.error instanceof ApiError && regelwerk.error.status === 404
+  const regelwerke = useQuery(regelwerkeQuery)
+  const regelwerk = regelwerke.data ? regelwerkDesJahres(regelwerke.data, jahr) : undefined
+  const ohneRegelwerk = regelwerke.data !== undefined && regelwerk === undefined
   const [partner, kategorien, anlagen, standorte] = listen.map((result) => result.data)
-  const isPending = listen.some((result) => result.isPending) || regelwerk.isPending
-  const error = listen.find((result) => result.error)?.error ?? (ohneRegelwerk ? null : regelwerk.error)
+  const isPending = listen.some((result) => result.isPending) || regelwerke.isPending
+  const error = listen.find((result) => result.error)?.error ?? regelwerke.error
 
-  if (!partner || !kategorien || !anlagen || !standorte || (!regelwerk.data && !ohneRegelwerk)) {
+  if (!partner || !kategorien || !anlagen || !standorte || !regelwerke.data) {
     return { data: undefined, isPending, error, ohneRegelwerk }
   }
 
@@ -214,7 +215,7 @@ export function useEchteStammdaten(mandantId: string, jahr: number): EchteStammd
           inBetriebSeit: text(entry, 'inOperationSince') ?? '',
         }),
       ),
-      steuerschluessel: (regelwerk.data?.steuerschluessel ?? []).map((key) => ({
+      steuerschluessel: (regelwerk?.steuerschluessel ?? []).map((key) => ({
         key: alsSchluessel(key.code),
         art: key.art,
         label: key.label,

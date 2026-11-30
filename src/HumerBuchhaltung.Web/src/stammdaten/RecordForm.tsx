@@ -411,13 +411,13 @@ function SteuerschluesselInput({ field, control, error, values }: { field: Field
   const jahr = new Date().getFullYear()
   const regelwerk = regelwerkFor(regelwerke, jahr)
   const seite = field.seite?.(values)
-  const options = (regelwerk?.steuerschluessel ?? []).filter((key) => seite === undefined || key.kind === seite)
+  const options = (regelwerk?.steuerschluessel ?? []).filter((key) => seite === undefined || key.art === seite)
   const stored = typeof values[field.name] === 'string' ? (values[field.name] as string) : ''
   const chosen = options.find((key) => key.code === stored)
   const unknown = stored !== '' && !chosen && regelwerk !== undefined
   const explanation = unknown
     ? `Diesen Schlüssel bietet das Regelwerk ${regelwerk.jahr}${seite ? ' für diese Art' : ''} nicht an. Er bleibt gespeichert, bis ein anderer gewählt wird.`
-    : chosen?.explanation
+    : chosen?.erklaerung
   return (
     <Controller
       control={control}
@@ -464,7 +464,7 @@ function KostenartInput({ field, control, error }: { field: FieldDef; control: C
         return (
           <SelectField
             label={field.label}
-            hint={chosen ? chosen.hint : field.hint}
+            hint={chosen ? chosen.hinweis : field.hint}
             error={error}
             name={input.name}
             ref={input.ref}
@@ -510,7 +510,7 @@ function ZeilenInput({ field, control, errors, values }: { field: FieldDef; cont
             {field.hint ? <p className="text-sm text-ink-muted">{field.hint}</p> : null}
             {rows.map((row, index) => {
               const regelwerk = regelwerke.find((candidate) => String(candidate.jahr) === row.jahr)
-              const lines = (regelwerk?.auswertungszeilen ?? []).filter((line) => seite === undefined || line.kind === seite)
+              const lines = (regelwerk?.auswertungszeilen ?? []).filter((line) => seite === undefined || line.art === seite)
               const chosen = lines.find((line) => line.code === row.zeile)
               const message = rowErrors?.[index]?.jahr?.message ?? rowErrors?.[index]?.zeile?.message
               return (
@@ -547,7 +547,7 @@ function ZeilenInput({ field, control, errors, values }: { field: FieldDef; cont
                       {message}
                     </p>
                   ) : chosen ? (
-                    <p className="mt-1 text-sm text-ink-muted">{chosen.explanation}</p>
+                    <p className="mt-1 text-sm text-ink-muted">{chosen.erklaerung}</p>
                   ) : null}
                 </div>
               )

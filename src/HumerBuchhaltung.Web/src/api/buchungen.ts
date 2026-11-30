@@ -1,8 +1,10 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
+import { belegeKeys } from './belege.ts'
 import { ApiError, api } from './client.ts'
+import { stammdatenKey } from './stammdaten.ts'
 
-// The Buchungen of a Mandant and the rule set the forms pick from, as the server sends them.
-// Amounts are euros with two decimals (decimal(18,2)), dates ISO days ("2026-11-29").
+// The Buchungen of a Mandant as the server sends them; the rule set the form picks from is in
+// regelwerke.ts. Amounts are euros with two decimals (decimal(18,2)), dates ISO days ("2026-11-29").
 
 export type BuchungArt = 'Einnahme' | 'Ausgabe'
 export type BuchungStatus = 'Vorschlag' | 'Geprueft' | 'Gemeldet' | 'Festgeschrieben'
@@ -100,20 +102,12 @@ export interface BuchungEingabe {
   /** Saves although a Buchung with the same partner and Belegnummer exists. */
   trotzdemSpeichern?: boolean
   version?: number
-}
-
-export interface SteuerschluesselInfo {
-  code: string
-  art: BuchungArt
-  satzProzent: number
-  label: string
-  erklaerung: string
-  vorsteuerabzug: boolean
-}
-
-export interface RegelwerkInfo {
-  jahr: number
-  steuerschluessel: SteuerschluesselInfo[]
+  /**
+   * Only when creating: stored Belege that wait for the Belegprüfung and become the Belege of the
+   * new Buchung in the same step. Refused (400 at `belegIds`) when one is unknown in this Mandant,
+   * discarded or proves another Buchung; then nothing is saved.
+   */
+  belegIds?: string[]
 }
 
 const base = (mandantId: string) => `/mandanten/${mandantId}/buchungen`
@@ -122,7 +116,6 @@ export const buchungenKeys = {
   all: (mandantId: string) => ['mandanten', mandantId, 'buchungen'] as const,
   jahr: (mandantId: string, jahr: number) => [...buchungenKeys.all(mandantId), 'jahr', jahr] as const,
   buchung: (mandantId: string, id: string) => [...buchungenKeys.all(mandantId), 'buchung', id] as const,
-  regelwerk: (jahr: number) => ['regelwerke', jahr] as const,
 }
 
 /** The Buchungen whose Stichtag falls into the year, oldest first, and the reported periods of that year. */
@@ -136,14 +129,6 @@ export const buchungQuery = (mandantId: string, id: string) =>
   queryOptions({
     queryKey: buchungenKeys.buchung(mandantId, id),
     queryFn: ({ signal }) => api<BuchungView>(`${base(mandantId)}/${id}`, { signal }),
-  })
-
-/** The Steuerschlüssel of a year; 404 for a year without a rule set. The rules do not change while the app runs. */
-export const regelwerkQuery = (jahr: number) =>
-  queryOptions({
-    queryKey: buchungenKeys.regelwerk(jahr),
-    queryFn: ({ signal }) => api<RegelwerkInfo>(`/regelwerke/${jahr}`, { signal }),
-    staleTime: Infinity,
   })
 
 export const createBuchung = (mandantId: string, eingabe: BuchungEingabe) => api<BuchungView>(base(mandantId), { body: eingabe })
@@ -166,12 +151,21 @@ export function istDoppelterBeleg(error: unknown): error is ApiError {
   return error instanceof ApiError && error.status === 409 && 'trotzdemSpeichern' in error.fieldErrors
 }
 
-/** After any change every list and Buchung of the Mandant reloads: a Storno changes the original too. */
+/**
+ * After any change every list and Buchung of the Mandant reloads: a Storno changes the original too.
+ * So do the Belege (a new Buchung takes some along) and the list „Fehlt noch“ of the Vorlagen,
+ * which compares Vorlagen with the Buchungen.
+ */
 function useBuchungMutation<Variables, Result>(mandantId: string, change: (variables: Variables) => Promise<Result>) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: change,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: buchungenKeys.all(mandantId) }),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: buchungenKeys.all(mandantId) }),
+        queryClient.invalidateQueries({ queryKey: belegeKeys.all(mandantId) }),
+        queryClient.invalidateQueries({ queryKey: [...stammdatenKey(mandantId, 'vorlagen'), 'fehlend'] }),
+      ]),
   })
 }
 

@@ -25,6 +25,7 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
     private const int UniqueIndexViolation = 2601;
     private const int UniqueConstraintViolation = 2627;
     private const int ReferenceViolation = 547;
+    private const string BelegIdsField = "belegIds";
 
     private Guid MandantId =>
         scope.CurrentMandantId ?? throw new InvalidOperationException("No Mandant is open; the access check must run first.");
@@ -84,6 +85,12 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
             return invalid;
         }
 
+        var (belegeInvalid, belege) = await BelegeZumErfassenAsync(eingabe.BelegIds, cancellationToken);
+        if (belegeInvalid is not null)
+        {
+            return belegeInvalid;
+        }
+
         if (await SperreAsync(stichtag!, stichtag!.Field, cancellationToken) is { } sperre)
         {
             return BuchungResult.Locked(sperre);
@@ -96,7 +103,18 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
 
         var buchung = Buchung.Record(Guid.CreateVersion7(), mandantId, data, herkunft, Confirm());
         context.Add(buchung);
-        await context.SaveChangesAsync(cancellationToken);
+        belege.ForEach(beleg => beleg.LinkTo(buchung));
+        try
+        {
+            // One SaveChanges, one transaction: the Buchung is saved with all its Belege or not at all.
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // A Beleg was laid elsewhere or discarded at the same moment.
+            return BuchungResult.Invalid([], [new BuchungRuleError(BelegIdsField, BuchungRule.BelegSchonZugeordnet)]);
+        }
+
         return BuchungResult.Ok((await ToViewsAsync([buchung], versteuerungsart, cancellationToken))[0]);
     }
 
@@ -108,6 +126,11 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
         if (buchung is null)
         {
             return BuchungResult.Failed(BuchungFailure.NotFound);
+        }
+
+        if (eingabe.BelegIds is { Count: > 0 })
+        {
+            return BuchungResult.Invalid([], [new BuchungRuleError(BelegIdsField, BuchungRule.BelegeNurBeimErfassen)]);
         }
 
         if (eingabe.Version is not { } version)
@@ -455,6 +478,32 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
             .OrderBy(buchung => buchung.CreatedAt)
             .FirstOrDefaultAsync(cancellationToken);
         return existing is null ? null : Verweis(existing, await VersteuerungsartAsync(cancellationToken));
+    }
+
+    /// <summary>
+    /// The Belege a new Buchung takes along, tracked so that they are laid to it with the same save.
+    /// Each must be in the open Mandant (the context sees no other), wait for the Belegprüfung and not
+    /// be discarded; otherwise the whole input is refused and nothing changes.
+    /// </summary>
+    private async Task<(BuchungResult? Invalid, List<Beleg> Belege)> BelegeZumErfassenAsync(IReadOnlyList<Guid>? ids, CancellationToken cancellationToken)
+    {
+        var wanted = (ids ?? []).Distinct().ToList();
+        if (wanted.Count == 0)
+        {
+            return (null, []);
+        }
+
+        if (wanted.Count > BuchungEingabe.MaxBelege)
+        {
+            return (BuchungResult.Invalid([new FieldError(BelegIdsField, FieldErrorCode.TooMany, BuchungEingabe.MaxBelege)], []), []);
+        }
+
+        var belege = await context.Set<Beleg>().Where(beleg => wanted.Contains(beleg.Id)).ToListAsync(cancellationToken);
+        BuchungRule? rule = belege.Count < wanted.Count ? BuchungRule.BelegUnbekannt
+            : belege.Any(beleg => beleg.VerworfenAm is not null) ? BuchungRule.BelegVerworfen
+            : belege.Any(beleg => beleg.BuchungId is not null) ? BuchungRule.BelegSchonZugeordnet
+            : null;
+        return rule is { } broken ? (BuchungResult.Invalid([], [new BuchungRuleError(BelegIdsField, broken)]), []) : (null, belege);
     }
 
     private async Task<List<UvaMeldung>> MeldungenAsync(IReadOnlyCollection<int> jahre, CancellationToken cancellationToken) =>
