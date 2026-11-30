@@ -3,7 +3,6 @@ using HumerBuchhaltung.Application.Belege;
 using HumerBuchhaltung.Application.Mandanten;
 using HumerBuchhaltung.Application.Uploads;
 using HumerBuchhaltung.Domain.Buchhaltung;
-using HumerBuchhaltung.Domain.Money;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -200,62 +199,7 @@ internal sealed partial class BelegService(
     {
         ArgumentNullException.ThrowIfNull(query);
         _ = MandantId;
-        var belegnummer = query.Belegnummer?.Trim();
-        var byNumber = query.GeschaeftspartnerId is not null && !string.IsNullOrEmpty(belegnummer);
-        var byAmount = query.Belegdatum is not null && query.Brutto is not null;
-        if (!byNumber && !byAmount)
-        {
-            return [];
-        }
-
-        var partner = query.GeschaeftspartnerId.GetValueOrDefault();
-        var datum = query.Belegdatum.GetValueOrDefault();
-        var brutto = query.Brutto is { } amount ? MoneyRounding.ToCents(amount) : 0m;
-        var buchungen = context.Set<Buchung>().AsNoTracking();
-
-        // Stornos and the Buchungen they cancel are history; booking the document anew after a Storno is right.
-        var candidates = buchungen.Where(buchung => buchung.StornoVonId == null && !buchungen.Any(storno => storno.StornoVonId == buchung.Id));
-        if (query.ExceptBuchungId is { } except)
-        {
-            candidates = candidates.Where(buchung => buchung.Id != except);
-        }
-
-        candidates = (byNumber, byAmount) switch
-        {
-            (true, true) => candidates.Where(buchung => (buchung.GeschaeftspartnerId == partner && buchung.Belegnummer == belegnummer) || buchung.Belegdatum == datum),
-            (true, false) => candidates.Where(buchung => buchung.GeschaeftspartnerId == partner && buchung.Belegnummer == belegnummer),
-            _ => candidates.Where(buchung => buchung.Belegdatum == datum),
-        };
-
-        var found = await candidates
-            .OrderBy(buchung => buchung.Belegdatum).ThenBy(buchung => buchung.Id)
-            .Take(IBelegService.MaxListSize)
-            .ToListAsync(cancellationToken);
-
-        var hints = new List<DuplicateHint>();
-        foreach (var buchung in found)
-        {
-            var total = buchung.Positionen.Sum(position => position.Brutto);
-            var reasons = new List<DuplicateHintReason>();
-
-            // The database compares the Belegnummer without regard to case, like a person would.
-            if (byNumber && buchung.GeschaeftspartnerId == partner && string.Equals(buchung.Belegnummer, belegnummer, StringComparison.OrdinalIgnoreCase))
-            {
-                reasons.Add(DuplicateHintReason.SamePartnerAndBelegnummer);
-            }
-
-            if (byAmount && buchung.Belegdatum == datum && total == brutto && (query.Art is null || query.Art == buchung.Art))
-            {
-                reasons.Add(DuplicateHintReason.SameAmountAndDate);
-            }
-
-            if (reasons.Count > 0)
-            {
-                hints.Add(new DuplicateHint(buchung.Id, reasons, buchung.Art, buchung.Status, buchung.GeschaeftspartnerId, buchung.Belegnummer, buchung.Belegdatum, total));
-            }
-        }
-
-        return hints;
+        return (await DuplicateHints.FindAsync(context, [query], cancellationToken))[0];
     }
 
     private static Task<BelegFailure?> Done(Action change)

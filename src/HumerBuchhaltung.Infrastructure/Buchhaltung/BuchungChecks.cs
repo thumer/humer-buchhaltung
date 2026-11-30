@@ -1,0 +1,203 @@
+using System.Globalization;
+using HumerBuchhaltung.Application.Audit;
+using HumerBuchhaltung.Application.Buchhaltung;
+using HumerBuchhaltung.Domain.Audit;
+using HumerBuchhaltung.Domain.Buchhaltung;
+using HumerBuchhaltung.Domain.Regelwerk;
+using HumerBuchhaltung.Domain.Stammdaten;
+using HumerBuchhaltung.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace HumerBuchhaltung.Infrastructure.Buchhaltung;
+
+/// <summary>
+/// What a Buchung has to pass before it counts, in one place for every way it comes about: entered
+/// by hand (<see cref="BuchungService"/>) or confirmed from the Eingang (<c>VorschlagService</c>).
+/// The shape of the fields, the references within the open Mandant, the rules of its year, the lock
+/// of reported periods and the same document booked twice. One instance per request: what it reads
+/// (Kategorien, existing references) is read once.
+/// </summary>
+internal sealed class BuchungChecks(AppDbContext context)
+{
+    public const string BelegIdsField = "belegIds";
+
+    private readonly Dictionary<(Type Type, Guid Id), bool> _exists = [];
+    private Dictionary<Guid, Kategorie>? _kategorien;
+
+    /// <summary>The signed-in person confirms: no Buchung without a person.</summary>
+    public static Confirmation Confirm(IActorProvider actors, TimeProvider time)
+    {
+        var actor = actors.Current;
+        if (actor.Kind != AuditActorKind.User || actor.Id is not { } userId)
+        {
+            throw new InvalidOperationException("A Buchung is entered and confirmed by a signed-in person only.");
+        }
+
+        return new Confirmation(userId, time.GetUtcNow());
+    }
+
+    /// <summary>
+    /// The shape of the fields and the references within the open Mandant: what every Buchung needs to
+    /// be stored at all, a Vorschlag included. The rules of the year are not part of it.
+    /// </summary>
+    public async Task<List<FieldError>> ShapeAndReferencesAsync(BuchungData data, IReadOnlyList<FieldError> more, CancellationToken cancellationToken)
+    {
+        var errors = Buchung.Validate(data).Concat(more).ToList();
+        if (errors.Count > 0)
+        {
+            return errors;
+        }
+
+        foreach (var reference in Buchung.References(data))
+        {
+            if (!await ExistsAsync(reference.EntityType, reference.Id, cancellationToken))
+            {
+                errors.Add(new FieldError(reference.Field, FieldErrorCode.UnknownReference));
+            }
+        }
+
+        return errors;
+    }
+
+    /// <summary>
+    /// The shape of the fields, the references within the open Mandant and the rules of the year
+    /// the Buchung belongs to. Returns the refusal, or the Stichtag of a valid input.
+    /// </summary>
+    public async Task<(BuchungResult? Invalid, BuchungStichtag? Stichtag)> CheckAsync(
+        BuchungData data,
+        BuchungPerioden perioden,
+        IReadOnlyList<FieldError> more,
+        CancellationToken cancellationToken)
+    {
+        var errors = await ShapeAndReferencesAsync(data, more, cancellationToken);
+        if (errors.Count > 0)
+        {
+            return (BuchungResult.Invalid(errors, []), null);
+        }
+
+        var art = data.Art!.Value;
+        var stichtag = perioden.Stichtag(art, data.Belegdatum!.Value, data.Leistungsdatum, data.Zahlungsdatum);
+        var ruleErrors = Rules(data, art, stichtag, await KategorienAsync(cancellationToken));
+        return ruleErrors.Count > 0 ? (BuchungResult.Invalid([], ruleErrors), null) : (null, stichtag);
+    }
+
+    /// <summary>The report that locks the day that decides, or null while its period is open (or it belongs to none yet).</summary>
+    public static BuchungSperre? Sperre(BuchungStichtag stichtag, string? field, BuchungPerioden perioden) =>
+        perioden.GemeldetIn(stichtag) is { } meldung ? new BuchungSperre(meldung.Bezeichnung, field, null) : null;
+
+    /// <summary>
+    /// Another Buchung of the same document: same partner and Belegnummer, neither a Storno nor
+    /// cancelled nor a Vorschlag. Booking it again would count it twice.
+    /// </summary>
+    public async Task<BuchungVerweis?> DuplicateAsync(BuchungData data, BuchungPerioden perioden, CancellationToken cancellationToken)
+    {
+        var partnerId = data.GeschaeftspartnerId!.Value;
+        var nummer = Checker.Clean(data.Belegnummer)!;
+        var buchungen = context.Set<Buchung>().IgnoreAutoIncludes();
+        var existing = await buchungen.AsNoTracking()
+            .Where(buchung => buchung.GeschaeftspartnerId == partnerId && buchung.Belegnummer == nummer)
+            .Where(buchung => buchung.StornoVonId == null && buchung.Status != BuchungStatus.Vorschlag)
+            .Where(buchung => !buchungen.Any(storno => storno.StornoVonId == buchung.Id))
+            .OrderBy(buchung => buchung.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+        return existing is null ? null : BuchungViews.Verweis(existing, perioden);
+    }
+
+    /// <summary>
+    /// The Belege a new Buchung or Vorschlag takes along, tracked so that they are laid to it with the
+    /// same save. Each must be in the open Mandant (the context sees no other), wait for the
+    /// Belegprüfung and not be discarded; otherwise the whole input is refused and nothing changes.
+    /// </summary>
+    public async Task<(BuchungResult? Invalid, List<Beleg> Belege)> BelegeZumErfassenAsync(IReadOnlyList<Guid>? ids, CancellationToken cancellationToken)
+    {
+        var wanted = (ids ?? []).Distinct().ToList();
+        if (wanted.Count == 0)
+        {
+            return (null, []);
+        }
+
+        if (wanted.Count > BuchungEingabe.MaxBelege)
+        {
+            return (BuchungResult.Invalid([new FieldError(BelegIdsField, FieldErrorCode.TooMany, BuchungEingabe.MaxBelege)], []), []);
+        }
+
+        var belege = await context.Set<Beleg>().Where(beleg => wanted.Contains(beleg.Id)).ToListAsync(cancellationToken);
+        BuchungRule? rule = belege.Count < wanted.Count ? BuchungRule.BelegUnbekannt
+            : belege.Any(beleg => beleg.VerworfenAm is not null) ? BuchungRule.BelegVerworfen
+            : belege.Any(beleg => beleg.BuchungId is not null) ? BuchungRule.BelegSchonZugeordnet
+            : null;
+        return rule is { } broken ? (BuchungResult.Invalid([], [new BuchungRuleError(BelegIdsField, broken)]), []) : (null, belege);
+    }
+
+    private static List<BuchungRuleError> Rules(BuchungData data, BuchungArt art, BuchungStichtag stichtag, IReadOnlyDictionary<Guid, Kategorie> kategorien)
+    {
+        var jahr = stichtag.Tag.Year;
+        if (!Regelwerke.Exists(jahr))
+        {
+            // Without the rules of the year, rates and Kennzahlen would be guesses.
+            return [new BuchungRuleError(stichtag.Field, BuchungRule.KeinRegelwerk, Jahr: jahr)];
+        }
+
+        var regelwerk = Regelwerke.ForJahr(jahr);
+        var kind = art == BuchungArt.Einnahme ? KategorieKind.Einnahme : KategorieKind.Ausgabe;
+        var errors = new List<BuchungRuleError>();
+        var positionen = data.Positionen!;
+        for (var index = 0; index < positionen.Count; index++)
+        {
+            var position = positionen[index];
+            string Field(string name) => string.Create(CultureInfo.InvariantCulture, $"positionen.{index}.{name}");
+
+            var kategorie = kategorien[position.KategorieId!.Value];
+            if (kategorie.NichtAnsetzbar)
+            {
+                errors.Add(new BuchungRuleError(Field("kategorieId"), BuchungRule.KategorieNichtAnsetzbar, kategorie.Name, kategorie.Hinweis));
+            }
+            else if (kategorie.Kind != kind)
+            {
+                errors.Add(new BuchungRuleError(Field("kategorieId"), BuchungRule.KategoriePasstNicht, kategorie.Name, Art: art));
+            }
+
+            var code = Checker.Clean(position.Steuerschluessel)!;
+            if (!regelwerk.TryGetSteuerschluessel(code, out var key))
+            {
+                errors.Add(new BuchungRuleError(Field("steuerschluessel"), BuchungRule.SteuerschluesselUnbekannt, code, Jahr: jahr));
+            }
+            else if (key.Kind != kind)
+            {
+                errors.Add(new BuchungRuleError(Field("steuerschluessel"), BuchungRule.SteuerschluesselPasstNicht, key.Label, Art: art));
+            }
+            else if (key.RatePercent == 0m && position.Umsatzsteuer != 0m)
+            {
+                errors.Add(new BuchungRuleError(Field("umsatzsteuer"), BuchungRule.UmsatzsteuerOhneSatz, key.Label));
+            }
+
+            if (art == BuchungArt.Einnahme && position.PrivatanteilProzent is > 0m)
+            {
+                errors.Add(new BuchungRuleError(Field("privatanteilProzent"), BuchungRule.PrivatanteilNurBeiAusgabe));
+            }
+        }
+
+        return errors;
+    }
+
+    private async Task<Dictionary<Guid, Kategorie>> KategorienAsync(CancellationToken cancellationToken) =>
+        _kategorien ??= await context.Set<Kategorie>().AsNoTracking().ToDictionaryAsync(kategorie => kategorie.Id, cancellationToken);
+
+    private async Task<bool> ExistsAsync(Type type, Guid id, CancellationToken cancellationToken)
+    {
+        if (type == typeof(Kategorie))
+        {
+            return (await KategorienAsync(cancellationToken)).ContainsKey(id);
+        }
+
+        if (!_exists.TryGetValue((type, id), out var exists))
+        {
+            exists = type == typeof(Geschaeftspartner)
+                ? await context.Set<Geschaeftspartner>().AnyAsync(partner => partner.Id == id, cancellationToken)
+                : await context.Set<TechnischeAnlage>().AnyAsync(anlage => anlage.Id == id, cancellationToken);
+            _exists[(type, id)] = exists;
+        }
+
+        return exists;
+    }
+}
