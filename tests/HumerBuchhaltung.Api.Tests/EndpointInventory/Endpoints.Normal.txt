@@ -81,7 +81,6 @@ GET      | /api/mandanten/{mandantId:guid}/steuerprofile               | fallbac
 POST     | /api/mandanten/{mandantId:guid}/steuerprofile               | fallback          | client-header,mandant-access | -          | -          | CreateSteuerprofile       | -
 DELETE   | /api/mandanten/{mandantId:guid}/steuerprofile/{id:guid}     | fallback          | client-header,mandant-access | -          | -          | DeleteSteuerprofile       | -
 PUT      | /api/mandanten/{mandantId:guid}/steuerprofile/{id:guid}     | fallback          | client-header,mandant-access | -          | -          | UpdateSteuerprofile       | -
-<<<<<<< HEAD
 GET      | /api/mandanten/{mandantId:guid}/wirtschaftsgueter           | fallback          | client-header,mandant-access | -          | -          | ListWirtschaftsgueter     | Returns the asset register of a year: one line per Wirtschaftsgut, the sums and what ends soon.
 POST     | /api/mandanten/{mandantId:guid}/wirtschaftsgueter           | fallback          | client-header,mandant-access | -          | -          | CreateWirtschaftsgut      | Enters a Wirtschaftsgut, bought in these books or taken over with its book value.
 DELETE   | /api/mandanten/{mandantId:guid}/wirtschaftsgueter/{id:guid} | fallback          | client-header,mandant-access | -          | -          | DeleteWirtschaftsgut      | Deletes a Wirtschaftsgut while no closed year shows it; returns what was deleted.
@@ -89,14 +88,12 @@ GET      | /api/mandanten/{mandantId:guid}/wirtschaftsgueter/{id:guid} | fallbac
 PUT      | /api/mandanten/{mandantId:guid}/wirtschaftsgueter/{id:guid} | fallback          | client-header,mandant-access | -          | -          | UpdateWirtschaftsgut      | Changes a Wirtschaftsgut; refused when it was changed meanwhile or a closed year would change.
 DELETE   | /api/mandanten/{mandantId:guid}/wirtschaftsgueter/{id:guid}/abgang | fallback   | client-header,mandant-access | -          | -          | RevokeWirtschaftsgutAbgang | Takes a recorded Abgang back.
 POST     | /api/mandanten/{mandantId:guid}/wirtschaftsgueter/{id:guid}/abgang | fallback   | client-header,mandant-access | -          | -          | RecordWirtschaftsgutAbgang | Records that a Wirtschaftsgut left the business: sold, scrapped or taken into private use.
-=======
 GET      | /api/mandanten/{mandantId:guid}/vorlagen                    | fallback          | client-header,mandant-access | -          | -          | ListVorlagen              | -
 POST     | /api/mandanten/{mandantId:guid}/vorlagen                    | fallback          | client-header,mandant-access | -          | -          | CreateVorlagen            | -
 GET      | /api/mandanten/{mandantId:guid}/vorlagen/fehlend/{jahr:int:range(2000,2100)} | fallback | client-header,mandant-access | - | - | ListFehlendeBuchungen | Returns the periods of a year for which a Vorlage expects a Buchung that is missing, up to today after the grace period.
 DELETE   | /api/mandanten/{mandantId:guid}/vorlagen/{id:guid}          | fallback          | client-header,mandant-access | -          | -          | DeleteVorlagen            | -
 PUT      | /api/mandanten/{mandantId:guid}/vorlagen/{id:guid}          | fallback          | client-header,mandant-access | -          | -          | UpdateVorlagen            | -
 GET      | /api/mandanten/{mandantId:guid}/vorlagen/{id:guid}/buchung  | fallback          | client-header,mandant-access | -          | -          | GetBuchungAusVorlage      | Returns a Buchung prepared from a Vorlage for the form, dated today; nothing is stored.
->>>>>>> worktree-agent-ace242b9a4aeb5e2c
 GET      | /api/mandanten/{mandantId:guid}/zaehlpunkte                 | fallback          | client-header,mandant-access | -          | -          | ListZaehlpunkte           | -
 POST     | /api/mandanten/{mandantId:guid}/zaehlpunkte                 | fallback          | client-header,mandant-access | -          | -          | CreateZaehlpunkte         | -
 DELETE   | /api/mandanten/{mandantId:guid}/zaehlpunkte/{id:guid}       | fallback          | client-header,mandant-access | -          | -          | DeleteZaehlpunkte         | -
