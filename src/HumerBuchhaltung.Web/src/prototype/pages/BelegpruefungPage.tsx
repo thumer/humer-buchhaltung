@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
-import { Camera, FileText, ListChecks } from 'lucide-react'
+import { FileText, ListChecks } from 'lucide-react'
 import { useEffect, useRef, useState, type Ref } from 'react'
 import { belegeQuery, useDiscardBeleg, useRestoreBeleg, useUnlinkBeleg, type Beleg } from '../../api/belege.ts'
 import { useCreateBuchung, type BuchungView } from '../../api/buchungen.ts'
@@ -8,8 +7,7 @@ import { errorText } from '../../api/queries.ts'
 import { useJahr, useMandantId } from '../../app/mandantContext.ts'
 import { BelegHochladen } from '../../belege/BelegHochladen.tsx'
 import { belegName } from '../../belege/belegTexte.ts'
-import { Button, buttonLook, TextButton } from '../../ui/Button.tsx'
-import { cx } from '../../ui/cx.ts'
+import { Button, TextButton } from '../../ui/Button.tsx'
 import { Loading, Notice } from '../../ui/Feedback.tsx'
 import { formatEuro } from '../../ui/format.ts'
 import { Kbd, useHotkey } from '../../ui/Keyboard.tsx'
@@ -351,7 +349,7 @@ function Belegpruefung() {
   )
 }
 
-/** Uploading right here: new files join the end of the pile. On a phone the way to „Beleg aufnehmen“ comes first. */
+/** Uploading or scanning right here: new Belege join the end of the pile. On a phone scanning comes first. */
 function NeueBelege({ mandantId }: { mandantId: string }) {
   return (
     <section aria-labelledby="neue-belege" className="mt-12 grid gap-4 border-t border-line pt-8">
@@ -359,15 +357,9 @@ function NeueBelege({ mandantId }: { mandantId: string }) {
         <h2 id="neue-belege" className="text-xl">
           Neue Belege
         </h2>
-        <p className="text-ink-muted">Was hier hochgeladen wird, kommt hinten in den Stapel.</p>
+        <p className="text-ink-muted">Was hier hochgeladen oder gescannt wird, kommt hinten in den Stapel.</p>
       </div>
-      <p className="hidden pointer-coarse:block">
-        <Link to="/m/$mandantId/beleg-aufnehmen" params={{ mandantId }} className={cx(buttonLook(), 'max-sm:w-full')}>
-          <Camera aria-hidden="true" className="size-5" />
-          Beleg aufnehmen
-        </Link>
-      </p>
-      <BelegHochladen mandantId={mandantId} />
+      <BelegHochladen mandantId={mandantId} scanZweck="belegpruefung" />
     </section>
   )
 }

@@ -1,17 +1,20 @@
-import { CircleAlert, CircleCheck, Copy, FileText, RotateCcw, X } from 'lucide-react'
+import { CircleAlert, CircleCheck, Copy, FileText, RotateCcw, ScanLine, X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { belegAccept, useUploadBeleg, type BelegUploadResult } from '../api/belege.ts'
 import { ApiError } from '../api/client.ts'
 import { errorText } from '../api/queries.ts'
+import { useBelegScan, useScanDraftKey } from '../scan/useBelegScan.tsx'
 import { Button } from '../ui/Button.tsx'
 import { FilePicker } from '../ui/FilePicker.tsx'
 import { formatBytes } from '../ui/format.ts'
+import { useMediaQuery } from '../ui/useMediaQuery.ts'
 import { uploadSatz } from './belegTexte.ts'
 import { Fortschritt } from './Fortschritt.tsx'
 
 interface Eintrag {
   id: number
   file: File
+  herkunft: 'Upload' | 'Foto'
   stand: 'wartet' | 'laedt' | 'fertig' | 'fehler'
   anteil: number
   ergebnis?: BelegUploadResult
@@ -28,6 +31,11 @@ interface Eintrag {
  * With `buchungId` every new file is laid to that Buchung at once, and so is a file that was there
  * already and waits for the Belegprüfung. `onHochgeladen` hears of each file the server took,
  * duplicates included, for a page that wants to show or select it.
+ *
+ * With `scanZweck` the camera scanner is offered beside the files („Beleg scannen“: edges found,
+ * straightened, several pages, one PDF); its PDF joins the same queue as a chosen file. On a phone
+ * scanning comes first, on a desktop choosing a file. `scanZweck` names the screen, so that pages
+ * scanned but not yet sent wait on this device for the next opening of the same screen.
  */
 export function BelegHochladen({
   mandantId,
@@ -36,6 +44,7 @@ export function BelegHochladen({
   capture,
   label = 'Belege hochladen',
   hint = 'PDF, JPEG, PNG oder WebP, bis 25 MB je Datei. Mehrere Dateien werden nacheinander geschickt.',
+  scanZweck,
   onHochgeladen,
 }: {
   mandantId: string
@@ -45,9 +54,15 @@ export function BelegHochladen({
   capture?: 'environment' | 'user'
   label?: string
   hint?: ReactNode
+  /** Offers „Beleg scannen“; names the screen for the pages kept on this device. */
+  scanZweck?: string
   onHochgeladen?: (ergebnis: BelegUploadResult) => void
 }) {
   const { mutateAsync } = useUploadBeleg(mandantId)
+  const draftKey = useScanDraftKey(mandantId, scanZweck ?? 'upload')
+  const { scanBeleg, scanner } = useBelegScan({ draftKey: scanZweck ? draftKey : null })
+  const phone = !useMediaQuery('(min-width: 40rem)')
+  const scanKnopf = useRef<HTMLButtonElement>(null)
   const [eintraege, setEintraege] = useState<Eintrag[]>([])
   const naechsteId = useRef(0)
   // Files waiting to be sent, and whether one is being sent: one at a time, in the order chosen.
@@ -74,7 +89,7 @@ export function BelegHochladen({
         const { id, file } = eintrag
         aendern(id, { stand: 'laedt', anteil: 0 })
         try {
-          const ergebnis = await mutateAsync({ file, herkunft, buchungId, onProgress: (anteil) => aendern(id, { anteil }) })
+          const ergebnis = await mutateAsync({ file, herkunft: eintrag.herkunft, buchungId, onProgress: (anteil) => aendern(id, { anteil }) })
           aendern(id, { stand: 'fertig', anteil: 1, ergebnis })
           onHochgeladen?.(ergebnis)
         } catch (error) {
@@ -95,8 +110,8 @@ export function BelegHochladen({
     void abarbeiten()
   }
 
-  function hinzufuegen(files: File[]) {
-    const neue = files.map((file) => ({ id: ++naechsteId.current, file, stand: 'wartet' as const, anteil: 0 }))
+  function hinzufuegen(files: File[], von: 'Upload' | 'Foto' = herkunft) {
+    const neue = files.map((file) => ({ id: ++naechsteId.current, file, herkunft: von, stand: 'wartet' as const, anteil: 0 }))
     setEintraege((alle) => [...alle, ...neue])
     einreihen(neue)
   }
@@ -106,9 +121,40 @@ export function BelegHochladen({
     einreihen([eintrag])
   }
 
+  async function scannen() {
+    const scan = await scanBeleg()
+    if (scan) hinzufuegen([scan.file], scan.herkunft)
+    // The scanner goes away with the element that had the focus; it comes back to the button.
+    setTimeout(() => scanKnopf.current?.focus(), 0)
+  }
+
+  const dateien = <FilePicker label={label} hint={hint} accept={belegAccept} acceptText="PDF, JPEG, PNG oder WebP" multiple capture={capture} onFiles={hinzufuegen} />
+  const scan = scanZweck ? (
+    <div className="grid gap-1.5">
+      <div>
+        <Button ref={scanKnopf} onClick={() => void scannen()} className="max-sm:w-full">
+          <ScanLine aria-hidden="true" className="size-5" />
+          Beleg scannen
+        </Button>
+      </div>
+      <p className="text-sm text-ink-muted">Mit der Kamera: Kanten werden erkannt, die Seiten gerade gezogen, mehrere Seiten werden ein PDF.</p>
+    </div>
+  ) : null
+
   return (
     <div className="grid gap-4">
-      <FilePicker label={label} hint={hint} accept={belegAccept} acceptText="PDF, JPEG, PNG oder WebP" multiple capture={capture} onFiles={hinzufuegen} />
+      {phone ? (
+        <>
+          {scan}
+          {dateien}
+        </>
+      ) : (
+        <>
+          {dateien}
+          {scan}
+        </>
+      )}
+      {scanner}
       {eintraege.length > 0 ? (
         <ul aria-label="Geschickte Dateien" className="grid gap-2">
           {eintraege.map((eintrag) => (

@@ -233,6 +233,7 @@ export function BelegeDerBuchung(props: Props) {
             ? 'PDF, JPEG, PNG oder WebP, bis 25 MB. Gespeichert wird die Datei gleich; zur Buchung gehört sie mit dem Speichern. Wird die Buchung nicht gespeichert, wartet sie in der Belegprüfung.'
             : 'PDF, JPEG, PNG oder WebP, bis 25 MB. Die Datei gehört gleich zu dieser Buchung.'
         }
+        scanZweck="buchung"
         onHochgeladen={hochgeladen}
         />
 
