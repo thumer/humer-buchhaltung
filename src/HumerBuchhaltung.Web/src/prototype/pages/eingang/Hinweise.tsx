@@ -5,14 +5,15 @@ import { useMandantId } from '../../../app/mandantContext.ts'
 import { cx } from '../../../ui/cx.ts'
 import { Notice } from '../../../ui/Feedback.tsx'
 import { formatDate } from '../../../ui/format.ts'
-import { dublettenText } from './vorgang.ts'
+import { dublettenText, gesperrtText, nachgeholtText } from './vorgang.ts'
 
 /** What a person should know before confirming, one notice each; nothing when there is nothing. */
 export function Hinweise({ vorschlag, className }: { vorschlag: VorschlagView; className?: string }) {
   const buchung = vorschlag.buchung
+  const mandantId = useMandantId()
   // An older server sends no hints of the import; that counts as none.
   const uebernahmeHinweise: readonly string[] = (vorschlag as Partial<VorschlagView>).hinweise ?? []
-  if (!buchung.gesperrt && vorschlag.regelverstoesse.length === 0 && vorschlag.dubletten.length === 0 && uebernahmeHinweise.length === 0) return null
+  if (!buchung.gesperrt && !buchung.nachgeholtIn && vorschlag.regelverstoesse.length === 0 && vorschlag.dubletten.length === 0 && uebernahmeHinweise.length === 0) return null
   return (
     <div className={cx('grid gap-2', className)}>
       {uebernahmeHinweise.length > 0 ? (
@@ -25,10 +26,14 @@ export function Hinweise({ vorschlag, className }: { vorschlag: VorschlagView; c
           ))}
         </Notice>
       ) : null}
+      {buchung.nachgeholtIn ? <Notice>{nachgeholtText(buchung)}</Notice> : null}
       {buchung.gesperrt ? (
         <Notice kind="warning">
-          Gehört in den schon gemeldeten Zeitraum „{buchung.gemeldetIn}“. So lässt sich der Vorschlag nicht buchen: im vollständigen Formular mit einem Datum im laufenden Zeitraum buchen, oder
-          ablehnen.
+          {gesperrtText(buchung)} Hier lässt sich der Vorschlag deshalb nicht bestätigen: als Nachtrag auf der Seite{' '}
+          <Link to="/m/$mandantId/uva" params={{ mandantId }}>
+            UVA
+          </Link>{' '}
+          erfassen und mit einer Berichtigung melden, oder ablehnen.
         </Notice>
       ) : null}
       {vorschlag.regelverstoesse.map((satz) => (

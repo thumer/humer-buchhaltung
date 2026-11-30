@@ -42,7 +42,8 @@ internal static class BuchungViews
         var originalIds = buchungen.Where(buchung => buchung.StornoVonId is not null).Select(buchung => buchung.StornoVonId!.Value).Distinct().ToList();
         var originale = await buchungenSet.Where(original => originalIds.Contains(original.Id)).ToDictionaryAsync(original => original.Id, cancellationToken);
 
-        var stichtage = buchungen.ToDictionary(buchung => buchung.Id, perioden.Stichtag);
+        // A Vorschlag is shown as confirming it would book it: an Ausgabe of a reported period caught up in the open one.
+        var stichtage = buchungen.ToDictionary(buchung => buchung.Id, perioden.StichtagWieBestaetigt);
         var jahresuebernahmen = await Jahresuebernahmen.FuerBuchungenAsync(context, ids, cancellationToken);
 
         return

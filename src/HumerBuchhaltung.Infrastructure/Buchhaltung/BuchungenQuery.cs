@@ -37,6 +37,19 @@ internal static class BuchungenQuery
             || (buchung.VorsteuerNachgeholtAb >= from && buchung.VorsteuerNachgeholtAb <= to));
     }
 
+    /// <summary>
+    /// The first day the books cover in the UVA (<see cref="BuchungPerioden.GefuehrtAb"/>), looking at the confirmed
+    /// Buchungen that may count up to <paramref name="bis"/>: a Buchung's period is never before the earliest of its dates.
+    /// </summary>
+    public static async Task<DateOnly?> GefuehrtAbAsync(AppDbContext context, BuchungPerioden perioden, DateOnly bis, CancellationToken cancellationToken)
+    {
+        var frueh = await context.Set<Buchung>().IgnoreAutoIncludes().AsNoTracking()
+            .Where(buchung => buchung.Status != BuchungStatus.Vorschlag)
+            .Where(buchung => buchung.Belegdatum <= bis || buchung.Leistungsdatum <= bis || buchung.Zahlungsdatum <= bis)
+            .ToListAsync(cancellationToken);
+        return perioden.GefuehrtAb(frueh.Select(perioden.Stichtag));
+    }
+
     /// <summary>Today in Austria, where the books are kept.</summary>
     public static DateOnly Today(TimeProvider time) => DateOnly.FromDateTime(InAustria(time.GetUtcNow()).DateTime);
 

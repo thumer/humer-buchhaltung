@@ -12,7 +12,8 @@ import type { Einzelposten } from '../../model.ts'
  */
 export function standardZeitraum(zeitraeume: readonly UvaZeitraum[]): UvaZeitraum | undefined {
   const begonnen = zeitraeume.filter((zeitraum) => zeitraum.lage !== 'Kommend')
-  return begonnen.find((zeitraum) => zeitraum.status === 'Offen') ?? begonnen.at(-1) ?? zeitraeume[0]
+  // A period before the books of the application was filed outside; it is never the next one to do.
+  return begonnen.find((zeitraum) => zeitraum.status === 'Offen' && !zeitraum.vorDerAnwendung) ?? begonnen.at(-1) ?? zeitraeume[0]
 }
 
 /** "Q3" or "Jul": the short label of a period in the row of periods on a phone. */
