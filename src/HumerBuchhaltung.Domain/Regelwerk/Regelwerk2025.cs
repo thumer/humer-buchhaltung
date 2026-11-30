@@ -10,6 +10,8 @@ namespace HumerBuchhaltung.Domain.Regelwerk;
 /// <item>Rates 20 % and 10 % (§ 10 UStG). Nullsteuersatz for Photovoltaikmodule (§ 28 Abs. 62 UStG, „USt0“): as far as
 /// known only for supplies up to 31 March 2025, ended early by the Budgetsanierungsmaßnahmengesetz 2025. Steuerberater:
 /// confirm the end date and the Kennzahl besides 000 for such a supply; this rule set puts it into 000 only.</item>
+/// <item>Eigenverbrauch of PV electricity: „EVohneUSt“ for the stated choice without Umsatzsteuer (outside the UVA), the
+/// taxable choice with „USt20“ (<see cref="RegelwerkBausteine.EigenverbrauchOhneUmsatzsteuer"/>). Steuerberater: decide which applies.</item>
 /// <item>Kilometergeld: 0,50 € per km for a car and 0,15 € per passenger and km since 1 January 2025, at most 30.000 km
 /// a year (§ 26 Z 4 EStG). Steuerberater: confirm the passenger surcharge as a Betriebsausgabe of the partners.</item>
 /// <item>Abschreibung by today's rules (<see cref="Abschreibungsregeln.Standard"/>): Halbjahresregel of § 7 Abs. 2 EStG
@@ -32,6 +34,7 @@ internal static class Regelwerk2025
                 "Nullsteuersatz für Lieferung und Installation von Photovoltaikmodulen bis 35 kWp; galt nur bis 31. März 2025.",
                 [new("000", UvaQuelle.Net)]),
             RC(),
+            EigenverbrauchOhneUmsatzsteuer(),
             VSt20(),
             VSt10(),
             VSt0(),
