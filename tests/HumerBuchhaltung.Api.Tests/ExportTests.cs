@@ -40,6 +40,8 @@ public sealed class ExportTests
 
     private static readonly CapturingLoggerProvider s_logs = new();
 
+    private const int MaxBelege = 10;
+
     private static ApiFactory s_factory = null!;
 
     private sealed record MandantRow(Guid Id, string Name);
@@ -64,6 +66,10 @@ public sealed class ExportTests
             {
                 services.RemoveAll<TimeProvider>();
                 services.AddSingleton<TimeProvider>(new FixedTime(Now));
+
+                // Small enough that a Mandant of a test can exceed it, large enough for the worked year.
+                services.RemoveAll<JahresmappeGrenzen>();
+                services.AddSingleton(new JahresmappeGrenzen(MaxBelege, 50L * 1024 * 1024, TimeSpan.FromMinutes(5)));
                 services.AddLogging(logging => logging
                     .AddProvider(s_logs)
                     .SetMinimumLevel(LogLevel.Trace)
@@ -253,7 +259,7 @@ public sealed class ExportTests
         using var archive = new ZipArchive(new MemoryStream(await response.Content.ReadAsByteArrayAsync()), ZipArchiveMode.Read);
         var entries = archive.Entries.ToDictionary(entry => entry.FullName);
 
-        Assert.AreEqual((4, 1, 1), (umfang!.Belege, umfang.BelegeOhneBuchung, umfang.VerworfeneBelege));
+        Assert.AreEqual((5, 2, 1, 1), (umfang!.Belege, umfang.BelegeOhneBuchung, umfang.BelegeAnVorschlaegen, umfang.VerworfeneBelege));
         Assert.IsFalse(umfang.ZuGross);
         var wurzel = "Exportprobe Oe Muster/2026/";
         var erwartet = new[]
@@ -270,12 +276,13 @@ public sealed class ExportTests
             "Belege/4. Quartal/2026-12-03_Elektro-Probe_NB-JAN-NOV_2.pdf",
             "Belege/2. Quartal/2026-06-18_Elektro-Probe_RE-26-17-Ae.png",
             "Belege/Ohne Buchung/2026-11-30_Rechnung-Groesse-3-4.pdf",
+            "Belege/Ohne Buchung/2026-11-30_Kassenzettel-Vorschlag.jpg",
         };
         CollectionAssert.AreEquivalent(erwartet.Select(name => wurzel + name).ToArray(), entries.Keys.ToArray());
         Assert.IsTrue(entries.Keys.All(name => name.All(character => character is >= ' ' and <= '~')), "Entry names are plain ASCII.");
 
         // Every Beleg exactly as stored; the discarded one is not there.
-        foreach (var (pfad, key) in new[] { ("Belege/4. Quartal/2026-12-03_Elektro-Probe_NB-JAN-NOV.pdf", "NB-1"), ("Belege/4. Quartal/2026-12-03_Elektro-Probe_NB-JAN-NOV_2.pdf", "NB-2"), ("Belege/2. Quartal/2026-06-18_Elektro-Probe_RE-26-17-Ae.png", "RE"), ("Belege/Ohne Buchung/2026-11-30_Rechnung-Groesse-3-4.pdf", "Offen") })
+        foreach (var (pfad, key) in new[] { ("Belege/4. Quartal/2026-12-03_Elektro-Probe_NB-JAN-NOV.pdf", "NB-1"), ("Belege/4. Quartal/2026-12-03_Elektro-Probe_NB-JAN-NOV_2.pdf", "NB-2"), ("Belege/2. Quartal/2026-06-18_Elektro-Probe_RE-26-17-Ae.png", "RE"), ("Belege/Ohne Buchung/2026-11-30_Rechnung-Groesse-3-4.pdf", "Offen"), ("Belege/Ohne Buchung/2026-11-30_Kassenzettel-Vorschlag.jpg", "Vorschlag") })
         {
             Assert.AreEqual(books.Belege[key].Sha256, Convert.ToHexStringLower(SHA256.HashData(await ReadAsync(entries[wurzel + pfad]))), pfad);
         }
@@ -297,11 +304,98 @@ public sealed class ExportTests
         Assert.AreEqual("ohne Beleg", RowWith(buchungen, 3, "POLIZZE").Cell(8).GetString());
         Assert.AreEqual(XLDataType.DateTime, RowWith(buchungen, 3, "POLIZZE").Cell(1).DataType);
         Assert.IsTrue(RowWith(buchungen, 3, "NB-JAN-NOV").Cell(7).HasHyperlink, "A click opens the Beleg beside the index.");
-        Assert.AreEqual("Belege/Ohne Buchung/2026-11-30_Rechnung-Groesse-3-4.pdf", RowWith(index.Worksheet("Belege ohne Buchung"), 3, "Rechnung Größe: 3*4?.pdf").Cell(2).GetString());
+        Assert.AreEqual(
+            "Belege/4. Quartal/2026-12-03_Elektro-Probe_NB-JAN-NOV.pdf",
+            RowWith(buchungen, 3, "NB-JAN-NOV").Cell(7).GetHyperlink().ExternalAddress.OriginalString,
+            "The link points at the file beside the index, relative, with the space of the folder kept.");
+        Assert.IsFalse(RowsBelow(buchungen, RowWith(buchungen, 1, "Stichtag")).Any(row => row.Cell(3).GetString() == "VORSCHLAG"), "A Vorschlag is no Buchung of the books yet.");
+
+        // Where each Beleg without a confirmed Buchung waits, said truthfully.
+        var ohne = index.Worksheet("Belege ohne Buchung");
+        Assert.AreEqual("Wartet", RowWith(ohne, 1, "Eingegangen am").Cell(5).GetString());
+        var offen = RowWith(ohne, 3, "Rechnung Größe: 3*4?.pdf");
+        Assert.AreEqual(("Belege/Ohne Buchung/2026-11-30_Rechnung-Groesse-3-4.pdf", "in der Belegprüfung"), (offen.Cell(2).GetString(), offen.Cell(5).GetString()));
+        Assert.AreEqual("Belege/Ohne Buchung/2026-11-30_Rechnung-Groesse-3-4.pdf", offen.Cell(2).GetHyperlink().ExternalAddress.OriginalString);
+        Assert.AreEqual("an einem Vorschlag im Eingang", RowWith(ohne, 3, "Kassenzettel Vorschlag.jpg").Cell(5).GetString());
 
         // The evaluations in the archive are the same files as the single downloads.
         using var auswertungen = new XLWorkbook(new MemoryStream(await ReadAsync(entries[wurzel + "Auswertungen/Auswertungen 2026.xlsx"])));
         Assert.IsTrue(auswertungen.Worksheets.Contains("Begründungen"));
+    }
+
+    [TestMethod]
+    public async Task Jahresmappe_BeyondTheLimit_IsRefusedBeforeAnythingIsWritten_WithWhatToDo()
+    {
+        var (client, _, mandantId) = await NewMandantAsync("Viele Belege");
+        using var _ = client;
+        var path = $"/api/mandanten/{mandantId}";
+        for (var nummer = 0; nummer <= MaxBelege; nummer++)
+        {
+            using var upload = await BelegeTests.UploadAsync(client, path, TestFiles.Pdf($"Viele {mandantId} {nummer}"), $"beleg-{nummer}.pdf");
+            Assert.AreEqual(HttpStatusCode.OK, upload.StatusCode);
+        }
+
+        var umfang = await client.GetFromJsonAsync<JahresmappeUmfang>($"{path}/export/jahresmappe/umfang?jahr=2026");
+        using var mappe = await client.GetAsync($"{path}/export/jahresmappe?jahr=2026");
+
+        Assert.AreEqual((MaxBelege + 1, true, MaxBelege), (umfang!.Belege, umfang.ZuGross, umfang.MaxBelege));
+        Assert.AreEqual(HttpStatusCode.UnprocessableEntity, mappe.StatusCode);
+        Assert.IsNull(mappe.Content.Headers.ContentDisposition, "Refused before anything is offered for saving.");
+        var problem = await mappe.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ProblemDetails>();
+        Assert.AreEqual("Zu groß für eine Mappe", problem!.Title);
+        Assert.Contains($"hätte {MaxBelege + 1} Belege", problem.Detail!);
+        Assert.Contains($"höchstens {MaxBelege} Belege und 50 MB", problem.Detail!);
+        Assert.Contains("Auswertungen einzeln als Excel oder PDF herunterladen", problem.Detail!);
+    }
+
+    [TestMethod]
+    public async Task Jahresmappe_OneAtATimePerPerson_ASecondIsRefusedCalmly()
+    {
+        using var books = await NewBooksAsync();
+        var sperre = s_factory.Services.GetRequiredService<Infrastructure.Export.JahresmappeSperre>();
+
+        using (sperre.Betreten(books.User.Id))
+        {
+            var umfang = await books.Client.GetFromJsonAsync<JahresmappeUmfang>(books.Export("jahresmappe/umfang?jahr=2026"));
+            using var zweite = await books.Client.GetAsync(books.Export("jahresmappe?jahr=2026"));
+
+            Assert.IsTrue(umfang!.Laeuft, "The page learns beforehand that one is running.");
+            Assert.AreEqual(HttpStatusCode.TooManyRequests, zweite.StatusCode);
+            Assert.Contains("gerade schon eine Jahresmappe", (await zweite.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ProblemDetails>())!.Detail!);
+        }
+
+        using var danach = await books.Client.GetAsync(books.Export("jahresmappe?jahr=2026"));
+        Assert.AreEqual(HttpStatusCode.OK, danach.StatusCode);
+        _ = await danach.Content.ReadAsByteArrayAsync();
+
+        // The lease goes when the server has finished the response, a moment after the client read its end.
+        for (var versuch = 0; versuch < 50 && sperre.Laeuft(books.User.Id); versuch++)
+        {
+            await Task.Delay(100);
+        }
+
+        Assert.IsFalse(sperre.Laeuft(books.User.Id), "The lock ends with the response.");
+        using var nochEine = await books.Client.GetAsync(books.Export("jahresmappe?jahr=2026"));
+        Assert.AreEqual(HttpStatusCode.OK, nochEine.StatusCode);
+    }
+
+    [TestMethod]
+    public async Task MandantWithoutSteuerprofil_ExportsWithoutUvaSheets()
+    {
+        var (client, _, mandantId) = await NewMandantAsync("Ohne Steuerprofil");
+        using var _ = client;
+        var path = $"/api/mandanten/{mandantId}/export";
+
+        using var excel = await client.GetAsync($"{path}/excel?jahr=2026");
+        using var workbook = await WorkbookAsync(excel);
+        using var mappe = await client.GetAsync($"{path}/jahresmappe?jahr=2026");
+        using var uva = await client.GetAsync($"{path}/pdf/uva?jahr=2026&zeitraum=2026-Q1");
+
+        CollectionAssert.AreEqual(new[] { "Übersicht", "Einnahmen-Ausgaben", "Anlagenverzeichnis" }, workbook.Worksheets.Select(sheet => sheet.Name).ToArray());
+        Assert.AreEqual(HttpStatusCode.OK, mappe.StatusCode);
+        using var archive = new ZipArchive(new MemoryStream(await mappe.Content.ReadAsByteArrayAsync()), ZipArchiveMode.Read);
+        Assert.IsFalse(archive.Entries.Any(entry => entry.FullName.Contains("/UVA ", StringComparison.Ordinal)));
+        Assert.AreEqual(HttpStatusCode.NotFound, uva.StatusCode, "Without a Steuerprofil there is no Voranmeldungszeitraum.");
     }
 
     // --- Access and errors -----------------------------------------------------------------------
@@ -389,7 +483,9 @@ public sealed class ExportTests
         }
 
         var lines = s_logs.Lines.ToList();
-        Assert.IsTrue(lines.Any(line => line.Contains("Jahresmappe 2026 written", StringComparison.Ordinal)), "The export is logged, by year and counts.");
+        Assert.IsTrue(lines.Any(line => line.Contains($"Jahresmappe 2026 written for {books.User.Id}", StringComparison.Ordinal)), "The export is logged by year, counts and the ID of the person.");
+        Assert.IsTrue(lines.Any(line => line.Contains($"Export Excel of 2026 written for {books.User.Id}", StringComparison.Ordinal)));
+        Assert.IsFalse(lines.Any(line => line.Contains(books.User.DisplayName + " ", StringComparison.Ordinal) && line.Contains("Export", StringComparison.Ordinal)), "Never the person's name.");
         foreach (var secret in new[] { "Logprobe", "Lüfter des Wechselrichters", "Musteranlage laut Kaufvertrag (Beispieltext)", "Werkstattgasse", "Jahresmappe.zip", "Auswertungen.xlsx" })
         {
             var leaked = lines.FirstOrDefault(line => line.Contains(secret, StringComparison.OrdinalIgnoreCase));
@@ -594,6 +690,7 @@ public sealed class ExportTests
         books.Belege["NB-2"] = await UploadAsync(books, TestFiles.Pdf($"Netz zwei {mandantId}"), "netz-2.pdf", ids["NB-JAN-NOV"]);
         books.Belege["RE"] = await UploadAsync(books, TestFiles.Png($"Reparatur {mandantId}"), "IMG_0001.png", ids["RE/26:17 Ä"]);
         books.Belege["Offen"] = await UploadAsync(books, TestFiles.Pdf($"Offen {mandantId}"), fileName, null);
+        books.Belege["Vorschlag"] = await UploadAsync(books, TestFiles.Jpeg($"Vorschlag {mandantId}"), "Kassenzettel Vorschlag.jpg", ids["VORSCHLAG"]);
         books.Belege["Verworfen"] = await UploadAsync(books, TestFiles.Png($"Privat {mandantId}"), "privat.png", null);
         using (var discard = await client.PostAsync($"{path}/belege/{books.Belege["Verworfen"].Id}/discard", null))
         {

@@ -20,6 +20,9 @@ public enum ExportFailure
 
     /// <summary>The Jahresmappe would exceed the limits of <see cref="JahresmappeGrenzen"/>.</summary>
     ZuGross,
+
+    /// <summary>A Jahresmappe of the same person is still being written; one at a time.</summary>
+    LaeuftSchon,
 }
 
 public sealed record ExportResult(ExportDatei? Datei, ExportFailure? Failure)

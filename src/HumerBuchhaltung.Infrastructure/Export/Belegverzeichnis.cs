@@ -8,8 +8,9 @@ namespace HumerBuchhaltung.Infrastructure.Export;
 /// <param name="BelegErwartet">False for a Storno, which is proved by the Beleg of what it cancels.</param>
 internal sealed record IndexBuchung(BuchungView Buchung, IReadOnlyList<string> Dateien, bool BelegErwartet);
 
-/// <summary>A Beleg of the year that proves no Buchung yet, with its path in the Mappe.</summary>
-internal sealed record IndexBeleg(string Datei, DateTimeOffset EingegangenAm, string? FileName, Herkunft Herkunft);
+/// <summary>A Beleg of the year that proves no confirmed Buchung yet, with its path in the Mappe and where it waits.</summary>
+/// <param name="Wartet">„in der Belegprüfung“, or „an einem Vorschlag im Eingang“ for one laid to a Vorschlag.</param>
+internal sealed record IndexBeleg(string Datei, DateTimeOffset EingegangenAm, string? FileName, Herkunft Herkunft, string Wartet);
 
 /// <summary>
 /// The index of a Jahresmappe: every Buchung of the year with the files of its Belege (linked, so
@@ -40,8 +41,8 @@ internal static class Belegverzeichnis
         blatt.Kopf(
             $"Belegverzeichnis {kopf.Jahr}",
             kopf,
-            $"{ExcelMappe.Anzahl(buchungen.Count, "Buchung", "Buchungen")}, davon {ExcelMappe.Anzahl(fehlend, "ohne Beleg", "ohne Beleg")}; {ExcelMappe.Anzahl(ohneBuchung.Count, "Beleg", "Belege")} ohne Buchung (eigenes Blatt).",
-            verworfen > 0 ? $"{ExcelMappe.Anzahl(verworfen, "verworfener Beleg ist", "verworfene Belege sind")} nicht in der Mappe." : string.Empty);
+            $"{ExportText.Anzahl(buchungen.Count, "Buchung", "Buchungen")}, davon {ExportText.Anzahl(fehlend, "ohne Beleg", "ohne Beleg")}; {ExportText.Anzahl(ohneBuchung.Count, "Beleg", "Belege")} ohne Buchung (eigenes Blatt).",
+            verworfen > 0 ? $"{ExportText.Anzahl(verworfen, "verworfener Beleg ist", "verworfene Belege sind")} nicht in der Mappe." : string.Empty);
         blatt.Leerzeile();
         var kopfzeile = blatt.Spaltenkopf();
         blatt.Sheet.Column(7).Style.Alignment.WrapText = true;
@@ -91,8 +92,9 @@ internal static class Belegverzeichnis
             ("Eingegangen am", 14),
             ("Datei in dieser Mappe", 58),
             ("Ursprünglicher Dateiname", 36),
-            ("Herkunft", 12));
-        ohne.Kopf($"Belege ohne Buchung {kopf.Jahr}", kopf, "Diese Belege sind im Jahr eingegangen und noch keiner Buchung zugeordnet; sie warten in der Belegprüfung.");
+            ("Herkunft", 12),
+            ("Wartet", 30));
+        ohne.Kopf($"Belege ohne Buchung {kopf.Jahr}", kopf, "Diese Belege sind im Jahr eingegangen und noch keiner bestätigten Buchung zugeordnet. Die Spalte „Wartet“ sagt, wo: in der Belegprüfung, oder an einem Vorschlag im Eingang, der noch bestätigt werden muss.");
         ohne.Leerzeile();
         var ohneKopf = ohne.Spaltenkopf();
         foreach (var beleg in ohneBuchung)
@@ -102,10 +104,11 @@ internal static class Belegverzeichnis
             ohne.Cell(2).SetHyperlink(new XLHyperlink(new Uri(beleg.Datei, UriKind.Relative)));
             ohne.Text(3, beleg.FileName);
             ohne.Text(4, beleg.Herkunft.ToString());
+            ohne.Text(5, beleg.Wartet);
             ohne.Weiter();
         }
 
-        ohne.Druck(kopf, $"Belege ohne Buchung {kopf.Jahr}", quer: false, ohneKopf);
+        ohne.Druck(kopf, $"Belege ohne Buchung {kopf.Jahr}", quer: true, ohneKopf);
         return ExcelMappe.Speichern(workbook);
     }
 }
