@@ -9,7 +9,8 @@ import { stammdatenKey } from './stammdaten.ts'
 export type BuchungArt = 'Einnahme' | 'Ausgabe'
 export type BuchungStatus = 'Vorschlag' | 'Geprueft' | 'Gemeldet' | 'Festgeschrieben'
 export type Zahlungsweg = 'Bank' | 'Bar' | 'PrivatAusgelegt'
-export type Herkunft = 'Manuell' | 'Email' | 'Bank' | 'Upload' | 'Foto'
+/** Where a Buchung came from; Uebernahme: taken over from the records kept before (a Vorschlag until confirmed). */
+export type Herkunft = 'Manuell' | 'Email' | 'Bank' | 'Upload' | 'Foto' | 'Uebernahme'
 
 export interface BuchungPositionView {
   nr: number

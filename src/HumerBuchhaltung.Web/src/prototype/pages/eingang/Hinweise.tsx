@@ -1,0 +1,53 @@
+import { Link } from '@tanstack/react-router'
+import type { DuplicateHint } from '../../../api/belege.ts'
+import type { VorschlagView } from '../../../api/vorschlaege.ts'
+import { useMandantId } from '../../../app/mandantContext.ts'
+import { cx } from '../../../ui/cx.ts'
+import { Notice } from '../../../ui/Feedback.tsx'
+import { formatDate } from '../../../ui/format.ts'
+import { dublettenText } from './vorgang.ts'
+
+/** What a person should know before confirming, one notice each; nothing when there is nothing. */
+export function Hinweise({ vorschlag, className }: { vorschlag: VorschlagView; className?: string }) {
+  const buchung = vorschlag.buchung
+  if (!buchung.gesperrt && vorschlag.regelverstoesse.length === 0 && vorschlag.dubletten.length === 0) return null
+  return (
+    <div className={cx('grid gap-2', className)}>
+      {buchung.gesperrt ? (
+        <Notice kind="warning">
+          Gehört in den schon gemeldeten Zeitraum „{buchung.gemeldetIn}“. So lässt sich der Vorschlag nicht buchen: im vollständigen Formular mit einem Datum im laufenden Zeitraum buchen, oder
+          ablehnen.
+        </Notice>
+      ) : null}
+      {vorschlag.regelverstoesse.map((satz) => (
+        <Notice key={satz} kind="warning">
+          {satz}
+        </Notice>
+      ))}
+      {vorschlag.dubletten.map((hint) => (
+        <Notice key={hint.buchungId} kind="warning">
+          <DublettenSatz hint={hint} />
+        </Notice>
+      ))}
+    </div>
+  )
+}
+
+function DublettenSatz({ hint }: { hint: DuplicateHint }) {
+  const mandantId = useMandantId()
+  return (
+    <>
+      {dublettenText(hint)}{' '}
+      {hint.status === 'Vorschlag' ? (
+        <Link to="/m/$mandantId/eingang" params={{ mandantId }} search={{ vorgang: hint.buchungId }}>
+          Diesen Vorschlag ansehen
+        </Link>
+      ) : (
+        <Link to="/m/$mandantId/buchungen/$buchungId" params={{ mandantId, buchungId: hint.buchungId }}>
+          Buchung {hint.belegnummer} vom {formatDate(hint.belegdatum)} ansehen
+        </Link>
+      )}
+      . Ist es derselbe Beleg, diesen Vorschlag ablehnen.
+    </>
+  )
+}

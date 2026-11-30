@@ -13,6 +13,8 @@ internal static class BuchungAnswers
     /// <summary>The field of the request that, set to true, saves a Buchung although the same Beleg seems booked already.</summary>
     public const string TrotzdemField = "trotzdemSpeichern";
 
+    private const string NotTaken = "Die Eingabe wurde nicht übernommen.";
+
     public static Results<Ok<BuchungView>, ValidationProblem, ProblemHttpResult> From(BuchungResult result, string notPossible)
     {
         if (result.Value is { } view)
@@ -20,22 +22,35 @@ internal static class BuchungAnswers
             return TypedResults.Ok(view);
         }
 
+        var refusal = Describe(result, new RefusalTexts(notPossible));
+        return refusal.IsValidation ? refusal.AsValidationProblem() : refusal.AsProblem();
+    }
+
+    /// <summary>The refusal in words: status, title, the sentence that says what to do, and sentences per field.</summary>
+    public static Refusal Describe(BuchungResult result, RefusalTexts texts)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(texts);
         return result.Failure switch
         {
-            BuchungFailure.Invalid => InvalidInput.Fields(Messages(result)),
-            BuchungFailure.NotFound => NotFound(),
+            BuchungFailure.Invalid => new Refusal(StatusCodes.Status400BadRequest, NotTaken, null, Messages(result)),
+            BuchungFailure.NotFound => new Refusal(
+                StatusCodes.Status404NotFound,
+                texts.NotFoundTitle ?? "Buchung nicht gefunden",
+                texts.NotFound ?? "Diese Buchung gibt es nicht (mehr).",
+                []),
             BuchungFailure.Locked => Locked(result.Sperre!),
             BuchungFailure.Stale => Conflict(
                 "Inzwischen geändert",
-                "Diese Buchung wurde inzwischen an anderer Stelle geändert. Bitte die Seite neu laden und die Änderung noch einmal eintragen."),
+                texts.Stale ?? "Diese Buchung wurde inzwischen an anderer Stelle geändert. Bitte die Seite neu laden und die Änderung noch einmal eintragen."),
             BuchungFailure.Duplicate => Duplicate(result.Dublette!),
             BuchungFailure.AlreadyCancelled => Conflict(
                 "Schon storniert",
                 "Diese Buchung ist bereits storniert. Ein zweites Storno würde sie doppelt aufheben."),
-            BuchungFailure.NotPossible => Conflict("Nicht möglich", notPossible),
+            BuchungFailure.NotPossible => Conflict("Nicht möglich", texts.NotPossible),
             BuchungFailure.InUse => Conflict(
                 "Nicht mehr zurückzunehmen",
-                "Zu dieser Buchung gehören schon ein Beleg, ein Storno oder ein Wirtschaftsgut. Deshalb lässt sie sich nicht mehr löschen; korrigiert wird mit einem Storno."),
+                texts.InUse ?? "Zu dieser Buchung gehören schon ein Beleg, ein Storno oder ein Wirtschaftsgut. Deshalb lässt sie sich nicht mehr löschen; korrigiert wird mit einem Storno."),
             _ => throw UnexpectedOutcome.Of(result.Failure),
         };
     }
@@ -83,7 +98,7 @@ internal static class BuchungAnswers
             .GroupBy(entry => entry.Field)
             .ToDictionary(group => group.Key, group => group.Select(entry => entry.Message).Distinct().ToArray());
 
-    private static ProblemHttpResult Locked(BuchungSperre sperre)
+    private static Refusal Locked(BuchungSperre sperre)
     {
         var detail = sperre switch
         {
@@ -94,32 +109,58 @@ internal static class BuchungAnswers
             _ =>
                 "Diese Buchung ist in einer abgegebenen UVA enthalten und lässt sich nicht mehr ändern oder löschen. Korrekturen laufen als Storno.",
         };
-        var extensions = sperre.Field is { } field
-            ? new Dictionary<string, object?> { ["errors"] = new Dictionary<string, string[]> { [field] = [detail] } }
-            : null;
-        return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "Zeitraum gesperrt", detail: detail, extensions: extensions);
+        return new Refusal(
+            StatusCodes.Status409Conflict,
+            "Zeitraum gesperrt",
+            detail,
+            sperre.Field is { } field ? new Dictionary<string, string[]> { [field] = [detail] } : []);
     }
 
     /// <summary>
     /// The same Beleg seems booked already. The answer names the Buchung found and, as field errors,
     /// says so at the Belegnummer and at the flag that saves anyway.
     /// </summary>
-    private static ProblemHttpResult Duplicate(BuchungVerweis existing)
+    private static Refusal Duplicate(BuchungVerweis existing)
     {
         var detail = string.Create(
             CultureInfo.InvariantCulture,
             $"Zu diesem Partner gibt es schon eine Buchung mit der Belegnummer {existing.Belegnummer} vom {existing.Datum:dd.MM.yyyy}. Ein Beleg, der zweimal gebucht wird, zählt doppelt. Ist es wirklich ein anderer Beleg, bitte „Trotzdem speichern“ wählen.");
-        return TypedResults.Problem(
-            statusCode: StatusCodes.Status409Conflict,
-            title: "Beleg schon gebucht",
-            detail: detail,
-            extensions: new Dictionary<string, object?>
-            {
-                ["errors"] = new Dictionary<string, string[]> { ["belegnummer"] = [detail], [TrotzdemField] = [detail] },
-                ["bestehendeBuchung"] = existing,
-            });
+        return new Refusal(
+            StatusCodes.Status409Conflict,
+            "Beleg schon gebucht",
+            detail,
+            new Dictionary<string, string[]> { ["belegnummer"] = [detail], [TrotzdemField] = [detail] },
+            new Dictionary<string, object?> { ["bestehendeBuchung"] = existing });
     }
 
-    private static ProblemHttpResult Conflict(string title, string detail) =>
-        TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: title, detail: detail);
+    private static Refusal Conflict(string title, string detail) => new(StatusCodes.Status409Conflict, title, detail, []);
+}
+
+/// <summary>
+/// The sentences that depend on what the step was about; everything else reads the same for every
+/// step on a Buchung. <see cref="NotPossible"/> is required, because what is not possible differs by step.
+/// </summary>
+internal sealed record RefusalTexts(string NotPossible, string? NotFoundTitle = null, string? NotFound = null, string? InUse = null, string? Stale = null);
+
+/// <summary>A refusal as the answer shows it: a validation problem (400) or a problem with sentences per field in <c>errors</c>.</summary>
+internal sealed record Refusal(int Status, string Title, string? Detail, Dictionary<string, string[]> Errors, Dictionary<string, object?>? More = null)
+{
+    public bool IsValidation => Status == StatusCodes.Status400BadRequest;
+
+    /// <summary>The one sentence that says what is wrong: the detail, or the sentences of the fields.</summary>
+    public string Sentence => Detail ?? string.Join(" ", Errors.Values.SelectMany(messages => messages).Distinct());
+
+    public ValidationProblem AsValidationProblem() =>
+        TypedResults.ValidationProblem(Errors, detail: Detail, title: Title, extensions: More);
+
+    public ProblemHttpResult AsProblem()
+    {
+        var extensions = new Dictionary<string, object?>(More ?? []);
+        if (Errors.Count > 0)
+        {
+            extensions["errors"] = Errors;
+        }
+
+        return TypedResults.Problem(statusCode: Status, title: Title, detail: Detail, extensions: extensions.Count > 0 ? extensions : null);
+    }
 }
