@@ -6,11 +6,12 @@ import { usePruefen, type UebernahmeDatei, type UebernahmeErgebnis, type Ueberna
 import { parseJahr, useJahr, useMandantId } from '../app/mandantContext.ts'
 import { useSession } from '../auth/session.tsx'
 import { buttonLook, TextButton } from '../ui/Button.tsx'
+import { Disclosure } from '../ui/Disclosure.tsx'
 import { Notice } from '../ui/Feedback.tsx'
 import { formatCount } from '../ui/format.ts'
 import { Card, PageHeader, Section } from '../ui/Layout.tsx'
 import { DateiWahl } from './DateiWahl.tsx'
-import { Probelauf } from './Probelauf.tsx'
+import { Probelauf, type Gewaehlt } from './Probelauf.tsx'
 import { Vergleich } from './Vergleich.tsx'
 import { Zuordnen } from './Zuordnen.tsx'
 
@@ -18,6 +19,8 @@ import { Zuordnen } from './Zuordnen.tsx'
 type Stand =
   | { schritt: 'wahl'; fehler: readonly string[]; ergebnis: UebernahmeErgebnis | null }
   | { schritt: 'probe'; datei: UebernahmeDatei; name: string; probe: UebernahmeProbe }
+
+const nichtsGewaehlt: Gewaehlt = { ersetzen: new Set(), erneut: new Set() }
 
 /**
  * The Übernahme of the bisherige Excel-Mappen: choose the file of the local tool, look at the trial
@@ -38,8 +41,9 @@ function Uebernahme({ mandantId }: { mandantId: string }) {
   const demo = session.status === 'signedIn' && session.demoMode
   const pruefen = usePruefen(mandantId)
   const [stand, setStand] = useState<Stand>({ schritt: 'wahl', fehler: [], ergebnis: null })
-  const [ersetzen, setErsetzen] = useState<ReadonlySet<string>>(new Set())
-  const [fehlerErsetzen, setFehlerErsetzen] = useState<readonly string[]>([])
+  const [gewaehlt, setGewaehlt] = useState<Gewaehlt>(nichtsGewaehlt)
+  const [fehlerWahl, setFehlerWahl] = useState<readonly string[]>([])
+  const [hilfeOffen, setHilfeOffen] = useState(false)
   const ergebnisRef = useRef<HTMLHeadingElement>(null)
   const probeRef = useRef<HTMLHeadingElement>(null)
 
@@ -63,8 +67,8 @@ function Uebernahme({ mandantId }: { mandantId: string }) {
     setStand({ schritt: 'wahl', fehler: [], ergebnis: null })
     try {
       const probe = await pruefen.mutateAsync(datei)
-      setErsetzen(new Set())
-      setFehlerErsetzen([])
+      setGewaehlt(nichtsGewaehlt)
+      setFehlerWahl([])
       setStand({ schritt: 'probe', datei, name, probe })
       jahrZeigen(probe.jahr)
     } catch (error) {
@@ -79,6 +83,26 @@ function Uebernahme({ mandantId }: { mandantId: string }) {
         title="Übernahme"
         lead="Bringt die bisherigen Excel-Mappen eines Jahres herein. Die Datei dazu schreibt das Werkzeug hb-uebernahme am eigenen Rechner. Gebucht wird dabei nichts: Jede Zeile wird ein Vorschlag im Eingang und zählt erst, wenn sie dort bestätigt ist."
       />
+
+      <div className="mt-4">
+        <Disclosure label="So geht die Übernahme" open={hilfeOffen} onOpenChange={setHilfeOffen}>
+          <ul className="grid max-w-prose list-disc gap-2 pl-5 text-[0.9375rem]">
+            <li>Die Datei wählen, den Probelauf ansehen, Partner und Anlagen zuordnen, übernehmen. Dieselbe Mappe lässt sich nach Änderungen jederzeit wieder übernehmen; schon Übernommenes kommt nicht doppelt.</li>
+            <li>
+              Zuerst alle Vorschläge eines Quartals im Eingang bestätigen, dann das Quartal melden. Eine Einnahme in einem schon gemeldeten Quartal lässt sich nur noch als Nachtrag mit
+              Berichtigung buchen.
+            </li>
+            <li>
+              Soll eine Zeile in der Mappe nicht mehr zählen, die Zeile besser leeren als löschen. Löschen verschiebt alle Zeilen darunter; das Werkzeug erkennt das, aber Leeren ist
+              sicherer.
+            </li>
+            <li>
+              Stand eine Zeile im falschen Quartal und wurde sie erst danach in der Mappe berichtigt: im betroffenen Quartal von Hand als eigene Buchung erfassen und, sobald das Quartal als
+              gemeldet markiert ist, mit Storno aufheben. Der Vergleich führt sie dann als „Von Hand gebucht … nicht aus der Mappe“.
+            </li>
+          </ul>
+        </Disclosure>
+      </div>
 
       {ergebnis ? <ErgebnisAnzeige ergebnis={ergebnis} mandantId={mandantId} headingRef={ergebnisRef} /> : null}
 
@@ -106,33 +130,36 @@ function Uebernahme({ mandantId }: { mandantId: string }) {
             <div className="mt-4">
               <Probelauf
                 probe={stand.probe}
-                ersetzen={ersetzen}
-                fehlerErsetzen={fehlerErsetzen}
-                onErsetzenChange={(key, wert) =>
-                  setErsetzen((bisher) => {
-                    const neu = new Set(bisher)
-                    if (wert) neu.add(key)
+                gewaehlt={gewaehlt}
+                fehler={fehlerWahl}
+                onWahl={(wahl, key, an) =>
+                  setGewaehlt((bisher) => {
+                    const neu = new Set(bisher[wahl])
+                    if (an) neu.add(key)
                     else neu.delete(key)
-                    return neu
+                    return { ...bisher, [wahl]: neu }
                   })
                 }
               />
             </div>
           </section>
 
-          <Section title="Zuordnen und übernehmen">
-            <Card className="p-4 sm:p-6">
-              <Zuordnen
-                key={stand.probe.dateiPruefsumme}
-                mandantId={mandantId}
-                datei={stand.datei}
-                probe={stand.probe}
-                ersetzen={ersetzen}
-                onFehlerErsetzen={setFehlerErsetzen}
-                onFertig={(neu) => setStand({ schritt: 'wahl', fehler: [], ergebnis: neu })}
-              />
-            </Card>
-          </Section>
+          {/* The same file as last time, with nothing to tick: the trial run has said so; there is nothing to assign. */}
+          {stand.probe.speichert || stand.probe.quartale.some((quartal) => quartal.zeilen.some((zeile) => zeile.ersetzbar || zeile.erneut)) ? (
+            <Section title="Zuordnen und übernehmen">
+              <Card className="p-4 sm:p-6">
+                <Zuordnen
+                  key={stand.probe.dateiPruefsumme}
+                  mandantId={mandantId}
+                  datei={stand.datei}
+                  probe={stand.probe}
+                  gewaehlt={gewaehlt}
+                  onFehlerWahl={setFehlerWahl}
+                  onFertig={(neu) => setStand({ schritt: 'wahl', fehler: [], ergebnis: neu })}
+                />
+              </Card>
+            </Section>
+          ) : null}
         </>
       ) : null}
 
@@ -147,11 +174,20 @@ function Uebernahme({ mandantId }: { mandantId: string }) {
 }
 
 function ErgebnisAnzeige({ ergebnis, mandantId, headingRef }: { ergebnis: UebernahmeErgebnis; mandantId: string; headingRef: RefObject<HTMLHeadingElement | null> }) {
-  const uebrige = [
-    ergebnis.schonUebernommen > 0 ? `${formatCount(ergebnis.schonUebernommen, 'Zeile war', 'Zeilen waren')} schon übernommen` : null,
-    ergebnis.geaendert > 0 ? `${formatCount(ergebnis.geaendert, 'Zeile ist', 'Zeilen sind')} seit der letzten Übernahme geändert` : null,
-    ergebnis.nichtUebernommen > 0 ? `${formatCount(ergebnis.nichtUebernommen, 'Zeile wird', 'Zeilen werden')} nicht übernommen` : null,
-  ].filter(Boolean)
+  // Only what happened is listed; every part on its own, so that any combination reads right.
+  const imEingang = ergebnis.eingereicht + ergebnis.ersetzt + ergebnis.erneut
+  const teile = [
+    ergebnis.eingereicht > 0 ? `${formatCount(ergebnis.eingereicht, 'neue Zeile', 'neue Zeilen')} als Vorschlag im Eingang` : null,
+    ergebnis.ersetzt > 0 ? `${formatCount(ergebnis.ersetzt, 'Vorschlag', 'Vorschläge')} im Eingang durch die geänderte Zeile ersetzt` : null,
+    ergebnis.erneut > 0 ? `${formatCount(ergebnis.erneut, 'Zeile', 'Zeilen')} noch einmal übernommen` : null,
+    ergebnis.verschoben > 0 ? `${formatCount(ergebnis.verschoben, 'verschobene Zeile', 'verschobene Zeilen')} unter der neuen Stelle geführt` : null,
+    ergebnis.nichtMehrInDerMappe > 0
+      ? ergebnis.nichtMehrInDerMappe === 1
+        ? '1 früher übernommene Zeile steht nicht mehr in der Mappe; von selbst ändert sich an ihr nichts'
+        : `${ergebnis.nichtMehrInDerMappe} früher übernommene Zeilen stehen nicht mehr in der Mappe; von selbst ändert sich an ihnen nichts`
+      : null,
+    ergebnis.neuePartner.length > 0 ? `${ergebnis.neuePartner.length === 1 ? 'neu angelegter Geschäftspartner' : 'neu angelegte Geschäftspartner'}: ${ergebnis.neuePartner.join(', ')}` : null,
+  ].filter((teil): teil is string => teil !== null)
 
   return (
     <Card className="mt-8 grid justify-items-start gap-3 p-4 sm:p-6">
@@ -159,16 +195,22 @@ function ErgebnisAnzeige({ ergebnis, mandantId, headingRef }: { ergebnis: Uebern
         Übernommen
       </h2>
       <Notice kind="success" className="w-full">
-        <span className="block">
-          {ergebnis.eingereicht === 1 ? 'Ein Vorschlag liegt' : `${ergebnis.eingereicht} Vorschläge liegen`} jetzt im Eingang
-          {ergebnis.ersetzt > 0 ? (ergebnis.ersetzt === 1 ? ', einer davon ersetzt einen bisherigen' : `, ${ergebnis.ersetzt} davon ersetzen bisherige`) : ''}. Gebucht ist erst, was dort bestätigt wird.
-        </span>
-        {uebrige.length > 0 ? <span className="mt-1 block">{uebrige.join('; ')}.</span> : null}
-        {ergebnis.neuePartner.length > 0 ? <span className="mt-1 block">Neu angelegte Geschäftspartner: {ergebnis.neuePartner.join(', ')}.</span> : null}
+        {imEingang > 0
+          ? 'Gespeichert. Gebucht ist erst, was im Eingang bestätigt wird.'
+          : 'Gespeichert. Neue Vorschläge gibt es keine; die Summen dieser Mappe zählen jetzt im Vergleich.'}
       </Notice>
-      <Link to="/m/$mandantId/eingang" params={{ mandantId }} className={buttonLook()}>
-        Zum Eingang
-      </Link>
+      {teile.length > 0 ? (
+        <ul className="grid list-disc gap-1 pl-5 [overflow-wrap:anywhere]">
+          {teile.map((teil) => (
+            <li key={teil}>{teil.charAt(0).toUpperCase() + teil.slice(1)}.</li>
+          ))}
+        </ul>
+      ) : null}
+      {imEingang > 0 ? (
+        <Link to="/m/$mandantId/eingang" params={{ mandantId }} className={buttonLook()}>
+          Zum Eingang
+        </Link>
+      ) : null}
     </Card>
   )
 }

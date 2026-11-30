@@ -3,15 +3,26 @@ import type { UebernahmeDatei } from '../api/uebernahme.ts'
 import { Button, TextButton } from '../ui/Button.tsx'
 import { Loading, Notice } from '../ui/Feedback.tsx'
 import { FilePicker } from '../ui/FilePicker.tsx'
-import beispielText from './beispiel-2025.json?raw'
 import { alsDateiSpeichern, dateiLesen, textLesen, type Gelesen } from './texte.ts'
 
-const beispielName = 'beispiel-2025.json'
+const beispielJahr = 2025
+const beispielName = `beispiel-${beispielJahr}.json`
+
+let beispiel: Promise<string> | undefined
+
+/**
+ * The invented example of the demo, fetched only when asked for: it is not part of the main bundle
+ * and never loaded outside demo mode.
+ */
+function beispielLaden(): Promise<string> {
+  beispiel ??= import('./beispiel-2025.json?raw').then((modul) => modul.default)
+  return beispiel
+}
 
 /**
  * Step 1: the transfer file. Choosing it starts the trial run at once; a file that is too large or
- * no JSON is refused here with a sentence that says what to do. In demo mode an invented example
- * file can be used straight away or saved to look at.
+ * no JSON is refused here with a sentence that says what to do, and so is a file the server refuses
+ * (too large, wrong form). In demo mode an invented example file can be used straight away or saved.
  */
 export function DateiWahl({
   demo,
@@ -38,6 +49,15 @@ export function DateiWahl({
     }
     setEigenerFehler(null)
     onGelesen(gelesen.datei, gelesen.name)
+  }
+
+  async function mitBeispiel(tun: (text: string) => void) {
+    try {
+      tun(await beispielLaden())
+    } catch {
+      beispiel = undefined
+      setEigenerFehler('Die Beispieldatei ließ sich nicht laden. Bitte die Seite neu laden und noch einmal versuchen.')
+    }
   }
 
   const alleFehler = eigenerFehler ? [eigenerFehler] : fehler
@@ -74,20 +94,15 @@ export function DateiWahl({
 
       {demo ? (
         <div className="grid justify-items-start gap-2 rounded-control bg-sunken px-3.5 py-3">
-          <p className="text-sm text-ink-muted">Im Demo-Modus gibt es eine erfundene Beispieldatei für {beispielJahr()}, um den Ablauf auszuprobieren.</p>
+          <p className="text-sm text-ink-muted">Im Demo-Modus gibt es eine erfundene Beispieldatei für {beispielJahr}, um den Ablauf auszuprobieren.</p>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <Button size="sm" disabled={laeuft} onClick={() => weiter(textLesen(beispielText, beispielName))}>
+            <Button size="sm" disabled={laeuft} onClick={() => void mitBeispiel((text) => weiter(textLesen(text, beispielName)))}>
               Beispieldatei verwenden
             </Button>
-            <TextButton onClick={() => alsDateiSpeichern(beispielText, beispielName)}>Beispieldatei herunterladen</TextButton>
+            <TextButton onClick={() => void mitBeispiel((text) => alsDateiSpeichern(text, beispielName))}>Beispieldatei herunterladen</TextButton>
           </div>
         </div>
       ) : null}
     </div>
   )
-}
-
-function beispielJahr(): number | string {
-  const gelesen = textLesen(beispielText, beispielName)
-  return 'datei' in gelesen ? gelesen.datei.jahr : ''
 }

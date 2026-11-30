@@ -108,32 +108,41 @@ function Quartal({ mandantId, jahr, quartal }: { mandantId: string; jahr: number
         {quartal.zeilen > 0 ? <Badge tone={quartal.stimmt ? 'accent' : 'warning'}>{quartal.stimmt ? 'stimmt' : 'weicht ab'}</Badge> : null}
       </div>
 
-      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.9375rem] text-ink-muted">
-        <span>
-          {formatCount(quartal.zeilen, 'Zeile', 'Zeilen')} übernommen · {quartal.bestaetigt} bestätigt · {quartal.abgelehnt} abgelehnt
-        </span>
-        {uva ? (
-          <Link to="/m/$mandantId/uva" params={{ mandantId }} search={{ jahr, zeitraum: quartal.kennung }}>
-            UVA {quartal.bezeichnung}: {uva}
-          </Link>
-        ) : null}
+      <p className="text-[0.9375rem] text-ink-muted">
+        {formatCount(quartal.zeilen, 'Zeile', 'Zeilen')} übernommen · {quartal.bestaetigt} bestätigt · {quartal.entfernt} abgelehnt oder gelöscht
+        {quartal.offen > 0 ? ` · ${quartal.offen} offen` : ''}
       </p>
+
+      {quartal.offenImGemeldeten > 0 ? (
+        <Notice kind="error">
+          {quartal.offenImGemeldeten === 1 ? 'Eine offene Einnahme gehört' : `${quartal.offenImGemeldeten} offene Einnahmen gehören`} in diesen schon gemeldeten Zeitraum. Im Eingang
+          lässt sich {quartal.offenImGemeldeten === 1 ? 'sie' : 'keine davon'} mehr bestätigen; nur noch als Nachtrag auf der Seite UVA mit einer Berichtigung buchen oder ablehnen.
+        </Notice>
+      ) : null}
 
       {quartal.offen > 0 ? (
         <Notice kind="warning">
-          {quartal.offen === 1 ? 'Ein Vorschlag ist' : `${quartal.offen} Vorschläge sind`} noch offen –{' '}
+          Erst {quartal.offen === 1 ? 'den offenen Vorschlag' : `die ${quartal.offen} offenen Vorschläge`} im{' '}
           <Link to="/m/$mandantId/eingang" params={{ mandantId }}>
-            im Eingang bestätigen
-          </Link>
-          .
+            Eingang
+          </Link>{' '}
+          bestätigen, dann melden – eine Einnahme in einem schon gemeldeten Quartal lässt sich nur noch als Nachtrag buchen.
         </Notice>
+      ) : null}
+
+      {uva ? (
+        <p className="text-[0.9375rem]">
+          <Link to="/m/$mandantId/uva" params={{ mandantId }} search={{ jahr, zeitraum: quartal.kennung }}>
+            UVA {quartal.bezeichnung}: {uva}
+          </Link>
+        </p>
       ) : null}
 
       <DataTable caption={`Vergleich ${quartal.bezeichnung}: Mappe, Buchungen und UVA`} columns={columns} rows={quartal.werte} rowKey={(zeile) => zeile.bedeutung} dense />
 
       {quartal.erklaerungen.length > 0 ? (
         <div className="grid gap-1.5">
-          <p className="text-sm font-semibold">Erklärungen aus der Mappe</p>
+          <p className="text-sm font-semibold">Erklärungen</p>
           <ul className="grid gap-1 text-sm text-ink-muted">
             {quartal.erklaerungen.map((erklaerung) => (
               <li key={`${erklaerung.quelle}-${erklaerung.text}`} className="[overflow-wrap:anywhere]">

@@ -19,6 +19,7 @@ import { Button } from '../ui/Button.tsx'
 import { Loading, Notice } from '../ui/Feedback.tsx'
 import { SelectField } from '../ui/Field.tsx'
 import { formatCount } from '../ui/format.ts'
+import type { Gewaehlt } from './Probelauf.tsx'
 import { kategorienDerArt, nachName, type Auswahl } from './texte.ts'
 
 /** The value of the partner select that creates a new Geschäftspartner with the name of the workbook. */
@@ -57,16 +58,17 @@ export function Zuordnen({
   mandantId,
   datei,
   probe,
-  ersetzen,
-  onFehlerErsetzen,
+  gewaehlt,
+  onFehlerWahl,
   onFertig,
 }: {
   mandantId: string
   datei: UebernahmeDatei
   probe: UebernahmeProbe
-  ersetzen: ReadonlySet<string>
-  /** Sentences of the server about the rows to replace; shown at the trial run. */
-  onFehlerErsetzen: (saetze: readonly string[]) => void
+  /** The rows ticked in the trial run, to replace or to hand in again. */
+  gewaehlt: Gewaehlt
+  /** Sentences of the server about the ticked rows; shown at the trial run. */
+  onFehlerWahl: (saetze: readonly string[]) => void
   onFertig: (ergebnis: UebernahmeErgebnis) => void
 }) {
   const uebernehmen = useUebernehmen(mandantId)
@@ -87,7 +89,8 @@ export function Zuordnen({
     resolver: zodResolver(schema(probe)),
     defaultValues: {
       partner: probe.partner.map((vorschlag) => ({
-        geschaeftspartner: vorschlag.geschaeftspartnerId ?? neuAnlegen,
+        // With partners of a similar name the person chooses; with none, the name is new.
+        geschaeftspartner: vorschlag.geschaeftspartnerId ?? (vorschlag.aehnliche.length > 0 ? '' : neuAnlegen),
         kategorieEinnahmeId: vorschlag.kategorieEinnahmeId ?? '',
         kategorieAusgabeId: vorschlag.kategorieAusgabeId ?? '',
       })),
@@ -95,11 +98,14 @@ export function Zuordnen({
     },
   })
 
-  const zuUebernehmen = probe.neu + ersetzen.size
+  const angekreuzt = gewaehlt.ersetzen.size + gewaehlt.erneut.size
+  const zuUebernehmen = probe.neu + angekreuzt
+  // The same file as last time stores nothing, unless rows are ticked to replace or hand in again.
+  const kannUebernehmen = probe.speichert || angekreuzt > 0
 
   const absenden = handleSubmit(async (werte) => {
     setFehler({ oben: [], partner: {}, anlagen: {} })
-    onFehlerErsetzen([])
+    onFehlerWahl([])
     try {
       const ergebnis = await uebernehmen.mutateAsync({
         datei,
@@ -115,7 +121,8 @@ export function Zuordnen({
           }
         }),
         anlagen: probe.anlagen.map((vorschlag, index) => ({ anlage: vorschlag.anlage, technischeAnlageId: werte.anlagen[index]?.technischeAnlageId || null })),
-        ersetzen: [...ersetzen],
+        ersetzen: [...gewaehlt.ersetzen],
+        erneut: [...gewaehlt.erneut],
       })
       onFertig(ergebnis)
     } catch (error) {
@@ -127,12 +134,13 @@ export function Zuordnen({
       const felder = error.fieldErrors
       const partner = fehlerMitPrefix(felder, 'partner:')
       const anlagen = fehlerMitPrefix(felder, 'anlage:')
-      onFehlerErsetzen(felder['ersetzen'] ?? [])
+      const zurWahl = [...(felder['ersetzen'] ?? []), ...(felder['erneut'] ?? [])]
+      onFehlerWahl(zurWahl)
       // Whatever has no place of its own (the file, an unknown key) stands above the action.
       const oben = Object.entries(felder)
-        .filter(([key]) => !key.startsWith('partner:') && !key.startsWith('anlage:') && key !== 'ersetzen')
+        .filter(([key]) => !key.startsWith('partner:') && !key.startsWith('anlage:') && key !== 'ersetzen' && key !== 'erneut')
         .flatMap(([, saetze]) => saetze)
-      if (felder['ersetzen']) oben.push('Bitte die Häkchen bei „Vorschlag ersetzen“ im Probelauf prüfen.')
+      if (zurWahl.length > 0) oben.push('Bitte die Häkchen im Probelauf prüfen.')
       setFehler({ oben: oben.length > 0 || Object.keys(partner).length > 0 || Object.keys(anlagen).length > 0 ? oben : [error.message], partner, anlagen })
     }
   })
@@ -198,13 +206,11 @@ export function Zuordnen({
         </Notice>
       ) : null}
 
-      {zuUebernehmen === 0 ? (
-        <Notice kind="info">Diese Datei bringt nichts Neues: Alle Zeilen sind schon übernommen oder werden nicht übernommen.</Notice>
+      {!kannUebernehmen ? (
+        <Notice kind="info">Nichts angekreuzt: Ohne Häkchen bei „Vorschlag ersetzen“ oder „noch einmal übernehmen“ gibt es mit dieser Datei nichts zu übernehmen.</Notice>
       ) : (
         <div className="grid justify-items-start gap-2">
-          <p className="text-sm text-ink-muted">
-            {formatCount(zuUebernehmen, 'Zeile kommt', 'Zeilen kommen')} als Vorschlag in den Eingang. Gebucht ist erst, was dort bestätigt wird.
-          </p>
+          <p className="max-w-prose text-sm text-ink-muted">{wasPassiert(probe, gewaehlt)}</p>
           <Button type="submit" variant="primary" disabled={isSubmitting} className="max-sm:w-full">
             {isSubmitting ? 'Wird übernommen …' : 'Übernehmen'}
           </Button>
@@ -212,6 +218,22 @@ export function Zuordnen({
       )}
     </form>
   )
+}
+
+/** What „Übernehmen“ will do, part by part, so that every combination reads right. */
+function wasPassiert(probe: UebernahmeProbe, gewaehlt: Gewaehlt): string {
+  const teile = [
+    probe.neu > 0 ? `${formatCount(probe.neu, 'neue Zeile kommt', 'neue Zeilen kommen')} als Vorschlag in den Eingang` : null,
+    gewaehlt.ersetzen.size > 0 ? `${formatCount(gewaehlt.ersetzen.size, 'Vorschlag wird', 'Vorschläge werden')} ersetzt` : null,
+    gewaehlt.erneut.size > 0 ? `${formatCount(gewaehlt.erneut.size, 'Zeile kommt', 'Zeilen kommen')} noch einmal in den Eingang` : null,
+    probe.verschoben > 0 ? `${formatCount(probe.verschoben, 'verschobene Zeile wird', 'verschobene Zeilen werden')} unter ihrer neuen Stelle geführt` : null,
+  ].filter((teil): teil is string => teil !== null)
+  const ohneEingang = probe.neu + gewaehlt.ersetzen.size + gewaehlt.erneut.size === 0
+  const satz = teile.length > 0 ? `${teile.join('; ')}.` : ''
+  const erst = satz.charAt(0).toUpperCase() + satz.slice(1)
+  return ohneEingang
+    ? `${erst} „Übernehmen“ speichert die Summen dieser Mappe für den Vergleich; neue Vorschläge gibt es keine.`.trim()
+    : `${erst} Gebucht ist erst, was im Eingang bestätigt wird.`
 }
 
 function PartnerZeile({
@@ -234,6 +256,8 @@ function PartnerZeile({
   serverFehler: readonly string[]
 }) {
   const feldFehler = errors.partner?.[index]
+  // No partner of exactly this name, but some alike: the person chooses; nothing is pre-selected.
+  const aehnlich = vorschlag.geschaeftspartnerId === null && vorschlag.aehnliche.length > 0
   const anzahl = [
     vorschlag.einnahmen > 0 ? formatCount(vorschlag.einnahmen, 'Einnahme', 'Einnahmen') : null,
     vorschlag.ausgaben > 0 ? formatCount(vorschlag.ausgaben, 'Ausgabe', 'Ausgaben') : null,
@@ -248,13 +272,47 @@ function PartnerZeile({
         <p className="text-sm text-ink-muted">{anzahl}</p>
       </div>
       <div className="grid items-start gap-3 sm:grid-cols-2">
-        <SelectField label="Geschäftspartner" error={feldFehler?.geschaeftspartner?.message} {...register(`partner.${index}.geschaeftspartner`)}>
-          <option value={neuAnlegen}>Neu anlegen: {vorschlag.name}</option>
-          {partner.map((entry) => (
-            <option key={entry.id} value={entry.id}>
-              {entry.name}
-            </option>
-          ))}
+        <SelectField
+          label="Geschäftspartner"
+          error={feldFehler?.geschaeftspartner?.message}
+          hint={
+            aehnlich
+              ? `Keiner heißt genau „${vorschlag.name}“; ähnlich: ${vorschlag.aehnliche.map((entry) => entry.name).join(', ')}. Bitte den richtigen wählen oder neu anlegen.`
+              : undefined
+          }
+          {...register(`partner.${index}.geschaeftspartner`)}
+        >
+          {aehnlich ? (
+            <>
+              <option value="">Bitte wählen</option>
+              <optgroup label="Ähnlicher Name">
+                {vorschlag.aehnliche.map((entry) => (
+                  <option key={entry.id} value={entry.id}>
+                    {entry.name}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Alle anderen">
+                {partner
+                  .filter((entry) => !vorschlag.aehnliche.some((treffer) => treffer.id === entry.id))
+                  .map((entry) => (
+                    <option key={entry.id} value={entry.id}>
+                      {entry.name}
+                    </option>
+                  ))}
+              </optgroup>
+              <option value={neuAnlegen}>Neu anlegen: {vorschlag.name}</option>
+            </>
+          ) : (
+            <>
+              <option value={neuAnlegen}>Neu anlegen: {vorschlag.name}</option>
+              {partner.map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {entry.name}
+                </option>
+              ))}
+            </>
+          )}
         </SelectField>
         {vorschlag.einnahmen > 0 ? (
           <SelectField label="Kategorie der Einnahmen" error={feldFehler?.kategorieEinnahmeId?.message} {...register(`partner.${index}.kategorieEinnahmeId`)}>

@@ -1,5 +1,5 @@
 import type { StoredRecord } from '../api/stammdaten.ts'
-import type { UebernahmeDatei, UebernahmeProbeZeile, UebernahmeZeilenStatus } from '../api/uebernahme.ts'
+import type { UebernahmeDatei, UebernahmeProbeZeile, UebernahmeVorschlagStand, UebernahmeZeilenStatus } from '../api/uebernahme.ts'
 
 // Words, file handling and small helpers of the Übernahme page. Nothing here calculates a figure.
 
@@ -9,28 +9,52 @@ export const maxDateiBytes = 5 * 1024 * 1024
 export const statusText: Record<UebernahmeZeilenStatus, { label: string; tone: 'accent' | 'neutral' | 'warning' }> = {
   Neu: { label: 'neu', tone: 'accent' },
   SchonUebernommen: { label: 'schon übernommen', tone: 'neutral' },
+  Verschoben: { label: 'verschoben', tone: 'neutral' },
   Geaendert: { label: 'geändert', tone: 'warning' },
   NichtUebernommen: { label: 'nicht übernommen', tone: 'neutral' },
 }
 
+/** What became of a row taken over before, as a person says it. */
+export const standText: Record<UebernahmeVorschlagStand, string> = {
+  Vorschlag: 'im Eingang, noch nicht bestätigt',
+  Bestaetigt: 'bestätigt',
+  Gemeldet: 'gebucht und gemeldet',
+  Entfernt: 'abgelehnt oder gelöscht',
+}
+
+/** Said before a changed row replaces its Vorschlag, so that nobody expects the Eingang's choices to go. */
+export const ersetzenErklaerung = 'Partner, Kategorie, Anlage und Privatanteil bleiben wie im Eingang; übernommen werden Datum, Beträge und Text aus der Mappe.'
+
 /** What a row says about itself beside its badge; null when the badge says it all. */
 export function zeilenSatz(zeile: UebernahmeProbeZeile): string | null {
-  if (zeile.status === 'NichtUebernommen') {
-    return zeile.abschnitt === 'Eigenleistung' ? 'nicht übernommen – eigene Arbeitszeit ist keine Ausgabe' : null
+  switch (zeile.status) {
+    case 'Neu':
+      return null
+    case 'NichtUebernommen':
+      return zeile.abschnitt === 'Eigenleistung' ? 'nicht übernommen – eigene Arbeitszeit ist keine Ausgabe' : null
+    case 'Verschoben':
+      return zeile.vorherQuelle ? `verschoben von ${zeile.vorherQuelle} – nichts zu tun` : 'verschoben – nichts zu tun'
+    case 'SchonUebernommen':
+      // The usual case says nothing beyond its badge; only a removed row needs a word.
+      return zeile.stand === 'Entfernt' ? 'schon übernommen, dann abgelehnt oder gelöscht – zählt nicht' : null
+    case 'Geaendert':
+      if (zeile.ersetzbar) return 'geändert seit der Übernahme – der Vorschlag ist noch im Eingang'
+      switch (zeile.stand) {
+        case 'Bestaetigt':
+          return 'geändert seit der Übernahme – die Buchung ist schon bestätigt; bitte unter Buchungen korrigieren'
+        case 'Gemeldet':
+          return 'geändert seit der Übernahme – die Buchung ist gebucht und gemeldet; bitte mit Storno und neuer Buchung korrigieren'
+        case 'Entfernt':
+          return 'geändert seit der Übernahme – der Vorschlag wurde abgelehnt oder gelöscht'
+        default:
+          return 'geändert seit der Übernahme'
+      }
   }
-  if (zeile.status !== 'Geaendert' || zeile.ersetzbar) return null
-  if (zeile.stand === 'Bestaetigt') {
-    return 'geändert seit der Übernahme – die Buchung ist schon bestätigt; bitte im Eingang bzw. mit Storno korrigieren'
-  }
-  if (zeile.stand === 'Abgelehnt') {
-    return 'geändert seit der Übernahme – der Vorschlag ist schon abgelehnt; soll die Zeile doch zählen, bitte von Hand buchen'
-  }
-  return 'geändert seit der Übernahme'
 }
 
 /** Counts of a quarter's rows by state, for the line above its table. */
 export function zaehlen(zeilen: readonly UebernahmeProbeZeile[]): Record<UebernahmeZeilenStatus, number> {
-  const anzahl: Record<UebernahmeZeilenStatus, number> = { Neu: 0, SchonUebernommen: 0, Geaendert: 0, NichtUebernommen: 0 }
+  const anzahl: Record<UebernahmeZeilenStatus, number> = { Neu: 0, SchonUebernommen: 0, Verschoben: 0, Geaendert: 0, NichtUebernommen: 0 }
   for (const zeile of zeilen) anzahl[zeile.status]++
   return anzahl
 }
@@ -43,7 +67,7 @@ export type Gelesen = { datei: UebernahmeDatei; name: string } | { fehler: strin
  */
 export async function dateiLesen(file: File): Promise<Gelesen> {
   if (file.size > maxDateiBytes) {
-    return { fehler: 'Die Datei ist größer als 5 MB. Bitte die Mappen eines Jahres einzeln mit hb-uebernahme umwandeln und die kleinere Datei wählen.' }
+    return { fehler: 'Die Datei ist größer als 5 MB. Bitte in Teilen übernehmen: hb-uebernahme je Quartal mit einem eigenen Ordner laufen lassen und die Dateien nacheinander wählen.' }
   }
 
   let text: string

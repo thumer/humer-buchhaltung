@@ -1,6 +1,7 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
 import { buchungenKeys } from './buchungen.ts'
 import { api } from './client.ts'
+import { einnahmenAusgabenKeys } from './einnahmenAusgaben.ts'
 import { stammdatenKey } from './stammdaten.ts'
 import { uvaKeys } from './uva.ts'
 import { vorschlaegeKeys } from './vorschlaege.ts'
@@ -74,8 +75,13 @@ export interface UebernahmeDatei {
 // --- Trial run ----------------------------------------------------------------------------------
 
 export type UebernahmeAbschnitt = 'Einnahmen' | 'Ausgaben' | 'Eigenleistung'
-export type UebernahmeZeilenStatus = 'Neu' | 'SchonUebernommen' | 'Geaendert' | 'NichtUebernommen'
-export type UebernahmeVorschlagStand = 'Vorschlag' | 'Bestaetigt' | 'Abgelehnt'
+/**
+ * `Verschoben`: the same row with the same content, now in another row of the workbook (a row above
+ * was deleted or inserted); nothing to do.
+ */
+export type UebernahmeZeilenStatus = 'Neu' | 'SchonUebernommen' | 'Verschoben' | 'Geaendert' | 'NichtUebernommen'
+/** `Gemeldet`: confirmed and its period reported. `Entfernt`: rejected in the Eingang or deleted from the Buchungen. */
+export type UebernahmeVorschlagStand = 'Vorschlag' | 'Bestaetigt' | 'Gemeldet' | 'Entfernt'
 
 /** One row of the workbook as the trial run sees it against what was taken over before. */
 export interface UebernahmeProbeZeile {
@@ -94,7 +100,24 @@ export interface UebernahmeProbeZeile {
   stand: UebernahmeVorschlagStand | null
   /** A changed row whose Vorschlag is still open: it can be replaced by the new one. */
   ersetzbar: boolean
+  /** A row whose Vorschlag or Buchung was removed: handed in again only when the person ticks it. */
+  erneut: boolean
+  /** For a moved row: the row of the workbook it stood in before. */
+  vorherQuelle: string | null
   hinweise: string[]
+}
+
+/** A row taken over before that the file no longer has; nothing happens to it by itself. */
+export interface UebernahmeFehlendeZeile {
+  key: string
+  quartal: number
+  quelle: string
+  belegnummer: string | null
+  netto: number
+  umsatzsteuer: number
+  stand: UebernahmeVorschlagStand
+  /** What a person does if the row is not to count, as a German sentence. */
+  weg: string
 }
 
 /** A row of the workbook the tool could not place; listed for information only. */
@@ -117,11 +140,15 @@ export interface UebernahmeProbeQuartal {
   datei: string | null
   zeilen: UebernahmeProbeZeile[]
   nichtZugeordnet: UebernahmeNichtZugeordnet[]
+  nichtMehrInDerMappe: UebernahmeFehlendeZeile[]
   hinweise: string[]
   mappe: UebernahmeMappenSummen
 }
 
-/** A partner name of the workbook and what the server suggests for it. */
+/**
+ * A partner name of the workbook and what the server suggests for it: the partner of the same name
+ * (`geschaeftspartnerId`), else partners with a similar name to choose from (`aehnliche`).
+ */
 export interface UebernahmePartnerVorschlag {
   name: string
   normalisiert: string
@@ -130,6 +157,7 @@ export interface UebernahmePartnerVorschlag {
   geschaeftspartnerId: string | null
   kategorieEinnahmeId: string | null
   kategorieAusgabeId: string | null
+  aehnliche: { id: string; name: string }[]
 }
 
 /** A heading of the workbook that names a technical Anlage. */
@@ -147,8 +175,15 @@ export interface UebernahmeProbe {
   anlagen: UebernahmeAnlageVorschlag[]
   neu: number
   schonUebernommen: number
+  verschoben: number
   geaendert: number
   nichtUebernommen: number
+  nichtMehrInDerMappe: number
+  /**
+   * Whether handing in would store anything: new or moved rows, or a file that differs from the last
+   * one taken over (its totals then count in the comparison).
+   */
+  speichert: boolean
 }
 
 // --- Übernahme ----------------------------------------------------------------------------------
@@ -172,6 +207,8 @@ export interface UebernahmeAuftrag {
   anlagen: UebernahmeAnlageZuordnung[]
   /** Keys of changed rows whose open Vorschlag is replaced. */
   ersetzen: string[]
+  /** Keys of removed rows (`erneut`) the person ticked to hand in again. */
+  erneut: string[]
 }
 
 export interface UebernahmeErgebnis {
@@ -179,9 +216,12 @@ export interface UebernahmeErgebnis {
   jahr: number
   eingereicht: number
   ersetzt: number
+  erneut: number
+  verschoben: number
   schonUebernommen: number
   geaendert: number
   nichtUebernommen: number
+  nichtMehrInDerMappe: number
   /** Names of the Geschäftspartner created with it. */
   neuePartner: string[]
 }
@@ -221,9 +261,13 @@ export interface UebernahmeVergleichQuartal {
   bezeichnung: string
   uvaStatus: UvaZeitraumStatus | null
   zeilen: number
+  /** Rows whose Vorschlag is still in the Eingang: confirm them before the quarter is reported. */
   offen: number
+  /** Of those, Einnahmen whose period is reported already: only a Nachtrag with a Berichtigung is possible. */
+  offenImGemeldeten: number
   bestaetigt: number
-  abgelehnt: number
+  /** Rows whose Vorschlag was rejected or whose Buchung was deleted. */
+  entfernt: number
   werte: UebernahmeVergleichsZeile[]
   erklaerungen: UebernahmeErklaerung[]
   stimmt: boolean
@@ -269,8 +313,8 @@ export function usePruefen(mandantId: string) {
 
 /**
  * The Übernahme: Vorschläge for the Eingang and, where asked, new Geschäftspartner. Afterwards the
- * Eingang, the partners, the Buchungen (a replaced Vorschlag disappears), the UVA (open Vorschläge)
- * and the comparison reload.
+ * Eingang, the partners, the Buchungen (a replaced Vorschlag disappears), the UVA (open Vorschläge),
+ * the Einnahmen-Ausgaben-Rechnung and the comparison reload.
  */
 export function useUebernehmen(mandantId: string) {
   const queryClient = useQueryClient()
@@ -283,6 +327,7 @@ export function useUebernehmen(mandantId: string) {
         queryClient.invalidateQueries({ queryKey: stammdatenKey(mandantId, 'geschaeftspartner') }),
         queryClient.invalidateQueries({ queryKey: buchungenKeys.all(mandantId) }),
         queryClient.invalidateQueries({ queryKey: uvaKeys.all(mandantId) }),
+        queryClient.invalidateQueries({ queryKey: einnahmenAusgabenKeys.all(mandantId) }),
       ]),
   })
 }
