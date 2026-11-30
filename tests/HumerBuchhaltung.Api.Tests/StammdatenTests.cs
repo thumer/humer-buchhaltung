@@ -239,7 +239,7 @@ public sealed class StammdatenTests
         using var admin = adminClient;
         using var anonymous = s_factory.CreateWebClient();
 
-        foreach (var resource in new[] { "stammdaten", "personen", "beteiligungen", "steuerprofile", "bankkonten", "kategorien", "geschaeftspartner", "standorte", "anlagen", "zaehlpunkte" })
+        foreach (var resource in new[] { "stammdaten", "personen", "beteiligungen", "steuerprofile", "bankkonten", "kategorien", "geschaeftspartner", "standorte", "anlagen", "zaehlpunkte", "vorlagen", "vorlagen/fehlend/2026" })
         {
             using var asMember = await member.GetAsync($"{path}/{resource}");
             using var asAdmin = await admin.GetAsync($"{path}/{resource}");
@@ -272,5 +272,138 @@ public sealed class StammdatenTests
         CollectionAssert.Contains(created.Changes, new ChangeRow("Standort", null, "Musterwiese"));
         Assert.AreEqual("Einspeisung Wiese", created.EntityLabel);
         Assert.DoesNotContain("Einspeisung Wiese", administrativeText, "Master data of a Mandant is not an administrative matter.");
+    }
+
+    /// <summary>
+    /// The web form once sent a Kategorie without „nicht ansetzbar“, and saving reset it. An update now
+    /// changes the fields it names only; this sends exactly what that form sent.
+    /// </summary>
+    [TestMethod]
+    public async Task Update_WithoutFieldsTheCallerDoesNotKnow_KeepsThem()
+    {
+        var (client, path, _) = await NewMandantAsync();
+        using var _ = client;
+        var category = await CreateAsync(client, $"{path}/kategorien", new
+        {
+            name = "Eigenleistung",
+            kind = "Ausgabe",
+            isActive = true,
+            sortOrder = 90,
+            nichtAnsetzbar = true,
+            nichtAnsetzbareKostenart = "EigeneArbeitsleistung",
+            hinweis = "Wird nicht erfasst.",
+            regelmaessigWiederkehrend = true,
+        });
+        var profile = await CreateAsync(client, $"{path}/steuerprofile", new { validFrom = "2026-01-01", gewinnermittlung = "EinnahmenAusgabenRechnung", umsatzsteuer = "Regelbesteuerung", verzichtAufKleinunternehmerbefreiung = true, uvaZeitraum = "Quartal", versteuerungsart = "Sollbesteuerung" });
+        var partner = await CreateAsync(client, $"{path}/geschaeftspartner", new { name = "Stromabnehmer Muster AG", isCustomer = true, defaultSteuerschluessel = "RC" });
+
+        using var oldForm = await client.PutAsJsonAsync($"{path}/kategorien/{category.Id}", new { name = "Eigene Arbeit", kind = "Ausgabe", sortOrder = 90, isActive = true, kennzahlen = Array.Empty<object>(), note = (string?)null });
+        using var profileForm = await client.PutAsJsonAsync($"{path}/steuerprofile/{profile.Id}", new { validFrom = "2026-01-01", gewinnermittlung = "EinnahmenAusgabenRechnung", umsatzsteuer = "Regelbesteuerung", verzichtAufKleinunternehmerbefreiung = true, uvaZeitraum = "Quartal", note = "Geändert" });
+        using var partnerForm = await client.PutAsJsonAsync($"{path}/geschaeftspartner/{partner.Id}", new { name = "Stromabnehmer Muster AG", city = "Wien" });
+        using var cleared = await client.PutAsJsonAsync($"{path}/geschaeftspartner/{partner.Id}", new { city = (string?)null, defaultSteuerschluessel = (string?)null });
+        var categories = await client.GetFromJsonAsync<Stored[]>($"{path}/kategorien");
+        var profiles = await client.GetFromJsonAsync<Stored[]>($"{path}/steuerprofile");
+        var partners = await client.GetFromJsonAsync<Stored[]>($"{path}/geschaeftspartner");
+
+        Assert.AreEqual(HttpStatusCode.OK, oldForm.StatusCode, await oldForm.Content.ReadAsStringAsync());
+        var stored = categories!.Single().Data;
+        Assert.AreEqual("Eigene Arbeit", stored.GetProperty("name").GetString());
+        Assert.IsTrue(stored.GetProperty("nichtAnsetzbar").GetBoolean(), "Omitting a field must not reset it.");
+        Assert.AreEqual("Wird nicht erfasst.", stored.GetProperty("hinweis").GetString());
+        Assert.AreEqual("EigeneArbeitsleistung", stored.GetProperty("nichtAnsetzbareKostenart").GetString());
+        Assert.IsTrue(stored.GetProperty("regelmaessigWiederkehrend").GetBoolean());
+        Assert.AreEqual(HttpStatusCode.OK, profileForm.StatusCode);
+        Assert.AreEqual("Sollbesteuerung", profiles!.Single().Data.GetProperty("versteuerungsart").GetString());
+        Assert.AreEqual("Geändert", profiles!.Single().Data.GetProperty("note").GetString());
+        Assert.AreEqual(HttpStatusCode.OK, partnerForm.StatusCode);
+        Assert.AreEqual(HttpStatusCode.OK, cleared.StatusCode);
+        Assert.AreEqual(JsonValueKind.Null, partners!.Single().Data.GetProperty("defaultSteuerschluessel").ValueKind, "A field named with null is emptied.");
+        Assert.AreEqual(JsonValueKind.Null, partners!.Single().Data.GetProperty("city").ValueKind);
+        Assert.IsTrue(partners!.Single().Data.GetProperty("isCustomer").GetBoolean());
+    }
+
+    [TestMethod]
+    public async Task Update_WithAValueOfTheWrongKind_IsRefused_AndChangesNothing()
+    {
+        var (client, path, _) = await NewMandantAsync();
+        using var _ = client;
+        var category = await CreateAsync(client, $"{path}/kategorien", new { name = "Einspeisung", kind = "Einnahme", isActive = true });
+
+        using var wrongKind = await client.PutAsJsonAsync($"{path}/kategorien/{category.Id}", new { name = "Anders", sortOrder = "zehn" });
+        using var notAnObject = await client.PutAsJsonAsync($"{path}/kategorien/{category.Id}", new[] { 1, 2 });
+        var unchanged = await client.GetFromJsonAsync<Stored[]>($"{path}/kategorien");
+
+        Assert.IsTrue((await ErrorsAsync(wrongKind)).ContainsKey("$.sortOrder"));
+        Assert.AreEqual(HttpStatusCode.BadRequest, notAnObject.StatusCode);
+        Assert.AreEqual("Einspeisung", unchanged!.Single().Data.GetProperty("name").GetString());
+    }
+
+    [TestMethod]
+    public async Task Kategorie_Auswertungszeile_IsCheckedAgainstTheRuleSetOfTheYear()
+    {
+        var (client, path, _) = await NewMandantAsync();
+        using var _ = client;
+
+        var stored = await CreateAsync(client, $"{path}/kategorien", new { name = "Einspeisung", kind = "Einnahme", isActive = true, auswertungszeilen = new[] { new { jahr = 2026, zeile = "Erloese" }, new { jahr = 2025, zeile = "Erloese" } } });
+        using var wrongSide = await client.PostAsJsonAsync($"{path}/kategorien", new { name = "Netz", kind = "Ausgabe", isActive = true, auswertungszeilen = new[] { new { jahr = 2026, zeile = "Erloese" } } });
+        using var noRuleSet = await client.PostAsJsonAsync($"{path}/kategorien", new { name = "Alt", kind = "Einnahme", isActive = true, auswertungszeilen = new[] { new { jahr = 2019, zeile = "Erloese" } } });
+
+        var zeilen = stored.Data.GetProperty("auswertungszeilen");
+        Assert.AreEqual(2025, zeilen[0].GetProperty("jahr").GetInt32(), "Stored by year.");
+        Assert.AreEqual("Erloese", zeilen[1].GetProperty("zeile").GetString());
+        Assert.Contains("Regelwerk", (await ErrorsAsync(wrongSide))["auswertungszeilen"][0]);
+        Assert.Contains("2025 und 2026", (await ErrorsAsync(noRuleSet))["auswertungszeilen"][0]);
+    }
+
+    [TestMethod]
+    public async Task Geschaeftspartner_WithAKeyOfAnEarlierYear_CanStillBeSaved()
+    {
+        var (client, path, _) = await NewMandantAsync();
+        using var _ = client;
+
+        // USt0 exists in the rule set 2025 only; a partner that still names it must stay saveable.
+        var partner = await CreateAsync(client, $"{path}/geschaeftspartner", new { name = "Modulkäufer Muster", isCustomer = true, defaultSteuerschluessel = "USt0" });
+        using var save = await client.PutAsJsonAsync($"{path}/geschaeftspartner/{partner.Id}", new { name = "Modulkäufer Muster GmbH" });
+        using var malformed = await client.PostAsJsonAsync($"{path}/geschaeftspartner", new { name = "Falsch", defaultSteuerschluessel = "20 %" });
+
+        Assert.AreEqual(HttpStatusCode.OK, save.StatusCode);
+        Assert.IsTrue((await ErrorsAsync(malformed)).ContainsKey("defaultSteuerschluessel"));
+    }
+
+    [TestMethod]
+    public async Task Regelwerke_AreReadableWithASession_AndBringTheLinesAndKeysPerYear()
+    {
+        var (client, _, _) = await NewMandantAsync();
+        using var member = client;
+        using var anonymous = s_factory.CreateWebClient();
+
+        var all = await member.GetFromJsonAsync<JsonElement[]>("/api/regelwerke");
+        using var withoutSession = await anonymous.GetAsync("/api/regelwerke");
+
+        CollectionAssert.AreEqual(new[] { 2025, 2026 }, all!.Select(regelwerk => regelwerk.GetProperty("jahr").GetInt32()).ToArray());
+        var jahr2026 = all![1];
+        var codes = jahr2026.GetProperty("steuerschluessel").EnumerateArray().Select(key => key.GetProperty("code").GetString()).ToArray();
+        CollectionAssert.Contains(codes, "RC");
+        CollectionAssert.DoesNotContain(codes, "USt0", "The 0 % rate ended in 2025.");
+        var erloese = jahr2026.GetProperty("auswertungszeilen").EnumerateArray().First(line => line.GetProperty("code").GetString() == "Erloese");
+        Assert.AreEqual(("Einnahme", "Erlöse"), (erloese.GetProperty("kind").GetString(), erloese.GetProperty("label").GetString()));
+        Assert.AreEqual(2, jahr2026.GetProperty("nichtAnsetzbareKostenarten").GetArrayLength());
+        Assert.AreEqual(HttpStatusCode.Unauthorized, withoutSession.StatusCode);
+    }
+
+    [TestMethod]
+    public async Task ChangeLog_ShowsTheNewFieldsOfAKategorie()
+    {
+        var (client, path, _) = await NewMandantAsync();
+        using var member = client;
+        var category = await CreateAsync(member, $"{path}/kategorien", new { name = "Einspeisung", kind = "Einnahme", isActive = true, auswertungszeilen = new[] { new { jahr = 2026, zeile = "Erloese" } } });
+        using var change = await member.PutAsJsonAsync($"{path}/kategorien/{category.Id}", new { regelmaessigWiederkehrend = true });
+
+        var log = await member.GetFromJsonAsync<AuditPageBody>($"{path}/audit");
+
+        var created = log!.Entries.Single(entry => entry.EntityType == "Kategorie" && entry.Action == "Created");
+        var changed = log.Entries.Single(entry => entry.EntityType == "Kategorie" && entry.Action == "Changed");
+        CollectionAssert.Contains(created.Changes, new ChangeRow("Auswertungszeilen", null, "2026: Erloese"));
+        CollectionAssert.AreEqual(new[] { new ChangeRow("RegelmaessigWiederkehrend", "false", "true") }, changed.Changes);
     }
 }

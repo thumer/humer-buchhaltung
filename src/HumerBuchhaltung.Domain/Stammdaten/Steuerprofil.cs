@@ -1,3 +1,5 @@
+using HumerBuchhaltung.Domain.Regelwerk;
+
 namespace HumerBuchhaltung.Domain.Stammdaten;
 
 public enum Gewinnermittlung
@@ -27,13 +29,15 @@ public enum UvaZeitraum
     Quartal,
 }
 
+/// <summary>A Steuerprofil as entered. <see cref="Versteuerungsart"/> came later; omitted, it is the Istbesteuerung.</summary>
 public sealed record SteuerprofilData(
     DateOnly? ValidFrom,
     Gewinnermittlung? Gewinnermittlung,
     UmsatzsteuerStatus? Umsatzsteuer,
     bool VerzichtAufKleinunternehmerbefreiung,
     UvaZeitraum? UvaZeitraum,
-    string? Note);
+    string? Note,
+    Versteuerungsart? Versteuerungsart = null);
 
 /// <summary>
 /// How a Mandant is taxed from a given day on. A change (for example leaving the
@@ -63,6 +67,13 @@ public sealed class Steuerprofil : IStammdaten<Steuerprofil, SteuerprofilData>
 
     public UvaZeitraum UvaZeitraum { get; private set; }
 
+    /// <summary>
+    /// Whether the Umsatzsteuer arises with the payment (Istbesteuerung, the default and how small
+    /// businesses like the PV-Firma book) or with the service (Sollbesteuerung). Decides the
+    /// Voranmeldungszeitraum of a Buchung (<see cref="Periodenzuordnung.UmsatzsteuerStichtag"/>).
+    /// </summary>
+    public Versteuerungsart Versteuerungsart { get; private set; }
+
     public string? Note { get; private set; }
 
     public string DisplayLabel => $"Steuerprofil ab {ValidFrom:dd.MM.yyyy}";
@@ -81,6 +92,11 @@ public sealed class Steuerprofil : IStammdaten<Steuerprofil, SteuerprofilData>
             .Defined("umsatzsteuer", data.Umsatzsteuer)
             .Defined("uvaZeitraum", data.UvaZeitraum)
             .Optional("note", data.Note, Limits.Note);
+
+        if (data.Versteuerungsart is { } versteuerungsart && !Enum.IsDefined(versteuerungsart))
+        {
+            check.Add("versteuerungsart", FieldErrorCode.InvalidValue);
+        }
 
         if (data.VerzichtAufKleinunternehmerbefreiung && data.Umsatzsteuer is not UmsatzsteuerStatus.Regelbesteuerung)
         {
@@ -116,8 +132,26 @@ public sealed class Steuerprofil : IStammdaten<Steuerprofil, SteuerprofilData>
         VerzichtAufKleinunternehmerbefreiung = data.VerzichtAufKleinunternehmerbefreiung;
         UvaZeitraum = data.UvaZeitraum!.Value;
         Note = Checker.Clean(data.Note);
+        Versteuerungsart = data.Versteuerungsart ?? Versteuerungsart.Istbesteuerung;
     }
 
     public SteuerprofilData ToData() =>
-        new(ValidFrom, Gewinnermittlung, Umsatzsteuer, VerzichtAufKleinunternehmerbefreiung, UvaZeitraum, Note);
+        new(ValidFrom, Gewinnermittlung, Umsatzsteuer, VerzichtAufKleinunternehmerbefreiung, UvaZeitraum, Note, Versteuerungsart);
+
+    /// <summary>
+    /// The profile that applies on <paramref name="day"/>: the one that started last on or before it.
+    /// Null when the Mandant has no profile yet that early.
+    /// </summary>
+    public static Steuerprofil? ValidOn(IEnumerable<Steuerprofil> profiles, DateOnly day)
+    {
+        ArgumentNullException.ThrowIfNull(profiles);
+        return profiles.Where(profile => profile.ValidFrom <= day).MaxBy(profile => profile.ValidFrom);
+    }
+
+    /// <summary>
+    /// The Versteuerungsart on <paramref name="day"/>; without a profile for that day the Istbesteuerung,
+    /// which is the legal default for the small businesses kept here.
+    /// </summary>
+    public static Versteuerungsart VersteuerungsartOn(IEnumerable<Steuerprofil> profiles, DateOnly day) =>
+        ValidOn(profiles, day)?.Versteuerungsart ?? Versteuerungsart.Istbesteuerung;
 }

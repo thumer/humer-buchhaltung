@@ -17,7 +17,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261129194352_AddBuchhaltung";
+    public override string LastMigrationId => "20261129195947_AddStammdatenRegelwerk";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -800,6 +800,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("uniqueidentifier");
 
+                b.Property<string>("Auswertungszeilen")
+                    .IsRequired()
+                    .HasColumnType("nvarchar(max)");
+
                 b.Property<string>("Hinweis")
                     .HasMaxLength(2000)
                     .HasColumnType("nvarchar(2000)");
@@ -827,9 +831,16 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("NichtAnsetzbar")
                     .HasColumnType("bit");
 
+                b.Property<string>("NichtAnsetzbareKostenart")
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)");
+
                 b.Property<string>("Note")
                     .HasMaxLength(2000)
                     .HasColumnType("nvarchar(2000)");
+
+                b.Property<bool>("RegelmaessigWiederkehrend")
+                    .HasColumnType("bit");
 
                 b.Property<int>("SortOrder")
                     .HasColumnType("int");
@@ -1025,6 +1036,11 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateOnly>("ValidFrom")
                     .HasColumnType("date");
+
+                b.Property<string>("Versteuerungsart")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("nvarchar(20)");
 
                 b.Property<bool>("VerzichtAufKleinunternehmerbefreiung")
                     .HasColumnType("bit");

@@ -7,6 +7,7 @@ using HumerBuchhaltung.Application.Email;
 using HumerBuchhaltung.Application.Mandanten;
 using HumerBuchhaltung.Application.Stammdaten;
 using HumerBuchhaltung.Infrastructure.Anlagen;
+using HumerBuchhaltung.Application.Vorlagen;
 using HumerBuchhaltung.Infrastructure.Audit;
 using HumerBuchhaltung.Infrastructure.Backup;
 using HumerBuchhaltung.Infrastructure.Belege;
@@ -15,6 +16,7 @@ using HumerBuchhaltung.Infrastructure.Identity;
 using HumerBuchhaltung.Infrastructure.Mandanten;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using HumerBuchhaltung.Infrastructure.Stammdaten;
+using HumerBuchhaltung.Infrastructure.Vorlagen;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -66,6 +68,7 @@ public static class DependencyInjection
         services.AddScoped<IStammdatenImportService, StammdatenImportService>();
         services.AddScoped<IBelegService, BelegService>();
         services.AddScoped<IAnlagenverzeichnisService, AnlagenverzeichnisService>();
+        services.AddScoped<IVorlagenService, VorlagenService>();
 
         // Files live in the storage account when one is configured (Azure), otherwise in a folder.
         var storageSection = configuration.GetSection(StorageOptions.SectionName);

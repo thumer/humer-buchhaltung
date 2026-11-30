@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { AuditChange, AuditEntry, AuditPage } from '../api/audit.ts'
 import { Button } from '../ui/Button.tsx'
 import { EmptyState, Loading, Notice } from '../ui/Feedback.tsx'
-import { formatDate, formatDateTime } from '../ui/format.ts'
+import { formatDate, formatDateTime, formatEuro } from '../ui/format.ts'
 
 const actionWords = { Created: 'angelegt', Changed: 'geändert', Deleted: 'gelöscht' } as const
 
@@ -64,9 +64,71 @@ const fieldNames: Record<string, string> = {
   Direction: 'Richtung',
   TechnischeAnlage: 'Anlage',
   Netzbetreiber: 'Netzbetreiber',
+  Versteuerungsart: 'Versteuerungsart',
+  NichtAnsetzbar: 'Nicht ansetzbar',
+  NichtAnsetzbareKostenart: 'Allgemeine Kostenart',
+  Hinweis: 'Hinweis',
+  Auswertungszeilen: 'Zeilen der Einnahmen-Ausgaben-Rechnung',
+  RegelmaessigWiederkehrend: 'Regelmäßig wiederkehrend',
+  Geschaeftspartner: 'Geschäftspartner',
+  DefaultSteuerschluessel: 'Üblicher Steuerschlüssel',
+  // Books: Buchung, Position, Beleg, Wirtschaftsgut, UVA, Vorlage
+  Art: 'Art',
+  Status: 'Status',
+  Belegnummer: 'Belegnummer',
+  Belegdatum: 'Belegdatum',
+  Leistungsdatum: 'Leistungsdatum',
+  Zahlungsdatum: 'Zahlungsdatum',
+  Zahlungsweg: 'Zahlungsweg',
+  Begruendung: 'Begründung',
+  Herkunft: 'Herkunft',
+  Urheber: 'Vorbereitet von',
+  StornoVon: 'Storno von',
+  Meldung: 'Gemeldet mit',
+  CreatedAt: 'Angelegt am',
+  ConfirmedBy: 'Bestätigt von',
+  ConfirmedAt: 'Bestätigt am',
+  Bezeichnung: 'Bezeichnung',
+  Kategorie: 'Kategorie',
+  Steuerschluessel: 'Steuerschlüssel',
+  Netto: 'Netto',
+  Brutto: 'Brutto',
+  PrivatanteilProzent: 'Privatanteil in Prozent',
+  DocumentId: 'Ablagekennung',
+  FileName: 'Dateiname',
+  MediaType: 'Dateiart',
+  Size: 'Größe in Bytes',
+  Sha256: 'Prüfsumme',
+  EingegangenAm: 'Eingegangen am',
+  Buchung: 'Buchung',
+  VerworfenAm: 'Verworfen am',
+  Lieferant: 'Lieferant',
+  Anschaffungsdatum: 'Anschaffungsdatum',
+  Inbetriebnahme: 'Inbetriebnahme',
+  Anschaffungskosten: 'Anschaffungskosten',
+  NutzungsdauerJahre: 'Nutzungsdauer in Jahren',
+  UebernahmeStichtag: 'Übernommen zum',
+  UebernahmeBuchwert: 'Buchwert bei der Übernahme',
+  UebernahmeAfaBisher: 'Abschreibung bis zur Übernahme',
+  AbgangDatum: 'Abgang am',
+  AbgangArt: 'Art des Abgangs',
+  AbgangErloes: 'Erlös beim Abgang',
+  AbgangBuchung: 'Buchung des Abgangs',
+  Jahr: 'Jahr',
+  ZeitraumArt: 'Zeitraum',
+  Periode: 'Periode',
+  GemeldetAm: 'Gemeldet am',
+  RecordedBy: 'Erfasst von',
+  RecordedAt: 'Erfasst am',
+  Ergebnis: 'Zahllast oder Guthaben',
+  Regelwerk: 'Regelwerk',
+  BerichtigtMeldung: 'Berichtigung von',
+  Rhythmus: 'Rhythmus',
+  ErwartetBrutto: 'Erwarteter Bruttobetrag',
+  ErwartetAb: 'Erwartet ab',
 }
 
-/** German names of the kinds of master data, with the article-free form used in "… angelegt". */
+/** German names of the kinds of master data and records of the books, in the form used in "… angelegt". */
 const typeNames: Record<string, string> = {
   MandantStammdaten: 'Stammdaten',
   Person: 'Person',
@@ -78,9 +140,43 @@ const typeNames: Record<string, string> = {
   Standort: 'Standort',
   TechnischeAnlage: 'Anlage',
   Zaehlpunkt: 'Zählpunkt',
+  Vorlage: 'Vorlage',
+  Buchung: 'Buchung',
+  BuchungPosition: 'Position',
+  Beleg: 'Beleg',
+  Wirtschaftsgut: 'Wirtschaftsgut',
+  UvaMeldung: 'UVA',
 }
 
-const dateFields = new Set(['FoundedOn', 'BirthDate', 'ValidFrom', 'InOperationSince'])
+const dateFields = new Set([
+  'FoundedOn',
+  'BirthDate',
+  'ValidFrom',
+  'InOperationSince',
+  'Belegdatum',
+  'Leistungsdatum',
+  'Zahlungsdatum',
+  'Anschaffungsdatum',
+  'Inbetriebnahme',
+  'UebernahmeStichtag',
+  'AbgangDatum',
+  'GemeldetAm',
+  'ErwartetAb',
+])
+
+/** Moments, recorded in UTC and shown in local time. */
+const momentFields = new Set(['CreatedAt', 'ConfirmedAt', 'EingegangenAm', 'VerworfenAm', 'RecordedAt'])
+
+/** Amounts of money, recorded as "1234.50" and shown as "1.234,50 €". */
+const amountFields = new Set(['Netto', 'Umsatzsteuer', 'Brutto', 'ErwartetBrutto', 'Anschaffungskosten', 'UebernahmeBuchwert', 'UebernahmeAfaBisher', 'AbgangErloes', 'Ergebnis'])
+
+/** Values of choices whose technical name is written without umlauts. */
+const valueNames: Record<string, string> = {
+  Geprueft: 'Geprüft',
+  Jaehrlich: 'Jährlich',
+  PrivatAusgelegt: 'Privat ausgelegt',
+  Ueberschuss: 'Überschuss',
+}
 
 /** Says in one German sentence what happened. Unknown kinds of records fall back to their technical name. */
 function describe(entry: AuditEntry): string {
@@ -102,7 +198,10 @@ function describe(entry: AuditEntry): string {
       return `Stammdaten des Mandanten ${actionWords[entry.action]}`
     case 'Beteiligung':
     case 'Steuerprofil':
-      // Their label already says what they are: "Beteiligung ab 01.04.2012".
+    case 'UvaMeldung':
+    case 'BuchungPosition':
+      // Their label already says what they are: "Beteiligung ab 01.04.2012", "UVA 3. Quartal 2026",
+      // "WR-2026-117 vom 14.08.2026, Position 2".
       return `${label} ${actionWords[entry.action]}`
     default:
       return `${typeNames[entry.entityType] ?? entry.entityType} „${label}“ ${actionWords[entry.action]}`
@@ -124,7 +223,9 @@ function formatValue(field: string, value: string | null): string {
     return date.getUTCFullYear() > 3000 ? 'dauerhaft (deaktiviert)' : formatDateTime(date)
   }
   if (dateFields.has(field)) return formatDate(value)
-  return value
+  if (momentFields.has(field)) return formatDateTime(new Date(value))
+  if (amountFields.has(field) && /^-?\d+(\.\d+)?$/.test(value)) return formatEuro(Number(value))
+  return valueNames[value] ?? value
 }
 
 function ChangeLine({ change, action }: { change: AuditChange; action: AuditEntry['action'] }) {

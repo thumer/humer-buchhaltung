@@ -48,6 +48,28 @@ public sealed class VorlageTests
     }
 
     [TestMethod]
+    public void Validate_Steuerschluessel_MustBeAKeyOfTheRuleSetForTheSameSide()
+    {
+        var vorsteuerOnIncome = Vorlage.Validate(Einspeisung() with { Steuerschluessel = "VSt20" });
+        var unknown = Vorlage.Validate(Einspeisung() with { Steuerschluessel = "XY99" });
+        var endedKey = Vorlage.Validate(Einspeisung() with { Steuerschluessel = "USt0" });
+
+        CollectionAssert.AreEqual(new[] { FieldErrorCode.NotInRegelwerk }, Codes(vorsteuerOnIncome, "steuerschluessel"));
+        CollectionAssert.AreEqual(new[] { FieldErrorCode.NotInRegelwerk }, Codes(unknown, "steuerschluessel"));
+        Assert.IsEmpty(endedKey, "A key of an earlier year stays acceptable; it is checked against the year of each Buchung.");
+    }
+
+    [TestMethod]
+    public void Validate_PrivateShare_OnlyForAnAusgabe()
+    {
+        var income = Vorlage.Validate(Einspeisung() with { PrivatanteilProzent = 40m });
+        var expense = Vorlage.Validate(Einspeisung() with { Art = BuchungArt.Ausgabe, Steuerschluessel = "VSt20", PrivatanteilProzent = 40m });
+
+        CollectionAssert.AreEqual(new[] { FieldErrorCode.Inconsistent }, Codes(income, "privatanteilProzent"));
+        Assert.IsEmpty(expense);
+    }
+
+    [TestMethod]
     public void ToData_GivesBackWhatWasEntered()
     {
         var data = Einspeisung();

@@ -2,20 +2,21 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useQuery } from '@tanstack/react-query'
 import { Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { Controller, useForm, type Control, type FieldErrors, type UseFormRegister } from 'react-hook-form'
+import { Controller, useForm, useWatch, type Control, type FieldErrors, type UseFormRegister } from 'react-hook-form'
 import { z } from 'zod'
 import { ApiError } from '../api/client.ts'
 import { errorText } from '../api/queries.ts'
+import { kostenartFor, regelwerkeQuery, regelwerkFor, type Regelwerk } from '../api/regelwerke.ts'
 import { stammdatenQuery, type RecordData, type StammdatenPath } from '../api/stammdaten.ts'
 import { Button, TextButton } from '../ui/Button.tsx'
 import { cx } from '../ui/cx.ts'
 import { Notice } from '../ui/Feedback.tsx'
-import { CheckField, SelectField, TextAreaField, TextField } from '../ui/Field.tsx'
-import type { FieldDef, ResourceDef } from './resources.ts'
+import { CheckField, MoneyField, PercentField, SelectField, TextAreaField, TextField } from '../ui/Field.tsx'
+import type { FieldDef, FormSnapshot, ResourceDef } from './resources.ts'
 import * as resources from './resources.ts'
 
-/** What the form holds while it is being filled in: text, ticks, and rows of Kennzahlen. */
-type FormValue = string | boolean | KennzahlRow[]
+/** What the form holds while it is being filled in: text, ticks, amounts, and rows of Kennzahlen or lines. */
+type FormValue = string | boolean | number | null | KennzahlRow[] | ZeileRow[]
 type FormValues = Record<string, FormValue>
 
 interface KennzahlRow {
@@ -24,7 +25,16 @@ interface KennzahlRow {
   kennzahl: string
 }
 
+/** One year's line of the Einnahmen-Ausgaben-Rechnung. */
+interface ZeileRow {
+  jahr: string
+  zeile: string
+}
+
 const required = 'Bitte ausfüllen.'
+
+/** Whether the field is shown for what the form holds now. */
+const isShown = (field: FieldDef, values: FormSnapshot) => field.showWhen?.(values) ?? true
 
 /** Accepts "18,40" as well as "18.4". */
 function parseNumber(input: string): number | null {
@@ -47,6 +57,22 @@ function schemaFor(fields: FieldDef[]) {
             kennzahl: z.string().trim().min(1, required),
           }),
         )
+        break
+      case 'zeilen':
+        shape[field.name] = z
+          .array(z.object({ jahr: z.string().regex(/^\d{4}$/, 'Bitte ein Jahr wählen.'), zeile: z.string().min(1, 'Bitte eine Zeile wählen.') }))
+          .refine((rows) => new Set(rows.map((row) => row.jahr)).size === rows.length, 'Je Jahr höchstens eine Zeile.')
+        break
+      case 'money': {
+        const amount = z.number().nullable()
+        shape[field.name] = field.required ? amount.refine((value) => value !== null, required) : amount
+        break
+      }
+      case 'percent':
+        shape[field.name] = z
+          .number()
+          .nullable()
+          .refine((value) => value === null || (value >= 0 && value <= 100), 'Bitte einen Anteil zwischen 0 und 100 % angeben.')
         break
       case 'number':
       case 'integer': {
@@ -88,8 +114,15 @@ function toFormValues(fields: FieldDef[], data: RecordData | null): FormValues {
             }))
           : []
         break
+      case 'zeilen':
+        values[field.name] = Array.isArray(value) ? (value as { jahr: number; zeile: string }[]).map((row) => ({ jahr: String(row.jahr), zeile: row.zeile })) : []
+        break
       case 'number':
         values[field.name] = typeof value === 'number' ? String(value).replace('.', ',') : ''
+        break
+      case 'money':
+      case 'percent':
+        values[field.name] = typeof value === 'number' ? value : null
         break
       default:
         values[field.name] = value === null || value === undefined ? (data ? '' : typeof field.initial === 'string' ? field.initial : '') : String(value)
@@ -98,12 +131,26 @@ function toFormValues(fields: FieldDef[], data: RecordData | null): FormValues {
   return values
 }
 
-/** From what the form holds to what the server expects. Empty text means "no value". */
+/**
+ * From what the form holds to what the server expects. Empty text means "no value", and a hidden
+ * field is sent empty. Every field of the form is sent, so that clearing one clears it on the server.
+ */
 function toRecordData(fields: FieldDef[], values: FormValues): RecordData {
   const data: RecordData = {}
   for (const field of fields) {
     const value = values[field.name]
+    if (!isShown(field, values)) {
+      data[field.name] = field.kind === 'checkbox' ? false : field.kind === 'zeilen' || field.kind === 'kennzahlen' || field.kind === 'lines' ? [] : null
+      continue
+    }
     switch (field.kind) {
+      case 'zeilen':
+        data[field.name] = ((value as ZeileRow[] | undefined) ?? []).map((row) => ({ jahr: Number(row.jahr), zeile: row.zeile }))
+        break
+      case 'money':
+      case 'percent':
+        data[field.name] = typeof value === 'number' ? value : null
+        break
       case 'checkbox':
         data[field.name] = value === true
         break
@@ -163,6 +210,8 @@ export function RecordForm({
     setError,
     formState: { errors, isSubmitting, isDirty },
   } = useForm<FormValues>({ defaultValues: toFormValues(fields, data), resolver: zodResolver(schema) as never })
+  // What the other fields hold decides what some fields offer and whether they show.
+  const values = useWatch({ control }) as FormSnapshot
   const [failure, setFailure] = useState<string | null>(null)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -197,11 +246,13 @@ export function RecordForm({
   return (
     <form onSubmit={(event) => void submit(event)} noValidate>
       <div className="grid gap-4 sm:grid-cols-2">
-        {fields.map((field) => (
-          <div key={field.name} className={cx(field.wide && 'sm:col-span-2')}>
-            <FieldInput mandantId={mandantId} field={field} register={register} control={control} errors={errors} />
-          </div>
-        ))}
+        {fields
+          .filter((field) => isShown(field, values))
+          .map((field) => (
+            <div key={field.name} className={cx(field.wide && 'sm:col-span-2')}>
+              <FieldInput mandantId={mandantId} field={field} register={register} control={control} errors={errors} values={values} />
+            </div>
+          ))}
       </div>
 
       {failure ? (
@@ -243,17 +294,47 @@ function FieldInput({
   register,
   control,
   errors,
+  values,
 }: {
   mandantId: string
   field: FieldDef
   register: UseFormRegister<FormValues>
   control: Control<FormValues>
   errors: FieldErrors<FormValues>
+  values: FormSnapshot
 }) {
   const error = errors[field.name]?.message as string | undefined
   const hint = field.unit ? [field.hint, `Angabe in ${field.unit}.`].filter(Boolean).join(' ') : field.hint
 
   switch (field.kind) {
+    case 'money':
+    case 'percent': {
+      const Input = field.kind === 'money' ? MoneyField : PercentField
+      return (
+        <Controller
+          control={control}
+          name={field.name}
+          render={({ field: input }) => (
+            <Input
+              label={field.label}
+              hint={hint}
+              error={error}
+              value={typeof input.value === 'number' ? input.value : null}
+              onValueChange={input.onChange}
+              onBlur={input.onBlur}
+              name={input.name}
+              ref={input.ref}
+            />
+          )}
+        />
+      )
+    }
+    case 'zeilen':
+      return <ZeilenInput field={field} control={control} errors={errors} values={values} />
+    case 'steuerschluessel':
+      return <SteuerschluesselInput field={field} control={control} error={error} values={values} />
+    case 'kostenart':
+      return <KostenartInput field={field} control={control} error={error} />
     case 'checkbox':
       return <CheckField label={field.label} hint={field.hint} {...register(field.name)} />
     case 'select':
@@ -312,6 +393,180 @@ const resourceByPath: Partial<Record<StammdatenPath, ResourceDef>> = {
   standorte: resources.standorte,
   anlagen: resources.anlagen,
   personen: resources.personen,
+  geschaeftspartner: resources.geschaeftspartner,
+}
+
+/** The rule sets from the server; empty while they load. */
+function useRegelwerke(): { regelwerke: Regelwerk[]; isPending: boolean } {
+  const { data, isPending } = useQuery(regelwerkeQuery)
+  return { regelwerke: data ?? [], isPending }
+}
+
+/**
+ * A Steuerschlüssel of the current year's rule set that fits Einnahmen or Ausgaben. A key the year
+ * no longer has (one stored earlier) stays selectable, so that the record can be saved unchanged.
+ */
+function SteuerschluesselInput({ field, control, error, values }: { field: FieldDef; control: Control<FormValues>; error: string | undefined; values: FormSnapshot }) {
+  const { regelwerke, isPending } = useRegelwerke()
+  const jahr = new Date().getFullYear()
+  const regelwerk = regelwerkFor(regelwerke, jahr)
+  const seite = field.seite?.(values)
+  const options = (regelwerk?.steuerschluessel ?? []).filter((key) => seite === undefined || key.kind === seite)
+  const stored = typeof values[field.name] === 'string' ? (values[field.name] as string) : ''
+  const chosen = options.find((key) => key.code === stored)
+  const unknown = stored !== '' && !chosen && regelwerk !== undefined
+  const explanation = unknown
+    ? `Diesen Schlüssel bietet das Regelwerk ${regelwerk.jahr}${seite ? ' für diese Art' : ''} nicht an. Er bleibt gespeichert, bis ein anderer gewählt wird.`
+    : chosen?.explanation
+  return (
+    <Controller
+      control={control}
+      name={field.name}
+      render={({ field: input }) => (
+        <SelectField
+          label={field.label}
+          hint={explanation ?? field.hint}
+          error={error}
+          name={input.name}
+          ref={input.ref}
+          value={typeof input.value === 'string' ? input.value : ''}
+          onChange={(event) => input.onChange(event.target.value)}
+          onBlur={input.onBlur}
+          disabled={isPending}
+        >
+          <option value="">{field.required ? 'Bitte wählen' : 'Keine Angabe'}</option>
+          {options.map((key) => (
+            <option key={key.code} value={key.code}>
+              {key.label} ({key.code})
+            </option>
+          ))}
+          {stored !== '' && !chosen ? (
+            <option value={stored}>{regelwerk ? `${stored} (nicht in ${regelwerk.jahr})` : stored}</option>
+          ) : null}
+        </SelectField>
+      )}
+    />
+  )
+}
+
+/** A general kind of cost that is not entered, from the rule sets; its hint shows below once chosen. */
+function KostenartInput({ field, control, error }: { field: FieldDef; control: Control<FormValues>; error: string | undefined }) {
+  const { regelwerke, isPending } = useRegelwerke()
+  const codes = [...new Set(regelwerke.flatMap((regelwerk) => regelwerk.nichtAnsetzbareKostenarten.map((kostenart) => kostenart.code)))]
+  const options = codes.flatMap((code) => kostenartFor(regelwerke, code) ?? [])
+  return (
+    <Controller
+      control={control}
+      name={field.name}
+      render={({ field: input }) => {
+        const value = typeof input.value === 'string' ? input.value : ''
+        const chosen = options.find((kostenart) => kostenart.code === value)
+        return (
+          <SelectField
+            label={field.label}
+            hint={chosen ? chosen.hint : field.hint}
+            error={error}
+            name={input.name}
+            ref={input.ref}
+            value={value}
+            onChange={(event) => input.onChange(event.target.value)}
+            onBlur={input.onBlur}
+            disabled={isPending}
+          >
+            <option value="">Eigene Kostenart (Grund als Hinweis)</option>
+            {options.map((kostenart) => (
+              <option key={kostenart.code} value={kostenart.code}>
+                {kostenart.label}
+              </option>
+            ))}
+            {value !== '' && !chosen && !isPending ? <option value={value}>{value}</option> : null}
+          </SelectField>
+        )
+      }}
+    />
+  )
+}
+
+/** Rows of "year, line of the Einnahmen-Ausgaben-Rechnung", one per year, from the rule sets. */
+function ZeilenInput({ field, control, errors, values }: { field: FieldDef; control: Control<FormValues>; errors: FieldErrors<FormValues>; values: FormSnapshot }) {
+  const { regelwerke } = useRegelwerke()
+  const seite = field.seite?.(values)
+  const serverError = typeof errors[field.name]?.message === 'string' ? (errors[field.name]?.message as string) : undefined
+  const rowErrors = errors[field.name] as unknown as Record<number, Partial<Record<keyof ZeileRow, { message?: string }>>> | undefined
+  const jahre = regelwerke.map((regelwerk) => regelwerk.jahr).sort((a, b) => b - a)
+  const selectClass = 'min-h-11 w-full rounded-control border border-line-strong bg-surface px-3'
+
+  return (
+    <Controller
+      control={control}
+      name={field.name}
+      render={({ field: input }) => {
+        const rows = (input.value as ZeileRow[] | undefined) ?? []
+        const change = (index: number, patch: Partial<ZeileRow>) => input.onChange(rows.map((row, position) => (position === index ? { ...row, ...patch } : row)))
+        const freeYear = jahre.find((jahr) => !rows.some((row) => row.jahr === String(jahr)))
+        return (
+          <fieldset className="grid gap-2">
+            <legend className="mb-1.5 text-[0.9375rem] font-semibold">{field.label}</legend>
+            {field.hint ? <p className="text-sm text-ink-muted">{field.hint}</p> : null}
+            {rows.map((row, index) => {
+              const regelwerk = regelwerke.find((candidate) => String(candidate.jahr) === row.jahr)
+              const lines = (regelwerk?.auswertungszeilen ?? []).filter((line) => seite === undefined || line.kind === seite)
+              const chosen = lines.find((line) => line.code === row.zeile)
+              const message = rowErrors?.[index]?.jahr?.message ?? rowErrors?.[index]?.zeile?.message
+              return (
+                <div key={index}>
+                  <div className="grid grid-cols-[6rem_1fr_auto] items-center gap-2">
+                    <select aria-label={`Jahr, Zeile ${index + 1}`} className={cx(selectClass, 'tabular-nums')} value={row.jahr} onChange={(event) => change(index, { jahr: event.target.value })}>
+                      {row.jahr !== '' && !jahre.includes(Number(row.jahr)) ? <option value={row.jahr}>{row.jahr}</option> : null}
+                      {jahre.map((jahr) => (
+                        <option key={jahr} value={String(jahr)}>
+                          {jahr}
+                        </option>
+                      ))}
+                    </select>
+                    <select aria-label={`Zeile der Auswertung für ${row.jahr}`} className={selectClass} value={row.zeile} onChange={(event) => change(index, { zeile: event.target.value })}>
+                      <option value="">Bitte wählen</option>
+                      {lines.map((line) => (
+                        <option key={line.code} value={line.code}>
+                          {line.label}
+                        </option>
+                      ))}
+                      {row.zeile !== '' && !chosen ? <option value={row.zeile}>{row.zeile} (passt nicht)</option> : null}
+                    </select>
+                    <button
+                      type="button"
+                      aria-label={`Zeile für ${row.jahr} entfernen`}
+                      className="grid size-11 place-items-center rounded-control text-ink-muted hover:bg-sunken hover:text-danger"
+                      onClick={() => input.onChange(rows.filter((_, position) => position !== index))}
+                    >
+                      <Trash2 aria-hidden="true" className="size-5" />
+                    </button>
+                  </div>
+                  {message ? (
+                    <p className="mt-1 text-sm text-danger" role="alert">
+                      {message}
+                    </p>
+                  ) : chosen ? (
+                    <p className="mt-1 text-sm text-ink-muted">{chosen.explanation}</p>
+                  ) : null}
+                </div>
+              )
+            })}
+            <div>
+              <Button size="sm" disabled={freeYear === undefined} onClick={() => input.onChange([...rows, { jahr: String(freeYear), zeile: '' }])}>
+                Jahr hinzufügen
+              </Button>
+            </div>
+            {serverError ? (
+              <p className="text-sm text-danger" role="alert">
+                {serverError}
+              </p>
+            ) : null}
+          </fieldset>
+        )
+      }}
+    />
+  )
 }
 
 /** Choice among the records of another kind in the same Mandant. */
