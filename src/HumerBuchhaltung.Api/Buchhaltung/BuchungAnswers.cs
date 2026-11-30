@@ -61,6 +61,8 @@ internal static class BuchungAnswers
         BuchungRule.PrivatanteilNurBeiAusgabe => "Einen Privatanteil gibt es nur bei Ausgaben.",
         BuchungRule.KeinRegelwerk =>
             $"Für das Jahr {error.Jahr} gibt es kein Regelwerk; gebucht werden kann für {string.Join(" und ", RegelwerkAuskunft.Jahre)}. Bitte das Datum prüfen.",
+        BuchungRule.NachtragNichtImZeitraum =>
+            $"Mit diesen Daten gehört die Buchung nicht in den gemeldeten Zeitraum „{error.Name}“. Als Nachtrag kommt nur, was bezahlt ist und in diesen Zeitraum fällt; alles andere wird wie gewohnt gebucht.",
         _ => "Das ist so nicht möglich.",
     };
 

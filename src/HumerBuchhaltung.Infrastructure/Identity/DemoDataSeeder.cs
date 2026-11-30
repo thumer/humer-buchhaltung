@@ -74,6 +74,9 @@ internal sealed partial class DemoDataSeeder(
         await SeedBackupAsync(scope.ServiceProvider, context, timeProvider.GetUtcNow(), cancellationToken);
         await Belege.DemoBelegeSeeder.SeedAsync(scopeFactory, cancellationToken);
         await DemoAnlagenSeeder.SeedAsync(scopeFactory, cancellationToken);
+
+        // Last: reporting locks the quarters, so every other step that adds Buchungen comes first.
+        await Uva.DemoUvaSeeder.SeedAsync(scopeFactory, cancellationToken);
     }
 
     /// <summary>

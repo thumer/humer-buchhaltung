@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { Check } from 'lucide-react'
-import { useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { useRef, useState, type RefObject } from 'react'
+import { uvaJahrQuery, uvaQuery, type UvaAuswertung, type UvaErgebnis, type UvaKennzahl, type UvaMeldung, type UvaPosten, type UvaZeitraum } from '../../api/uva.ts'
 import { useJahr, useMandantId } from '../../app/mandantContext.ts'
 import { Button } from '../../ui/Button.tsx'
 import { EmptyState, Loading, Notice } from '../../ui/Feedback.tsx'
@@ -11,74 +12,76 @@ import { PageHeader, Section } from '../../ui/Layout.tsx'
 import { Segmented } from '../../ui/Segmented.tsx'
 import { useFokusDanach } from '../buchung/useFokusDanach.ts'
 import { EinzelpostenDialog } from '../components/EinzelpostenDialog.tsx'
-import { PrototypeNotice } from '../components/PrototypeNotice.tsx'
 import { StatusBadge } from '../components/StatusBadge.tsx'
-import { heute } from '../heute.ts'
-import type { Einzelposten, Meldezeitraum, UvaAuswertung, UvaKennzahl } from '../model.ts'
-import { belegpruefungQuery, eingangQuery, meldezeitraeumeQuery, offenePunkteQuery, useDatenstand, uvaQuery } from '../queries.ts'
 import { prototypRoutes } from '../routes.ts'
-import { KennzahlListe, type KennzahlTeil } from './uva/KennzahlListe.tsx'
+import { Abweichung, BerichtigungMelden, Verlauf } from './uva/Berichtigung.tsx'
+import { KennzahlListe, type Abhaken, type KennzahlTeil } from './uva/KennzahlListe.tsx'
 import { Melden } from './uva/Melden.tsx'
+import { Nachtrag } from './uva/Nachtrag.tsx'
 import { NochOffen } from './uva/NochOffen.tsx'
-import { belegeImZeitraum, faelligkeit, lageVon, postenImZeitraum, standardZeitraum, vorgaengeImZeitraum, type Lage } from './uva/uva.ts'
+import { alsEinzelposten, ergebnisText, faelligkeit, kurzLabel, langLabel, standardZeitraum, zeitraumWort } from './uva/uva.ts'
 
 /**
- * The UVA of a quarter as an aid for filling in form U 30 in FinanzOnline: nothing is sent from
- * here. From top to bottom: the quarter, the result, what does not count yet, the figures to
- * type off in the order of the form, and at the end marking the quarter as reported.
+ * The UVA of a quarter or month as an aid for filling in form U 30 in FinanzOnline: nothing is
+ * sent from here. From top to bottom: the period, the result, what does not count yet, the
+ * figures to type off in the order of the form, and at the end marking the period as reported.
+ * A reported period shows what was reported; where today's data differ, the difference, the
+ * figures for the Berichtigung and marking it. Every figure comes from the server.
  */
 export function UvaPage() {
   const mandantId = useMandantId()
   const jahr = useJahr()
   const navigate = useNavigate()
   const { zeitraum: gewuenscht } = prototypRoutes.uva.useSearch()
-  const zeitraeume = useQuery(meldezeitraeumeQuery(mandantId, jahr))
-  const datenstand = useDatenstand()
+  const jahrDaten = useQuery(uvaJahrQuery(mandantId, jahr))
+  const zeitraeume = jahrDaten.data?.zeitraeume ?? []
 
   // A period of another year in the address (after switching the year) gives way to the default.
-  const gewaehlt = zeitraeume.data ? (zeitraeume.data.find((zeitraum) => zeitraum.id === gewuenscht) ?? standardZeitraum(zeitraeume.data, heute)) : undefined
+  const gewaehlt = zeitraeume.find((zeitraum) => zeitraum.kennung === gewuenscht) ?? standardZeitraum(zeitraeume)
+  const monatlich = zeitraeume[0]?.art === 'Monat'
 
   return (
     <>
-      <PrototypeNotice />
       <PageHeader
         title="UVA"
-        lead="Umsatzsteuervoranmeldung (Formular U 30) je Quartal. Hier stehen die Werte zum Abtippen in FinanzOnline, in der Reihenfolge des Formulars; abgeschickt wird dort."
+        lead={`Umsatzsteuervoranmeldung (Formular U 30) je ${monatlich ? 'Monat' : 'Quartal'}. Hier stehen die Werte zum Abtippen in FinanzOnline, in der Reihenfolge des Formulars; abgeschickt wird dort.`}
       />
 
-      {zeitraeume.isPending ? (
-        <Loading className="mt-8">Quartale werden geladen …</Loading>
-      ) : zeitraeume.error ? (
+      {jahrDaten.isPending ? (
+        <Loading className="mt-8">Meldezeiträume werden geladen …</Loading>
+      ) : jahrDaten.error ? (
         <div className="mt-8 grid justify-items-start gap-3">
-          <Notice kind="error">{zeitraeume.error.message}</Notice>
-          <Button onClick={() => void zeitraeume.refetch()}>Erneut versuchen</Button>
+          <Notice kind="error">{jahrDaten.error.message}</Notice>
+          <Button onClick={() => void jahrDaten.refetch()}>Erneut versuchen</Button>
         </div>
       ) : !gewaehlt ? (
         <div className="mt-8">
-          <EmptyState title={`Für ${jahr} gibt es keine Meldezeiträume`}>Im Entwurf sind nur für 2026 Buchungen erfunden. Das Jahr lässt sich oben rechts wechseln.</EmptyState>
+          <EmptyState title={`Für ${jahr} ist keine UVA abzugeben`}>
+            Laut Steuerprofil meldet dieser Mandant in {jahr} keine Umsatzsteuervoranmeldung. Ob monatlich oder vierteljährlich gemeldet wird, steht im Steuerprofil unter
+            Stammdaten.
+          </EmptyState>
         </div>
       ) : (
         <>
           <Segmented
             className="mt-8"
-            label={`Quartal ${jahr}`}
+            label={`${monatlich ? 'Monat' : 'Quartal'} ${jahr}`}
             hideLabel
-            value={gewaehlt.id}
-            onValueChange={(id) => void navigate({ to: '/m/$mandantId/uva', params: { mandantId }, search: { zeitraum: id }, replace: true })}
-            options={zeitraeume.data.map((zeitraum) => ({
-              value: zeitraum.id,
+            value={gewaehlt.kennung}
+            onValueChange={(kennung) => void navigate({ to: '/m/$mandantId/uva', params: { mandantId }, search: { zeitraum: kennung }, replace: true })}
+            options={zeitraeume.map((zeitraum) => ({
+              value: zeitraum.kennung,
               label: (
                 <>
-                  <span className="sm:hidden">Q{zeitraum.quartal}</span>
-                  <span className="max-sm:hidden">{zeitraum.quartal}. Quartal</span>
-                  {zeitraum.status === 'Gemeldet' ? <Check aria-hidden="true" className="size-4 text-ink-muted" /> : null}
-                  <span className="sr-only">{zeitraum.status === 'Gemeldet' ? ', gemeldet' : ', offen'}</span>
+                  <span className="sm:hidden">{kurzLabel(zeitraum)}</span>
+                  <span className="max-sm:hidden">{langLabel(zeitraum)}</span>
+                  {zeitraum.status !== 'Offen' ? <Check aria-hidden="true" className="size-4 text-ink-muted" /> : null}
+                  <span className="sr-only">{zeitraum.status !== 'Offen' ? ', gemeldet' : ', offen'}</span>
                 </>
               ),
             }))}
           />
-          {/* The ticks belong to the data they were made on: a reset of the data drops them. */}
-          <Quartal key={datenstand ?? 0} zeitraum={gewaehlt} />
+          <Zeitraum zeitraum={gewaehlt} heute={jahrDaten.data.heute} />
         </>
       )}
     </>
@@ -88,45 +91,42 @@ export function UvaPage() {
 interface PostenAnsicht {
   title: string
   description: string
-  posten: readonly Einzelposten[]
+  posten: readonly UvaPosten[]
 }
 
-/** Everything about the chosen quarter. Stays mounted while switching, so that ticks are kept per quarter. */
-function Quartal({ zeitraum: ausListe }: { zeitraum: Meldezeitraum }) {
+/** Everything about the chosen period. Stays mounted while switching, so that ticks are kept per period. */
+function Zeitraum({ zeitraum: ausListe, heute }: { zeitraum: UvaZeitraum; heute: string }) {
   const mandantId = useMandantId()
-  const uva = useQuery(uvaQuery(mandantId, ausListe.id))
-  const eingang = useQuery(eingangQuery(mandantId))
-  const belege = useQuery(belegpruefungQuery(mandantId))
-  const offenePunkte = useQuery(offenePunkteQuery(mandantId, ausListe.jahr))
+  const uva = useQuery(uvaQuery(mandantId, ausListe.kennung))
 
   const [eingetragen, setEingetragen] = useState<Record<string, ReadonlySet<string>>>({})
   const [postenAnsicht, setPostenAnsicht] = useState<PostenAnsicht | null>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const meldenRef = useRef<HTMLButtonElement>(null)
+  const berichtigungRef = useRef<HTMLButtonElement>(null)
   const fokusDanach = useFokusDanach()
 
-  // Once loaded, the period as the UVA reports it; before that, as the list of quarters has it.
-  const zeitraum = uva.data?.meldezeitraum.id === ausListe.id ? uva.data.meldezeitraum : ausListe
-  const lage = lageVon(zeitraum, heute)
-  const gemeldet = zeitraum.status === 'Gemeldet'
-  const frist = faelligkeit(zeitraum, heute)
+  // Once loaded, the period as the UVA reports it; before that, as the list of periods has it.
+  const zeitraum = uva.data?.zeitraum.kennung === ausListe.kennung ? uva.data.zeitraum : ausListe
+  const gemeldet = zeitraum.status !== 'Offen'
+  const erste = uva.data?.meldungen[0]
+  const frist = faelligkeit(zeitraum.faelligAm, heute)
+  const amKopf = () => fokusDanach(() => headingRef.current?.focus())
 
-  const vorgaenge = eingang.data ? vorgaengeImZeitraum(eingang.data, zeitraum).length : 0
-  const offeneBelege = belege.data ? belegeImZeitraum(belege.data, zeitraum).length : 0
-  const ohneBeleg = offenePunkte.data ? postenImZeitraum(offenePunkte.data.ohneBeleg, zeitraum) : []
+  const berichtigungKey = `${zeitraum.kennung}|berichtigung`
 
-  function zeigeKennzahl(kennzahl: UvaKennzahl, teil: KennzahlTeil) {
+  function zeigeKennzahl(kennzahl: UvaKennzahl, teil: KennzahlTeil, wie: string) {
     if (teil === 'steuer') {
       setPostenAnsicht({
-        title: `Steuer zu KZ ${kennzahl.nummer}, ${zeitraum.bezeichnung}`,
+        title: `Steuer zu KZ ${kennzahl.nummer}, ${zeitraum.bezeichnung}${wie}`,
         description: `Die Umsatzsteuer auf die Einnahmen der Kennzahl ${kennzahl.nummer}, wie sie auf den Belegen steht. Ein Posten öffnet seine Buchung.`,
-        posten: kennzahl.steuerPosten ?? [],
+        posten: kennzahl.steuerPosten,
       })
       return
     }
     const steuer = kennzahl.steuer ? ` Die Steuer daneben, ${formatEuro(kennzahl.steuer)}, ist die Umsatzsteuer auf diese Posten.` : ''
     setPostenAnsicht({
-      title: `KZ ${kennzahl.nummer} – ${kennzahl.label}, ${zeitraum.bezeichnung}`,
+      title: `KZ ${kennzahl.nummer} – ${kennzahl.label}, ${zeitraum.bezeichnung}${wie}`,
       description: `${kennzahl.erklaerung}${steuer} Ein Posten öffnet seine Buchung.`,
       posten: kennzahl.posten,
     })
@@ -139,12 +139,15 @@ function Quartal({ zeitraum: ausListe }: { zeitraum: Meldezeitraum }) {
           {zeitraum.bezeichnung}
         </h2>
         <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-ink-muted">
-          <StatusBadge status={zeitraum.status} />
+          <StatusBadge status={gemeldet ? 'Gemeldet' : 'Offen'} />
           <span className="tabular-nums">
             {formatDate(zeitraum.von)} bis {formatDate(zeitraum.bis)}
           </span>
-          {gemeldet ? (
-            <span>gemeldet am {formatDate(zeitraum.gemeldetAm ?? zeitraum.bis)}</span>
+          {gemeldet && zeitraum.gemeldet ? (
+            <span>
+              gemeldet am {formatDate(erste?.gemeldetAm ?? zeitraum.gemeldet.gemeldetAm)}
+              {zeitraum.status === 'Berichtigt' ? `, berichtigt am ${formatDate(zeitraum.gemeldet.gemeldetAm)}` : ''}
+            </span>
           ) : (
             <span className={frist.warnen ? 'font-semibold text-warning' : undefined}>{frist.text}</span>
           )}
@@ -158,103 +161,141 @@ function Quartal({ zeitraum: ausListe }: { zeitraum: Meldezeitraum }) {
           <Notice kind="error">{uva.error.message}</Notice>
           <Button onClick={() => void uva.refetch()}>Erneut versuchen</Button>
         </div>
-      ) : (
-        <Auswertung
+      ) : !uva.data.ergebnis ? (
+        <Notice className="mt-8">
+          Für {zeitraum.von.slice(0, 4)} gibt es noch kein Regelwerk. Ohne die Regeln des Jahres lassen sich die Kennzahlen nicht berechnen.
+        </Notice>
+      ) : gemeldet && uva.data.zeitraum.gemeldet ? (
+        <GemeldeterZeitraum
           auswertung={uva.data}
-          lage={lage}
+          ergebnis={uva.data.ergebnis}
+          letzte={uva.data.zeitraum.gemeldet}
+          heute={heute}
           onOpen={zeigeKennzahl}
-          nochOffen={
-            <NochOffen
-              gemeldet={gemeldet}
-              vorgaenge={vorgaenge}
-              belege={offeneBelege}
-              ohneBeleg={ohneBeleg}
-              fehler={Boolean(eingang.error || belege.error || offenePunkte.error)}
-              onOhneBeleg={() =>
-                setPostenAnsicht({
-                  title: `Buchungen ohne Beleg, ${zeitraum.bezeichnung}`,
-                  description: 'Sie zählen in der UVA mit; der Beleg dazu fehlt noch. Ein Posten öffnet seine Buchung, dort lässt sich der Beleg anfügen.',
-                  posten: ohneBeleg,
-                })
-              }
-            />
-          }
+          onPosten={setPostenAnsicht}
+          abhaken={{
+            eingetragen: eingetragen[berichtigungKey] ?? new Set(),
+            onChange: (next) => setEingetragen((current) => ({ ...current, [berichtigungKey]: next })),
+            onFertig: () => berichtigungRef.current?.focus(),
+          }}
+          berichtigungRef={berichtigungRef}
+          onGeaendert={amKopf}
+        />
+      ) : (
+        <OffenerZeitraum
+          auswertung={uva.data}
+          ergebnis={uva.data.ergebnis}
+          heute={heute}
+          onOpen={zeigeKennzahl}
+          onPosten={setPostenAnsicht}
+          // Only towards the main action: in a running period marking is not the next step.
           abhaken={
-            gemeldet || lage === 'kommend'
+            zeitraum.lage === 'Kommend'
               ? undefined
               : {
-                  eingetragen: eingetragen[zeitraum.id] ?? new Set(),
-                  onChange: (next) => setEingetragen((current) => ({ ...current, [zeitraum.id]: next })),
-                  // Only towards the main action: in a running quarter marking is not the next step.
+                  eingetragen: eingetragen[zeitraum.kennung] ?? new Set(),
+                  onChange: (next) => setEingetragen((current) => ({ ...current, [zeitraum.kennung]: next })),
                   onFertig: () => {
-                    if (lage === 'abgeschlossen') meldenRef.current?.focus()
+                    if (zeitraum.lage === 'Abgeschlossen') meldenRef.current?.focus()
                   },
                 }
           }
-          melden={
-            <Melden
-              zeitraum={zeitraum}
-              lage={lage}
-              ergebnis={uva.data.ergebnis}
-              wartend={{ vorgaenge, belege: offeneBelege }}
-              buttonRef={meldenRef}
-              // The button that had the focus is gone; the heading with the new state takes it.
-              onGemeldet={() => fokusDanach(() => headingRef.current?.focus())}
-            />
-          }
+          meldenRef={meldenRef}
+          onGemeldet={amKopf}
         />
       )}
 
       {postenAnsicht ? (
-        <EinzelpostenDialog title={postenAnsicht.title} description={postenAnsicht.description} posten={postenAnsicht.posten} onClose={() => setPostenAnsicht(null)} />
+        <EinzelpostenDialog
+          title={postenAnsicht.title}
+          description={postenAnsicht.description}
+          posten={alsEinzelposten(postenAnsicht.posten)}
+          onClose={() => setPostenAnsicht(null)}
+        />
       ) : null}
     </div>
   )
 }
 
-function Auswertung({
+type OnOpen = (kennzahl: UvaKennzahl, teil: KennzahlTeil, wie: string) => void
+
+/** Leads to the Buchungsliste of the period (for a quarter; a month shows the whole year there). */
+function Buchungsliste({ zeitraum }: { zeitraum: UvaZeitraum }) {
+  const mandantId = useMandantId()
+  return (
+    <p className="mt-4">
+      <Link to="/m/$mandantId/buchungen" params={{ mandantId }} search={zeitraum.art === 'Quartal' ? { zeitraum: zeitraum.kennung } : {}}>
+        Alle Buchungen {zeitraum.art === 'Quartal' ? 'dieses Quartals' : 'des Jahres'} in der Buchungsliste
+      </Link>
+    </p>
+  )
+}
+
+function NochOffenFuer({ auswertung, gemeldet, onPosten }: { auswertung: UvaAuswertung; gemeldet: boolean; onPosten: (ansicht: PostenAnsicht) => void }) {
+  const { zeitraum, nochOffen } = auswertung
+  return (
+    <NochOffen
+      gemeldet={gemeldet}
+      wort={zeitraumWort(zeitraum)}
+      offen={nochOffen}
+      onOhneBeleg={() =>
+        onPosten({
+          title: `Buchungen ohne Beleg, ${zeitraum.bezeichnung}`,
+          description: 'Sie zählen in der UVA mit; der Beleg dazu fehlt noch. Beträge brutto, Ausgaben mit Minus. Ein Posten öffnet seine Buchung, dort lässt sich der Beleg anfügen.',
+          posten: nochOffen.ohneBeleg,
+        })
+      }
+      onUnbezahlt={() =>
+        onPosten({
+          title: `Noch nicht bezahlt, ${zeitraum.bezeichnung}`,
+          description:
+            'Mit Belegdatum in diesem Zeitraum, aber ohne Zahlung. Bei der Ist-Besteuerung zählen sie erst im Zeitraum, in dem bezahlt wird. Beträge brutto, Ausgaben mit Minus. Ein Posten öffnet seine Buchung, dort wird das Zahlungsdatum eingetragen.',
+          posten: nochOffen.unbezahlt,
+        })
+      }
+    />
+  )
+}
+
+function OffenerZeitraum({
   auswertung,
-  lage,
+  ergebnis,
+  heute,
   onOpen,
-  nochOffen,
+  onPosten,
   abhaken,
-  melden,
+  meldenRef,
+  onGemeldet,
 }: {
   auswertung: UvaAuswertung
-  lage: Lage
-  onOpen: (kennzahl: UvaKennzahl, teil: KennzahlTeil) => void
-  nochOffen: ReactNode
-  abhaken: ComponentProps<typeof KennzahlListe>['abhaken']
-  melden: ReactNode
+  /** Today's result: what gets reported. */
+  ergebnis: UvaErgebnis
+  heute: string
+  onOpen: OnOpen
+  onPosten: (ansicht: PostenAnsicht) => void
+  abhaken: Abhaken | undefined
+  meldenRef: RefObject<HTMLButtonElement | null>
+  onGemeldet: () => void
 }) {
-  const mandantId = useMandantId()
-  const { meldezeitraum: zeitraum, ergebnis, kennzahlen } = auswertung
-  const gemeldet = zeitraum.status === 'Gemeldet'
-  const leer = kennzahlen.every((kennzahl) => kennzahl.posten.length === 0)
+  const { zeitraum, kennzahlen, nochOffen } = auswertung
+  const leer = kennzahlen.every((kennzahl) => kennzahl.posten.length === 0 && kennzahl.steuerPosten.length === 0)
   const kz095 = kennzahlen.find((kennzahl) => kennzahl.nummer === '095')
+  const wort = zeitraumWort(zeitraum)
 
   const bedeutung =
     ergebnis.betrag === 0
       ? 'Weder ist etwas zu zahlen, noch kommt etwas zurück.'
       : ergebnis.art === 'Guthaben'
         ? 'Bekommt die Firma vom Finanzamt zurück; zu zahlen ist nichts.'
-        : gemeldet
-          ? `War bis ${formatDate(zeitraum.faelligAm)} an das Finanzamt zu zahlen.`
-          : `Ist bis ${formatDate(zeitraum.faelligAm)} an das Finanzamt zu überweisen.`
-  const stand = lage === 'laufend' && !gemeldet ? ` Stand heute – bis ${formatDate(zeitraum.bis)} kann noch etwas dazukommen.` : ''
-
-  const buchungsliste = (
-    <Link to="/m/$mandantId/buchungen" params={{ mandantId }} search={{ zeitraum: zeitraum.id }}>
-      Alle Buchungen dieses Quartals in der Buchungsliste
-    </Link>
-  )
+        : `Ist bis ${formatDate(zeitraum.faelligAm)} an das Finanzamt zu überweisen.`
+  const stand = zeitraum.lage === 'Laufend' ? ` Stand heute – bis ${formatDate(zeitraum.bis)} kann noch etwas dazukommen.` : ''
 
   return (
     <>
       {leer ? (
         <div className="mt-6">
-          <EmptyState title="In diesem Quartal ist nichts gebucht">
-            Sobald Einnahmen oder Ausgaben mit Datum in diesem Quartal gebucht sind, stehen hier die Werte zum Eintragen.
+          <EmptyState title={`In diesem ${wort} ist nichts gebucht`}>
+            Sobald Einnahmen oder Ausgaben mit Datum in diesem {wort} gebucht und bezahlt sind, stehen hier die Werte zum Eintragen.
           </EmptyState>
         </div>
       ) : (
@@ -265,31 +306,119 @@ function Auswertung({
           amount={ergebnis.betrag}
           tone={ergebnis.art === 'Guthaben' && ergebnis.betrag > 0 ? 'accent' : 'neutral'}
           sub={`${bedeutung}${stand}`}
-          onOpen={kz095 ? () => onOpen(kz095, 'betrag') : undefined}
+          onOpen={kz095 ? () => onOpen(kz095, 'betrag', '') : undefined}
           openHint="Zusammensetzung anzeigen"
         />
       )}
 
-      {nochOffen}
+      <NochOffenFuer auswertung={auswertung} gemeldet={false} onPosten={onPosten} />
 
-      {leer ? null : (
+      {leer ? (
+        <Buchungsliste zeitraum={zeitraum} />
+      ) : (
         <Section
-          title={gemeldet ? 'Gemeldete Werte' : 'In FinanzOnline eintragen'}
-          lead={
-            <>
-              {gemeldet ? 'So wurden sie gemeldet, ' : 'Von oben nach unten, '}
-              in der Reihenfolge des Formulars U 30. KZ ist die Kennzahl, die Nummer des Feldes dort. Jeder Betrag zeigt die Posten dahinter.
-            </>
-          }
+          title="In FinanzOnline eintragen"
+          lead="Von oben nach unten, in der Reihenfolge des Formulars U 30. KZ ist die Kennzahl, die Nummer des Feldes dort. Jeder Betrag zeigt die Posten dahinter."
         >
-          <KennzahlListe kennzahlen={kennzahlen} abhaken={abhaken} onOpen={onOpen} />
-          <p className="mt-4">{buchungsliste}</p>
+          <KennzahlListe kennzahlen={kennzahlen} abhaken={abhaken} onOpen={(kennzahl, teil) => onOpen(kennzahl, teil, '')} />
+          <Buchungsliste zeitraum={zeitraum} />
         </Section>
       )}
 
-      {leer ? <p className="mt-4">{buchungsliste}</p> : null}
+      <Melden
+        zeitraum={zeitraum}
+        heute={heute}
+        ergebnis={ergebnis}
+        wartend={{ vorschlaege: nochOffen.vorschlaege, belege: nochOffen.belegeZuPruefen }}
+        buttonRef={meldenRef}
+        // The button that had the focus is gone; the heading with the new state takes it.
+        onGemeldet={onGemeldet}
+      />
+    </>
+  )
+}
 
-      {melden}
+function GemeldeterZeitraum({
+  auswertung,
+  ergebnis: heuteErgebnis,
+  letzte,
+  heute,
+  onOpen,
+  onPosten,
+  abhaken,
+  berichtigungRef,
+  onGeaendert,
+}: {
+  auswertung: UvaAuswertung
+  /** Today's result, which a Berichtigung would report. */
+  ergebnis: UvaErgebnis
+  /** The report that counts now: the last of the chain. */
+  letzte: UvaMeldung
+  heute: string
+  onOpen: OnOpen
+  onPosten: (ansicht: PostenAnsicht) => void
+  abhaken: Abhaken
+  berichtigungRef: RefObject<HTMLButtonElement | null>
+  onGeaendert: () => void
+}) {
+  const { zeitraum, kennzahlen, gemeldet } = auswertung
+  const kz095 = gemeldet.find((kennzahl) => kennzahl.nummer === '095')
+  const bedeutung =
+    letzte.ergebnis.betrag === 0
+      ? 'Gemeldet: nichts zu zahlen.'
+      : letzte.ergebnis.art === 'Guthaben'
+        ? 'Gemeldet als Guthaben am Abgabenkonto.'
+        : `Gemeldet; war bis ${formatDate(zeitraum.faelligAm)} an das Finanzamt zu zahlen.`
+  const abweichend = zeitraum.abweichung ? ` Mit den Buchungen von heute ergibt sich ${ergebnisText(heuteErgebnis)}.` : ''
+
+  return (
+    <>
+      <Stat
+        className="mt-6"
+        size="lg"
+        label={letzte.ergebnis.betrag === 0 ? 'Ergebnis' : letzte.ergebnis.art}
+        amount={letzte.ergebnis.betrag}
+        tone="neutral"
+        sub={`${bedeutung}${abweichend}`}
+        onOpen={kz095 ? () => onOpen(kz095, 'betrag', ', gemeldet') : undefined}
+        openHint="Zusammensetzung anzeigen"
+      />
+
+      <Abweichung
+        auswertung={auswertung}
+        onOpen={(abweichung) =>
+          onPosten({
+            title: `Unterschied KZ ${abweichung.nummer}, ${zeitraum.bezeichnung}`,
+            description: `Gemeldet ${formatEuro(abweichung.gemeldet)}, heute ${formatEuro(abweichung.heute)}. Diese Buchungen sind in keiner Meldung enthalten; sie machen den Unterschied aus. Ein Posten öffnet seine Buchung.`,
+            posten: abweichung.posten,
+          })
+        }
+      />
+
+      {zeitraum.abweichung ? (
+        <Section
+          title="Für die Berichtigung eintragen"
+          lead="In FinanzOnline wird die ganze UVA noch einmal abgegeben, mit allen Werten von heute – nicht nur dem Unterschied. Von oben nach unten, in der Reihenfolge des Formulars U 30."
+        >
+          <KennzahlListe kennzahlen={kennzahlen} abhaken={abhaken} onOpen={(kennzahl, teil) => onOpen(kennzahl, teil, ', heute')} />
+        </Section>
+      ) : null}
+
+      <BerichtigungMelden auswertung={auswertung} heute={heute} buttonRef={berichtigungRef} onBerichtigt={onGeaendert} />
+
+      <NochOffenFuer auswertung={auswertung} gemeldet onPosten={onPosten} />
+
+      <Section
+        title={zeitraum.status === 'Berichtigt' ? 'Gemeldete Werte (zuletzt berichtigt)' : 'Gemeldete Werte'}
+        lead="So wurden sie gemeldet, in der Reihenfolge des Formulars U 30. Jeder Betrag zeigt die gemeldeten Posten dahinter."
+      >
+        <KennzahlListe kennzahlen={gemeldet} onOpen={(kennzahl, teil) => onOpen(kennzahl, teil, ', gemeldet')} />
+        <Buchungsliste zeitraum={zeitraum} />
+      </Section>
+
+      <Verlauf meldungen={auswertung.meldungen} />
+
+      <Nachtrag auswertung={auswertung} heute={heute} onGespeichert={onGeaendert} />
     </>
   )
 }

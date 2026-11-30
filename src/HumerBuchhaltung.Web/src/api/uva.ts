@@ -1,0 +1,183 @@
+import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
+import { buchungenKeys, type BuchungEingabe, type BuchungView } from './buchungen.ts'
+import { api } from './client.ts'
+
+// The UVA of a Mandant as the server calculates it. Every figure comes from the rule set on the
+// server; the page only shows, compares with zero and formats. Amounts are euros with two
+// decimals, dates ISO days ("2026-11-30"). A period is named by its Kennung: "2026-Q3", "2026-07".
+
+export type UvaZeitraumArt = 'Monat' | 'Quartal'
+export type Versteuerungsart = 'Istbesteuerung' | 'Sollbesteuerung'
+/** Not begun, running (today falls into it) or over – by today in Austria, as the server says. */
+export type UvaLage = 'Kommend' | 'Laufend' | 'Abgeschlossen'
+/** Not reported, reported once, or reported and corrected at least once. */
+export type UvaZeitraumStatus = 'Offen' | 'Gemeldet' | 'Berichtigt'
+export type UvaKennzahlRolle = 'Bemessungsgrundlage' | 'BemessungsgrundlageMitSteuer' | 'Umsatzsteuer' | 'Vorsteuer' | 'Ergebnis'
+
+/** Kennzahl 095 without a sign: the direction is in `art`, `betrag` is never negative. */
+export interface UvaErgebnis {
+  art: 'Zahllast' | 'Guthaben'
+  betrag: number
+}
+
+/** One report: the first one or a Berichtigung, with the figures exactly as reported. */
+export interface UvaMeldung {
+  id: string
+  berichtigung: boolean
+  gemeldetAm: string
+  erfasstAm: string
+  erfasstVon: string
+  ergebnis: UvaErgebnis
+  regelwerk: string | null
+  kennzahlen: { kennzahl: string; betrag: number; steuer: number | null }[]
+}
+
+/**
+ * A period. `ergebnis` comes from today's data (null for a year without rule set). For a
+ * reported one, `gemeldet` is the report that counts now and `abweichung` whether today's data differ.
+ */
+export interface UvaZeitraum {
+  kennung: string
+  art: UvaZeitraumArt
+  nummer: number
+  bezeichnung: string
+  von: string
+  bis: string
+  faelligAm: string
+  lage: UvaLage
+  status: UvaZeitraumStatus
+  gemeldet: UvaMeldung | null
+  ergebnis: UvaErgebnis | null
+  abweichung: boolean
+}
+
+export interface UvaJahr {
+  jahr: number
+  /** Today in Austria; decides `lage`. */
+  heute: string
+  /** Whether the year has a rule set; without one nothing can be calculated. */
+  regelwerk: boolean
+  zeitraeume: UvaZeitraum[]
+}
+
+/** One item behind a figure: a position of a Buchung with what it adds to that figure. */
+export interface UvaPosten {
+  buchungId: string
+  positionNr: number
+  /** The Stichtag of the Buchung; the Belegdatum while unpaid. */
+  datum: string
+  belegnummer: string
+  partnerName: string
+  bezeichnung: string
+  betrag: number
+}
+
+export interface UvaKennzahl {
+  nummer: string
+  rolle: UvaKennzahlRolle
+  label: string
+  erklaerung: string
+  betrag: number
+  /** Only where the form shows the tax beside the amount (022, 029). */
+  steuer: number | null
+  posten: UvaPosten[]
+  steuerPosten: UvaPosten[]
+}
+
+/** A Kennzahl where today's data differ from the report; `posten` are the Buchungen not in any report yet. */
+export interface UvaAbweichung {
+  nummer: string
+  label: string
+  gemeldet: number
+  heute: number
+  differenz: number
+  gemeldetSteuer: number | null
+  heuteSteuer: number | null
+  steuerDifferenz: number | null
+  posten: UvaPosten[]
+}
+
+/** What should be done before reporting. Amounts of the items are gross, Ausgaben negative. */
+export interface UvaNochOffen {
+  vorschlaege: number
+  belegeZuPruefen: number
+  ohneBeleg: UvaPosten[]
+  unbezahlt: UvaPosten[]
+}
+
+/**
+ * The UVA of one period. `kennzahlen` and `ergebnis` are today's data: what to type into
+ * FinanzOnline while the period is open. Once reported, `gemeldet` holds the figures that count
+ * (with the items of the reported Buchungen), `meldungen` the chain of reports, `abweichungen`
+ * what differs today, and `nachtraege` the Buchungen in no report yet.
+ */
+export interface UvaAuswertung {
+  zeitraum: UvaZeitraum
+  versteuerungsart: Versteuerungsart
+  regelwerk: string | null
+  kennzahlen: UvaKennzahl[]
+  ergebnis: UvaErgebnis | null
+  meldungen: UvaMeldung[]
+  gemeldet: UvaKennzahl[]
+  abweichungen: UvaAbweichung[]
+  nachtraege: UvaPosten[]
+  nochOffen: UvaNochOffen
+}
+
+const base = (mandantId: string) => `/mandanten/${mandantId}/uva`
+
+export const uvaKeys = {
+  all: (mandantId: string) => ['mandanten', mandantId, 'uva'] as const,
+  jahr: (mandantId: string, jahr: number) => [...uvaKeys.all(mandantId), 'jahr', jahr] as const,
+  zeitraum: (mandantId: string, kennung: string) => [...uvaKeys.all(mandantId), 'zeitraum', kennung] as const,
+}
+
+/** The periods of a year by the Steuerprofil: quarters or months. */
+export const uvaJahrQuery = (mandantId: string, jahr: number) =>
+  queryOptions({
+    queryKey: uvaKeys.jahr(mandantId, jahr),
+    queryFn: ({ signal }) => api<UvaJahr>(`${base(mandantId)}?jahr=${jahr}`, { signal }),
+  })
+
+export const uvaQuery = (mandantId: string, kennung: string) =>
+  queryOptions({
+    queryKey: uvaKeys.zeitraum(mandantId, kennung),
+    queryFn: ({ signal }) => api<UvaAuswertung>(`${base(mandantId)}/${encodeURIComponent(kennung)}`, { signal }),
+  })
+
+/**
+ * After reporting, correcting or a Nachtrag the UVA and the Buchungen of the Mandant reload:
+ * reported Buchungen are locked from then on.
+ */
+function useUvaMutation<Variables, Result>(mandantId: string, change: (variables: Variables) => Promise<Result>) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: change,
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: uvaKeys.all(mandantId) }),
+        queryClient.invalidateQueries({ queryKey: buchungenKeys.all(mandantId) }),
+      ]),
+  })
+}
+
+/** Refused (409) for a period not begun, a running one without `trotzLaufendemZeitraum`, or a second time. */
+export function useMeldeUva(mandantId: string) {
+  return useUvaMutation(mandantId, ({ kennung, gemeldetAm, trotzLaufendemZeitraum }: { kennung: string; gemeldetAm: string; trotzLaufendemZeitraum?: boolean }) =>
+    api<UvaAuswertung>(`${base(mandantId)}/${encodeURIComponent(kennung)}/meldung`, { body: { gemeldetAm, trotzLaufendemZeitraum } }),
+  )
+}
+
+/** Refused (409) while today's data give what was reported. */
+export function useBerichtigeUva(mandantId: string) {
+  return useUvaMutation(mandantId, ({ kennung, gemeldetAm }: { kennung: string; gemeldetAm: string }) =>
+    api<UvaAuswertung>(`${base(mandantId)}/${encodeURIComponent(kennung)}/berichtigung`, { body: { gemeldetAm } }),
+  )
+}
+
+/** A Buchung missing from a reported period; it counts there once the Berichtigung is reported. */
+export function useUvaNachtrag(mandantId: string) {
+  return useUvaMutation(mandantId, ({ kennung, eingabe }: { kennung: string; eingabe: BuchungEingabe }) =>
+    api<BuchungView>(`${base(mandantId)}/${encodeURIComponent(kennung)}/nachtraege`, { body: eingabe }),
+  )
+}

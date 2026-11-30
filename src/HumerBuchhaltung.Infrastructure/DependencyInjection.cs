@@ -8,6 +8,7 @@ using HumerBuchhaltung.Application.Diagnostics;
 using HumerBuchhaltung.Application.Email;
 using HumerBuchhaltung.Application.Mandanten;
 using HumerBuchhaltung.Application.Stammdaten;
+using HumerBuchhaltung.Application.Uva;
 using HumerBuchhaltung.Application.Vorlagen;
 using HumerBuchhaltung.Infrastructure.Anlagen;
 using HumerBuchhaltung.Infrastructure.Audit;
@@ -20,6 +21,7 @@ using HumerBuchhaltung.Infrastructure.Identity;
 using HumerBuchhaltung.Infrastructure.Mandanten;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using HumerBuchhaltung.Infrastructure.Stammdaten;
+using HumerBuchhaltung.Infrastructure.Uva;
 using HumerBuchhaltung.Infrastructure.Vorlagen;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -74,7 +76,11 @@ public static class DependencyInjection
         services.AddScoped<IAnlagenverzeichnisService, AnlagenverzeichnisService>();
         services.AddScoped<IVorlagenService, VorlagenService>();
         services.AddScoped<IBuchungService, BuchungService>();
+<<<<<<< HEAD
         services.AddScoped<IEinnahmenAusgabenService, EinnahmenAusgabenService>();
+=======
+        services.AddScoped<IUvaService, UvaService>();
+>>>>>>> worktree-agent-a811d694d71758e2f
 
         // Files live in the storage account when one is configured (Azure), otherwise in a folder.
         var storageSection = configuration.GetSection(StorageOptions.SectionName);

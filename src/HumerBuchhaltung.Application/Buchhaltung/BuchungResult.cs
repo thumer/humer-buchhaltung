@@ -52,6 +52,12 @@ public enum BuchungRule
 
     /// <summary>The year the Buchung belongs to has no rule set.</summary>
     KeinRegelwerk,
+
+    /// <summary>
+    /// A Nachtrag names a reported period (<see cref="BuchungRuleError.Name"/>), but the Buchung does
+    /// not belong to it: it falls into another period, the period is not reported, or it is unpaid.
+    /// </summary>
+    NachtragNichtImZeitraum,
 }
 
 /// <summary>

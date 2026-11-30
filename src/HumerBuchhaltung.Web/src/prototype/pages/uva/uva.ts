@@ -1,44 +1,51 @@
-import { formatAmount, formatDate } from '../../../ui/format.ts'
-import { inZeitraum, offeneVorgaenge, stichtag, tageBis } from '../../calc.ts'
-import type { Beleg, Eingangsvorgang, Einzelposten, IsoDate, Meldezeitraum, UvaKennzahl } from '../../model.ts'
+import type { UvaErgebnis, UvaKennzahl, UvaPosten, UvaZeitraum } from '../../../api/uva.ts'
+import { formatAmount, formatDate, formatEuro } from '../../../ui/format.ts'
+import type { Einzelposten } from '../../model.ts'
 
-// Small rules of the UVA screen. None of them calculates a figure: every amount comes from
-// uvaQuery (calc.uvaAuswertung); here it is only chosen, compared with zero or formatted.
-
-/** Where a period stands in time: not begun, running (today falls into it) or over. */
-export type Lage = 'kommend' | 'laufend' | 'abgeschlossen'
-
-export function lageVon(zeitraum: Meldezeitraum, heute: IsoDate): Lage {
-  if (heute < zeitraum.von) return 'kommend'
-  if (heute <= zeitraum.bis) return 'laufend'
-  return 'abgeschlossen'
-}
+// Small rules of the UVA screen. None of them calculates a figure: every amount comes from the
+// server's rule set; here it is only chosen, compared with zero or formatted.
 
 /**
  * The period shown when the address names none: the oldest one that has begun and is not yet
- * reported (an overdue one before the running one), otherwise the latest that has begun. On
- * 29.11.2026, with Q1 to Q3 reported, that is the running Q4: the next UVA to be done.
+ * reported (an overdue one before the running one), otherwise the latest that has begun. With
+ * Q1 to Q3 reported, on 30.11.2026 that is the running Q4: the next UVA to be done.
  */
-export function standardZeitraum(zeitraeume: readonly Meldezeitraum[], heute: IsoDate): Meldezeitraum | undefined {
-  const begonnen = zeitraeume.filter((zeitraum) => zeitraum.von <= heute)
+export function standardZeitraum(zeitraeume: readonly UvaZeitraum[]): UvaZeitraum | undefined {
+  const begonnen = zeitraeume.filter((zeitraum) => zeitraum.lage !== 'Kommend')
   return begonnen.find((zeitraum) => zeitraum.status === 'Offen') ?? begonnen.at(-1) ?? zeitraeume[0]
 }
 
-/** Open Eingangsvorgänge whose date falls into the period: they do not count yet. */
-export function vorgaengeImZeitraum(eingang: readonly Eingangsvorgang[], zeitraum: Meldezeitraum): Eingangsvorgang[] {
-  return offeneVorgaenge(eingang).filter((vorgang) => inZeitraum(stichtag(vorgang.vorschlag), zeitraum.von, zeitraum.bis))
+/** "Q3" or "Jul": the short label of a period in the row of periods on a phone. */
+export function kurzLabel(zeitraum: UvaZeitraum): string {
+  return zeitraum.art === 'Quartal' ? `Q${zeitraum.nummer}` : zeitraum.bezeichnung.slice(0, 3)
 }
 
-/** Belege waiting for the Belegprüfung whose date falls into the period: they do not count yet. */
-export function belegeImZeitraum(belege: readonly Beleg[], zeitraum: Meldezeitraum): Beleg[] {
-  return belege.filter((beleg) => {
-    const datum = beleg.vorschlag ? stichtag(beleg.vorschlag) : (beleg.leistungsdatum ?? beleg.datum)
-    return inZeitraum(datum, zeitraum.von, zeitraum.bis)
-  })
+/** "3. Quartal" or "Juli": the label in the row of periods. */
+export function langLabel(zeitraum: UvaZeitraum): string {
+  return zeitraum.art === 'Quartal' ? `${zeitraum.nummer}. Quartal` : zeitraum.bezeichnung.replace(/ \d{4}$/, '')
 }
 
-export function postenImZeitraum(posten: readonly Einzelposten[], zeitraum: Meldezeitraum): Einzelposten[] {
-  return posten.filter((entry) => inZeitraum(entry.datum, zeitraum.von, zeitraum.bis))
+/** "Quartal" or "Monat", for sentences about the chosen period. */
+export function zeitraumWort(zeitraum: UvaZeitraum): string {
+  return zeitraum.art === 'Quartal' ? 'Quartal' : 'Monat'
+}
+
+/** The items of the server in the shape the item dialog shows; choosing one opens its Buchung. */
+export function alsEinzelposten(posten: readonly UvaPosten[]): Einzelposten[] {
+  return posten.map((entry) => ({
+    buchungId: entry.buchungId,
+    positionId: String(entry.positionNr),
+    datum: entry.datum,
+    belegnummer: entry.belegnummer,
+    partnerName: entry.partnerName,
+    bezeichnung: entry.bezeichnung,
+    betrag: entry.betrag,
+  }))
+}
+
+/** How many Buchungen the items belong to: several positions of one Buchung count once. */
+export function anzahlBuchungen(posten: readonly UvaPosten[]): number {
+  return new Set(posten.map((entry) => entry.buchungId)).size
 }
 
 /**
@@ -60,6 +67,11 @@ export function eintragKey(kennzahl: UvaKennzahl): string {
 /** The amount as it is pasted into a FinanzOnline field: "-1234,56", without thousands dots. */
 export function fuerFinanzOnline(betrag: number): string {
   return formatAmount(betrag).replaceAll('.', '').replace('−', '-')
+}
+
+/** „Guthaben 101,00 €“, „Zahllast 52,00 €“ or „nichts zu zahlen“. */
+export function ergebnisText(ergebnis: UvaErgebnis): string {
+  return ergebnis.betrag === 0 ? 'nichts zu zahlen' : `${ergebnis.art} ${formatEuro(ergebnis.betrag)}`
 }
 
 /**
@@ -91,10 +103,15 @@ export async function inZwischenablage(text: string): Promise<boolean> {
   }
 }
 
-/** "fällig am 15.02.2027 · noch 78 Tage"; `warnen` when the day is today or has passed. */
-export function faelligkeit(zeitraum: Meldezeitraum, heute: IsoDate): { text: string; warnen: boolean } {
-  const tage = tageBis(zeitraum.faelligAm, heute)
-  const am = `fällig am ${formatDate(zeitraum.faelligAm)}`
+/** Whole days from one ISO day to another; negative when `bis` lies before `von`. */
+function tageZwischen(von: string, bis: string): number {
+  return Math.round((Date.parse(`${bis}T00:00:00Z`) - Date.parse(`${von}T00:00:00Z`)) / 86_400_000)
+}
+
+/** "fällig am 15.02.2027 · noch 77 Tage"; `warnen` when the day is today or has passed. */
+export function faelligkeit(faelligAm: string, heute: string): { text: string; warnen: boolean } {
+  const tage = tageZwischen(heute, faelligAm)
+  const am = `fällig am ${formatDate(faelligAm)}`
   if (tage > 1) return { text: `${am} · noch ${tage} Tage`, warnen: false }
   if (tage === 1) return { text: `${am} · morgen`, warnen: true }
   if (tage === 0) return { text: `${am} · heute`, warnen: true }
