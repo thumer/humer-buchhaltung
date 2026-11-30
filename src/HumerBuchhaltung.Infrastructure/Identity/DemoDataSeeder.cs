@@ -77,6 +77,7 @@ internal sealed partial class DemoDataSeeder(
 
         // Last: reporting locks the quarters, so every other step that adds Buchungen comes first.
         await Uva.DemoUvaSeeder.SeedAsync(scopeFactory, cancellationToken);
+        await Fahrten.DemoFahrtenSeeder.SeedAsync(scopeFactory, cancellationToken);
     }
 
     /// <summary>
