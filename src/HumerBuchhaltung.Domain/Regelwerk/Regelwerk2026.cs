@@ -14,6 +14,8 @@ namespace HumerBuchhaltung.Domain.Regelwerk;
 /// to be confirmed for 2026.</item>
 /// <item>Abschreibung unchanged (<see cref="Abschreibungsregeln.Standard"/>).</item>
 /// <item>Geringwertige Wirtschaftsgüter unchanged at 1.000 € as far as known; to be confirmed for 2026.</item>
+/// <item>Grundfreibetrag unchanged: 15 % of a profit up to 33.000 €, at most 4.950 € (§ 10 Abs. 1 Z 2 EStG as far as known;
+/// the changes announced for the investment-based part from 2027 do not touch 2026).</item>
 /// </list>
 /// </summary>
 internal static class Regelwerk2026
@@ -26,5 +28,6 @@ internal static class Regelwerk2026
         NichtAnsetzbareKostenarten(),
         new Kilometergeld(ratePerKm: 0.50m, mitfahrerSurchargePerKm: 0.15m, maxKmPerJahr: 30_000),
         Abschreibungsregeln.Standard,
-        new GeringwertigeWirtschaftsgueter(grenze: 1_000m));
+        new GeringwertigeWirtschaftsgueter(grenze: 1_000m),
+        new GrundfreibetragRegel(Prozent: 15m, HoechstBemessungsgrundlage: 33_000m));
 }

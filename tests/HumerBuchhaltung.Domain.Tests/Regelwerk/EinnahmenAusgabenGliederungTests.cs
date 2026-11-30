@@ -14,7 +14,7 @@ public sealed class EinnahmenAusgabenGliederungTests
         var codes = Regelwerke.ForJahr(jahr).Gliederung.Zeilen.Select(zeile => zeile.Code).ToArray();
 
         CollectionAssert.AreEqual(
-            new[] { "Erloese", "Eigenverbrauch", "UebrigeErtraege", "Material", "Instandhaltung", "ReiseUndFahrtspesen", "VersicherungenGebuehrenZinsen", "Abschreibung", "UebrigeAufwendungen" },
+            new[] { "Erloese", "Eigenverbrauch", "UebrigeErtraege", "Material", "Instandhaltung", "ReiseUndFahrtspesen", "VersicherungenGebuehrenZinsen", "GeringwertigeWirtschaftsgueter", "Abschreibung", "UebrigeAufwendungen" },
             codes);
     }
 
@@ -24,6 +24,7 @@ public sealed class EinnahmenAusgabenGliederungTests
     [DataRow("UebrigeErtraege", KategorieKind.Einnahme, "Übrige Erträge")]
     [DataRow("Material", KategorieKind.Ausgabe, "Wareneinsatz und Material")]
     [DataRow("Instandhaltung", KategorieKind.Ausgabe, "Instandhaltung")]
+    [DataRow("GeringwertigeWirtschaftsgueter", KategorieKind.Ausgabe, "Geringwertige Wirtschaftsgüter")]
     [DataRow("ReiseUndFahrtspesen", KategorieKind.Ausgabe, "Reise- und Fahrtspesen")]
     [DataRow("VersicherungenGebuehrenZinsen", KategorieKind.Ausgabe, "Versicherungen, Gebühren und Zinsen")]
     [DataRow("Abschreibung", KategorieKind.Ausgabe, "Abschreibung")]

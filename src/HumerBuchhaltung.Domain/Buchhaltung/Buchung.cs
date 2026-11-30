@@ -1,4 +1,5 @@
 using System.Globalization;
+using HumerBuchhaltung.Domain.Regelwerk;
 using HumerBuchhaltung.Domain.Stammdaten;
 
 namespace HumerBuchhaltung.Domain.Buchhaltung;
@@ -85,6 +86,20 @@ public sealed class Buchung : IBuchhaltungsdaten
 
     /// <summary>The UVA report this Buchung was reported with; set exactly when it became Gemeldet.</summary>
     public Guid? MeldungId { get; private set; }
+
+    /// <summary>
+    /// Set on an Ausgabe whose own Voranmeldungszeitraum was reported already when it was entered: the first day of the open
+    /// period of the same year in which its Vorsteuer is caught up („nachgeholt“). Stored, so that the answer never changes
+    /// with the day it is asked; the dates of the Buchung stay as they are. Null for every other Buchung.
+    /// </summary>
+    public DateOnly? VorsteuerNachgeholtAb { get; private set; }
+
+    /// <summary>
+    /// The neighbouring year a person consciously assigned this Buchung to in the Einnahmen-Ausgaben-Rechnung (§ 19 EStG,
+    /// regelmäßig wiederkehrend and paid within 15 days of the turn of the year); null: the year of payment counts. It
+    /// concerns only the Einnahmen-Ausgaben-Rechnung, never the UVA, and stays changeable until the year is festgeschrieben.
+    /// </summary>
+    public int? EaJahr { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }
 
@@ -179,10 +194,14 @@ public sealed class Buchung : IBuchhaltungsdaten
         return buchung;
     }
 
-    /// <summary>A Buchung entered or checked by a person, confirmed by that person at once.</summary>
-    public static Buchung Record(Guid id, Guid mandantId, BuchungData data, Herkunft herkunft, Confirmation confirmation)
+    /// <summary>
+    /// A Buchung entered or checked by a person, confirmed by that person at once. <paramref name="vorsteuerNachgeholtAb"/>:
+    /// see <see cref="VorsteuerNachgeholtAb"/>; only for an Ausgabe.
+    /// </summary>
+    public static Buchung Record(Guid id, Guid mandantId, BuchungData data, Herkunft herkunft, Confirmation confirmation, DateOnly? vorsteuerNachgeholtAb = null)
     {
         var buchung = New(id, mandantId, data, herkunft, urheber: null, confirmation.At);
+        buchung.SetNachgeholt(vorsteuerNachgeholtAb);
         buchung.SetConfirmed(confirmation);
         return buchung;
     }
@@ -254,8 +273,11 @@ public sealed class Buchung : IBuchhaltungsdaten
     /// <summary>
     /// A person changes the Buchung and thereby confirms it as it is now: a Vorschlag becomes
     /// Geprueft, a Geprueft one names the new confirmation. Refused once reported, and for a Storno.
+    /// <paramref name="vorsteuerNachgeholtAb"/> is decided anew with the new dates (see <see cref="VorsteuerNachgeholtAb"/>).
+    /// The assignment to another year (<see cref="EaJahr"/>) stays only while <paramref name="jahreswechselErlaubt"/> (every
+    /// Kategorie is regelmäßig wiederkehrend) and the new dates still allow it.
     /// </summary>
-    public void Change(BuchungData data, Confirmation confirmation)
+    public void Change(BuchungData data, Confirmation confirmation, DateOnly? vorsteuerNachgeholtAb = null, bool jahreswechselErlaubt = false)
     {
         EnsureNotLocked();
         if (IsStorno)
@@ -265,19 +287,53 @@ public sealed class Buchung : IBuchhaltungsdaten
 
         ThrowIfInvalid(Validate(data));
         Apply(data);
+        SetNachgeholt(vorsteuerNachgeholtAb);
+        if (EaJahr is { } jahr && (!jahreswechselErlaubt || Periodenzuordnung.JahreswechselJahr(Zahlungsdatum, Leistungsdatum) != jahr))
+        {
+            EaJahr = null;
+        }
+
         SetConfirmed(confirmation);
         Version++;
     }
 
-    /// <summary>Vorschlag → Geprueft.</summary>
-    public void Confirm(Confirmation confirmation)
+    /// <summary>Vorschlag → Geprueft. <paramref name="vorsteuerNachgeholtAb"/>: see <see cref="VorsteuerNachgeholtAb"/>.</summary>
+    public void Confirm(Confirmation confirmation, DateOnly? vorsteuerNachgeholtAb = null)
     {
         if (Status != BuchungStatus.Vorschlag)
         {
             throw Transition("Only a Vorschlag can be confirmed.");
         }
 
+        SetNachgeholt(vorsteuerNachgeholtAb);
         SetConfirmed(confirmation);
+        Version++;
+    }
+
+    /// <summary>
+    /// Assigns the Buchung in the Einnahmen-Ausgaben-Rechnung to the neighbouring year (<see cref="EaJahr"/>), or with null
+    /// back to the year of payment. Only the year its dates allow (<see cref="Periodenzuordnung.JahreswechselJahr"/>);
+    /// whether its Kategorien are regelmäßig wiederkehrend is for the caller to check. Possible also once reported, because it
+    /// changes nothing that was reported (the UVA does not read it); refused once festgeschrieben, for a Storno and a Vorschlag.
+    /// </summary>
+    public void ZuordnenEaJahr(int? jahr)
+    {
+        if (Status == BuchungStatus.Festgeschrieben)
+        {
+            throw new RuleViolationException(RuleViolation.BuchungLocked, "The Buchung is festgeschrieben with its year; its year in the Einnahmen-Ausgaben-Rechnung stays.");
+        }
+
+        if (Status == BuchungStatus.Vorschlag || IsStorno)
+        {
+            throw Transition("Only a confirmed Buchung that is no Storno is assigned to another year.");
+        }
+
+        if (jahr is { } year && Periodenzuordnung.JahreswechselJahr(Zahlungsdatum, Leistungsdatum) != year)
+        {
+            throw new RuleViolationException(RuleViolation.JahreswechselNichtMoeglich, $"The dates of the Buchung do not allow counting it in {year}.");
+        }
+
+        EaJahr = jahr;
         Version++;
     }
 
@@ -291,6 +347,9 @@ public sealed class Buchung : IBuchhaltungsdaten
         }
 
         Status = BuchungStatus.Vorschlag;
+
+        // Where its Vorsteuer counts is decided again when it is confirmed anew.
+        VorsteuerNachgeholtAb = null;
         ConfirmedBy = null;
         ConfirmedAt = null;
         Version++;
@@ -397,6 +456,25 @@ public sealed class Buchung : IBuchhaltungsdaten
         {
             _positionen.RemoveRange(lines.Count, _positionen.Count - lines.Count);
         }
+    }
+
+    private void SetNachgeholt(DateOnly? ab)
+    {
+        if (ab is { } tag)
+        {
+            if (Art != BuchungArt.Ausgabe)
+            {
+                throw new ArgumentException("Only the Vorsteuer of an Ausgabe is caught up in a later period; an Einnahme goes into its reported period as a Nachtrag.", nameof(ab));
+            }
+
+            var eigenerTag = Zahlungsdatum ?? Belegdatum;
+            if (tag.Day != 1 || tag.Year != eigenerTag.Year || tag <= eigenerTag)
+            {
+                throw new ArgumentException("The Vorsteuer is caught up from the first day of a later period of the same year.", nameof(ab));
+            }
+        }
+
+        VorsteuerNachgeholtAb = ab;
     }
 
     private void SetConfirmed(Confirmation confirmation)

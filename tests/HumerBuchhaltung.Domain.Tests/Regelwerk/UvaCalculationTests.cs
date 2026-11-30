@@ -231,4 +231,31 @@ public sealed class UvaCalculationTests
         Assert.AreEqual(decimal.Parse(amount, System.Globalization.CultureInfo.InvariantCulture), ergebnis.Amount);
         Assert.AreEqual(decimal.Parse(signed, System.Globalization.CultureInfo.InvariantCulture), ergebnis.SignedAmount);
     }
+
+    [TestMethod]
+    public void StornoOfA2025Position_WithAKey2026NoLongerHas_MirrorsItsOriginalInTheKennzahlenOf2026()
+    {
+        // Arrange: a fictitious supply at 0 % (USt0, 2025 only) of 2.400 € net, cancelled in February 2026.
+        var storno = new UvaPosition(Guid.NewGuid(), "USt0", -2_400.00m, 0m, SchluesselJahr: 2025);
+
+        // Act
+        var uva = Regelwerke.ForJahr(2026).CalculateUva([storno]);
+
+        // Assert: the original went into 000 only; the Storno takes it out of 000 in 2026 and touches nothing else.
+        Assert.AreEqual(-2_400.00m, uva.Get("000").Amount);
+        Assert.AreEqual(0m, uva.Get("022").Amount);
+        Assert.AreEqual(0m, uva.Get("095").Amount);
+    }
+
+    [TestMethod]
+    public void PositionWithA2025Key_WithoutTheYearOfItsOriginal_IsStillRefusedIn2026()
+    {
+        Assert.ThrowsExactly<KeyNotFoundException>(() => Regelwerke.ForJahr(2026).CalculateUva([new UvaPosition(Guid.NewGuid(), "USt0", 100m, 0m)]));
+    }
+
+    [TestMethod]
+    public void KannStornoAbbilden_IsTrueWhenEveryKennzahlOfTheKeyIsInTheForm()
+    {
+        Assert.IsTrue(Regelwerke.ForJahr(2026).KannStornoAbbilden(Regelwerke.ForJahr(2025).GetSteuerschluessel("USt0")));
+    }
 }

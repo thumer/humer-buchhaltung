@@ -6,7 +6,7 @@ namespace HumerBuchhaltung.Domain.Regelwerk;
 /// <summary>
 /// The rules of one Veranlagungsjahr: Steuerschluessel, the UVA form, the lines of the
 /// Einnahmen-Ausgaben-Rechnung, the kinds of cost that are not entered, Kilometergeld, the rules a
-/// depreciation plan is calculated with and the limit for Geringwertige Wirtschaftsgüter. Immutable;
+/// depreciation plan is calculated with, the limit for Geringwertige Wirtschaftsgüter and the Grundfreibetrag. Immutable;
 /// the parts are checked against each other when it is built. Obtained through <see cref="Regelwerke.ForJahr"/>.
 /// </summary>
 /// <remarks>
@@ -26,7 +26,8 @@ public sealed class Jahresregelwerk
         IReadOnlyList<NichtAnsetzbareKostenart> nichtAnsetzbareKostenarten,
         Kilometergeld kilometergeld,
         Abschreibungsregeln abschreibung,
-        GeringwertigeWirtschaftsgueter geringwertigeWirtschaftsgueter)
+        GeringwertigeWirtschaftsgueter geringwertigeWirtschaftsgueter,
+        GrundfreibetragRegel grundfreibetrag)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(jahr, 2000);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(jahr, 2100);
@@ -37,6 +38,7 @@ public sealed class Jahresregelwerk
         ArgumentNullException.ThrowIfNull(kilometergeld);
         ArgumentNullException.ThrowIfNull(abschreibung);
         ArgumentNullException.ThrowIfNull(geringwertigeWirtschaftsgueter);
+        ArgumentNullException.ThrowIfNull(grundfreibetrag);
 
         Jahr = jahr;
         Steuerschluessel = [.. steuerschluessel];
@@ -46,6 +48,7 @@ public sealed class Jahresregelwerk
         Kilometergeld = kilometergeld;
         Abschreibung = abschreibung;
         GeringwertigeWirtschaftsgueter = geringwertigeWirtschaftsgueter;
+        Grundfreibetrag = grundfreibetrag;
 
         _steuerschluessel = UniqueByCode(Steuerschluessel, key => key.Code, "Steuerschluessel", nameof(steuerschluessel));
         _nichtAnsetzbar = UniqueByCode(NichtAnsetzbareKostenarten, kostenart => kostenart.Code, "NichtAnsetzbareKostenart", nameof(nichtAnsetzbareKostenarten));
@@ -79,6 +82,9 @@ public sealed class Jahresregelwerk
 
     public GeringwertigeWirtschaftsgueter GeringwertigeWirtschaftsgueter { get; }
 
+    /// <summary>The Grundfreibetrag of the Gewinnfreibetrag that the Einnahmen-Ausgaben-Rechnung of the year deducts.</summary>
+    public GrundfreibetragRegel Grundfreibetrag { get; }
+
     public bool TryGetSteuerschluessel(string code, out Steuerschluessel steuerschluessel)
     {
         ArgumentNullException.ThrowIfNull(code);
@@ -94,6 +100,16 @@ public sealed class Jahresregelwerk
     /// <summary>The keys for Einnahmen or for Ausgaben, in the order of the pickers.</summary>
     public IReadOnlyList<Steuerschluessel> SteuerschluesselFor(KategorieKind kind) =>
         [.. Steuerschluessel.Where(key => key.Kind == kind)];
+
+    /// <summary>
+    /// Whether a Storno in this year can mirror a position booked with <paramref name="key"/> of another year: every
+    /// Kennzahl the key feeds exists in this year's form.
+    /// </summary>
+    public bool KannStornoAbbilden(Steuerschluessel key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        return key.UvaZuordnungen.All(zuordnung => Uva.TryGet(zuordnung.Kennzahl, out _));
+    }
 
     public bool TryGetNichtAnsetzbareKostenart(string code, out NichtAnsetzbareKostenart kostenart)
     {

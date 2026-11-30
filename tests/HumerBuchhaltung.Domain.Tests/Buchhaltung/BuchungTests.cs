@@ -318,4 +318,76 @@ public sealed class BuchungTests
     {
         Assert.AreEqual("WR-2026-117 vom 14.10.2026", Recorded().DisplayLabel);
     }
+
+    /// <summary>A fictitious grid invoice for December 2026, paid on 8 January 2027.</summary>
+    private static BuchungData Netzrechnung(DateOnly zahlung) =>
+        Wartung(Line(38.90m, 7.78m, 46.68m)) with { Belegdatum = new DateOnly(2027, 1, 3), Leistungsdatum = new DateOnly(2026, 12, 31), Zahlungsdatum = zahlung };
+
+    [TestMethod]
+    public void ZuordnenEaJahr_TheYearItsDatesAllow_IsStored_AndTakenBack()
+    {
+        var buchung = Buchung.Record(Guid.NewGuid(), Mandant, Netzrechnung(new DateOnly(2027, 1, 8)), Herkunft.Manuell, ByAnna);
+        var version = buchung.Version;
+
+        buchung.ZuordnenEaJahr(2026);
+        Assert.AreEqual(2026, buchung.EaJahr);
+        Assert.AreEqual(version + 1, buchung.Version);
+
+        buchung.ZuordnenEaJahr(null);
+        Assert.IsNull(buchung.EaJahr);
+    }
+
+    [TestMethod]
+    public void ZuordnenEaJahr_AYearTheDatesDoNotAllow_IsRefused()
+    {
+        var spaet = Buchung.Record(Guid.NewGuid(), Mandant, Netzrechnung(new DateOnly(2027, 1, 16)), Herkunft.Manuell, ByAnna);
+
+        var refused = Assert.ThrowsExactly<RuleViolationException>(() => spaet.ZuordnenEaJahr(2026));
+
+        Assert.AreEqual(RuleViolation.JahreswechselNichtMoeglich, refused.Violation);
+        Assert.IsNull(spaet.EaJahr);
+    }
+
+    [TestMethod]
+    public void ZuordnenEaJahr_ReportedBuchung_IsAllowed_FestgeschriebeneIsRefused()
+    {
+        // The year in the Einnahmen-Ausgaben-Rechnung is no part of the UVA report.
+        var buchung = Buchung.Record(Guid.NewGuid(), Mandant, Netzrechnung(new DateOnly(2027, 1, 8)), Herkunft.Manuell, ByAnna);
+        buchung.MarkGemeldet(Meldung);
+
+        buchung.ZuordnenEaJahr(2026);
+        buchung.Festschreiben();
+
+        Assert.AreEqual(2026, buchung.EaJahr);
+        var refused = Assert.ThrowsExactly<RuleViolationException>(() => buchung.ZuordnenEaJahr(null));
+        Assert.AreEqual(RuleViolation.BuchungLocked, refused.Violation);
+        Assert.AreEqual(2026, buchung.EaJahr);
+    }
+
+    [TestMethod]
+    public void Change_ToDatesThatNoLongerAllowTheYear_DropsTheAssignment()
+    {
+        var buchung = Buchung.Record(Guid.NewGuid(), Mandant, Netzrechnung(new DateOnly(2027, 1, 8)), Herkunft.Manuell, ByAnna);
+        buchung.ZuordnenEaJahr(2026);
+
+        buchung.Change(Netzrechnung(new DateOnly(2027, 1, 9)), ByBernd, jahreswechselErlaubt: true);
+        Assert.AreEqual(2026, buchung.EaJahr, "Still within 15 days and still recurring.");
+
+        buchung.Change(Netzrechnung(new DateOnly(2027, 2, 2)), ByBernd, jahreswechselErlaubt: true);
+        Assert.IsNull(buchung.EaJahr, "Paid in February: the year of payment counts again.");
+    }
+
+    [TestMethod]
+    public void Record_VorsteuerNachgeholt_OnlyForAnAusgabe_FromTheFirstDayOfALaterPeriodOfTheSameYear()
+    {
+        var bezahlt = Wartung() with { Zahlungsdatum = new DateOnly(2026, 6, 20), Belegdatum = new DateOnly(2026, 6, 14), Leistungsdatum = null };
+
+        var nachgeholt = Buchung.Record(Guid.NewGuid(), Mandant, bezahlt, Herkunft.Manuell, ByAnna, vorsteuerNachgeholtAb: new DateOnly(2026, 10, 1));
+
+        Assert.AreEqual(new DateOnly(2026, 10, 1), nachgeholt.VorsteuerNachgeholtAb);
+        Assert.AreEqual(new DateOnly(2026, 6, 20), nachgeholt.Zahlungsdatum, "Its own dates stay as they are.");
+        Assert.ThrowsExactly<ArgumentException>(() => Buchung.Record(Guid.NewGuid(), Mandant, bezahlt with { Art = BuchungArt.Einnahme }, Herkunft.Manuell, ByAnna, new DateOnly(2026, 10, 1)));
+        Assert.ThrowsExactly<ArgumentException>(() => Buchung.Record(Guid.NewGuid(), Mandant, bezahlt, Herkunft.Manuell, ByAnna, new DateOnly(2027, 1, 1)));
+        Assert.ThrowsExactly<ArgumentException>(() => Buchung.Record(Guid.NewGuid(), Mandant, bezahlt, Herkunft.Manuell, ByAnna, new DateOnly(2026, 10, 2)));
+    }
 }

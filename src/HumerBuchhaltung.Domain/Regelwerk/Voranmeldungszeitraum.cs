@@ -41,9 +41,13 @@ public sealed record Voranmeldungszeitraum
 
     /// <summary>
     /// The Fälligkeitstag: the 15th of the second month after the period (§ 21 Abs. 1 UStG), Q1 → 15.05.,
-    /// Q4 → 15.02. of the next year. Not moved when it falls on a weekend or holiday (Steuerberater: confirm).
+    /// Q4 → 15.02. of the next year. When that day is a Saturday, Sunday, public holiday, Karfreitag or 24 December,
+    /// the next day that is none of these (§ 108 Abs. 3 BAO, <see cref="Feiertage.Fristende"/>).
     /// </summary>
-    public DateOnly Faelligkeit
+    public DateOnly Faelligkeit => Feiertage.Fristende(FaelligkeitLautKalender);
+
+    /// <summary>The 15th of the second month after the period, before moving it past a weekend or holiday.</summary>
+    public DateOnly FaelligkeitLautKalender
     {
         get
         {
@@ -51,6 +55,15 @@ public sealed record Voranmeldungszeitraum
             return new DateOnly(secondMonthAfter.Year, secondMonthAfter.Month, 15);
         }
     }
+
+    /// <summary>
+    /// The first day the period can be marked as reported: the day after it ended. Reporting earlier would lock the
+    /// period while Buchungen may still fall into it.
+    /// </summary>
+    public DateOnly MeldbarAb => Bis.AddDays(1);
+
+    /// <summary>Whether the period can be marked as reported on <paramref name="heute"/>, today in Austria as handed in.</summary>
+    public bool IstMeldbar(DateOnly heute) => heute >= MeldbarAb;
 
     /// <summary>„4. Quartal 2026“ or „Jänner 2026“.</summary>
     public string Label => Art == UvaZeitraum.Quartal

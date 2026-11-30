@@ -11,6 +11,7 @@ namespace HumerBuchhaltung.Domain.Auswertung;
 /// </summary>
 /// <param name="Storno">Set on a Storno: the Buchung it cancels. Its amounts are negative already.</param>
 /// <param name="Netto">Net amount as on the Beleg, negative on a Storno. The Umsatzsteuer is no income and no expense (net method).</param>
+/// <param name="EaJahr">The neighbouring year a person assigned the Buchung to (<see cref="Buchung.EaJahr"/>); null: the year of payment.</param>
 public sealed record EinnahmenAusgabenPosition(
     Guid BuchungId,
     int Nr,
@@ -23,7 +24,8 @@ public sealed record EinnahmenAusgabenPosition(
     Guid KategorieId,
     Guid? TechnischeAnlageId,
     decimal Netto,
-    decimal? PrivatanteilProzent)
+    decimal? PrivatanteilProzent,
+    int? EaJahr = null)
 {
     public KategorieKind Seite => Art == BuchungArt.Einnahme ? KategorieKind.Einnahme : KategorieKind.Ausgabe;
 
@@ -42,7 +44,8 @@ public sealed record EinnahmenAusgabenPosition(
             position.KategorieId,
             buchung.TechnischeAnlageId,
             position.Netto,
-            position.PrivatanteilProzent));
+            position.PrivatanteilProzent,
+            buchung.EaJahr));
     }
 }
 

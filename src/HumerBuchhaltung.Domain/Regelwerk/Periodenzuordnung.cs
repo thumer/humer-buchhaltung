@@ -70,24 +70,35 @@ public static class Periodenzuordnung
     }
 
     /// <summary>
-    /// The year a position belongs to in the Einnahmen-Ausgaben-Rechnung, or null while unpaid. Zufluss-Abfluss-Prinzip
-    /// (§ 19 EStG): the year of payment. Exception: regelmäßig wiederkehrende Einnahmen and Ausgaben paid within
-    /// <see cref="KurzeZeitTage"/> days before or after the turn of the year they economically belong to count in that year
-    /// (§ 19 Abs. 1 Z 1 and Abs. 2 EStG). The year they belong to is the year of the Leistungsdatum.
-    /// Steuerberater: the case law also requires the due date to fall within the short time; whoever marks an item as
-    /// regelmäßig wiederkehrend vouches for that. Whether the monthly electricity credits are treated this way is to be
-    /// confirmed against the filed returns.
+    /// The year a Buchung belongs to in the Einnahmen-Ausgaben-Rechnung, or null while unpaid. Zufluss-Abfluss-Prinzip
+    /// (§ 19 EStG): the year of payment, as the family has always counted. A person may consciously assign a single
+    /// Buchung to the neighbouring year (<paramref name="zugeordnetesJahr"/>, see <see cref="JahreswechselJahr"/>); the
+    /// assignment counts only while the dates still allow it, otherwise the year of payment does.
     /// </summary>
-    public static int? EinnahmenAusgabenJahr(DateOnly? zahlungsdatum, bool regelmaessigWiederkehrend, DateOnly? leistungsdatum)
+    public static int? EinnahmenAusgabenJahr(DateOnly? zahlungsdatum, int? zugeordnetesJahr, DateOnly? leistungsdatum)
     {
         if (zahlungsdatum is not { } paid)
         {
             return null;
         }
 
-        if (!regelmaessigWiederkehrend || leistungsdatum is not { } leistung)
+        return zugeordnetesJahr is { } jahr && JahreswechselJahr(paid, leistungsdatum) == jahr ? jahr : paid.Year;
+    }
+
+    /// <summary>
+    /// The neighbouring year a payment may be assigned to in the Einnahmen-Ausgaben-Rechnung by its dates, or null.
+    /// § 19 Abs. 1 Z 1 and Abs. 2 EStG: regelmäßig wiederkehrende Einnahmen and Ausgaben paid within
+    /// <see cref="KurzeZeitTage"/> days before or after the turn of the year they economically belong to count in that
+    /// year. The year they belong to is the year of the Leistungsdatum: paid 1 to 15 January for the year before, or
+    /// 17 to 31 December for the year after. Whether the payment is regelmäßig wiederkehrend (its Kategorie is marked so) is
+    /// for the caller to check; the application never applies the rule by itself, a person assigns each Buchung.
+    /// Steuerberater: the case law also requires the due date to fall within the short time; whoever assigns vouches for that.
+    /// </summary>
+    public static int? JahreswechselJahr(DateOnly? zahlungsdatum, DateOnly? leistungsdatum)
+    {
+        if (zahlungsdatum is not { } paid || leistungsdatum is not { } leistung)
         {
-            return paid.Year;
+            return null;
         }
 
         // Paid shortly after the year it belongs to: 1 to 15 January.
@@ -97,7 +108,7 @@ public static class Periodenzuordnung
         var paidShortlyBefore = leistung.Year == paid.Year + 1
             && new DateOnly(leistung.Year, 1, 1).DayNumber - paid.DayNumber <= KurzeZeitTage;
 
-        return paidShortlyAfter || paidShortlyBefore ? leistung.Year : paid.Year;
+        return paidShortlyAfter || paidShortlyBefore ? leistung.Year : null;
     }
 
     private static DateOnly SollEinnahme(DateOnly leistung, DateOnly beleg)

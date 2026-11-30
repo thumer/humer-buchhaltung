@@ -11,7 +11,7 @@ namespace HumerBuchhaltung.Domain.Tests.Auswertung;
 /// </summary>
 /// <remarks>
 /// <code>
-/// Erlöse              2.184,37 + 1.912,64 + 98,15 (Dez., bezahlt 05.01.2027, wiederkehrend) + 641,33 = 4.836,49
+/// Erlöse              2.184,37 + 1.912,64 + 98,15 (Dez., bezahlt 05.01.2027, 2026 zugeordnet) + 641,33 = 4.836,49
 /// Übrige Erträge      150,00                                                                     =   150,00
 /// Einnahmen                                                                                        4.986,49
 /// Material            24,90 + 1.450,00 (über der GWG-Grenze: Hinweis)                            = 1.474,90
@@ -24,7 +24,7 @@ namespace HumerBuchhaltung.Domain.Tests.Auswertung;
 /// Ergebnis            4.986,49 − 2.535,80 − 4.004,00                                             = −1.553,31
 /// je Hälfte           −776,655: Anna −776,66, Bernd −776,65
 /// </code>
-/// Left out: Einspeisung Dez. 2025 (bezahlt 05.01.2026, wiederkehrend: zählt 2025), Netzkosten Dez. 2026
+/// Left out: Einspeisung Dez. 2025 (bezahlt 05.01.2026, dem Jahr 2025 zugeordnet), Netzkosten Dez. 2026
 /// (bezahlt 05.01.2027, nicht wiederkehrend: noch nicht bezahlt), eine offene Rechnung, ein Vorschlag,
 /// Fachliteratur ohne Zeile für 2026 (nicht zugeordnet), der Kauf eines Wechselrichters (Anlagenzugang).
 /// </remarks>
@@ -80,11 +80,11 @@ internal static class Musterjahr
         Einnahme(GutschriftWieseH1, Einspeisung, 2_184.37m, beleg: D(2026, 7, 5), leistung: D(2026, 6, 30), zahlung: D(2026, 7, 10), anlage: Tracker),
         Einnahme(GutschriftWieseH2, Einspeisung, 1_912.64m, beleg: D(2026, 12, 5), leistung: D(2026, 11, 30), zahlung: D(2026, 12, 10), anlage: Tracker),
 
-        // December of the year, paid on 5 January: regelmäßig wiederkehrend, so it counts in the year it belongs to.
-        Einnahme(GutschriftWieseDez2026, Einspeisung, 98.15m, beleg: D(2027, 1, 3), leistung: D(2026, 12, 31), zahlung: D(2027, 1, 5), anlage: Tracker),
+        // December of the year, paid on 5 January, regelmäßig wiederkehrend: a person assigned it to the year it belongs to.
+        Einnahme(GutschriftWieseDez2026, Einspeisung, 98.15m, beleg: D(2027, 1, 3), leistung: D(2026, 12, 31), zahlung: D(2027, 1, 5), anlage: Tracker, eaJahr: 2026),
 
-        // December of the year before, paid on 5 January: belongs to 2025.
-        Einnahme(GutschriftWieseDez2025, Einspeisung, 87.40m, beleg: D(2026, 1, 3), leistung: D(2025, 12, 31), zahlung: D(2026, 1, 5), anlage: Tracker),
+        // December of the year before, paid on 5 January: assigned to 2025.
+        Einnahme(GutschriftWieseDez2025, Einspeisung, 87.40m, beleg: D(2026, 1, 3), leistung: D(2025, 12, 31), zahlung: D(2026, 1, 5), anlage: Tracker, eaJahr: 2025),
         Einnahme(GutschriftDach, Einspeisung, 641.33m, beleg: D(2026, 12, 5), leistung: D(2026, 11, 30), zahlung: D(2026, 12, 12), anlage: Dach),
         Einnahme(AltmoduleVerkauf, Verkauf, 150.00m, beleg: D(2026, 9, 2), leistung: null, zahlung: D(2026, 9, 9), anlage: Tracker),
 
@@ -149,8 +149,8 @@ internal static class Musterjahr
     public static EinnahmenAusgabenKategorie Kategorie(string id, KategorieKind kind, bool wiederkehrend, params (int Jahr, string Zeile)[] zeilen) =>
         new(Id(id), kind, [.. zeilen.Select(zeile => new AuswertungszeileZuordnung(zeile.Jahr, zeile.Zeile))], wiederkehrend, NichtAnsetzbar: false);
 
-    public static EinnahmenAusgabenPosition Einnahme(Guid buchung, EinnahmenAusgabenKategorie kategorie, decimal netto, DateOnly beleg, DateOnly? leistung, DateOnly? zahlung, Guid? anlage = null) =>
-        new(buchung, 1, BuchungArt.Einnahme, BuchungStatus.Geprueft, null, beleg, leistung, zahlung, kategorie.Id, anlage, netto, null);
+    public static EinnahmenAusgabenPosition Einnahme(Guid buchung, EinnahmenAusgabenKategorie kategorie, decimal netto, DateOnly beleg, DateOnly? leistung, DateOnly? zahlung, Guid? anlage = null, int? eaJahr = null) =>
+        new(buchung, 1, BuchungArt.Einnahme, BuchungStatus.Geprueft, null, beleg, leistung, zahlung, kategorie.Id, anlage, netto, null, eaJahr);
 
     public static EinnahmenAusgabenPosition Ausgabe(
         Guid buchung,

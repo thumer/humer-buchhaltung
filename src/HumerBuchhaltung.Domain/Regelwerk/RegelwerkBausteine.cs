@@ -135,8 +135,10 @@ internal static class RegelwerkBausteine
             "Fahrten für den Betrieb, etwa das Kilometergeld aus der Fahrtenliste."),
         new("VersicherungenGebuehrenZinsen", KategorieKind.Ausgabe, "Versicherungen, Gebühren und Zinsen",
             "Versicherungsprämien, Bankspesen, behördliche Gebühren und Zinsen."),
+        new(GeringwertigeWirtschaftsgueter.Zeile, KategorieKind.Ausgabe, "Geringwertige Wirtschaftsgüter",
+            "Wirtschaftsgüter bis zur Grenze des Jahres (netto), im Jahr der Zahlung ganz als Ausgabe angesetzt statt abgeschrieben. In der Erklärung stehen sie gemeinsam mit der Abschreibung."),
         new("Abschreibung", KategorieKind.Ausgabe, "Abschreibung",
-            "Der Wertverlust der Anlagen laut Anlagenverzeichnis und geringwertige Wirtschaftsgüter."),
+            "Der Wertverlust der Anlagen laut Anlagenverzeichnis, verteilt über ihre Nutzungsdauer."),
         new("UebrigeAufwendungen", KategorieKind.Ausgabe, "Übrige Aufwendungen",
             "Alle anderen Ausgaben des Betriebs, etwa Netzkosten, Telefon, Steuerberatung oder Büromaterial."),
     ];

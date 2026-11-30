@@ -9,9 +9,15 @@ namespace HumerBuchhaltung.Domain.Regelwerk;
 /// <param name="Net">Net amount; rounded to cents on the way in.</param>
 /// <param name="Umsatzsteuer">Umsatzsteuer as printed on the Beleg; rounded to cents on the way in.</param>
 /// <param name="PrivatanteilPercent">Private share of an Ausgabe, 0 to 100; always 0 for an Einnahme.</param>
+/// <param name="SchluesselJahr">
+/// For a Storno: the year of the rule set its original was booked with. A Storno mirrors its original, so its key means
+/// what it meant there, even when the year of the Storno no longer has it (USt0 of 2025 cancelled in 2026). Its amounts
+/// go into the same Kennzahlen as the original's, negated, in the period of the Storno. Null: the year being calculated.
+/// </param>
 public sealed record UvaPosition(
     Guid PositionId,
     string Steuerschluessel,
     decimal Net,
     decimal Umsatzsteuer,
-    decimal PrivatanteilPercent = 0m);
+    decimal PrivatanteilPercent = 0m,
+    int? SchluesselJahr = null);
