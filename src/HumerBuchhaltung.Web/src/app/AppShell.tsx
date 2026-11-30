@@ -4,6 +4,7 @@ import {
   Building2,
   CalendarDays,
   Camera,
+  Car,
   ChevronsUpDown,
   DatabaseBackup,
   FileSearch,
@@ -213,6 +214,11 @@ function PrototypeNavItems({ mandantId, onNavigate }: { mandantId: string; onNav
       <NavItem icon={<SolarPanel />} onNavigate={onNavigate}>
         <Link to="/m/$mandantId/anlagen" params={{ mandantId }}>
           Anlagen
+        </Link>
+      </NavItem>
+      <NavItem icon={<Car />} onNavigate={onNavigate}>
+        <Link to="/m/$mandantId/fahrten" params={{ mandantId }}>
+          Fahrten
         </Link>
       </NavItem>
       <NavItem icon={<Landmark />} onNavigate={onNavigate}>
