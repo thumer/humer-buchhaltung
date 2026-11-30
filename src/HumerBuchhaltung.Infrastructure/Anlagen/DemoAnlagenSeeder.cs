@@ -1,6 +1,7 @@
 using HumerBuchhaltung.Application.Mandanten;
 using HumerBuchhaltung.Domain.Anlagen;
 using HumerBuchhaltung.Domain.Anlagenverzeichnis;
+using HumerBuchhaltung.Domain.Buchhaltung;
 using HumerBuchhaltung.Domain.Stammdaten;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -31,7 +32,8 @@ internal static class DemoAnlagenSeeder
         int NutzungsdauerJahre,
         bool Uebernommen,
         decimal? BuchwertLautAltemBlatt = null,
-        string? Note = null);
+        string? Note = null,
+        string? Kaufbeleg = null);
 
     private static readonly Eintrag[] Eintraege =
     [
@@ -52,7 +54,7 @@ internal static class DemoAnlagenSeeder
             Uebernommen: true,
             BuchwertLautAltemBlatt: 11_151.00m,
             Note: "Buchwert laut Anlagenverzeichnis des Vorjahres übernommen."),
-        new("Wechselrichter 15 kW (Ersatz)", "PV Tracker", "Solartechnik Muster GmbH", new DateOnly(2026, 8, 11), new DateOnly(2026, 8, 18), 2_890.00m, 10, Uebernommen: false),
+        new("Wechselrichter 15 kW (Ersatz)", "PV Tracker", "Solartechnik Muster GmbH", new DateOnly(2026, 8, 11), new DateOnly(2026, 8, 18), 2_890.00m, 10, Uebernommen: false, Kaufbeleg: "SM-2026-1088"),
     ];
 
     public static async Task SeedAsync(IServiceScopeFactory scopeFactory, CancellationToken cancellationToken)
@@ -76,6 +78,12 @@ internal static class DemoAnlagenSeeder
 
         var anlagen = await context.Set<TechnischeAnlage>().AsNoTracking().ToListAsync(cancellationToken);
         var partner = await context.Set<Geschaeftspartner>().AsNoTracking().ToListAsync(cancellationToken);
+
+        // The purchase of 2026 is booked in these books (DemoBuchungenSeeder runs first); its Wirtschaftsgut names it.
+        var kaeufe = await context.Set<Buchung>().IgnoreAutoIncludes().AsNoTracking()
+            .Where(buchung => buchung.StornoVonId == null)
+            .Select(buchung => new { buchung.Id, buchung.Belegnummer })
+            .ToListAsync(cancellationToken);
         foreach (var eintrag in Eintraege)
         {
             var kosten = eintrag.Anschaffungskosten;
@@ -99,7 +107,7 @@ internal static class DemoAnlagenSeeder
                     eintrag.Inbetriebnahme,
                     kosten,
                     eintrag.NutzungsdauerJahre,
-                    BuchungId: null,
+                    eintrag.Kaufbeleg is { } beleg ? kaeufe.FirstOrDefault(kauf => kauf.Belegnummer == beleg)?.Id : null,
                     uebernahme,
                     eintrag.Note)));
         }
