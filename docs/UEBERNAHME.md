@@ -18,7 +18,7 @@ dotnet run --project tools/HumerBuchhaltung.Uebernahme -- read --year 2026 --fol
 
 | Option | Bedeutung |
 |---|---|
-| `--year` | Das Jahr. Gelesen werden alle Mappen (`.xls`, `.xlsx`) im Ordner, deren Name ein Quartal dieses Jahres nennt, etwa „… 2.Quartal 26.xls“. Andere Dateien werden mit Grund als übersprungen gemeldet. |
+| `--year` | Das Jahr. Gelesen werden alle Mappen im Format `.xlsx` im Ordner, deren Name ein Quartal dieses Jahres nennt, etwa „… 2.Quartal 26.xlsx“. Andere Dateien werden mit Grund als übersprungen gemeldet. |
 | `--folder` | Der Ordner mit den Mappen. Sie werden nur gelesen, nie verändert. |
 | `--target` | Wohin die Übergabedatei geschrieben wird. Ohne diese Option schreibt das Werkzeug nichts und zeigt nur den Bericht – so lässt es sich gefahrlos ausprobieren. |
 | `--overwrite` | Eine bestehende Übergabedatei ersetzen. Ohne diese Option wird nichts überschrieben. |
@@ -53,7 +53,8 @@ Die Mappen sind nicht einheitlich: Überschriften und Blöcke stehen in jedem Qu
 - **Steuerschlüssel:** Einnahmen ohne Umsatzsteuer bekommen `RC` (Übergang der Steuerschuld, Kennzahlen 000 und 021). Bei Ausgaben entscheidet, welcher Satz des Regelwerks des Jahres zu den Beträgen passt: Netto mal Satz ergibt die Umsatzsteuer der Mappe auf einen Cent genau. Ohne Umsatzsteuer gilt `VSt0`. Der Satz in der Mappe entscheidet nur bei Gleichstand und wird sonst geprüft. Maßgeblich bleibt die Umsatzsteuer der Mappe; die gerechnete steht als `umsatzsteuerGerechnet` daneben.
 - **Brutto:** Die Mappen haben keine Bruttospalte; Brutto ist Netto plus Umsatzsteuer. Gibt es doch eine, wird sie geprüft.
 - **Rundung:** Jeder Betrag wird auf Cent gerundet (kaufmännisch). Hatte er echte weitere Nachkommastellen, steht `BetragGerundet` dabei; die Ungenauigkeit von Gleitkommazahlen (0,1 + 0,2) zählt nicht.
-- **Formeln:** Übernommen wird der in der Mappe gespeicherte Wert – das, was die Familie gesehen und gemeldet hat. Das Werkzeug rechnet jede Formel zusätzlich neu; weicht das Ergebnis ab, steht `FormelNeuberechnungWeichtAb` dabei.
+- **Formeln:** Übernommen wird der in der Mappe gespeicherte Wert – das, was die Familie gesehen und gemeldet hat. Das Werkzeug rechnet jede Formel zusätzlich neu; weicht das Ergebnis ab, steht `FormelNeuberechnungWeichtAb` dabei, lässt sie sich nicht rechnen, `FormelNichtPruefbar`.
+- **Datumsformate:** Auch Daten in Formaten wie „Monat-Jahr“ werden als Datum gelesen, ebenso Mappen, die (wie manche ältere) ab 1904 zählen.
 - **Summen der Mappe:** Was eine Summe bedeutet, ergibt sich aus dem, was sie zusammenzählt: eine Summenformel über die Nettospalte der Einnahmen ist „Einnahmen netto“, über die Steuerspalte der Ausgaben die Vorsteuer – auch wenn daneben „FA Zahllast“ steht. Eine Summe, nach der noch Zeilen derselben Art folgen, ist eine Zwischensumme und wird mit ihren Zeilen verglichen, jede andere mit dem ganzen Quartal. Erfasst eine Formel nicht alle Zeilen ihrer Art oder auch eine andere Summe, steht das dabei. Eine Formel ohne eigenen Wert (etwa die Summe zweier leerer Zellen) gilt als Hilfsformel.
 - **Storno:** Eine negative Zeile ist das Storno genau einer früheren Zeile, wenn Art, Block, Partner und Leistungszeitraum gleich sind und der Betrag genau umgekehrt ist – auch über Quartalsgrenzen. Dann zeigen `stornoVon` und `storniertDurch` aufeinander; die danach neu ausgestellte Gutschrift für denselben Zeitraum bekommt `ersetzt`. Gibt es kein oder mehr als ein mögliches Original, wird nichts verknüpft; die Zeile bleibt eine eigene Buchung mit Hinweis.
 - **Doppelte Zeilen:** Zeilen mit gleichem Datum, Partner, Text und Betrag – auch in verschiedenen Quartalen – bekommen `MoeglichesDuplikat`. Ausgaben mit gleichem Tag und Partner bekommen `GleicherTagUndPartner`: vielleicht ein Beleg mit mehreren Positionen.
@@ -76,7 +77,7 @@ JSON in UTF-8. Ein gekürztes Beispiel mit erfundenen Daten:
       "zeitraum": "2026-Q3",
       "von": "2026-07-01",
       "bis": "2026-09-30",
-      "quelle": { "datei": "USTVoranmeldung 3.Quartal 26.xls", "sha256": "9f2c…", "blaetter": ["Tabelle1"] },
+      "quelle": { "datei": "USTVoranmeldung 3.Quartal 26.xlsx", "sha256": "9f2c…", "blaetter": ["Tabelle1"] },
       "ueberschrift": { "quelle": { "blatt": "Tabelle1", "zeile": 1 }, "text": "Umsatzsteuervoranmeldung 2.Quartal 2026", "quartal": 2, "jahr": 2026, "passtZurDatei": false },
       "buchungen": [
         {
@@ -198,12 +199,9 @@ Eine Buchung entspricht `BuchungData` ohne Kennungen; Partner, Kategorie und Anl
 
 `nichtZugeordnet` nennt je Zeile `grund` (`AusserhalbAbschnitt`, `OhneDatum`, `OhneBetrag`, `OhneDatumUndBetrag`, `BetragNichtLesbar`, `DatumNichtLesbar`, `UnbekannteZeile`), einen Satz dazu und den Inhalt der Zellen, damit in der Anwendung jemand entscheiden kann.
 
-## Bibliothek
+## Nur `.xlsx`
 
-Das Werkzeug liest die Mappen mit **NPOI 2.7.5** (Apache 2.0). NPOI liest das alte Binärformat `.xls` und `.xlsx`, rechnet Formeln zur Prüfung neu und kann `.xls` auch schreiben – damit erzeugen die Tests ihre Mappen selbst, mit erfundenen Werten. NPOI steckt nur im Werkzeug und seinen Tests, nie in der Anwendung.
-
-- Ab Version 2.8 werden die fertigen NPOI-Pakete mit einer zusätzlichen Vereinbarung über eine Wartungsgebühr ausgeliefert, die man ausdrücklich annehmen muss (gebührenpflichtig erst ab 10.000 US-Dollar Jahresumsatz). Darum bleibt das Werkzeug bei 2.7.5. Ein Umstieg ist eine bewusste Entscheidung des Eigentümers.
-- NPOI 2.7.5 bringt SixLabors.ImageSharp 2.1 mit, zu dem es Sicherheitshinweise über das Entschlüsseln präparierter Bilder gibt. Das Werkzeug liest keine Bilder, nur Zellwerte der eigenen Mappen, einmal und lokal. Genau diese Hinweise sind deshalb für Werkzeug und Tests in `tools/HumerBuchhaltung.Uebernahme/NpoiAudit.props` ausgenommen; jeder neue wird weiter gemeldet.
+Das Werkzeug liest ausschließlich Mappen im Format `.xlsx`, mit ClosedXML – derselben Bibliothek, die auch die Exporte schreibt. Alte `.xls`-Mappen werden vorher in Excel geöffnet und als `.xlsx` gespeichert („Speichern unter“ → „Excel-Arbeitsmappe“). Liegt im Ordner noch eine `.xls`, wird sie mit dem Hinweis „bitte in Excel als .xlsx speichern“ übersprungen; liegen `.xls` und `.xlsx` desselben Quartals nebeneinander, wird die `.xlsx` gelesen und die `.xls` nur als übersprungen gemeldet.
 
 ## Wie es weitergeht (Teil 2 in der Anwendung)
 

@@ -248,6 +248,14 @@ public sealed class SheetLayoutTests
     }
 
     [TestMethod]
+    public void DateInMonthYearFormat_IsReadAsDate()
+    {
+        var quartal = Muster.ReadOne(Muster.Quartal(1).MonthYearDate("A27", 2026, 3, 9).Text("B27", Muster.Baumarkt).Text("C27", "Kabel").Number("D27", 10.00).Number("E27", 20).Number("F27", 2.00));
+
+        Assert.AreEqual(new DateOnly(2026, 3, 9), quartal.At(27).Zahlungsdatum);
+    }
+
+    [TestMethod]
     public void HiddenRow_IsTakenOverAndFlagged()
     {
         var quartal = Muster.ReadOne(Muster.Quartal(1).Hide(24));

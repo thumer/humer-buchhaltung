@@ -21,8 +21,9 @@ internal static class Cli
         hb-uebernahme - reads the quarterly UVA workbooks of a year into one transfer file
 
           read --year <year> --folder <folder> [--target <file>] [--overwrite] [--details]
-                      Reads every workbook (.xls, .xlsx) in <folder> whose name names a quarter of
-                      <year>, e.g. "... 2.Quartal 26.xls", and reports what it found.
+                      Reads every .xlsx workbook in <folder> whose name names a quarter of <year>,
+                      e.g. "... 2.Quartal 26.xlsx", and reports what it found. An old .xls is
+                      skipped with a note: save it in Excel as .xlsx first.
                       --target    writes the transfer file there; without it nothing is written.
                                   It must lie outside any repository; an existing file is replaced
                                   only with --overwrite.
