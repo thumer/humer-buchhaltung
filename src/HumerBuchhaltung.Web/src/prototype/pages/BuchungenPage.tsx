@@ -93,7 +93,7 @@ export function BuchungenPage() {
     return {
       zeitraum: Object.fromEntries([
         [wholeYear, ohneZeitraum.length],
-        ...zeitraeume.map((entry) => [entry.id, ohneZeitraum.filter((row) => inZeitraum(row.buchung.stichtag, entry.von, entry.bis)).length]),
+        ...zeitraeume.map((entry) => [entry.id, ohneZeitraum.filter((row) => inZeitraum(row.buchung.periodenTag, entry.von, entry.bis)).length]),
       ]),
       art: {
         alle: ohneArt.length,

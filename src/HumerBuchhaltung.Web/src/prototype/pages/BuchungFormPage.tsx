@@ -515,6 +515,13 @@ function BestehendeBuchung({ buchungId }: { buchungId: string }) {
             . Die Buchung bleibt stehen, zählt zusammen mit dem Storno aber nicht mehr.
           </Notice>
         ) : null}
+        {/* While the Buchung can be changed, the form says it next to the dates. */}
+        {buchung.nachgeholtIn && nurAnsehen ? (
+          <Notice>
+            Nachgeholt aus dem {buchung.nachgeholtAus} (schon gemeldet): Die Vorsteuer zählt im {buchung.nachgeholtIn}. In der Liste der Buchungen steht
+            sie in diesem Zeitraum.
+          </Notice>
+        ) : null}
         {buchung.stichtagVorlaeufig && !buchung.stornoVonId ? (
           <Notice>Noch nicht bezahlt: In welches Quartal die Buchung fällt, entscheidet erst das Zahlungsdatum.</Notice>
         ) : null}

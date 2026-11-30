@@ -20,6 +20,8 @@ export interface SteuerschluesselInfo {
   vorsteuerabzug: boolean
   /** Set when the key belongs to one line only (the Eigenverbrauch): never offered in the general pickers. */
   nurFuerZeile?: string | null
+  /** For an innergemeinschaftlicher Erwerb the rate of the Erwerbsteuer the server calculates; else 0. */
+  erwerbsteuerProzent: number
 }
 
 export interface AuswertungszeileInfo {
@@ -73,6 +75,8 @@ export interface PositionsBetraege {
   berechneteUmsatzsteuer: number
   betrieblichNetto: number | null
   abziehbareVorsteuer: number | null
+  /** For an innergemeinschaftlicher Erwerb: the Erwerbsteuer the server calculates on the net amount (information). */
+  erwerbsteuer?: number | null
 }
 
 /** Per position the amounts, null while key or amount are missing; and the total of those known. */

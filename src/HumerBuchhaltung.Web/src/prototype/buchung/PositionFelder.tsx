@@ -227,6 +227,12 @@ export function PositionFelder({
             {betragsart === 'brutto' ? 'Netto' : 'Brutto'} <Amount value={betragsart === 'brutto' ? betraege.netto : betraege.brutto} className="text-ink" />
           </p>
         ) : null}
+        {betraege?.erwerbsteuer != null ? (
+          <p className="basis-full">
+            Erwerbsteuer <Amount value={betraege.erwerbsteuer} className="text-ink" />: rechnet die Anwendung, wird in der UVA gemeldet (Kennzahl 072) und zugleich als
+            Vorsteuer abgezogen (Kennzahl 065).
+          </p>
+        ) : null}
       </div>
 
       {kategorie?.nichtAnsetzbar ? (

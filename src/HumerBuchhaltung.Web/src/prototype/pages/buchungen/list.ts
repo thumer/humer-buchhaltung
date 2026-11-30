@@ -91,7 +91,8 @@ export function filterRows(rows: readonly BuchungRow[], filter: BuchungenSuche, 
 
   return rows.flatMap((row) => {
     const { buchung } = row
-    if (applies('zeitraum') && zeitraum && !inZeitraum(buchung.stichtag, zeitraum.von, zeitraum.bis)) return []
+    // The period a Buchung counts in: a caught-up Ausgabe counts in the later period, not under its own date.
+    if (applies('zeitraum') && zeitraum && !inZeitraum(buchung.periodenTag, zeitraum.von, zeitraum.bis)) return []
     if (applies('art') && filter.art && buchung.art !== filter.art) return []
     if (applies('status') && filter.status && buchung.status !== filter.status) return []
     if (applies('partner') && filter.partner && buchung.partnerId !== filter.partner) return []

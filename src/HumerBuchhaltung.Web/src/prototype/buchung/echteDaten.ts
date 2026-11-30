@@ -19,6 +19,11 @@ export interface EchteBuchung extends Buchung {
   stichtag: IsoDate
   /** Unpaid: the Buchung belongs to no period yet, the Belegdatum only stands in. */
   stichtagVorlaeufig: boolean
+  /** The day whose period it counts in: the start of the period its Vorsteuer is caught up in, else the Stichtag. */
+  periodenTag: IsoDate
+  /** An Ausgabe caught up from a reported period: the period it counts in and the one it comes from. */
+  nachgeholtIn?: string
+  nachgeholtAus?: string
   /** Reported, or in a reported period: only cancelled, never changed. */
   gesperrt: boolean
   /** The reported period it lies in, „3. Quartal 2026“. */
@@ -71,6 +76,9 @@ export function zuBuchung(view: BuchungView): EchteBuchung {
     partnerName: view.partnerName,
     stichtag: view.stichtag,
     stichtagVorlaeufig: view.stichtagVorlaeufig,
+    periodenTag: view.periodenTag ?? view.stichtag,
+    nachgeholtIn: view.nachgeholtIn ?? undefined,
+    nachgeholtAus: view.nachgeholtAus ?? undefined,
     gesperrt: view.gesperrt,
     gemeldetIn: view.gemeldetIn ?? undefined,
     belegIds: view.belegIds,
