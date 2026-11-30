@@ -46,6 +46,18 @@ internal sealed partial class BelegService(
             return BelegUploadResult.Failed(BelegFailure.InvalidHerkunft);
         }
 
+        return await StoreAsync(mandantId, upload, cancellationToken);
+    }
+
+    public async Task<BelegUploadResult> ErzeugtAblegenAsync(Stream content, string fileName, Guid buchungId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return await StoreAsync(MandantId, new BelegUpload(content, fileName, Herkunft.Erzeugt, buchungId), cancellationToken);
+    }
+
+    /// <summary>Checks, writes and records a file of an allowed Herkunft (see the remarks on this class for the order).</summary>
+    private async Task<BelegUploadResult> StoreAsync(Guid mandantId, BelegUpload upload, CancellationToken cancellationToken)
+    {
         Buchung? buchung = null;
         if (upload.BuchungId is { } buchungId && (buchung = await FindBuchungAsync(buchungId, cancellationToken)) is null)
         {
@@ -186,11 +198,28 @@ internal sealed partial class BelegService(
             },
             cancellationToken);
 
-    public Task<BelegResult> UnlinkAsync(Guid id, CancellationToken cancellationToken) =>
-        ChangeAsync(id, beleg => Done(beleg.Unlink), cancellationToken);
+    public async Task<BelegResult> UnlinkAsync(Guid id, CancellationToken cancellationToken) =>
+        await AnhangEinerUebernahmeAsync(id, cancellationToken) ?? await ChangeAsync(id, beleg => Done(beleg.Unlink), cancellationToken);
 
-    public Task<BelegResult> DiscardAsync(Guid id, CancellationToken cancellationToken) =>
-        ChangeAsync(id, beleg => Done(() => beleg.Discard(time.GetUtcNow())), cancellationToken);
+    public async Task<BelegResult> DiscardAsync(Guid id, CancellationToken cancellationToken) =>
+        await AnhangEinerUebernahmeAsync(id, cancellationToken) ?? await ChangeAsync(id, beleg => Done(() => beleg.Discard(time.GetUtcNow())), cancellationToken);
+
+    /// <summary>
+    /// The refusal for the annex a yearly transfer wrote for its Buchung while the transfer stands: it proves the Buchung and
+    /// goes only with the transfer. Taking the transfer back lets go of it first, so its own unlink passes here.
+    /// </summary>
+    private async Task<BelegResult?> AnhangEinerUebernahmeAsync(Guid id, CancellationToken cancellationToken)
+    {
+        _ = MandantId;
+        var beleg = await context.Set<Beleg>().AsNoTracking()
+            .Where(candidate => candidate.Id == id)
+            .Select(candidate => new { candidate.Herkunft, candidate.BuchungId })
+            .SingleOrDefaultAsync(cancellationToken);
+        return beleg is { Herkunft: Herkunft.Erzeugt, BuchungId: { } buchungId }
+            && await Buchhaltung.Jahresuebernahmen.FuerBuchungAsync(context, buchungId, cancellationToken) is { } herkunft
+            ? new BelegResult(null, BelegFailure.AnhangEinerUebernahme, herkunft)
+            : null;
+    }
 
     public Task<BelegResult> RestoreAsync(Guid id, CancellationToken cancellationToken) =>
         ChangeAsync(id, beleg => Done(beleg.Restore), cancellationToken);

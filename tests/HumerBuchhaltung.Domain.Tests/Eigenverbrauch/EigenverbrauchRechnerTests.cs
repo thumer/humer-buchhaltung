@@ -36,12 +36,16 @@ public sealed class EigenverbrauchRechnerTests
     /// Bought 2.815 kWh by the meter (the invoices say 2.801,4), produced 6.930 kWh, fed in 3.560 kWh:
     /// 3.370 kWh self-consumed.
     /// </summary>
+    /// <summary>A day after the year: the year has ended and can be taken over.</summary>
+    private static readonly DateOnly Februar2027 = new(2027, 2, 20);
+
     private static EigenverbrauchGrundlagen Haus(
         EigenverbrauchUmsatzsteuer umsatzsteuer = EigenverbrauchUmsatzsteuer.KeineUmsatzsteuer,
         IReadOnlyList<EigenverbrauchQuelleSnapshot>? quellen = null,
         IReadOnlyList<EigenverbrauchRechnungszeileSnapshot>? rechnungen = null,
         IReadOnlyList<EigenverbrauchAnlage>? anlagen = null,
-        EigenverbrauchVorjahr? vorjahr = null) =>
+        EigenverbrauchVorjahr? vorjahr = null,
+        DateOnly? heute = null) =>
         new(
             2026,
             umsatzsteuer,
@@ -55,7 +59,9 @@ public sealed class EigenverbrauchRechnerTests
             ],
             rechnungen ?? Rechnungen2026,
             anlagen ?? [Dach, Speicher, Tracker],
-            vorjahr);
+            vorjahr,
+            heute ?? Februar2027,
+            umsatzsteuer == EigenverbrauchUmsatzsteuer.Umsatzsteuerpflichtig ? "EVUSt20" : null);
 
     private static EigenverbrauchBefund[] Befunde(EigenverbrauchBerechnung berechnung, EigenverbrauchBefundCode code) =>
         [.. berechnung.Befunde.Where(befund => befund.Code == code)];
@@ -272,6 +278,89 @@ public sealed class EigenverbrauchRechnerTests
         var preis = vergleiche.Single(befund => befund.Bereich == EigenverbrauchBereich.Rechnungen);
         Assert.AreEqual(EigenverbrauchBefundStufe.Pruefen, preis.Stufe, "9,1 to 5,85 Cent is −35,7 %.");
         Assert.Contains("9,1 Cent", preis.Text);
+    }
+
+    [TestMethod]
+    public void RunningYear_ShowsItsResult_ButLacksTheYearsEnd_UntilTheFirstOfJanuary()
+    {
+        var silvester = EigenverbrauchRechner.Berechnen(Haus(heute: new DateOnly(2026, 12, 31)));
+        var neujahr = EigenverbrauchRechner.Berechnen(Haus(heute: new DateOnly(2027, 1, 1)));
+
+        CollectionAssert.AreEqual(new[] { EigenverbrauchFehlt.JahrLaeuftNoch }, silvester.Fehlt.ToArray());
+        Assert.AreEqual(198.83m, silvester.Ergebnis!.BetragNetto, "The result as it stands is shown.");
+        Assert.Contains("ab dem 1. Jänner 2027", Befunde(silvester, EigenverbrauchBefundCode.JahrLaeuftNoch).Single().Text);
+        Assert.IsEmpty(neujahr.Fehlt);
+    }
+
+    [TestMethod]
+    public void TaxableKeyUnknownInTheYear_GivesNoResult_InsteadOfZeroPercent()
+    {
+        var berechnung = EigenverbrauchRechner.Berechnen(Haus(EigenverbrauchUmsatzsteuer.Umsatzsteuerpflichtig) with { UmsatzsteuerSatzProzent = null, Steuerschluessel = "USt20" });
+
+        CollectionAssert.AreEqual(new[] { EigenverbrauchFehlt.Steuerschluessel }, berechnung.Fehlt.ToArray());
+        Assert.IsNull(berechnung.Ergebnis);
+        Assert.Contains("„USt20“", Befunde(berechnung, EigenverbrauchBefundCode.SteuerschluesselUnbekannt).Single().Text);
+    }
+
+    [TestMethod]
+    public void NothingSelfConsumed_GivesNoTransfer_AndSaysSo()
+    {
+        var berechnung = EigenverbrauchRechner.Berechnen(Haus(quellen:
+        [
+            Quelle(EigenverbrauchMenge.Zukauf, EigenverbrauchQuellenArt.Zaehlerstand, 2_815m),
+            Quelle(EigenverbrauchMenge.Erzeugung, EigenverbrauchQuellenArt.Wechselrichterportal, 6_930m),
+            Quelle(EigenverbrauchMenge.Verkauf, EigenverbrauchQuellenArt.Netzbetreiber, 6_930m),
+        ]));
+
+        CollectionAssert.AreEqual(new[] { EigenverbrauchFehlt.KeinEigenverbrauch }, berechnung.Fehlt.ToArray());
+        Assert.IsNull(berechnung.Ergebnis);
+        Assert.Contains("nichts zu übernehmen", Befunde(berechnung, EigenverbrauchBefundCode.KeinEigenverbrauch).Single().Text);
+    }
+
+    [TestMethod]
+    public void InvoiceAcrossTwoYears_SplitsToTheCent_AlsoAcrossTheTwentyNinthOfFebruary()
+    {
+        // 1 December 2023 to 29 February 2024: 91 days, 31 of them in 2023. 100,01 € and 1.000,001 kWh split exactly.
+        var winter = Rechnung(new DateOnly(2023, 12, 1), new DateOnly(2024, 2, 29), AlterLieferant, 1_000.001m, 100.01m);
+        var halb = Rechnung(new DateOnly(2025, 7, 2), new DateOnly(2026, 6, 30), AlterLieferant, 100.01m, 100.01m);
+
+        var alt = EigenverbrauchRechner.Anteil(winter, 2023);
+        var neu = EigenverbrauchRechner.Anteil(winter, 2024);
+        var erste = EigenverbrauchRechner.Anteil(halb, 2025);
+        var zweite = EigenverbrauchRechner.Anteil(halb, 2026);
+
+        Assert.AreEqual((91, 31, 60), (alt.Tage, alt.TageImJahr, neu.TageImJahr));
+        Assert.AreEqual(100.01m, alt.KostenAngesetzt + neu.KostenAngesetzt);
+        Assert.AreEqual(1_000.001m, alt.KwhAngesetzt + neu.KwhAngesetzt);
+        Assert.AreEqual((183, 181), (erste.TageImJahr, zweite.TageImJahr));
+        Assert.AreEqual(100.01m, erste.KostenAngesetzt + zweite.KostenAngesetzt, "No cent lost or counted twice.");
+        Assert.AreEqual(100.01m, erste.KwhAngesetzt + zweite.KwhAngesetzt);
+    }
+
+    [TestMethod]
+    public void OverlappingInvoices_AndASourceForPartOfTheYear_AreWorthALook()
+    {
+        var doppelt = Rechnung(new DateOnly(2026, 4, 1), new DateOnly(2026, 5, 31), AlterLieferant, 300m, 17.70m);
+        var teil = new EigenverbrauchQuelleSnapshot(Guid.CreateVersion7(), EigenverbrauchMenge.Erzeugung, EigenverbrauchQuellenArt.Wechselrichterportal, 6_930m, null, null, new DateOnly(2026, 1, 1), new DateOnly(2026, 11, 27), true, null);
+        var ablesung = teil with { Id = Guid.CreateVersion7(), Von = new DateOnly(2026, 1, 3), Bis = new DateOnly(2027, 1, 2) };
+
+        var berechnung = EigenverbrauchRechner.Berechnen(Haus(
+            quellen: [Quelle(EigenverbrauchMenge.Zukauf, EigenverbrauchQuellenArt.Zaehlerstand, 2_815m), teil, Quelle(EigenverbrauchMenge.Verkauf, EigenverbrauchQuellenArt.Netzbetreiber, 3_560m)],
+            rechnungen: [.. Rechnungen2026, doppelt]));
+        var ganzesJahr = EigenverbrauchRechner.Berechnen(Haus(quellen: [Quelle(EigenverbrauchMenge.Zukauf, EigenverbrauchQuellenArt.Zaehlerstand, 2_815m), ablesung, Quelle(EigenverbrauchMenge.Verkauf, EigenverbrauchQuellenArt.Netzbetreiber, 3_560m)]));
+
+        // April overlaps the invoice before it, May the one after it.
+        var ueberschneidungen = Befunde(berechnung, EigenverbrauchBefundCode.RechnungenUeberschneiden);
+        Assert.HasCount(2, ueberschneidungen);
+        Assert.IsTrue(ueberschneidungen.All(befund => befund.Stufe == EigenverbrauchBefundStufe.Pruefen));
+        Assert.Contains("vom 01.04.2026 bis 30.04.2026", ueberschneidungen[0].Text);
+        Assert.Contains("vom 01.05.2026 bis 31.05.2026", ueberschneidungen[1].Text);
+        var abdeckung = Befunde(berechnung, EigenverbrauchBefundCode.QuelleDecktJahrNichtAb).Single();
+        Assert.AreEqual(EigenverbrauchBereich.Erzeugung, abdeckung.Bereich);
+        Assert.Contains("fehlen 34 Tage", abdeckung.Text);
+        Assert.IsNotNull(berechnung.Ergebnis, "Findings never refuse.");
+        Assert.IsEmpty(Befunde(ganzesJahr, EigenverbrauchBefundCode.QuelleDecktJahrNichtAb), "Read a few days off the turn of the year is fine.");
+        Assert.AreEqual(EigenverbrauchRechner.Rundungsregel, berechnung.Rundungsregel, "The calculation carries its rounding rule.");
     }
 
     [TestMethod]

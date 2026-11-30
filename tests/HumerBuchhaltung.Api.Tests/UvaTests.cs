@@ -189,7 +189,7 @@ public sealed class UvaTests
         var q3 = await GetOkAsync(books.Client, $"{books.Uva}/2026-Q3");
 
         CollectionAssert.AreEqual(
-            new[] { "000", "021", "022", "029", "060", "095" },
+            new[] { "000", "001", "021", "022", "029", "060", "095" },
             q3.GetProperty("kennzahlen").EnumerateArray().Select(kennzahl => kennzahl.GetProperty("nummer").GetString()).ToArray(),
             "All Kennzahlen of the form, in its order.");
         Assert.AreEqual(674.16m, Betrag(q3, "000"));
@@ -361,12 +361,15 @@ public sealed class UvaTests
         Assert.AreEqual(-101.00m, meldung.Ergebnis);
         Assert.AreEqual("Regelwerk 2026", meldung.Regelwerk);
         CollectionAssert.AreEqual(
-            new[] { "000: 674.16", "021: 444.16", "022: 150.00 (Steuer 30.00)", "029: 80.00 (Steuer 8.00)", "060: 139.00", "095: -101.00" },
+            new[] { "000: 674.16", "001: 0.00", "021: 444.16", "022: 150.00 (Steuer 30.00)", "029: 80.00 (Steuer 8.00)", "060: 139.00", "095: -101.00" },
             meldung.Kennzahlen.Select(wert => wert.ToString()).ToArray());
 
         var buchungen = await context.Set<Buchung>().AsNoTracking().Where(buchung => buchung.MandantId == books.MandantId).ToListAsync();
         var inQ3 = buchungen.Where(buchung => buchung.Status == BuchungStatus.Gemeldet).ToList();
-        Assert.HasCount(9, inQ3, "Every Buchung whose Stichtag is in Q3, the cancelled one included.");
+        Assert.HasCount(8, inQ3, "Every Buchung whose Stichtag is in Q3 and that feeds a Kennzahl, the cancelled one included.");
+        Assert.IsTrue(
+            buchungen.Where(buchung => buchung.Positionen.All(position => position.Steuerschluessel == "VSt0")).All(buchung => buchung.Status == BuchungStatus.Geprueft),
+            "The insurance without Vorsteuer is part of no figure, so the report does not mark it.");
         Assert.IsTrue(inQ3.All(buchung => buchung.MeldungId == meldung.Id));
         Assert.AreEqual(BuchungStatus.Geprueft, buchungen.Single(buchung => buchung.Id == unbezahlt).Status, "Unpaid: part of no period yet.");
         Assert.AreEqual(BuchungStatus.Geprueft, buchungen.Single(buchung => buchung.Id == oktober).Status);
@@ -667,7 +670,7 @@ public sealed class UvaTests
         var entries = log!.Entries;
         Assert.IsTrue(entries.Any(entry => entry is { EntityType: "UvaMeldung", Action: "Created", EntityLabel: "UVA 3. Quartal 2026" }));
         Assert.IsTrue(entries.Any(entry => entry is { EntityType: "UvaMeldung", Action: "Created", EntityLabel: "Berichtigung UVA 3. Quartal 2026" }));
-        Assert.AreEqual(10, entries.Count(entry => entry is { EntityType: "Buchung", Action: "Changed" }), "Nine Buchungen reported with Q3, one Nachtrag with the Berichtigung.");
+        Assert.AreEqual(9, entries.Count(entry => entry is { EntityType: "Buchung", Action: "Changed" }), "Eight Buchungen reported with Q3 (not the insurance without Vorsteuer), one Nachtrag with the Berichtigung.");
         Assert.IsFalse(entries.Any(entry => entry is { EntityType: "UvaMeldung", Action: "Changed" or "Deleted" }));
     }
 

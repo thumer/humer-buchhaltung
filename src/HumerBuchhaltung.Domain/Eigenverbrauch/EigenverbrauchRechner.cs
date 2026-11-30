@@ -93,9 +93,17 @@ public static class EigenverbrauchRechner
                     ? $"Für {Name(stand.Menge, mitArtikel: true)} ist noch keine Quelle eingetragen."
                     : $"Für {Name(stand.Menge, mitArtikel: true)} sind mehrere Quellen eingetragen, aber keine gewählt. Bitte die gültige wählen."));
             }
-            else if (Abweichung(stand) is { } abweichung)
+            else
             {
-                befunde.Add(abweichung);
+                if (Abweichung(stand) is { } abweichung)
+                {
+                    befunde.Add(abweichung);
+                }
+
+                if (Abdeckung(stand, jahr) is { } abdeckung)
+                {
+                    befunde.Add(abdeckung);
+                }
             }
         }
 
@@ -106,6 +114,12 @@ public static class EigenverbrauchRechner
             fehlt.Add(EigenverbrauchFehlt.VerkaufUeberErzeugung);
             befunde.Add(new(EigenverbrauchBefundCode.VerkaufUeberErzeugung, EigenverbrauchBefundStufe.Fehlt, EigenverbrauchBereich.Verkauf,
                 $"Laut den gewählten Quellen wurde mehr eingespeist ({Kwh(verkauf!.Value)}) als erzeugt ({Kwh(erzeugung!.Value)}). Das ist nicht möglich; bitte die Quellen prüfen – oft gehört eine Zahl zu einem anderen Zeitraum oder Zähler."));
+        }
+        else if (eigenverbrauch == 0m)
+        {
+            fehlt.Add(EigenverbrauchFehlt.KeinEigenverbrauch);
+            befunde.Add(new(EigenverbrauchBefundCode.KeinEigenverbrauch, EigenverbrauchBefundStufe.Fehlt, EigenverbrauchBereich.Ergebnis,
+                $"Laut den gewählten Quellen wurde alles Erzeugte eingespeist ({Kwh(erzeugung!.Value)}): selbst verbraucht wurde nichts, es gibt nichts zu übernehmen. Stimmt das nicht, bitte Erzeugung und Verkauf prüfen."));
         }
 
         decimal? anteil = eigenverbrauch is >= 0 && erzeugung is > 0 ? Math.Round(eigenverbrauch.Value / erzeugung.Value * 100m, 1, MidpointRounding.AwayFromZero) : null;
@@ -119,19 +133,37 @@ public static class EigenverbrauchRechner
                 $"Für {Jahr(jahr)} ist noch keine Rechnung des Stromlieferanten eingetragen, die in das Jahr fällt. Ohne sie gibt es keinen Durchschnittspreis."));
         }
 
+        Ueberschneidungen(rechnungen, befunde);
+
+        if (grundlagen.Umsatzsteuer == EigenverbrauchUmsatzsteuer.Umsatzsteuerpflichtig && grundlagen.UmsatzsteuerSatzProzent is null)
+        {
+            fehlt.Add(EigenverbrauchFehlt.Steuerschluessel);
+            befunde.Add(new(EigenverbrauchBefundCode.SteuerschluesselUnbekannt, EigenverbrauchBefundStufe.Fehlt, EigenverbrauchBereich.Ergebnis,
+                $"Die Einstellungen nennen den Steuerschlüssel „{grundlagen.Steuerschluessel}“, den es im Regelwerk {Jahr(jahr)} für den Eigenverbrauch nicht gibt. Bitte in den Einstellungen die Umsatzsteuer neu wählen; bis dahin gibt es kein Ergebnis."));
+        }
+
+        if (grundlagen.Heute <= new DateOnly(jahr, 12, 31))
+        {
+            // The Einnahme counts on 31.12.: before that day it would be booked on a day still to come.
+            fehlt.Add(EigenverbrauchFehlt.JahrLaeuftNoch);
+            befunde.Add(new(EigenverbrauchBefundCode.JahrLaeuftNoch, EigenverbrauchBefundStufe.Information, EigenverbrauchBereich.Ergebnis,
+                $"Das Jahr {Jahr(jahr)} läuft noch. Übernommen wird der Eigenverbrauch ab dem 1. Jänner {Jahr(jahr + 1)}, wenn alle Mengen des Jahres feststehen; bis dahin zeigt die Seite den Stand."));
+        }
+
         var (leistung, ertrag) = Erzeugung(grundlagen, erzeugung, befunde);
         Anteilbefund(grundlagen, eigenverbrauch, erzeugung, anteil, befunde);
         Rechnungsbefunde(preis, zukauf, befunde);
         Vorjahrbefunde(grundlagen.Vorjahr, erzeugung, eigenverbrauch, preis.Exakt, befunde);
 
+        // A running year shows its result as it stands; only the transfer waits for the year's end.
         EigenverbrauchErgebnis? ergebnis = null;
         decimal? mitExaktemPreis = null;
-        if (fehlt.Count == 0)
+        if (fehlt.All(entry => entry == EigenverbrauchFehlt.JahrLaeuftNoch))
         {
             var kwh = eigenverbrauch!.Value;
             var netto = MoneyRounding.ToCents(kwh * preis.Gerundet!.Value);
             var umsatzsteuer = grundlagen.Umsatzsteuer == EigenverbrauchUmsatzsteuer.Umsatzsteuerpflichtig
-                ? MoneyRounding.Umsatzsteuer(netto, grundlagen.UmsatzsteuerSatzProzent)
+                ? MoneyRounding.Umsatzsteuer(netto, grundlagen.UmsatzsteuerSatzProzent!.Value)
                 : 0m;
             ergebnis = new EigenverbrauchErgebnis(kwh, preis.Gerundet.Value, netto, umsatzsteuer, netto + umsatzsteuer);
             mitExaktemPreis = MoneyRounding.ToCents(kwh * preis.Exakt!.Value);
@@ -151,11 +183,12 @@ public static class EigenverbrauchRechner
             rechnungen,
             preis,
             grundlagen.Umsatzsteuer,
-            grundlagen.Umsatzsteuer == EigenverbrauchUmsatzsteuer.Umsatzsteuerpflichtig ? grundlagen.UmsatzsteuerSatzProzent : 0m,
+            grundlagen.Umsatzsteuer == EigenverbrauchUmsatzsteuer.Umsatzsteuerpflichtig ? grundlagen.UmsatzsteuerSatzProzent ?? 0m : 0m,
             ergebnis,
             mitExaktemPreis,
             fehlt,
-            [.. befunde.OrderBy(befund => befund.Bereich).ThenByDescending(befund => befund.Stufe)]);
+            [.. befunde.OrderBy(befund => befund.Bereich).ThenByDescending(befund => befund.Stufe)],
+            Rundungsregel);
     }
 
     /// <summary>The average price of invoice lines as they count: the exact quotient to six decimals, and rounded by the rule.</summary>
@@ -177,17 +210,23 @@ public static class EigenverbrauchRechner
             Math.Round(quotient, PreisNachkommastellen, MidpointRounding.AwayFromZero));
     }
 
-    /// <summary>The part of an invoice line that lies in <paramref name="jahr"/>, by days.</summary>
+    /// <summary>
+    /// The part of an invoice line that lies in <paramref name="jahr"/>, by days. The shares of the years a line touches
+    /// add up exactly to the line: each year takes what is rounded up to its end, less what the years before took, so a
+    /// cent is never lost or counted twice (100,01 € over two equal halves gives 50,01 € and 50,00 €).
+    /// </summary>
     public static EigenverbrauchRechnungAnteil Anteil(EigenverbrauchRechnungszeileSnapshot zeile, int jahr)
     {
         ArgumentNullException.ThrowIfNull(zeile);
         var tage = zeile.Bis.DayNumber - zeile.Von.DayNumber + 1;
-        var von = Max(zeile.Von, new DateOnly(jahr, 1, 1));
-        var bis = Min(zeile.Bis, new DateOnly(jahr, 12, 31));
-        var imJahr = Math.Max(0, bis.DayNumber - von.DayNumber + 1);
+        var bisJahresende = TageBis(zeile, jahr);
+        var bisVorjahr = TageBis(zeile, jahr - 1);
+        var imJahr = bisJahresende - bisVorjahr;
+        decimal KwhBis(int tageBis) => Math.Round(zeile.Kwh * tageBis / tage, EigenverbrauchChecks.KwhDecimalPlaces, MidpointRounding.AwayFromZero);
+        decimal KostenBis(int tageBis) => MoneyRounding.ToCents(zeile.EnergiekostenNetto * tageBis / tage);
         var (kwh, kosten) = imJahr == tage
             ? (zeile.Kwh, zeile.EnergiekostenNetto)
-            : (Math.Round(zeile.Kwh * imJahr / tage, EigenverbrauchChecks.KwhDecimalPlaces, MidpointRounding.AwayFromZero), MoneyRounding.ToCents(zeile.EnergiekostenNetto * imJahr / tage));
+            : (KwhBis(bisJahresende) - KwhBis(bisVorjahr), KostenBis(bisJahresende) - KostenBis(bisVorjahr));
         return new EigenverbrauchRechnungAnteil(
             zeile.Id,
             zeile.Von,
@@ -428,7 +467,55 @@ public static class EigenverbrauchRechner
         _ => EigenverbrauchBereich.Verkauf,
     };
 
-    private static DateOnly Max(DateOnly a, DateOnly b) => a > b ? a : b;
+    /// <summary>The days of the line from its first day up to the end of <paramref name="jahr"/>.</summary>
+    private static int TageBis(EigenverbrauchRechnungszeileSnapshot zeile, int jahr)
+    {
+        var ende = Min(zeile.Bis, new DateOnly(jahr, 12, 31));
+        return Math.Max(0, ende.DayNumber - zeile.Von.DayNumber + 1);
+    }
+
+    /// <summary>Two invoice lines that cover the same days: a period would count twice.</summary>
+    private static void Ueberschneidungen(IReadOnlyList<EigenverbrauchRechnungAnteil> rechnungen, List<EigenverbrauchBefund> befunde)
+    {
+        for (var index = 1; index < rechnungen.Count; index++)
+        {
+            var vorher = rechnungen.Take(index).FirstOrDefault(zeile => zeile.Bis >= rechnungen[index].Von);
+            if (vorher is null)
+            {
+                continue;
+            }
+
+            var zeile = rechnungen[index];
+            var bis = Min(vorher.Bis, zeile.Bis);
+            befunde.Add(new(EigenverbrauchBefundCode.RechnungenUeberschneiden, EigenverbrauchBefundStufe.Pruefen, EigenverbrauchBereich.Rechnungen,
+                $"Die Rechnungen {Zeitraum(vorher.Von, vorher.Bis)} und {Zeitraum(zeile.Von, zeile.Bis)} überschneiden sich vom {Tag(zeile.Von)} bis {Tag(bis)}: Zählen diese Tage doppelt? Bitte eine der beiden Rechnungen prüfen."));
+        }
+    }
+
+    /// <summary>
+    /// The chosen source of a quantity names a period that leaves out more than a week at the start or the end of the
+    /// year: it is used as it is, but the year may not be complete. A meter read a few days off the year's turn is fine.
+    /// </summary>
+    private static EigenverbrauchBefund? Abdeckung(EigenverbrauchMengeStand stand, int jahr)
+    {
+        var gewaehlt = stand.Quellen.First(quelle => quelle.Gewaehlt);
+        const int Spielraum = 7;
+        var fehltAmAnfang = gewaehlt.Von is { } von ? von.DayNumber - new DateOnly(jahr, 1, 1).DayNumber : 0;
+        var fehltAmEnde = gewaehlt.Bis is { } bis ? new DateOnly(jahr, 12, 31).DayNumber - bis.DayNumber : 0;
+        if (fehltAmAnfang <= Spielraum && fehltAmEnde <= Spielraum)
+        {
+            return null;
+        }
+
+        var fehlend = Math.Max(0, fehltAmAnfang) + Math.Max(0, fehltAmEnde);
+        return new EigenverbrauchBefund(EigenverbrauchBefundCode.QuelleDecktJahrNichtAb, EigenverbrauchBefundStufe.Pruefen, Bereich(stand.Menge),
+            $"Die gewählte Quelle für {Name(stand.Menge, mitArtikel: true)} gilt für {Zeitraum(gewaehlt.Von ?? new DateOnly(jahr, 1, 1), gewaehlt.Bis ?? new DateOnly(jahr, 12, 31))}; " +
+            $"zum ganzen Jahr {Jahr(jahr)} fehlen {fehlend.ToString(CultureInfo.InvariantCulture)} Tage. Gezählt wird die Menge, wie sie eingetragen ist – stimmt sie für das ganze Jahr?");
+    }
+
+    private static string Tag(DateOnly tag) => tag.ToString("dd.MM.yyyy", Deutsch);
+
+    private static string Zeitraum(DateOnly von, DateOnly bis) => $"{Tag(von)} – {Tag(bis)}";
 
     private static DateOnly Min(DateOnly a, DateOnly b) => a < b ? a : b;
 }

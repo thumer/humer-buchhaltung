@@ -17,15 +17,22 @@ public sealed record EigenverbrauchVorjahr(int Jahr, decimal? ZukaufKwh, decimal
 /// sources and invoice lines as entered, and for the plausibility checks the plants of the Mandant and
 /// last year's figures.
 /// </summary>
-/// <param name="UmsatzsteuerSatzProzent">The rate of the Steuerschlüssel when the Eigenverbrauch is subject to Umsatzsteuer; otherwise 0.</param>
+/// <param name="UmsatzsteuerSatzProzent">
+/// The rate of the Steuerschlüssel when the Eigenverbrauch is subject to Umsatzsteuer; 0 without Umsatzsteuer; null when the
+/// chosen key does not exist for the Eigenverbrauch in the rule set of the year (then there is no result).
+/// </param>
+/// <param name="Steuerschluessel">The code of the chosen key, to name it when it is unknown.</param>
+/// <param name="Heute">Today on the Austrian clock: a year is taken over only once it has ended.</param>
 public sealed record EigenverbrauchGrundlagen(
     int Jahr,
     EigenverbrauchUmsatzsteuer Umsatzsteuer,
-    decimal UmsatzsteuerSatzProzent,
+    decimal? UmsatzsteuerSatzProzent,
     IReadOnlyList<EigenverbrauchQuelleSnapshot> Quellen,
     IReadOnlyList<EigenverbrauchRechnungszeileSnapshot> Rechnungszeilen,
     IReadOnlyList<EigenverbrauchAnlage> Anlagen,
-    EigenverbrauchVorjahr? Vorjahr);
+    EigenverbrauchVorjahr? Vorjahr,
+    DateOnly Heute,
+    string? Steuerschluessel = null);
 
 /// <summary>
 /// One source of a quantity next to the chosen one: <see cref="DifferenzKwh"/> is this source minus the
@@ -95,6 +102,15 @@ public enum EigenverbrauchFehlt
 
     /// <summary>More fed in than produced: the self-consumption would be negative.</summary>
     VerkaufUeberErzeugung,
+
+    /// <summary>As much fed in as produced: nothing was used privately, there is nothing to take over.</summary>
+    KeinEigenverbrauch,
+
+    /// <summary>The year has not ended yet: its Einnahme would count on a day still to come.</summary>
+    JahrLaeuftNoch,
+
+    /// <summary>The Umsatzsteuer treatment names a Steuerschlüssel the rule set of the year does not have for the Eigenverbrauch.</summary>
+    Steuerschluessel,
 }
 
 /// <summary>How much a finding asks of a person. Findings never refuse anything.</summary>
@@ -166,6 +182,21 @@ public enum EigenverbrauchBefundCode
 
     /// <summary>An exact price would give another amount than the rounded one.</summary>
     ExakterPreis,
+
+    /// <summary>Erzeugung equals Verkauf: nothing to take over.</summary>
+    KeinEigenverbrauch,
+
+    /// <summary>The year has not ended yet.</summary>
+    JahrLaeuftNoch,
+
+    /// <summary>The Steuerschlüssel of the settings is unknown in the year.</summary>
+    SteuerschluesselUnbekannt,
+
+    /// <summary>Two invoice lines cover the same days.</summary>
+    RechnungenUeberschneiden,
+
+    /// <summary>The chosen source of a quantity covers only part of the year.</summary>
+    QuelleDecktJahrNichtAb,
 }
 
 /// <summary>
@@ -185,6 +216,7 @@ public sealed record EigenverbrauchBefund(EigenverbrauchBefundCode Code, Eigenve
 /// <param name="ErtragJeKwp">Erzeugung ÷ <paramref name="LeistungKwp"/>, whole kWh.</param>
 /// <param name="Ergebnis">The result, null while something is missing (<paramref name="Fehlt"/>).</param>
 /// <param name="BetragMitExaktemPreis">kWh × the exact price, rounded to cents: for information only.</param>
+/// <param name="Rundungsregel">The rounding rule in words, as it was when calculated; kept with a transfer.</param>
 public sealed record EigenverbrauchBerechnung(
     int Jahr,
     IReadOnlyList<EigenverbrauchMengeStand> Mengen,
@@ -200,7 +232,8 @@ public sealed record EigenverbrauchBerechnung(
     EigenverbrauchErgebnis? Ergebnis,
     decimal? BetragMitExaktemPreis,
     IReadOnlyList<EigenverbrauchFehlt> Fehlt,
-    IReadOnlyList<EigenverbrauchBefund> Befunde)
+    IReadOnlyList<EigenverbrauchBefund> Befunde,
+    string? Rundungsregel = null)
 {
     public EigenverbrauchMengeStand Menge(EigenverbrauchMenge menge) => Mengen.First(stand => stand.Menge == menge);
 }

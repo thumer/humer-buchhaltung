@@ -42,10 +42,10 @@ internal static class RegelwerkBausteine
     /// <summary>
     /// The Eigenverbrauch of PV electricity booked as income without Umsatzsteuer, as a stated choice. It feeds no
     /// Kennzahl: the UVA stays untouched. Assumption for the Steuerberater: a business that deducted Vorsteuer on the
-    /// plant normally owes Umsatzsteuer on such an Entnahme (Eigenverbrauch, § 3 Abs. 2 UStG; in the U 30 as far as
-    /// known Kennzahl 001 and the tax at 20 % in 022). The family has not reported it so far; whether that is right is an
-    /// open question. This key only makes the choice visible and keeps it out of the UVA; it decides nothing.
-    /// The taxable variant uses <see cref="USt20"/>.
+    /// plant normally owes Umsatzsteuer on such an Entnahme (Eigenverbrauch, § 3 Abs. 2 UStG), see
+    /// <see cref="EigenverbrauchMitUmsatzsteuer"/>. The family has not reported it so far; whether that is right is an
+    /// open question. This key only makes the choice visible and keeps it out of the UVA; it decides nothing. Reserved
+    /// for Kategorien of the line „Eigenverbrauch“, so that no ordinary sale drops out of the UVA with it.
     /// </summary>
     public static Steuerschluessel EigenverbrauchOhneUmsatzsteuer() => new(
         Eigenverbrauch.EigenverbrauchJahr.SteuerschluesselOhneUmsatzsteuer,
@@ -53,8 +53,23 @@ internal static class RegelwerkBausteine
         0m,
         "Eigenverbrauch ohne USt (gewählte Behandlung)",
         "Nur für den Eigenverbrauch: als Einnahme ohne Umsatzsteuer angesetzt, wie bisher erklärt; geht nicht in die UVA. Ob Umsatzsteuer anfällt, ist eine offene Frage an den Steuerberater.",
-        []);
+        [],
+        Eigenverbrauch.EigenverbrauchJahr.Auswertungszeile);
 
+    /// <summary>
+    /// The Eigenverbrauch with 20 % Umsatzsteuer: the net amount goes into Kennzahl 001 „zuzüglich Eigenverbrauch“ (not into
+    /// 000, which holds the supplies without it), and with its tax into 022 like every supply at the normal rate. As far as
+    /// known the U 30 asks exactly so (§ 1 Abs. 1 Z 2, § 3 Abs. 2 UStG) – Steuerberater: confirm. Reserved for Kategorien of
+    /// the line „Eigenverbrauch“.
+    /// </summary>
+    public static Steuerschluessel EigenverbrauchMitUmsatzsteuer() => new(
+        Eigenverbrauch.EigenverbrauchJahr.SteuerschluesselMitUmsatzsteuer,
+        KategorieKind.Einnahme,
+        20m,
+        "Eigenverbrauch mit 20 % USt",
+        "Nur für den Eigenverbrauch: steuerpflichtig mit 20 %; in der UVA als Eigenverbrauch (Kennzahl 001) und mit der Steuer in Kennzahl 022.",
+        [new("001", UvaQuelle.Net), new("022", UvaQuelle.Net), new("022", UvaQuelle.Umsatzsteuer)],
+        Eigenverbrauch.EigenverbrauchJahr.Auswertungszeile);
     public static Steuerschluessel VSt20() => new(
         "VSt20",
         KategorieKind.Ausgabe,
@@ -85,7 +100,13 @@ internal static class RegelwerkBausteine
         "000",
         UvaKennzahlRole.Bemessungsgrundlage,
         "Gesamtbetrag der Lieferungen und sonstigen Leistungen",
-        "Alle Einnahmen des Zeitraums ohne Umsatzsteuer, auch jene mit Übergang der Steuerschuld.");
+        "Alle Einnahmen des Zeitraums ohne Umsatzsteuer, auch jene mit Übergang der Steuerschuld, ohne den Eigenverbrauch (Kennzahl 001).");
+
+    public static UvaKennzahl Kz001() => new(
+        "001",
+        UvaKennzahlRole.Bemessungsgrundlage,
+        "Zuzüglich Eigenverbrauch",
+        "Der Wert dessen, was die Beteiligten dem Betrieb privat entnommen haben, etwa den selbst verbrauchten Strom, wenn er steuerpflichtig behandelt wird.");
 
     public static UvaKennzahl Kz021() => new(
         "021",

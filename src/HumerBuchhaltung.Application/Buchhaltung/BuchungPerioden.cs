@@ -53,21 +53,47 @@ public sealed class BuchungPerioden
     public BuchungStichtag Stichtag(BuchungArt art, DateOnly belegdatum, DateOnly? leistungsdatum, DateOnly? zahlungsdatum) =>
         BuchungStichtag.Of(VersteuerungsartFor(belegdatum, leistungsdatum), art, belegdatum, leistungsdatum, zahlungsdatum);
 
-    /// <summary>The Stichtag of a stored Buchung, with the period its Vorsteuer was caught up in, if any.</summary>
+    /// <summary>
+    /// The Stichtag of a stored Buchung, with the period its Vorsteuer was caught up in, if any, and whether it touches the
+    /// UVA at all (read with its Positionen; without them it counts as touching it).
+    /// </summary>
     public BuchungStichtag Stichtag(Buchung buchung)
     {
         ArgumentNullException.ThrowIfNull(buchung);
-        return BuchungStichtag.Of(VersteuerungsartFor(buchung.Belegdatum, buchung.Leistungsdatum), buchung);
+        var stichtag = BuchungStichtag.Of(VersteuerungsartFor(buchung.Belegdatum, buchung.Leistungsdatum), buchung);
+        return stichtag with { OhneUva = BeruehrtKeineKennzahl(buchung.Positionen.Select(position => position.Steuerschluessel), stichtag.Tag.Year) };
+    }
+
+    /// <summary>
+    /// The general rule for Buchungen outside the UVA: when every position has a Steuerschlüssel of the year that feeds no
+    /// Kennzahl (the Eigenverbrauch without Umsatzsteuer, an Ausgabe without Vorsteuer), the Buchung is part of no reported
+    /// figure. „Gemeldetes bleibt stehen“ then has nothing to protect: a report does not contain it, so it neither locks it
+    /// nor marks it as reported, and it may be entered, changed or taken back in a period that is reported – the figures of
+    /// that report stay exactly as they were. The annual declaration (Festgeschrieben) still locks it like every Buchung.
+    /// A key unknown in the year counts as touching the UVA.
+    /// </summary>
+    public static bool BeruehrtKeineKennzahl(IEnumerable<string> steuerschluessel, int jahr)
+    {
+        ArgumentNullException.ThrowIfNull(steuerschluessel);
+        if (!Regelwerke.Exists(jahr))
+        {
+            return false;
+        }
+
+        var regelwerk = Regelwerke.ForJahr(jahr);
+        var codes = steuerschluessel.ToList();
+        return codes.Count > 0 && codes.All(code => regelwerk.TryGetSteuerschluessel(code, out var key) && key.UvaZuordnungen.Count == 0);
     }
 
     /// <summary>
     /// The first report of the period the Buchung counts in (<see cref="BuchungStichtag.PeriodenTag"/>), or null while that
-    /// period is open or the Buchung belongs to no period yet. A reported period locks what lies in it.
+    /// period is open, the Buchung belongs to no period yet, or it touches no Kennzahl (<see cref="BeruehrtKeineKennzahl"/>).
+    /// A reported period locks what lies in it.
     /// </summary>
     public UvaMeldung? GemeldetIn(BuchungStichtag stichtag)
     {
         ArgumentNullException.ThrowIfNull(stichtag);
-        return stichtag.Vorlaeufig ? null : ErstmeldungAm(stichtag.PeriodenTag);
+        return stichtag.Vorlaeufig || stichtag.OhneUva ? null : ErstmeldungAm(stichtag.PeriodenTag);
     }
 
     /// <summary>The Voranmeldungszeitraum of the Mandant a day falls into; null for a day without UVA.</summary>
@@ -91,7 +117,7 @@ public sealed class BuchungPerioden
     public Einordnung Einordnen(BuchungArt art, BuchungStichtag stichtag, DateOnly? bisherNachgeholtAb = null)
     {
         ArgumentNullException.ThrowIfNull(stichtag);
-        if (stichtag.Vorlaeufig || ErstmeldungAm(stichtag.Tag) is not { } gemeldet)
+        if (stichtag.Vorlaeufig || stichtag.OhneUva || ErstmeldungAm(stichtag.Tag) is not { } gemeldet)
         {
             return new Einordnung(null, null);
         }

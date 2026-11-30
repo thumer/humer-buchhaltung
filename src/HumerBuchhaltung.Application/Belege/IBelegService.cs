@@ -89,9 +89,15 @@ public enum BelegFailure
 
     /// <summary>The origin given is not one an upload can have (only Upload and Foto).</summary>
     InvalidHerkunft,
+
+    /// <summary>
+    /// The Beleg is the annex a yearly transfer wrote for its Buchung (<see cref="BelegResult.Jahresuebernahme"/> names it):
+    /// it is laid off or discarded only by taking the transfer back.
+    /// </summary>
+    AnhangEinerUebernahme,
 }
 
-public sealed record BelegResult(BelegInfo? Beleg, BelegFailure? Failure)
+public sealed record BelegResult(BelegInfo? Beleg, BelegFailure? Failure, Buchhaltung.BuchungJahresuebernahme? Jahresuebernahme = null)
 {
     public static BelegResult Ok(Beleg beleg) => new(BelegInfo.From(beleg), null);
 
@@ -169,6 +175,14 @@ public interface IBelegService
     /// existing one that waits for the Belegprüfung, never one that is discarded or proves another Buchung.
     /// </summary>
     Task<BelegUploadResult> UploadAsync(BelegUpload upload, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Stores a document the application wrote itself (the annex of a yearly transfer) with the Herkunft
+    /// <see cref="Herkunft.Erzeugt"/> and lays it to <paramref name="buchungId"/>. Never reachable from an upload. The
+    /// content must differ from every stored file (for example by an identifier in its properties); otherwise the existing
+    /// Beleg is answered and nothing is laid.
+    /// </summary>
+    Task<BelegUploadResult> ErzeugtAblegenAsync(Stream content, string fileName, Guid buchungId, CancellationToken cancellationToken);
 
     /// <summary>Belege by state (see <see cref="BelegFilter"/>), or those of one Buchung in the order they arrived.</summary>
     Task<IReadOnlyList<BelegInfo>> ListAsync(BelegFilter filter, Guid? buchungId, int take, CancellationToken cancellationToken);

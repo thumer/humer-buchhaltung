@@ -82,6 +82,10 @@ internal static class BuchungAnswers
             $"Mit diesen Daten gehört die Buchung nicht in den gemeldeten Zeitraum „{error.Name}“. Als Nachtrag kommt nur, was bezahlt ist und in diesen Zeitraum fällt; alles andere wird wie gewohnt gebucht.",
         BuchungRule.JahreswechselNichtMoeglich =>
             $"Dem Jahr {error.Jahr} lässt sich diese Buchung nicht zuordnen. Das geht nur für regelmäßig wiederkehrende Zahlungen (so markierte Kategorien), die innerhalb von 15 Tagen um den Jahreswechsel bezahlt wurden und deren Leistung in {error.Jahr} liegt.",
+        BuchungRule.SteuerschluesselNurFuerZeile =>
+            $"„{error.Name}“ gilt nur für Kategorien der Zeile „{error.Hinweis}“ ({error.Jahr}). Bitte einen anderen Steuerschlüssel wählen – sonst fiele die Einnahme aus der UVA – oder eine Kategorie dieser Zeile.",
+        BuchungRule.EntnahmeNurEigenverbrauch =>
+            $"„Entnahme“ heißt: Es fließt kein Geld, weil die Beteiligten etwas privat verbraucht haben. Das gibt es nur bei Einnahmen auf Kategorien der Zeile „{error.Hinweis}“; bitte einen anderen Zahlungsweg wählen.",
         BuchungRule.BelegUnbekannt =>
             "Einen der Belege gibt es in diesem Mandanten nicht (mehr). Bitte ihn aus der Buchung nehmen und die Datei noch einmal hochladen.",
         BuchungRule.BelegVerworfen =>
@@ -148,7 +152,7 @@ internal static class BuchungAnswers
         };
         return Conflict(
             "Aus einer Jahresübernahme",
-            $"Diese Buchung stammt aus {woher} und lässt sich hier weder ändern noch löschen, damit sie zur übernommenen Berechnung passt. Zum Korrigieren auf der Seite {seite} die Übernahme zurücknehmen, ändern und neu übernehmen; das geht, solange die Buchung nicht gemeldet ist.");
+            $"Diese Buchung stammt aus {woher} und lässt sich hier weder ändern, löschen noch stornieren, damit sie zur übernommenen Berechnung passt. Zum Korrigieren auf der Seite {seite} die Übernahme zurücknehmen, ändern und neu übernehmen. Erst wenn die Buchung gemeldet ist, wird sie hier storniert; danach lässt sich die Übernahme auf der Seite {seite} freigeben und neu machen.");
     }
 
     private static Refusal Conflict(string title, string detail) => new(StatusCodes.Status409Conflict, title, detail, []);

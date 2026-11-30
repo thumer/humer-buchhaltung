@@ -15,8 +15,8 @@ public sealed record EigenverbrauchSteuerschluessel(string Code, string Label, d
 
 /// <summary>
 /// The transfer of a year into the books: when and by whom, the Buchung and the PDF annex (a Beleg of that
-/// Buchung). <see cref="Zuruecknehmbar"/> says whether it can still be taken back: while the Buchung is
-/// neither reported nor cancelled and has no Beleg besides the annex.
+/// Buchung). <see cref="Ruecknahme"/> says what taking it back does now (<see cref="Jahresuebernahme.Ruecknahme"/>);
+/// <see cref="GemeldetIn"/> names the reported period that holds the Buchung, if one does.
 /// </summary>
 public sealed record EigenverbrauchUebernahmeView(
     DateTimeOffset UebernommenAm,
@@ -25,7 +25,12 @@ public sealed record EigenverbrauchUebernahmeView(
     string Belegnummer,
     DateOnly? Buchungsdatum,
     Guid? AnhangBelegId,
-    bool Zuruecknehmbar);
+    UebernahmeRuecknahme Ruecknahme,
+    string? GemeldetIn)
+{
+    /// <summary>Taking back is possible now: deleting a fresh Buchung, or releasing a cancelled one.</summary>
+    public bool Zuruecknehmbar => Ruecknahme is UebernahmeRuecknahme.Zuruecknehmen or UebernahmeRuecknahme.Freigeben;
+}
 
 /// <summary>
 /// The Eigenverbrauch of one year and site as the screen shows it. <see cref="Berechnung"/> carries the

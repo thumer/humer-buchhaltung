@@ -63,6 +63,12 @@ public enum Herkunft
     /// business year; <c>Urheber</c> names the takeover. Always a Vorschlag until a person confirms it.
     /// </summary>
     Uebernahme,
+
+    /// <summary>
+    /// Written by the application itself, such as the PDF of the Fahrtenliste or of the Eigenverbrauch that proves the
+    /// Buchung of a yearly transfer. Stored as text: a new member, no change of the schema.
+    /// </summary>
+    Erzeugt,
 }
 
 /// <summary>Who confirmed something and when: the person behind "no Buchung without human confirmation".</summary>

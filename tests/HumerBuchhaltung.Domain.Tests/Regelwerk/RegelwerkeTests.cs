@@ -48,11 +48,12 @@ public sealed class RegelwerkeTests
     {
         var nummern = Regelwerke.ForJahr(jahr).Uva.Kennzahlen.Select(kennzahl => kennzahl.Nummer).ToArray();
 
-        CollectionAssert.AreEqual(new[] { "000", "021", "022", "029", "060", "095" }, nummern);
+        CollectionAssert.AreEqual(new[] { "000", "001", "021", "022", "029", "060", "095" }, nummern);
     }
 
     [TestMethod]
     [DataRow(2025, "000", UvaKennzahlRole.Bemessungsgrundlage)]
+    [DataRow(2025, "001", UvaKennzahlRole.Bemessungsgrundlage)]
     [DataRow(2025, "021", UvaKennzahlRole.Bemessungsgrundlage)]
     [DataRow(2025, "022", UvaKennzahlRole.BemessungsgrundlageMitSteuer)]
     [DataRow(2025, "029", UvaKennzahlRole.BemessungsgrundlageMitSteuer)]
@@ -90,11 +91,11 @@ public sealed class RegelwerkeTests
     [TestMethod]
     public void Constructor_RejectsAKennzahlTheFormDoesNotHave()
     {
-        var key = Key("X", KategorieKind.Einnahme, 20m, new UvaZuordnung("001", UvaQuelle.Net));
+        var key = Key("X", KategorieKind.Einnahme, 20m, new UvaZuordnung("099", UvaQuelle.Net));
 
         var exception = Assert.ThrowsExactly<ArgumentException>(() => Build([key]));
 
-        Assert.Contains("001", exception.Message);
+        Assert.Contains("099", exception.Message);
     }
 
     [TestMethod]

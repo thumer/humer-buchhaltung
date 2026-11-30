@@ -1,6 +1,7 @@
 using HumerBuchhaltung.Api.Mandanten;
 using HumerBuchhaltung.Api.Operations;
 using HumerBuchhaltung.Application.Belege;
+using HumerBuchhaltung.Application.Buchhaltung;
 using HumerBuchhaltung.Application.Uploads;
 using HumerBuchhaltung.Domain.Buchhaltung;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -141,7 +142,22 @@ public sealed class BelegeController(IBelegService belege) : MandantScopedContro
         }}";
 
     private static Results<Ok<BelegInfo>, ValidationProblem, ProblemHttpResult> ToResponse(BelegResult result) =>
-        result.Beleg is { } beleg ? TypedResults.Ok(beleg) : Answer(result.Failure!.Value);
+        result switch
+        {
+            { Beleg: { } beleg } => TypedResults.Ok(beleg),
+            { Failure: BelegFailure.AnhangEinerUebernahme, Jahresuebernahme: { } herkunft } => Refusal(AnhangText(herkunft)),
+            _ => Answer(result.Failure!.Value),
+        };
+
+    /// <summary>Where the annex of a yearly transfer goes: only with its transfer.</summary>
+    private static string AnhangText(BuchungJahresuebernahme herkunft)
+    {
+        var jahr = herkunft.Jahr.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var (was, seite) = herkunft.Art == JahresuebernahmeArt.Fahrtenliste
+            ? ($"die Fahrtenliste {jahr}", "„Fahrten“")
+            : ($"die Berechnung „Eigenverbrauch {jahr}“", "„Eigenverbrauch“");
+        return $"Dieser Beleg ist {was}, von der Anwendung erstellt als Nachweis ihrer Buchung. Er bleibt bei ihr, solange die Übernahme steht; zurückgenommen wird sie auf der Seite {seite}, dann geht auch der Beleg mit.";
+    }
 
     private static ProblemHttpResult BelegNotFound() =>
         TypedResults.Problem(

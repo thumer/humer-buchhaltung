@@ -208,7 +208,8 @@ internal sealed class UvaService(AppDbContext context, MandantScope scope, IActo
         }
 
         context.Add(meldung);
-        foreach (var buchung in berechnung.ImZeitraum.Where(buchung => buchung.Status == BuchungStatus.Geprueft))
+        // A Buchung that feeds no Kennzahl is part of no figure of the report, so the report does not mark it.
+        foreach (var buchung in berechnung.ImZeitraum.Where(buchung => buchung.Status == BuchungStatus.Geprueft && !berechnung.Daten.Stichtage[buchung.Id].OhneUva))
         {
             buchung.MarkGemeldet(meldung.Id);
         }
@@ -317,7 +318,8 @@ internal sealed class UvaService(AppDbContext context, MandantScope scope, IActo
                     [.. (heuteWert?.Posten ?? []).Concat(heuteWert?.SteuerPosten ?? []).Where(posten => !Gemeldet(posten.BuchungId))]));
             }
 
-            nachtraege.AddRange(Brutto(berechnung, berechnung.ImZeitraum.Where(buchung => buchung.MeldungId is not { } id || !gemeldeteIds.Contains(id))));
+            nachtraege.AddRange(Brutto(berechnung, berechnung.ImZeitraum.Where(buchung =>
+                (buchung.MeldungId is not { } id || !gemeldeteIds.Contains(id)) && !berechnung.Daten.Stichtage[buchung.Id].OhneUva)));
         }
 
         return new UvaAuswertungView(

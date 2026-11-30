@@ -47,7 +47,8 @@ public sealed record FahrtenUebernahmeView(
     DateOnly? Buchungsdatum,
     FahrtenSummen Summen,
     KilometergeldSaetze Saetze,
-    bool Zuruecknehmbar);
+    bool Zuruecknehmbar,
+    UebernahmeRuecknahme Ruecknahme = UebernahmeRuecknahme.Zuruecknehmen);
 
 /// <summary>A Kategorie that can take the Kilometergeld of a year: an Ausgabe that feeds the line „Reise- und Fahrtspesen“ in that year.</summary>
 public sealed record Reisekategorie(Guid Id, string Name);

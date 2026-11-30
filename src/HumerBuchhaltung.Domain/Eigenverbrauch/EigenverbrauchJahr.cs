@@ -55,6 +55,9 @@ public sealed class EigenverbrauchJahr : IBuchhaltungsdaten
     /// </summary>
     public const string SteuerschluesselOhneUmsatzsteuer = "EVohneUSt";
 
+    /// <summary>The Steuerschlüssel of the rule sets for the taxable Eigenverbrauch at 20 %: Kennzahl 001 and 022.</summary>
+    public const string SteuerschluesselMitUmsatzsteuer = "EVUSt20";
+
     private readonly List<EigenverbrauchQuelle> _quellen = [];
     private readonly List<EigenverbrauchRechnungszeile> _rechnungszeilen = [];
 
@@ -360,7 +363,7 @@ public sealed class EigenverbrauchJahr : IBuchhaltungsdaten
     {
         ArgumentNullException.ThrowIfNull(berechnung);
         EnsureOffen();
-        if (berechnung.Ergebnis is not { } ergebnis)
+        if (berechnung.Ergebnis is not { } ergebnis || berechnung.Fehlt.Count > 0)
         {
             throw new EigenverbrauchException(EigenverbrauchViolation.QuelleFehlt, "The calculation has no result yet; see what it lacks.");
         }

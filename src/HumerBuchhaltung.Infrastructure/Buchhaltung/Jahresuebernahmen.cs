@@ -37,6 +37,20 @@ internal static class Jahresuebernahmen
         return result;
     }
 
+    /// <summary>
+    /// The Belegnummer for the Buchung of a new transfer (<see cref="Jahresuebernahme.Belegnummer"/>): the plain one, or
+    /// numbered when Buchungen of earlier, released transfers carry it already.
+    /// </summary>
+    public static async Task<string> BelegnummerAsync(AppDbContext context, string grundform, CancellationToken cancellationToken)
+    {
+        var praefix = grundform + " (";
+        var vorhanden = await context.Set<Domain.Buchhaltung.Buchung>().IgnoreAutoIncludes().AsNoTracking()
+            .Where(buchung => buchung.Belegnummer == grundform || buchung.Belegnummer.StartsWith(praefix))
+            .Select(buchung => buchung.Belegnummer)
+            .ToListAsync(cancellationToken);
+        return Jahresuebernahme.Belegnummer(grundform, vorhanden);
+    }
+
     public static async Task<BuchungJahresuebernahme?> FuerBuchungAsync(AppDbContext context, Guid buchungId, CancellationToken cancellationToken) =>
         (await FuerBuchungenAsync(context, [buchungId], cancellationToken)).GetValueOrDefault(buchungId);
 }
