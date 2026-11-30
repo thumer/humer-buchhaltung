@@ -6,6 +6,7 @@ using HumerBuchhaltung.Domain.Meldungen;
 using HumerBuchhaltung.Infrastructure.Identity;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace HumerBuchhaltung.Api.Tests;
 
@@ -130,11 +131,14 @@ public sealed class FahrtenTests
             ["fahrerId"] = books.Anna,
         };
 
-    /// <summary>Marks a quarter as reported, as the UVA of the next stage will.</summary>
+    /// <summary>
+    /// Marks a quarter as reported as the UVA does: a report, and every paid Buchung whose payment
+    /// falls into the quarter marked Gemeldet with it. The figures do not matter here.
+    /// </summary>
     private static async Task ReportAsync(Books books, int quartal, int jahr = 2026)
     {
         await using var context = StandaloneAppDbContext.Create(s_factory.ConnectionString);
-        context.Add(UvaMeldung.Create(
+        var meldung = UvaMeldung.Create(
             Guid.CreateVersion7(),
             books.MandantId,
             jahr,
@@ -143,8 +147,17 @@ public sealed class FahrtenTests
             new DateOnly(jahr, 12, 31),
             [new("000", 0m), new("095", 0m)],
             0m,
-            "2026.1",
-            new Confirmation(books.User.Id, DateTimeOffset.UtcNow)));
+            "Regelwerk 2026",
+            new Confirmation(books.User.Id, DateTimeOffset.UtcNow));
+        context.Add(meldung);
+        var buchungen = await context.Set<Buchung>()
+            .Where(buchung => buchung.MandantId == books.MandantId && buchung.Status == BuchungStatus.Geprueft && buchung.Zahlungsdatum != null)
+            .ToListAsync();
+        foreach (var buchung in buchungen.Where(buchung => meldung.Von <= buchung.Zahlungsdatum && buchung.Zahlungsdatum <= meldung.Bis))
+        {
+            buchung.MarkGemeldet(meldung.Id);
+        }
+
         await context.SaveChangesAsync();
     }
 
