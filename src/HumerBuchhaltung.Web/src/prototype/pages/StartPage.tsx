@@ -108,7 +108,7 @@ function AusserdemOffen({ punkte, schritt }: { punkte: OffenePunkte; schritt: Sc
               title="Buchungen ohne Beleg"
               sub={
                 <>
-                  Zusammen <Amount value={punkte.ohneBeleg.summe} />. Der Beleg lässt sich nachreichen.
+                  Zusammen <Amount value={punkte.ohneBeleg.summe} /> brutto. Der Beleg lässt sich nachreichen.
                 </>
               }
             />

@@ -99,7 +99,7 @@ export function naechsterSchritt(punkte: OffenePunkte): Schritt {
       return {
         art: 'OhneBeleg',
         titel: `${formatCount(anzahl, 'Buchung hat', 'Buchungen haben')} noch keinen Beleg`,
-        text: `Zusammen ${formatEuro(summe)}. Kommt der Beleg nach, lässt er sich in der Belegprüfung zuordnen.`,
+        text: `Zusammen ${formatEuro(summe)} brutto. Kommt der Beleg nach, lässt er sich in der Belegprüfung zuordnen.`,
         aktion: { label: 'Buchungen ohne Beleg', ziel: { seite: 'ohneBeleg' } },
       }
     }

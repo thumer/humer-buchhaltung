@@ -8,13 +8,12 @@ import { Loading, Notice } from '../../ui/Feedback.tsx'
 import { Stat } from '../../ui/Figures.tsx'
 import { formatCount } from '../../ui/format.ts'
 import { Kbd, keyShortcuts, useHotkey } from '../../ui/Keyboard.tsx'
-import { PageHeader } from '../../ui/Layout.tsx'
+import { Amount, PageHeader } from '../../ui/Layout.tsx'
 import type { TableSort } from '../../ui/Table.tsx'
 import { zuBuchung, type EchteBuchung } from '../buchung/echteDaten.ts'
 import { inZeitraum, meldezeitraeumeDesJahres, summeEinzelposten } from '../calc.ts'
 import { EinzelpostenDialog } from '../components/EinzelpostenDialog.tsx'
 import { statusText } from '../components/StatusBadge.tsx'
-import { EchteDatenHinweis } from '../buchung/EchteDatenHinweis.tsx'
 import type { BuchungArt, BuchungStatus, Einzelposten, Kategorie, Partner, Position } from '../model.ts'
 import { prototypRoutes } from '../routes.ts'
 import { buchungStatus, type BuchungenSuche } from '../search.ts'
@@ -139,6 +138,10 @@ export function BuchungenPage() {
     [posten],
   )
 
+  // What lacks a Beleg is counted like on the start page: the gross amounts of the documents added
+  // up, income and expense alike. Income minus expense would say nothing about what is missing.
+  const ohneBelegBrutto = useMemo(() => (filter.ohneBeleg ? summeEinzelposten(postenDerZeilen(shown, (_, position) => position.brutto)) : 0), [filter.ohneBeleg, shown])
+
   const partnerName = namen.partner.find((partner) => partner.id === filter.partner)?.name
   const kategorieName = filter.kategorie ? kategorieNamen.get(filter.kategorie) : undefined
   const filtered = filterKeys.some((key) => filter[key] !== undefined && !(key === 'zeitraum' && !zeitraum))
@@ -204,7 +207,6 @@ export function BuchungenPage() {
 
   return (
     <>
-      <EchteDatenHinweis />
       <PageHeader
         title="Buchungen"
         lead={`Alle Einnahmen und Ausgaben ${jahr} in Listenform. Jede Summe zeigt auf Klick, woraus sie besteht.`}
@@ -269,6 +271,12 @@ export function BuchungenPage() {
               {/* With nothing shown, the empty list itself offers the way out. */}
               {filtered && shown.length > 0 ? <TextButton onClick={resetFilters}>Filter zurücksetzen</TextButton> : null}
             </div>
+            {filter.ohneBeleg && shown.length > 0 ? (
+              <p className="text-ink-muted">
+                Ohne Beleg: zusammen <Amount value={ohneBelegBrutto} /> brutto, Einnahmen und Ausgaben zusammengezählt. Der Beleg lässt sich in der Buchung
+                nachreichen.
+              </p>
+            ) : null}
             <BuchungenTable
               rows={shown}
               sums={sums}
