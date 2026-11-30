@@ -641,7 +641,11 @@ public sealed class VorschlaegeTests
         Assert.HasCount(1, Mit("GS-2026-10-0077").GetProperty("buchung").GetProperty("belegIds").EnumerateArray().ToList(), "The credit note with its document.");
         Assert.IsEmpty(Mit("GS-2026-10-0078").GetProperty("dubletten").EnumerateArray().ToList());
         Assert.IsNotEmpty(Mit("RE-2026-0262").GetProperty("dubletten").EnumerateArray().ToList(), "Booked already in October.");
-        Assert.IsTrue(Mit("EP-2026-117").GetProperty("buchung").GetProperty("gesperrt").GetBoolean(), "Falls into the reported third quarter.");
+        var spaet = Mit("EP-2026-117");
+        Assert.IsFalse(spaet.GetProperty("buchung").GetProperty("gesperrt").GetBoolean(), "An Ausgabe of the reported third quarter is not locked: its Vorsteuer is caught up.");
+        Assert.AreEqual("4. Quartal 2026", spaet.GetProperty("zeitraum").GetString());
+        Assert.AreEqual("4. Quartal 2026", spaet.GetProperty("buchung").GetProperty("nachgeholtIn").GetString());
+        Assert.AreEqual("3. Quartal 2026", spaet.GetProperty("buchung").GetProperty("nachgeholtAus").GetString());
         Assert.IsFalse(Mit("NB-2026-30418").GetProperty("buchung").GetProperty("gesperrt").GetBoolean());
     }
 
