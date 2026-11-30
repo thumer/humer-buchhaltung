@@ -345,7 +345,7 @@ export function EingangPage() {
           lead={
             <>
               {eingang.data ? (order.length === 1 ? 'Ein Vorschlag wartet. ' : order.length > 1 ? `${order.length} Vorschläge warten. ` : '') : ''}
-              Vorbereitet aus der Übernahme der bisherigen Aufzeichnungen; gebucht wird erst, was hier bestätigt ist.
+              Vorbereitet aus der Übernahme der bisherigen Aufzeichnungen oder von der Belegerkennung; gebucht wird erst, was hier bestätigt ist.
             </>
           }
         />

@@ -16,8 +16,11 @@ export interface BuchungJahresuebernahme {
   jahr: number
 }
 
-/** Where a Buchung came from; Uebernahme: taken over from the records kept before (a Vorschlag until confirmed). */
-export type Herkunft = 'Manuell' | 'Email' | 'Bank' | 'Upload' | 'Foto' | 'Uebernahme'
+/**
+ * Where a Buchung came from; Uebernahme: taken over from the records kept before; Erkennung: read off
+ * a stored Beleg by the Belegerkennung. Both are Vorschläge until a person confirms them.
+ */
+export type Herkunft = 'Manuell' | 'Email' | 'Bank' | 'Upload' | 'Foto' | 'Uebernahme' | 'Erkennung'
 
 export interface BuchungPositionView {
   nr: number
