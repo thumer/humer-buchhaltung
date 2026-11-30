@@ -74,6 +74,13 @@ public enum BuchungRule
     /// not belong to it: it falls into another period, the period is not reported, or it is unpaid.
     /// </summary>
     NachtragNichtImZeitraum,
+
+    /// <summary>
+    /// The Buchung cannot count in the year asked for (<see cref="BuchungRuleError.Jahr"/>): not every Kategorie is regelmäßig
+    /// wiederkehrend, or it is not paid within 15 days of the turn of the year for a Leistung of that year.
+    /// </summary>
+    JahreswechselNichtMoeglich,
+
     /// <summary>A Beleg to take along does not exist in the open Mandant.</summary>
     BelegUnbekannt,
 

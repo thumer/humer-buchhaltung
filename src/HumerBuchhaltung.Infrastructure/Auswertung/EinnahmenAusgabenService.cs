@@ -158,8 +158,36 @@ internal sealed class EinnahmenAusgabenService(AppDbContext context, MandantScop
                         abschnitt.Tage,
                         [.. abschnitt.Anteile.Select(anteil => new AnteilView(anteil.PersonId, Person(anteil.PersonId), anteil.Prozent))])),
                 ],
-                [.. verteilung.Anteile.Select(anteil => new GewinnanteilView(anteil.PersonId, Person(anteil.PersonId), anteil.Betrag, anteil.Grundfreibetrag))],
-                verteilung.Grundfreibetrag));
+                [.. verteilung.Anteile.Select(anteil => new GewinnanteilView(anteil.PersonId, Person(anteil.PersonId), anteil.Betrag, anteil.Grundfreibetrag, anteil.NachGrundfreibetrag))],
+                verteilung.Grundfreibetrag),
+            new GrundfreibetragView(
+                rechnung.Grundfreibetrag.Regel.Prozent,
+                rechnung.Grundfreibetrag.Regel.HoechstBemessungsgrundlage,
+                rechnung.Grundfreibetrag.Bemessungsgrundlage,
+                rechnung.Grundfreibetrag.Betrag),
+            rechnung.ErgebnisNachGrundfreibetrag,
+            [.. rechnung.Jahreswechsel.Select(posten => Jahreswechsel(posten, namen))]);
+    }
+
+    private static JahreswechselView Jahreswechsel(JahreswechselPosten posten, Namen namen)
+    {
+        var buchung = namen.Buchungen[posten.BuchungId];
+        var erste = buchung.Positionen.FirstOrDefault();
+        var text = erste?.Bezeichnung ?? (erste is null ? null : namen.Kategorien.GetValueOrDefault(erste.KategorieId)?.Name) ?? buchung.Belegnummer;
+        return new JahreswechselView(
+            posten.BuchungId,
+            posten.Seite,
+            posten.Zahlungsdatum,
+            posten.Leistungsdatum,
+            posten.Zahlungsjahr,
+            posten.Zieljahr,
+            posten.Zugeordnet,
+            posten.Betrag,
+            buchung.Belegnummer,
+            namen.Partner.GetValueOrDefault(buchung.GeschaeftspartnerId),
+            buchung.Positionen.Count > 1 ? $"{text} und {buchung.Positionen.Count - 1} weitere" : text,
+            buchung.Status != BuchungStatus.Festgeschrieben,
+            buchung.Version);
     }
 
     private static EinnahmenAusgabenPostenView Posten(EinnahmenAusgabenPosten posten, Namen namen)

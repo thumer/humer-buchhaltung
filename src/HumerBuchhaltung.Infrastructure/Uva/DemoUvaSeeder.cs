@@ -63,5 +63,43 @@ internal static class DemoUvaSeeder
                 throw new InvalidOperationException($"The demo UVA of quarter {quartal} could not be reported: {refused.Failure}.");
             }
         }
+
+        await NachgeholteAusgabeAsync(context, mandant.Id, cancellationToken);
+    }
+
+    /// <summary>
+    /// An invoice of September, paid in September, that turned up only after the third quarter was reported: its
+    /// Vorsteuer is caught up in the fourth quarter, decided by the same rule as when a person enters it.
+    /// </summary>
+    private static async Task NachgeholteAusgabeAsync(AppDbContext context, Guid mandantId, CancellationToken cancellationToken)
+    {
+        var partner = await context.Set<Geschaeftspartner>().AsNoTracking().SingleAsync(entry => entry.Name == "Elektro Probe", cancellationToken);
+        var kategorie = await context.Set<Kategorie>().AsNoTracking().SingleAsync(entry => entry.Name == "Instandhaltung", cancellationToken);
+        var anlage = await context.Set<TechnischeAnlage>().AsNoTracking().SingleAsync(entry => entry.Name == "PV Tracker", cancellationToken);
+        var netto = 126.00m;
+        var steuer = Regelwerke.ForJahr(2026).GetSteuerschluessel("VSt20").CalculateUmsatzsteuer(netto);
+        var data = new BuchungData(
+            BuchungArt.Ausgabe,
+            partner.Id,
+            "RE-2026-0219",
+            new DateOnly(2026, 9, 10),
+            new DateOnly(2026, 9, 8),
+            new DateOnly(2026, 9, 18),
+            Zahlungsweg.Bank,
+            anlage.Id,
+            "Die Rechnung kam erst nach der Meldung des 3. Quartals aus dem Postfach.",
+            [new BuchungPositionData("Austausch Sicherungseinsatz Wechselrichter", kategorie.Id, "VSt20", netto, steuer, netto + steuer, null)]);
+
+        var perioden = await BuchungenQuery.PeriodenAsync(context, cancellationToken);
+        var stichtag = perioden.Stichtag(BuchungArt.Ausgabe, data.Belegdatum!.Value, data.Leistungsdatum, data.Zahlungsdatum);
+        var (sperre, eingeordnet) = BuchungChecks.Einordnen(BuchungArt.Ausgabe, stichtag, stichtag.Field, perioden);
+        if (sperre is not null || eingeordnet.NachgeholtAb is null)
+        {
+            throw new InvalidOperationException("The demo Ausgabe of September should be caught up in the fourth quarter.");
+        }
+
+        var recordedAt = new DateTimeOffset(2026, 11, 20, 8, 15, 0, TimeSpan.Zero);
+        context.Add(Buchung.Record(Guid.CreateVersion7(), mandantId, data, Herkunft.Email, new Confirmation(DemoUser.Id, recordedAt), eingeordnet.NachgeholtAb));
+        await context.SaveChangesAsync(cancellationToken);
     }
 }

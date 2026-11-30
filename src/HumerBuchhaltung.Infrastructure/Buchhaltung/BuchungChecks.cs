@@ -86,6 +86,33 @@ internal sealed class BuchungChecks(AppDbContext context)
         perioden.GemeldetIn(stichtag) is { } meldung ? new BuchungSperre(meldung.Bezeichnung, field, null) : null;
 
     /// <summary>
+    /// Where a Buchung entered or changed with this Stichtag (its own dates) goes (<see cref="BuchungPerioden.Einordnen"/>):
+    /// its own open period; for an Ausgabe of a reported period the open period its Vorsteuer is caught up in (the
+    /// Stichtag returned carries it); otherwise the lock of the reported period, which takes it only as a Nachtrag.
+    /// </summary>
+    public static (BuchungSperre? Sperre, BuchungStichtag Stichtag) Einordnen(BuchungArt art, BuchungStichtag stichtag, string? field, BuchungPerioden perioden, DateOnly? bisherNachgeholtAb = null)
+    {
+        var einordnung = perioden.Einordnen(art, stichtag, bisherNachgeholtAb);
+        return einordnung switch
+        {
+            { NachholenIn: { } zeitraum } => (null, stichtag with { NachgeholtAb = zeitraum.Von }),
+            { Gemeldet: { } meldung } => (new BuchungSperre(meldung.Bezeichnung, field, null), stichtag),
+            _ => (null, stichtag),
+        };
+    }
+
+    /// <summary>Whether every Kategorie named is regelmäßig wiederkehrend: only then a Buchung may count in a neighbouring year.</summary>
+    public async Task<bool> AlleWiederkehrendAsync(IEnumerable<Guid> kategorieIds, CancellationToken cancellationToken)
+    {
+        var kategorien = await KategorienAsync(cancellationToken);
+        var ids = kategorieIds.ToList();
+        return ids.Count > 0 && ids.All(id => kategorien.TryGetValue(id, out var kategorie) && kategorie.RegelmaessigWiederkehrend);
+    }
+
+    /// <summary>The Kategorien of the open Mandant by ID, read once per request.</summary>
+    public Task<Dictionary<Guid, Kategorie>> KategorienLesenAsync(CancellationToken cancellationToken) => KategorienAsync(cancellationToken);
+
+    /// <summary>
     /// Another Buchung of the same document: same partner and Belegnummer, neither a Storno nor
     /// cancelled nor a Vorschlag. Booking it again would count it twice.
     /// </summary>

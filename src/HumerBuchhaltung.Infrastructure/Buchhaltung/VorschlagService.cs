@@ -231,11 +231,15 @@ internal sealed class VorschlagService(AppDbContext context, MandantScope scope,
                 continue;
             }
 
-            if (BuchungChecks.Sperre(stichtag!, stichtag!.Field, perioden) is { } sperre)
+            // As when entered by hand: an Ausgabe of a reported period catches its Vorsteuer up in the open period.
+            var (sperre, eingeordnet) = BuchungChecks.Einordnen(data.Art!.Value, stichtag!, stichtag!.Field, perioden);
+            if (sperre is not null)
             {
                 problems.Add(new VorschlagProblem(bestaetigung.Id, BuchungResult.Locked(sperre)));
                 continue;
             }
+
+            stichtag = eingeordnet;
 
             if (!bestaetigung.TrotzdemSpeichern && (await _checks.DuplicateAsync(data, perioden, cancellationToken) ?? ImSelbenSchritt(data)) is { } existing)
             {
@@ -251,16 +255,16 @@ internal sealed class VorschlagService(AppDbContext context, MandantScope scope,
             return VorschlaegeResult<BuchungView>.Refused(problems);
         }
 
-        foreach (var (buchung, version, geaendert, _) in plan)
+        foreach (var (buchung, version, geaendert, eingeordnet) in plan)
         {
             context.Entry(buchung).Property(entity => entity.Version).OriginalValue = version;
             if (geaendert is null)
             {
-                buchung.Confirm(confirmation);
+                buchung.Confirm(confirmation, eingeordnet.NachgeholtAb);
             }
             else
             {
-                buchung.Change(geaendert, confirmation);
+                buchung.Change(geaendert, confirmation, eingeordnet.NachgeholtAb);
             }
         }
 

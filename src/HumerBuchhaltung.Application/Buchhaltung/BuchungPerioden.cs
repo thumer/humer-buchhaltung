@@ -53,23 +53,60 @@ public sealed class BuchungPerioden
     public BuchungStichtag Stichtag(BuchungArt art, DateOnly belegdatum, DateOnly? leistungsdatum, DateOnly? zahlungsdatum) =>
         BuchungStichtag.Of(VersteuerungsartFor(belegdatum, leistungsdatum), art, belegdatum, leistungsdatum, zahlungsdatum);
 
+    /// <summary>The Stichtag of a stored Buchung, with the period its Vorsteuer was caught up in, if any.</summary>
     public BuchungStichtag Stichtag(Buchung buchung)
     {
         ArgumentNullException.ThrowIfNull(buchung);
-        return Stichtag(buchung.Art, buchung.Belegdatum, buchung.Leistungsdatum, buchung.Zahlungsdatum);
+        return BuchungStichtag.Of(VersteuerungsartFor(buchung.Belegdatum, buchung.Leistungsdatum), buchung);
     }
 
     /// <summary>
-    /// The first report of the period the Stichtag falls into, or null while that period is open
-    /// or the Buchung belongs to no period yet. A reported period locks what lies in it.
+    /// The first report of the period the Buchung counts in (<see cref="BuchungStichtag.PeriodenTag"/>), or null while that
+    /// period is open or the Buchung belongs to no period yet. A reported period locks what lies in it.
     /// </summary>
     public UvaMeldung? GemeldetIn(BuchungStichtag stichtag)
     {
         ArgumentNullException.ThrowIfNull(stichtag);
-        return stichtag.Vorlaeufig
-            ? null
-            : _meldungen.Where(meldung => !meldung.IsBerichtigung).FirstOrDefault(meldung => meldung.Von <= stichtag.Tag && stichtag.Tag <= meldung.Bis);
+        return stichtag.Vorlaeufig ? null : ErstmeldungAm(stichtag.PeriodenTag);
     }
+
+    /// <summary>The Voranmeldungszeitraum of the Mandant a day falls into; null for a day without UVA.</summary>
+    public Voranmeldungszeitraum? ZeitraumOf(DateOnly day) => ZeitraeumeOf(day.Year).FirstOrDefault(zeitraum => zeitraum.Contains(day));
+
+    /// <summary>
+    /// Where a Buchung with this Stichtag (its own dates, nothing caught up yet) goes in the UVA.
+    /// <list type="bullet">
+    /// <item>Its period is open, or it belongs to none yet: there, nothing to say.</item>
+    /// <item>Its period is reported and it is an <b>Ausgabe</b>: its Vorsteuer is caught up („nachgeholt“) in the first open
+    /// period of the same calendar year after its own (<see cref="Einordnung.NachholenIn"/>). A period already chosen
+    /// (<paramref name="bisherNachgeholtAb"/>) stays while it is still open, so a change of the Buchung does not move it.
+    /// The choice does not depend on today: since a period is reported only after it ended, the next one has begun.</item>
+    /// <item>Its period is reported and it is an <b>Einnahme</b>, or the year has no open period left after it: it goes into
+    /// the reported period only as a Nachtrag with a Berichtigung (<see cref="Einordnung.NurNachtrag"/>).</item>
+    /// </list>
+    /// Assumption for the Steuerberater: a Vorsteuer whose invoice and payment lie in a reported period may be claimed in a
+    /// later period of the same year instead of correcting the report (as far as known accepted practice, § 12 UStG
+    /// together with the annual declaration settling the year); an Umsatzsteuer may not be shifted that way.
+    /// </summary>
+    public Einordnung Einordnen(BuchungArt art, BuchungStichtag stichtag, DateOnly? bisherNachgeholtAb = null)
+    {
+        ArgumentNullException.ThrowIfNull(stichtag);
+        if (stichtag.Vorlaeufig || ErstmeldungAm(stichtag.Tag) is not { } gemeldet)
+        {
+            return new Einordnung(null, null);
+        }
+
+        if (art != BuchungArt.Ausgabe)
+        {
+            return new Einordnung(gemeldet, null);
+        }
+
+        var offen = ZeitraeumeOf(stichtag.Tag.Year).Where(zeitraum => zeitraum.Von > stichtag.Tag && KetteOf(zeitraum).Count == 0).ToList();
+        var nachholen = offen.FirstOrDefault(zeitraum => zeitraum.Von == bisherNachgeholtAb) ?? offen.FirstOrDefault();
+        return new Einordnung(gemeldet, nachholen);
+    }
+
+    private UvaMeldung? ErstmeldungAm(DateOnly day) => Erstmeldungen().FirstOrDefault(meldung => meldung.Von <= day && day <= meldung.Bis);
 
     /// <summary>The Voranmeldungszeiträume of a year in order; empty for a year without UVA.</summary>
     public IReadOnlyList<Voranmeldungszeitraum> ZeitraeumeOf(int jahr)
@@ -116,4 +153,14 @@ public sealed class BuchungPerioden
     }
 
     private IEnumerable<UvaMeldung> Erstmeldungen() => _meldungen.Where(meldung => !meldung.IsBerichtigung);
+}
+
+/// <summary>
+/// Where a Buchung goes in the UVA by its own dates: <see cref="Gemeldet"/> is the report of its own period when that is
+/// reported; <see cref="NachholenIn"/> the open period its Vorsteuer is caught up in instead.
+/// </summary>
+public sealed record Einordnung(UvaMeldung? Gemeldet, Voranmeldungszeitraum? NachholenIn)
+{
+    /// <summary>Its period is reported and nothing can be caught up: it goes there only as a Nachtrag.</summary>
+    public bool NurNachtrag => Gemeldet is not null && NachholenIn is null;
 }

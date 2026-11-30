@@ -255,8 +255,9 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
     /// <summary>
     /// What is reported stays as it is (AGENTS.md, "Gemeldetes bleibt stehen"): no save changes or
     /// deletes a UVA report, or a reported Buchung or one of its Positionen. The Buchung refuses
-    /// such changes itself; this holds also for code that goes around it. The one step left for a
-    /// reported Buchung is Gemeldet → Festgeschrieben.
+    /// such changes itself; this holds also for code that goes around it. The steps left for a
+    /// reported Buchung are Gemeldet → Festgeschrieben and, while Gemeldet, its year in the
+    /// Einnahmen-Ausgaben-Rechnung (<see cref="Buchung.EaJahr"/>), which no report contains.
     /// </summary>
     private static async Task EnsureReportedStaysAsync(DbContext context, List<EntityEntry> changed, CancellationToken cancellationToken)
     {
@@ -272,7 +273,14 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
                         && OriginalStatus(entry) == BuchungStatus.Gemeldet
                         && (BuchungStatus)entry.Property(nameof(Buchung.Status)).CurrentValue! == BuchungStatus.Festgeschrieben
                         && entry.Properties.Where(property => property.IsModified).All(property => property.Metadata.Name is nameof(Buchung.Status) or nameof(Buchung.Version));
-                    if (!festschreiben)
+
+                    // The year in the Einnahmen-Ausgaben-Rechnung is no part of a report (the UVA never reads it): it may
+                    // change while the Buchung is Gemeldet, nothing else with it.
+                    var eaJahr = entry.State == EntityState.Modified
+                        && OriginalStatus(entry) == BuchungStatus.Gemeldet
+                        && (BuchungStatus)entry.Property(nameof(Buchung.Status)).CurrentValue! == BuchungStatus.Gemeldet
+                        && entry.Properties.Where(property => property.IsModified).All(property => property.Metadata.Name is nameof(Buchung.EaJahr) or nameof(Buchung.Version));
+                    if (!festschreiben && !eaJahr)
                     {
                         throw new InvalidOperationException("A reported Buchung is never changed or deleted; a correction is a Storno of its own.");
                     }

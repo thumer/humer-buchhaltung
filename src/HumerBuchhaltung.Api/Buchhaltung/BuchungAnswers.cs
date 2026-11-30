@@ -80,6 +80,8 @@ internal static class BuchungAnswers
             $"Für das Jahr {error.Jahr} gibt es kein Regelwerk; gebucht werden kann für {string.Join(" und ", RegelwerkAuskunft.Jahre)}. Bitte das Datum prüfen.",
         BuchungRule.NachtragNichtImZeitraum =>
             $"Mit diesen Daten gehört die Buchung nicht in den gemeldeten Zeitraum „{error.Name}“. Als Nachtrag kommt nur, was bezahlt ist und in diesen Zeitraum fällt; alles andere wird wie gewohnt gebucht.",
+        BuchungRule.JahreswechselNichtMoeglich =>
+            $"Dem Jahr {error.Jahr} lässt sich diese Buchung nicht zuordnen. Das geht nur für regelmäßig wiederkehrende Zahlungen (so markierte Kategorien), die innerhalb von 15 Tagen um den Jahreswechsel bezahlt wurden und deren Leistung in {error.Jahr} liegt.",
         BuchungRule.BelegUnbekannt =>
             "Einen der Belege gibt es in diesem Mandanten nicht (mehr). Bitte ihn aus der Buchung nehmen und die Datei noch einmal hochladen.",
         BuchungRule.BelegVerworfen =>
@@ -104,7 +106,7 @@ internal static class BuchungAnswers
         var detail = sperre switch
         {
             { Zeitraum: { } zeitraum } =>
-                $"Der Zeitraum „{zeitraum}“ ist bereits gemeldet. Dort wird nichts mehr gebucht oder geändert; Korrekturen laufen als Storno im laufenden Zeitraum.",
+                $"Der Zeitraum „{zeitraum}“ ist bereits gemeldet. Dort wird nichts mehr gebucht oder geändert; Korrekturen laufen als Storno im laufenden Zeitraum. Fehlt dort eine Einnahme, wird sie auf der Seite „UVA“ als Nachtrag erfasst.",
             { Status: BuchungStatus.Festgeschrieben } =>
                 "Diese Buchung ist mit der Jahreserklärung festgeschrieben und lässt sich nicht mehr ändern oder löschen. Korrekturen laufen als Storno.",
             _ =>

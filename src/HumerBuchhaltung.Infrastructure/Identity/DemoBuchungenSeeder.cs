@@ -64,6 +64,13 @@ internal static class DemoBuchungenSeeder
 
     private static void Fill(Builder books)
     {
+        // The credit for December 2025, paid on 12 January: a recurring payment within 15 days of the turn of the year.
+        // It counts in 2026, the year of payment, until someone assigns it to 2025 on the page of the
+        // Einnahmen-Ausgaben-Rechnung.
+        books.Einnahme("Stromabnehmer Muster AG", "GS-2025-1201", Day(1, 5), leistung: new DateOnly(2025, 12, 31), zahlung: Day(1, 12), anlage: "PV Tracker")
+            .Position("Einspeisung Dezember 2025, Musterwiese", "Einspeisung", 48.96m, "RC")
+            .Book();
+
         for (var monat = 1; monat <= 9; monat++)
         {
             Gutschrift(books, monat, wiese: true);
@@ -136,6 +143,11 @@ internal static class DemoBuchungenSeeder
             .Book();
         books.Ausgabe("Baumarkt Beispiel GmbH", "Kassenbon 4411-0611", Day(11, 6), zahlung: Day(11, 6), zahlungsweg: Zahlungsweg.Bar, herkunft: Herkunft.Foto, anlage: "PV Tracker")
             .Position("Kabelbinder UV-beständig, Schrauben", "Kleinmaterial", 24.90m, "VSt20")
+            .Book();
+
+        // A geringwertiges Wirtschaftsgut: below 1.000 € net, so an expense of the year in its own line.
+        books.Ausgabe("Baumarkt Beispiel GmbH", "Kassenbon 4411-0583", Day(10, 27), zahlung: Day(10, 27), zahlungsweg: Zahlungsweg.Bar, herkunft: Herkunft.Foto)
+            .Position("Akku-Bohrschrauber mit zwei Akkus", "Geringwertige Wirtschaftsgüter", 289.90m, "VSt20")
             .Book();
     }
 

@@ -51,7 +51,8 @@ public sealed record UvaMeldungView(
 /// A Voranmeldungszeitraum of the open Mandant. <see cref="Kennung"/> („2026-Q3“, „2026-07“) names it
 /// in addresses. <see cref="Ergebnis"/> is what today's data give (null for a year without rule set);
 /// for a reported period <see cref="Gemeldet"/> is what counts now (the last report of the chain) and
-/// <see cref="Abweichung"/> says whether today's data differ from it.
+/// <see cref="Abweichung"/> says whether today's data differ from it. <see cref="FaelligAm"/> is the due date moved past
+/// weekends and holidays; <see cref="MeldbarAb"/> the first day it can be marked as reported (the day after it ended).
 /// </summary>
 public sealed record UvaZeitraumView(
     string Kennung,
@@ -65,7 +66,8 @@ public sealed record UvaZeitraumView(
     UvaZeitraumStatus Status,
     UvaMeldungView? Gemeldet,
     UvaErgebnisView? Ergebnis,
-    bool Abweichung);
+    bool Abweichung,
+    DateOnly MeldbarAb);
 
 /// <summary>The periods of a year in order. <see cref="Heute"/> is today in Austria, which decides <see cref="UvaLage"/>.</summary>
 public sealed record UvaJahr(int Jahr, DateOnly Heute, bool Regelwerk, IReadOnlyList<UvaZeitraumView> Zeitraeume);
@@ -85,9 +87,10 @@ public sealed record UvaStand(DateOnly Heute, IReadOnlyList<UvaOffenerZeitraum> 
 
 /// <summary>
 /// One item behind a figure: a position of a Buchung with what it adds to that figure.
-/// <see cref="Datum"/> is the Stichtag of the Buchung (the Belegdatum while unpaid).
+/// <see cref="Datum"/> is the Stichtag of the Buchung (the Belegdatum while unpaid), its own date also when its Vorsteuer
+/// is caught up here; <see cref="NachgeholtAus"/> then names the reported period it belongs to by that date.
 /// </summary>
-public sealed record UvaPostenView(Guid BuchungId, int PositionNr, DateOnly Datum, string Belegnummer, string PartnerName, string Bezeichnung, decimal Betrag);
+public sealed record UvaPostenView(Guid BuchungId, int PositionNr, DateOnly Datum, string Belegnummer, string PartnerName, string Bezeichnung, decimal Betrag, string? NachgeholtAus = null);
 
 /// <summary>
 /// One Kennzahl of the form with its figure, the tax beside it where the form has that column,
@@ -151,10 +154,10 @@ public sealed record UvaAuswertungView(
     UvaNochOffen NochOffen);
 
 /// <summary>
-/// Marking a period as reported. <see cref="GemeldetAm"/> is the day it was filed in FinanzOnline;
-/// <see cref="TrotzLaufendemZeitraum"/> confirms reporting a period that is still running.
+/// Marking a period as reported. <see cref="GemeldetAm"/> is the day it was filed in FinanzOnline, at the earliest the day
+/// after the period ended.
 /// </summary>
-public sealed record UvaMeldenEingabe(DateOnly? GemeldetAm, bool TrotzLaufendemZeitraum = false);
+public sealed record UvaMeldenEingabe(DateOnly? GemeldetAm);
 
 /// <summary>Marking a Berichtigung as reported; <see cref="GemeldetAm"/> is the day it was filed.</summary>
 public sealed record UvaBerichtigungEingabe(DateOnly? GemeldetAm);
@@ -173,7 +176,7 @@ public enum UvaFailure
     /// <summary>The period has not begun.</summary>
     NotBegun,
 
-    /// <summary>The period is still running and reporting it was not confirmed.</summary>
+    /// <summary>The period has not ended yet; it can be marked as reported from the day after its end.</summary>
     Running,
 
     /// <summary>The period is reported already.</summary>
@@ -194,7 +197,7 @@ public enum UvaEingabeFehler
 {
     Fehlt,
     InDerZukunft,
-    VorZeitraumbeginn,
+    VorZeitraumende,
     VorLetzterMeldung,
 }
 
@@ -230,7 +233,7 @@ public interface IUvaService
 
     /// <summary>
     /// Stores the figures as reported and marks every Buchung of the period Gemeldet, together.
-    /// Refused for a period not begun, a running one without confirmation, and a second time.
+    /// Refused before the day after the period ended (<see cref="Voranmeldungszeitraum.MeldbarAb"/>) and a second time.
     /// </summary>
     Task<UvaResult> MeldenAsync(string kennung, UvaMeldenEingabe eingabe, CancellationToken cancellationToken);
 

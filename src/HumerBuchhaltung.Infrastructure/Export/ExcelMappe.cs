@@ -49,7 +49,7 @@ internal static class ExcelMappe
     // --- Einnahmen-Ausgaben-Rechnung -------------------------------------------------------------
 
     /// <summary>Where the sums of the statement stand, for the cover sheet.</summary>
-    internal sealed record EaZellen(ExcelBlatt Blatt, string Einnahmen, string Ausgaben, string Abschreibung, string Ergebnis);
+    internal sealed record EaZellen(ExcelBlatt Blatt, string Einnahmen, string Ausgaben, string Abschreibung, string Ergebnis, string Grundfreibetrag, string NachGrundfreibetrag);
 
     private static EaZellen EinnahmenAusgaben(IXLWorksheet sheet, Jahresdaten daten)
     {
@@ -94,12 +94,22 @@ internal static class ExcelMappe
         blatt.Rechenzeile("abzüglich Ausgaben", 4, $"={summeAusgaben}");
         blatt.Rechenzeile("abzüglich Abschreibung (AfA)", 4, $"={summeAfa}");
         var ergebnis = blatt.Rechenzeile(rechnung.Ergebnis < 0m ? "Ergebnis (Verlust)" : "Ergebnis (Gewinn)", 4, $"={summeEinnahmen}-{summeAusgaben}-{summeAfa}", fett: true, doppelt: true);
+
+        // The Grundfreibetrag as the application calculated it (15 % of the profit up to the highest base, for the whole
+        // Mandant), then the result after it as a formula.
+        var freibetrag = rechnung.Grundfreibetrag;
+        blatt.Text(1, $"abzüglich Grundfreibetrag ({ExportText.Prozent(freibetrag.Prozent)} von {ExportText.Euro(freibetrag.Bemessungsgrundlage)})");
+        blatt.Betrag(4, freibetrag.Betrag);
+        blatt.Text(7, $"Nur der Grundfreibetrag, ohne investitionsbedingten Gewinnfreibetrag; Bemessung höchstens {ExportText.Euro(freibetrag.HoechstBemessungsgrundlage)} für den ganzen Betrieb, kein Freibetrag bei Verlust.", umbrechen: true);
+        var grundfreibetrag = blatt.Sheet.Cell(blatt.Zeile, 4).Address.ToStringRelative();
+        blatt.Weiter();
+        var nachFreibetrag = blatt.Rechenzeile("Ergebnis nach Grundfreibetrag", 4, $"={ergebnis}-{grundfreibetrag}", fett: true, doppelt: true);
         blatt.Leerzeile();
 
-        Verteilung(blatt, rechnung.Verteilung, ergebnis);
+        Verteilung(blatt, rechnung.Verteilung, ergebnis, grundfreibetrag);
         NichtEnthalten(blatt, rechnung);
         blatt.Druck(daten.Kopf, $"Einnahmen-Ausgaben-Rechnung {daten.Kopf.Jahr}", quer: true, kopfzeile);
-        return new EaZellen(blatt, summeEinnahmen, summeAusgaben, summeAfa, ergebnis);
+        return new EaZellen(blatt, summeEinnahmen, summeAusgaben, summeAfa, ergebnis, grundfreibetrag, nachFreibetrag);
     }
 
     /// <summary>One line of the statement: its heading, its items (Einnahmen grouped by plant, as the family does) and its sum.</summary>
@@ -142,7 +152,7 @@ internal static class ExcelMappe
     }
 
     /// <summary>The shares of the Beteiligten: the service's amounts, which add up to the result to the cent.</summary>
-    private static void Verteilung(ExcelBlatt blatt, GewinnverteilungView verteilung, string ergebnis)
+    private static void Verteilung(ExcelBlatt blatt, GewinnverteilungView verteilung, string ergebnis, string grundfreibetrag)
     {
         if (verteilung.Anteile.Count == 0)
         {
@@ -170,19 +180,18 @@ internal static class ExcelMappe
             }
 
             blatt.Betrag(4, anteil.Betrag);
-            if (verteilung.Grundfreibetrag is { } regel && anteil.Grundfreibetrag > 0m)
-            {
-                blatt.Text(7, $"Grundfreibetrag {ExportText.Prozent(regel.Prozent)}: {ExportText.Euro(anteil.Grundfreibetrag)} (zur Information, hier nicht abgezogen)", umbrechen: true);
-            }
-
+            blatt.Betrag(5, anteil.Grundfreibetrag);
+            blatt.Betrag(6, anteil.NachGrundfreibetrag);
+            blatt.Text(7, "Anteil vor dem Grundfreibetrag (D), Anteil am Grundfreibetrag (E), Anteil danach (F)", umbrechen: true);
             blatt.Weiter();
         }
 
         var summe = blatt.Summe("Summe der Anteile", 4, erste, blatt.Zeile - 1);
         blatt.Text(1, "Probe: Summe der Anteile weniger Ergebnis");
         blatt.Formel(4, $"={summe}-{ergebnis}");
+        blatt.Formel(5, $"=SUM(E{erste}:E{blatt.Zeile - 2})-{grundfreibetrag}");
         blatt.Weiter();
-        blatt.Info("Die Anteile hat die Anwendung auf den Cent genau so aufgeteilt, dass sie zusammen das Ergebnis ergeben.");
+        blatt.Info("Die Anteile und ihre Teile am Grundfreibetrag hat die Anwendung auf den Cent genau so aufgeteilt, dass sie zusammen das Ergebnis und den Grundfreibetrag des Betriebs ergeben.");
         blatt.Leerzeile();
     }
 
@@ -620,6 +629,8 @@ internal static class ExcelMappe
         Kennzahl("Ausgaben", rechnung.SummeAusgaben, ea.Blatt.Verweis(ea.Ausgaben));
         Kennzahl("Abschreibung (AfA)", rechnung.SummeAbschreibung, ea.Blatt.Verweis(ea.Abschreibung));
         Kennzahl(rechnung.Ergebnis < 0m ? "Ergebnis (Verlust)" : "Ergebnis (Gewinn)", rechnung.Ergebnis, ea.Blatt.Verweis(ea.Ergebnis), fett: true);
+        Kennzahl("Grundfreibetrag", rechnung.Grundfreibetrag.Betrag, ea.Blatt.Verweis(ea.Grundfreibetrag));
+        Kennzahl("Ergebnis nach Grundfreibetrag", rechnung.ErgebnisNachGrundfreibetrag, ea.Blatt.Verweis(ea.NachGrundfreibetrag), fett: true);
         Kennzahl($"Anlagenverzeichnis: AfA {kopf.Jahr}", daten.Verzeichnis.Summen.Abschreibung, anlagen.Blatt.Verweis(anlagen.Abschreibung));
         Kennzahl($"Anlagenverzeichnis: Buchwert 31.12.{kopf.Jahr}", daten.Verzeichnis.Summen.BuchwertEnde, anlagen.Blatt.Verweis(anlagen.BuchwertEnde));
         foreach (var periode in uva)
