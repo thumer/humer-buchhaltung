@@ -22,10 +22,10 @@ param developerPrincipalIds array = []
 @description('Resource ID of the Log Analytics workspace that receives the audit logs.')
 param logWorkspaceId string
 
-@description('Chat model of the analyzer; must be supported by Content Understanding and offered as Data Zone Standard (EU) in the region. gpt-6-luna is the chosen model: supported by Content Understanding and with Data Zone quota in the subscription (for gpt-5.4-mini the quota is 0).')
-param completionModel string = 'gpt-6-luna'
+@description('Chat model of the analyzer; must be supported by Content Understanding and offered as Data Zone Standard (EU) in the region. gpt-6.1-sol is the chosen model: supported by Content Understanding and with Data Zone quota in the subscription. A deployment of an earlier choice is not removed by a rollout; it costs nothing unused.')
+param completionModel string = 'gpt-6.1-sol'
 
-param completionModelVersion string = '2026-09-22'
+param completionModelVersion string = '2026-09-29'
 
 @description('Embedding model Content Understanding wants mapped; charged only when training with labelled data.')
 param embeddingModel string = 'text-embedding-3-large'
