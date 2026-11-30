@@ -69,6 +69,11 @@ public sealed record VorhandeneBuchung(Guid GeschaeftspartnerId, Guid? Technisch
 /// <summary>A period for which a Vorlage expects a Buchung and none is there.</summary>
 public sealed record FehlendeBuchung(Vorlage Vorlage, Erwartungszeitraum Zeitraum);
 
+/// <summary>How many Buchungen the Vorlagen expect within a range of days and how many of them are there.</summary>
+/// <param name="Erwartet">Periods of active Vorlagen lying entirely within the range, also those still running.</param>
+/// <param name="Da">Of those, the periods a Buchung covers.</param>
+public sealed record VorlagenStand(int Erwartet, int Da);
+
 /// <summary>
 /// Which of the Buchungen the Vorlagen expect are missing. The rule of the prototype that the main
 /// user accepted, without the Eingang (a Vorschlag is a Buchung now and is passed in like any other).
@@ -138,5 +143,26 @@ public static class VorlagenAbgleich
                 .ThenBy(fehlend => fehlend.Vorlage.Bezeichnung, StringComparer.CurrentCultureIgnoreCase)
                 .ThenBy(fehlend => fehlend.Vorlage.Id),
         ];
+    }
+
+    /// <summary>
+    /// What the Vorlagen expect between <paramref name="von"/> and <paramref name="bis"/> (for example the
+    /// running Voranmeldungszeitraum) and how much of it is there: every period of an active Vorlage that
+    /// lies entirely within the range counts, also one still running and without grace period, because
+    /// the question is how far the range has come. A quarterly Vorlage does not count in a single month.
+    /// </summary>
+    public static VorlagenStand Stand(IEnumerable<Vorlage> vorlagen, IEnumerable<VorhandeneBuchung> buchungen, DateOnly von, DateOnly bis)
+    {
+        ArgumentNullException.ThrowIfNull(vorlagen);
+        ArgumentNullException.ThrowIfNull(buchungen);
+        var vorhanden = buchungen.ToList();
+        var erwartet = vorlagen
+            .SelectMany(vorlage => Enumerable.Range(von.Year, bis.Year - von.Year + 1)
+                .SelectMany(jahr => Erwartet(vorlage, jahr))
+                .Where(zeitraum => zeitraum.Von >= von && zeitraum.Bis <= bis)
+                .Select(zeitraum => (Vorlage: vorlage, Zeitraum: zeitraum)))
+            .ToList();
+        var da = erwartet.Count(entry => vorhanden.Any(buchung => Passt(entry.Vorlage, buchung) && entry.Zeitraum.Contains(buchung.Stichtag)));
+        return new VorlagenStand(erwartet.Count, da);
     }
 }

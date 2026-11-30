@@ -56,6 +56,41 @@ internal sealed class UvaService(AppDbContext context, MandantScope scope, IActo
             [.. zeitraeume.Select(zeitraum => ZeitraumView(zeitraum, Berechne(zeitraum, daten), perioden.KetteOf(zeitraum), heute, namen))]);
     }
 
+    public async Task<UvaStand> StandAsync(CancellationToken cancellationToken)
+    {
+        _ = MandantId;
+        var perioden = await BuchungenQuery.PeriodenAsync(context, cancellationToken);
+        var heute = BuchungenQuery.Today(time);
+
+        // The previous year too, its last period is due in the new year; but only when these books were
+        // kept in it (a report or a Buchung there). Before that, the UVA was filed outside the application.
+        var vorjahr = heute.Year - 1;
+        var vorjahrVon = new DateOnly(vorjahr, 1, 1);
+        var vorjahrBis = new DateOnly(vorjahr, 12, 31);
+        var vorjahrGefuehrt = perioden.Meldungen.Any(meldung => meldung.Jahr == vorjahr)
+            || await context.Set<Buchung>().IgnoreAutoIncludes().AnyAsync(
+                buchung => (buchung.Belegdatum >= vorjahrVon && buchung.Belegdatum <= vorjahrBis) || (buchung.Leistungsdatum >= vorjahrVon && buchung.Leistungsdatum <= vorjahrBis),
+                cancellationToken);
+        var offen = (vorjahrGefuehrt ? new[] { vorjahr, heute.Year } : [heute.Year])
+            .SelectMany(perioden.ZeitraeumeOf)
+            .Where(zeitraum => zeitraum.Von <= heute && perioden.KetteOf(zeitraum).Count == 0)
+            .OrderBy(zeitraum => zeitraum.Faelligkeit)
+            .ThenBy(zeitraum => zeitraum.Von)
+            .Select(zeitraum => new UvaOffenerZeitraum(zeitraum.Kennung, zeitraum.Label, zeitraum.Von, zeitraum.Bis, zeitraum.Faelligkeit))
+            .ToList();
+
+        if (perioden.ZeitraeumeOf(heute.Year).FirstOrDefault(zeitraum => zeitraum.Contains(heute)) is not { } laufend)
+        {
+            return new UvaStand(heute, offen, null);
+        }
+
+        // Only the Buchungen of the running period, without names and Belege: the result needs no more.
+        var liste = await BuchungenQuery.Kandidaten(context.Set<Buchung>().AsNoTracking(), laufend.Von, laufend.Bis).ToListAsync(cancellationToken);
+        var daten = new Daten(liste, liste.ToDictionary(buchung => buchung.Id, perioden.Stichtag), new Dictionary<Guid, string>(), new Dictionary<Guid, string>(), new HashSet<Guid>(), []);
+        var kette = perioden.KetteOf(laufend);
+        return new UvaStand(heute, offen, ZeitraumView(laufend, Berechne(laufend, daten), kette, heute, await NamenAsync(kette, cancellationToken)));
+    }
+
     public async Task<UvaAuswertungView?> GetAsync(string kennung, CancellationToken cancellationToken)
     {
         _ = MandantId;

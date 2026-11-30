@@ -1,19 +1,13 @@
+import type { Frist, NaechsterSchritt, OffenePunkte } from '../../../api/offenePunkte.ts'
 import { formatCount, formatDate, formatEuro } from '../../../ui/format.ts'
-import { summeEinzelposten, tageBis } from '../../calc.ts'
-import type { Frist, IsoDate, OffenePunkte } from '../../model.ts'
 import type { Ziel } from './ziele.ts'
 
-// Decides what the start page puts first: the one step that helps most right now, in plain words.
-// Order: what is prepared and only needs a confirmation, then documents to review, then a UVA
-// deadline that is close, then expected Buchungen that are missing, then Buchungen without Beleg.
-
-/** A UVA deadline this close (in days) or overdue moves ahead of missing Buchungen. */
-const fristBaldTage = 14
-
-export type SchrittArt = 'eingang' | 'belege' | 'frist' | 'fehlend' | 'ohneBeleg' | 'erledigt'
+// Puts the next step the server chose into plain words, with the action that leads there. Which step
+// comes first (Eingang, Belege, a close deadline, missing Buchungen, Buchungen without Beleg) is decided
+// on the server (NaechsterSchrittRegel), where it is tested; here it is only said.
 
 export interface Schritt {
-  art: SchrittArt
+  art: NaechsterSchritt
   titel: string
   text: string
   aktion?: { label: string; ziel: Ziel }
@@ -35,69 +29,87 @@ function fristSatz(tage: number): string {
   return `ist in ${tage} Tagen fällig`
 }
 
-/** Where a deadline leads: a UVA deadline to the UVA of its period, other deadlines nowhere yet. */
+/** Where a deadline leads: a UVA deadline to the UVA of its period, in the year of that period. */
 export function fristZiel(frist: Frist): Ziel | undefined {
-  return frist.art === 'UVA' && frist.meldezeitraumId ? { seite: 'uva', zeitraum: frist.meldezeitraumId } : undefined
+  return frist.art === 'Uva' && frist.zeitraum ? { seite: 'uva', zeitraum: frist.zeitraum, jahr: frist.jahr } : undefined
 }
 
-export function naechsterSchritt(punkte: OffenePunkte, heute: IsoDate, aeltesterImEingang?: IsoDate): Schritt {
-  if (punkte.eingang > 0) {
-    return {
-      art: 'eingang',
-      titel: `${formatCount(punkte.eingang, 'Vorgang wartet', 'Vorgänge warten')} im Eingang`,
-      text:
-        'Gutschriften, Rechnungen und Abbuchungen sind schon als Buchung vorbereitet – ansehen und bestätigen genügt.' +
-        (aeltesterImEingang ? ` Der älteste ist vom ${formatDate(aeltesterImEingang)}.` : ''),
-      aktion: { label: 'Eingang öffnen', ziel: { seite: 'eingang' } },
-    }
-  }
+export function naechsterSchritt(punkte: OffenePunkte): Schritt {
+  const frist = punkte.fristen[0]
 
-  if (punkte.belegeZuPruefen > 0) {
-    return {
-      art: 'belege',
-      titel: `${formatCount(punkte.belegeZuPruefen, 'Beleg wartet', 'Belege warten')} auf die Prüfung`,
-      text: 'Hochgeladene Belege, die noch zu keiner Buchung gehören. Die Felder sind schon ausgelesen; prüfen und buchen.',
-      aktion: { label: 'Belege prüfen', ziel: { seite: 'belege' } },
+  switch (punkte.naechsterSchritt) {
+    case 'Eingang': {
+      const { anzahl, aeltester } = punkte.eingang
+      return {
+        art: 'Eingang',
+        titel: `${formatCount(anzahl, 'Vorgang wartet', 'Vorgänge warten')} im Eingang`,
+        text:
+          'Gutschriften, Rechnungen und Abbuchungen sind schon als Buchung vorbereitet – ansehen und bestätigen genügt.' +
+          (aeltester ? ` Der älteste ist vom ${formatDate(aeltester)}.` : ''),
+        aktion: { label: 'Eingang öffnen', ziel: { seite: 'eingang' } },
+      }
     }
-  }
 
-  const frist = punkte.naechsteFrist
-  const fristTage = frist ? tageBis(frist.faelligAm, heute) : undefined
-  const fristNaechsterZiel = frist ? fristZiel(frist) : undefined
-  if (frist && fristTage !== undefined && fristTage <= fristBaldTage && fristNaechsterZiel) {
-    return {
-      art: 'frist',
-      titel: `Die ${frist.titel} ${fristSatz(fristTage)}`,
-      text: `Die Umsatzsteuervoranmeldung (UVA) meldet dem Finanzamt die Umsatzsteuer des Quartals. Fällig am ${formatDate(frist.faelligAm)}.`,
-      aktion: { label: 'UVA öffnen', ziel: fristNaechsterZiel },
+    case 'Belege': {
+      const { anzahl, aeltester } = punkte.belege
+      return {
+        art: 'Belege',
+        titel: `${formatCount(anzahl, 'Beleg wartet', 'Belege warten')} auf die Prüfung`,
+        text:
+          'Hochgeladene Belege, die noch zu keiner Buchung gehören: ansehen, prüfen und buchen.' +
+          (aeltester && anzahl > 1 ? ` Der älteste kam am ${formatDate(aeltester)}.` : ''),
+        aktion: { label: 'Belege prüfen', ziel: { seite: 'belege' } },
+      }
     }
-  }
 
-  const [ersteFehlende, ...weitereFehlende] = punkte.fehlend
-  if (ersteFehlende) {
-    return {
-      art: 'fehlend',
-      titel: `${ersteFehlende.bezeichnung} für ${ersteFehlende.zeitraum} fehlt`,
-      text:
-        'Diese Buchung kommt sonst regelmäßig. Aus der Vorlage ist sie mit wenigen Angaben erfasst.' +
-        (weitereFehlende.length > 0 ? ` Dazu ${weitereFehlende.length === 1 ? 'fehlt noch eine weitere' : `fehlen noch ${weitereFehlende.length} weitere`}.` : ''),
-      aktion: { label: 'Buchung erfassen', ziel: { seite: 'vorlage', vorlageId: ersteFehlende.vorlageId, leistungsdatum: ersteFehlende.bis } },
+    case 'Frist': {
+      const ziel = frist ? fristZiel(frist) : undefined
+      if (frist && ziel) {
+        const wovon = frist.zeitraum?.includes('Q') ? 'des Quartals' : 'des Monats'
+        return {
+          art: 'Frist',
+          titel: `Die ${frist.titel} ${fristSatz(frist.tageBis)}`,
+          text: `Die Umsatzsteuervoranmeldung (UVA) meldet dem Finanzamt die Umsatzsteuer ${wovon}. Fällig am ${formatDate(frist.faelligAm)}.`,
+          aktion: { label: 'UVA öffnen', ziel },
+        }
+      }
+      break
     }
-  }
 
-  if (punkte.ohneBeleg.length > 0) {
-    // One Buchung can have several positions; count Buchungen, not positions.
-    const buchungen = new Set(punkte.ohneBeleg.map((posten) => posten.buchungId)).size
-    return {
-      art: 'ohneBeleg',
-      titel: `${formatCount(buchungen, 'Buchung hat', 'Buchungen haben')} noch keinen Beleg`,
-      text: `Zusammen ${formatEuro(summeEinzelposten(punkte.ohneBeleg))}. Kommt der Beleg nach, lässt er sich in der Belegprüfung zuordnen.`,
-      aktion: { label: 'Buchungen ohne Beleg', ziel: { seite: 'ohneBeleg' } },
+    case 'Fehlend': {
+      const [ersteFehlende, ...weitereFehlende] = punkte.fehlend
+      if (ersteFehlende) {
+        return {
+          art: 'Fehlend',
+          titel: `${ersteFehlende.bezeichnung} für ${ersteFehlende.zeitraum} fehlt`,
+          text:
+            'Diese Buchung kommt sonst regelmäßig. Aus der Vorlage ist sie mit wenigen Angaben erfasst.' +
+            (weitereFehlende.length > 0 ? ` Dazu ${weitereFehlende.length === 1 ? 'fehlt noch eine weitere' : `fehlen noch ${weitereFehlende.length} weitere`}.` : ''),
+          aktion: {
+            label: 'Buchung erfassen',
+            ziel: { seite: 'vorlage', vorlageId: ersteFehlende.vorlageId, leistungsdatum: ersteFehlende.leistungsdatum },
+          },
+        }
+      }
+      break
     }
+
+    case 'OhneBeleg': {
+      const { anzahl, summe } = punkte.ohneBeleg
+      return {
+        art: 'OhneBeleg',
+        titel: `${formatCount(anzahl, 'Buchung hat', 'Buchungen haben')} noch keinen Beleg`,
+        text: `Zusammen ${formatEuro(summe)}. Kommt der Beleg nach, lässt er sich in der Belegprüfung zuordnen.`,
+        aktion: { label: 'Buchungen ohne Beleg', ziel: { seite: 'ohneBeleg' } },
+      }
+    }
+
+    case 'Erledigt':
+      break
   }
 
   return {
-    art: 'erledigt',
+    art: 'Erledigt',
     titel: 'Alles erledigt',
     text: frist ? `Nichts wartet. Als Nächstes steht die ${frist.titel} an, fällig am ${formatDate(frist.faelligAm)}.` : 'Nichts wartet, und keine Frist steht an.',
   }
