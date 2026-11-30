@@ -62,8 +62,16 @@ internal sealed class UvaService(AppDbContext context, MandantScope scope, IActo
         var perioden = await BuchungenQuery.PeriodenAsync(context, cancellationToken);
         var heute = BuchungenQuery.Today(time);
 
-        // The previous year too: its last period is due in the new year.
-        var offen = new[] { heute.Year - 1, heute.Year }
+        // The previous year too, its last period is due in the new year; but only when these books were
+        // kept in it (a report or a Buchung there). Before that, the UVA was filed outside the application.
+        var vorjahr = heute.Year - 1;
+        var vorjahrVon = new DateOnly(vorjahr, 1, 1);
+        var vorjahrBis = new DateOnly(vorjahr, 12, 31);
+        var vorjahrGefuehrt = perioden.Meldungen.Any(meldung => meldung.Jahr == vorjahr)
+            || await context.Set<Buchung>().IgnoreAutoIncludes().AnyAsync(
+                buchung => (buchung.Belegdatum >= vorjahrVon && buchung.Belegdatum <= vorjahrBis) || (buchung.Leistungsdatum >= vorjahrVon && buchung.Leistungsdatum <= vorjahrBis),
+                cancellationToken);
+        var offen = (vorjahrGefuehrt ? new[] { vorjahr, heute.Year } : [heute.Year])
             .SelectMany(perioden.ZeitraeumeOf)
             .Where(zeitraum => zeitraum.Von <= heute && perioden.KetteOf(zeitraum).Count == 0)
             .OrderBy(zeitraum => zeitraum.Faelligkeit)

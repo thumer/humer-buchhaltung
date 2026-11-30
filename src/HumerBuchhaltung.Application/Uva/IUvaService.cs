@@ -74,9 +74,10 @@ public sealed record UvaJahr(int Jahr, DateOnly Heute, bool Regelwerk, IReadOnly
 public sealed record UvaOffenerZeitraum(string Kennung, string Bezeichnung, DateOnly Von, DateOnly Bis, DateOnly FaelligAm);
 
 /// <summary>
-/// Where the UVA of the Mandant stands today. <see cref="Offen"/>: the periods of the previous and the
-/// current year that have begun and are not reported, the earliest due first (the running one among
-/// them). <see cref="Laufend"/>: the period today falls into, with the result of today's data (null
+/// Where the UVA of the Mandant stands today. <see cref="Offen"/>: the periods of the current year that
+/// have begun and are not reported, the earliest due first (the running one among them); those of the
+/// previous year as well when these books were kept in it (a report or a Buchung there), since before
+/// that the UVA was filed outside the application. <see cref="Laufend"/>: the period today falls into, with the result of today's data (null
 /// result for a year without rule set); null when the Mandant has no UVA today. Both empty for a
 /// Mandant without UVA (no Steuerprofil, or Kleinunternehmer).
 /// </summary>

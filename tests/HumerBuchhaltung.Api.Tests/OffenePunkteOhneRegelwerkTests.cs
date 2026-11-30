@@ -38,25 +38,10 @@ public sealed class OffenePunkteOhneRegelwerkTests
     {
         using var books = await StartBooks.NewAsync(s_factory, uva: "Quartal");
 
-        // The form refuses a Steuerschlüssel of a year without rule set; an import could still bring such a Buchung.
-        var lieferant = await StartBooks.GetOkAsync(books.Client, $"{books.Path}/geschaeftspartner");
-        var kategorien = await StartBooks.GetOkAsync(books.Client, $"{books.Path}/kategorien");
-        await using (var context = StandaloneAppDbContext.Create(s_factory.ConnectionString))
-        {
-            var data = new BuchungData(
-                BuchungArt.Ausgabe,
-                Id(lieferant, "Elektro Probe"),
-                "WR-2027-012",
-                new DateOnly(2027, 2, 20),
-                null,
-                new DateOnly(2027, 2, 25),
-                Zahlungsweg.Bank,
-                null,
-                null,
-                [new BuchungPositionData("Wartung", Id(kategorien, "Instandhaltung"), "VSt20", 200.00m, 40.00m, 240.00m, null)]);
-            context.Add(Buchung.Record(Guid.CreateVersion7(), books.MandantId, data, Herkunft.Manuell, BuchhaltungSamples.ByTester));
-            await context.SaveChangesAsync();
-        }
+        // The books were kept last year. The form refuses a Steuerschlüssel of a year without rule set;
+        // an import could still bring such a Buchung.
+        await AddAusgabeAsync(books, "WR-2026-088", new DateOnly(2026, 8, 10));
+        await AddAusgabeAsync(books, "WR-2027-012", new DateOnly(2027, 2, 20));
 
         var offen = await books.OffenePunkteAsync(2027);
 
@@ -70,6 +55,42 @@ public sealed class OffenePunkteOhneRegelwerkTests
         Assert.AreEqual(-23, offen.GetProperty("fristen")[1].GetProperty("tageBis").GetInt32(), "15 February to 10 March.");
         Assert.AreEqual((1, 240.00m), (offen.GetProperty("ohneBeleg").GetProperty("anzahl").GetInt32(), offen.GetProperty("ohneBeleg").GetProperty("summe").GetDecimal()));
         Assert.AreEqual("Frist", offen.GetProperty("naechsterSchritt").GetString());
+    }
+
+    [TestMethod]
+    public async Task Fristen_OfLastYear_AreLeftOut_WhenTheBooksStartedThisYear()
+    {
+        using var books = await StartBooks.NewAsync(s_factory, uva: "Quartal");
+        await AddAusgabeAsync(books, "WR-2027-013", new DateOnly(2027, 2, 20));
+
+        var offen = await books.OffenePunkteAsync(2027);
+
+        CollectionAssert.AreEqual(
+            new[] { "2027-Q1" },
+            offen.GetProperty("fristen").EnumerateArray().Select(frist => frist.GetProperty("zeitraum").GetString()).ToArray(),
+            "Last year's UVA was filed outside these books.");
+        Assert.AreEqual("OhneBeleg", offen.GetProperty("naechsterSchritt").GetString());
+    }
+
+    /// <summary>A repair of 240,00 € gross without Beleg, paid five days later, written straight into the database.</summary>
+    private static async Task AddAusgabeAsync(StartBooks books, string belegnummer, DateOnly belegdatum)
+    {
+        var lieferant = await StartBooks.GetOkAsync(books.Client, $"{books.Path}/geschaeftspartner");
+        var kategorien = await StartBooks.GetOkAsync(books.Client, $"{books.Path}/kategorien");
+        var data = new BuchungData(
+            BuchungArt.Ausgabe,
+            Id(lieferant, "Elektro Probe"),
+            belegnummer,
+            belegdatum,
+            null,
+            belegdatum.AddDays(5),
+            Zahlungsweg.Bank,
+            null,
+            null,
+            [new BuchungPositionData("Wartung", Id(kategorien, "Instandhaltung"), "VSt20", 200.00m, 40.00m, 240.00m, null)]);
+        await using var context = StandaloneAppDbContext.Create(s_factory.ConnectionString);
+        context.Add(Buchung.Record(Guid.CreateVersion7(), books.MandantId, data, Herkunft.Manuell, BuchhaltungSamples.ByTester));
+        await context.SaveChangesAsync();
     }
 
     private static Guid Id(JsonElement records, string name) =>
