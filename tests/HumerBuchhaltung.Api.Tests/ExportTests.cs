@@ -523,7 +523,7 @@ public sealed class ExportTests
         if (DateTime.UtcNow.Year == 2026)
         {
             var ohneBuchung = archive.Entries.Where(entry => entry.FullName.StartsWith("Sonnenstrom Muster GesbR/2026/Belege/Ohne Buchung/", StringComparison.Ordinal)).ToList();
-            Assert.HasCount(5, ohneBuchung, "The demo Belege wait in the Belegprüfung; the discarded one stays out.");
+            Assert.HasCount(6, ohneBuchung, "The demo Belege wait in the Belegprüfung; the discarded one stays out.");
         }
     }
 

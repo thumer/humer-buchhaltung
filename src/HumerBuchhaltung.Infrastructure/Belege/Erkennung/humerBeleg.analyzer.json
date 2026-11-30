@@ -1,0 +1,74 @@
+{
+  "description": "Belege einer österreichischen Buchhaltung: Rechnungen, Gutschriften (auch vom Abnehmer ausgestellt, etwa für eingespeisten Strom) und Kassenbons. Liest nur ab, was gedruckt ist; rechnet nichts.",
+  "baseAnalyzerId": "prebuilt-document",
+  "config": {
+    "enableOcr": true,
+    "enableLayout": true,
+    "returnDetails": false,
+    "estimateFieldSourceAndConfidence": true
+  },
+  "fieldSchema": {
+    "name": "HumerBeleg",
+    "description": "Angaben eines Belegs für eine Einnahmen-Ausgaben-Rechnung in Österreich. Beträge so, wie sie gedruckt sind; nichts ausrechnen, was nicht auf dem Beleg steht.",
+    "fields": {
+      "DocumentType": {
+        "type": "string",
+        "method": "classify",
+        "description": "Art des Belegs.",
+        "enum": ["Rechnung", "Gutschrift", "Kassenbon", "Sonstiges"],
+        "enumDescriptions": {
+          "Rechnung": "Rechnung: Der Aussteller liefert oder leistet und verlangt Bezahlung.",
+          "Gutschrift": "Gutschrift im Sinn des § 11 Abs. 7 UStG: Der Abnehmer stellt sie aus und rechnet ab, was er bekommen hat, etwa eingespeisten Strom. Auch ‚Abrechnung‘ oder ‚Einspeisegutschrift‘.",
+          "Kassenbon": "Kassenbon oder Kassenbeleg eines Geschäfts, an der Kassa bezahlt.",
+          "Sonstiges": "Alles andere, etwa Mahnung, Lieferschein, Kontoauszug, Angebot."
+        }
+      },
+      "IssuerName": { "type": "string", "method": "extract", "description": "Name des Unternehmens, das den Beleg ausgestellt hat (Briefkopf). Bei einer Gutschrift der Abnehmer, der sie ausstellt." },
+      "IssuerTaxId": { "type": "string", "method": "extract", "description": "UID-Nummer (Umsatzsteuer-Identifikationsnummer) des Ausstellers, etwa ATU12345678." },
+      "IssuerAddress": { "type": "string", "method": "extract", "description": "Anschrift des Ausstellers in einer Zeile." },
+      "RecipientName": { "type": "string", "method": "extract", "description": "Name des Empfängers des Belegs (Anschriftfeld). Bei einer Gutschrift der Lieferant, dem gutgeschrieben wird." },
+      "RecipientTaxId": { "type": "string", "method": "extract", "description": "UID-Nummer des Empfängers, wenn auf dem Beleg angegeben." },
+      "DocumentNumber": { "type": "string", "method": "extract", "description": "Rechnungs-, Gutschrift- oder Belegnummer, genau wie gedruckt." },
+      "DocumentDate": { "type": "date", "method": "extract", "description": "Ausstellungsdatum des Belegs." },
+      "ServiceStartDate": { "type": "date", "method": "extract", "description": "Beginn des Leistungszeitraums oder Tag der Lieferung/Leistung." },
+      "ServiceEndDate": { "type": "date", "method": "extract", "description": "Ende des Leistungszeitraums, falls ein Zeitraum angegeben ist." },
+      "LineItems": {
+        "type": "array",
+        "method": "extract",
+        "description": "Positionen des Belegs, wie gedruckt.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "Description": { "type": "string", "method": "extract", "description": "Bezeichnung der Position." },
+            "NetAmount": { "type": "number", "method": "extract", "description": "Nettobetrag der Position (ohne Umsatzsteuer), falls gedruckt." },
+            "TaxRate": { "type": "number", "method": "extract", "description": "Umsatzsteuersatz der Position in Prozent, etwa 20 oder 10, falls gedruckt." },
+            "TaxAmount": { "type": "number", "method": "extract", "description": "Umsatzsteuer der Position, falls gedruckt." },
+            "GrossAmount": { "type": "number", "method": "extract", "description": "Bruttobetrag der Position (mit Umsatzsteuer), falls gedruckt." }
+          }
+        }
+      },
+      "TaxDetails": {
+        "type": "array",
+        "method": "extract",
+        "description": "Aufstellung der Umsatzsteuer je Steuersatz, wie gedruckt (auf Kassenbons etwa ‚darin 20 % MwSt‘).",
+        "items": {
+          "type": "object",
+          "properties": {
+            "Rate": { "type": "number", "method": "extract", "description": "Steuersatz in Prozent, etwa 20 oder 10." },
+            "NetAmount": { "type": "number", "method": "extract", "description": "Nettobetrag zu diesem Satz." },
+            "TaxAmount": { "type": "number", "method": "extract", "description": "Umsatzsteuer zu diesem Satz." }
+          }
+        }
+      },
+      "SubtotalNet": { "type": "number", "method": "extract", "description": "Summe netto (ohne Umsatzsteuer)." },
+      "TotalTax": { "type": "number", "method": "extract", "description": "Summe der Umsatzsteuer. 0, wenn ausdrücklich keine Umsatzsteuer ausgewiesen ist." },
+      "TotalGross": { "type": "number", "method": "extract", "description": "Gesamtbetrag (brutto), der bezahlt oder gutgeschrieben wird." },
+      "CurrencyCode": { "type": "string", "method": "extract", "description": "Währung als ISO-Code, etwa EUR." },
+      "PaymentIban": { "type": "string", "method": "extract", "description": "IBAN, auf die bezahlt wird oder von der gutgeschrieben wird." },
+      "PaymentReference": { "type": "string", "method": "extract", "description": "Zahlungsreferenz oder Verwendungszweck." },
+      "ReverseCharge": { "type": "boolean", "method": "generate", "description": "Ja, wenn der Beleg sagt, dass die Steuerschuld auf den Empfänger übergeht (‚Übergang der Steuerschuld‘, ‚Reverse Charge‘, § 19 UStG), sonst nein." },
+      "MeteringPointId": { "type": "string", "method": "extract", "description": "Zählpunktnummer (beginnt mit AT, 33 Zeichen), falls angegeben." },
+      "SiteAddress": { "type": "string", "method": "extract", "description": "Anschrift oder Bezeichnung der Anlage oder des Standorts, für den die Leistung gilt, falls sie nicht die Anschrift des Empfängers ist." }
+    }
+  }
+}

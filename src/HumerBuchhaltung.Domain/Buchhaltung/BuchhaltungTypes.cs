@@ -63,6 +63,12 @@ public enum Herkunft
     /// business year; <c>Urheber</c> names the takeover. Always a Vorschlag until a person confirms it.
     /// </summary>
     Uebernahme,
+
+    /// <summary>
+    /// Read off a stored Beleg by the Belegerkennung; <c>Urheber</c> names it. Always a Vorschlag
+    /// until a person confirms it.
+    /// </summary>
+    Erkennung,
 }
 
 /// <summary>Who confirmed something and when: the person behind "no Buchung without human confirmation".</summary>

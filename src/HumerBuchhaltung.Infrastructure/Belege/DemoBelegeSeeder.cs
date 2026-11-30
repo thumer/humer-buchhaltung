@@ -10,7 +10,7 @@ namespace HumerBuchhaltung.Infrastructure.Belege;
 
 /// <summary>
 /// Demo mode only: a handful of obviously fictitious Belege for the demo Mandant, stored through
-/// the same <see cref="IBelegService"/> as a real upload. Three invoices as PDF and two till
+/// the same <see cref="IBelegService"/> as a real upload. Four invoices and credit notes as PDF and two till
 /// receipts as photos wait for the Belegprüfung; one more receipt, a private one, is discarded.
 /// None is laid to a Buchung. Runs while the Mandant has no Beleg yet, so what a demo user
 /// changed stays as it is.
@@ -46,7 +46,8 @@ internal static class DemoBelegeSeeder
         await belege.DiscardAsync(privat.Beleg!.Id, cancellationToken);
     }
 
-    private static IEnumerable<(string FileName, Herkunft Herkunft, byte[] Content)> Documents()
+    /// <summary>The demo documents that wait for the Belegprüfung, in the order they are uploaded.</summary>
+    internal static IEnumerable<(string FileName, Herkunft Herkunft, byte[] Content)> Documents()
     {
         yield return ("Netzrechnung-2026-Q3.pdf", Herkunft.Upload, Invoice(
             "Netzbetreiber Beispiel GmbH",
@@ -75,6 +76,17 @@ internal static class DemoBelegeSeeder
             "268,50",
             "53,70",
             "322,20"));
+        // Waits in the Belegprüfung to show the recognition of a monthly credit note with Übergang der Steuerschuld.
+        yield return ("Gutschrift-Einspeisung-November.pdf", Herkunft.Upload, Invoice(
+            "Stromabnehmer Muster AG",
+            "Abnehmerstraße 5, 1010 Wien · UID ATU87654321",
+            "Gutschrift GS-2026-11-0077",
+            "Datum 30.11.2026 · Leistung 01.11.–30.11.2026 · Anlage Musterwiese",
+            [("Einspeisung Musterwiese 1.391 kWh à 0,1390 €", "193,35")],
+            "193,35",
+            "0,00",
+            "193,35",
+            "Die Steuerschuld geht auf den Leistungsempfänger über. Ihre UID: ATU12345678"));
         yield return ("IMG_4702.png", Herkunft.Foto, ReceiptPhoto(
         [
             "#BAUMARKT BEISPIEL",
@@ -110,7 +122,8 @@ internal static class DemoBelegeSeeder
         ]));
     }
 
-    private static byte[] Tankstelle() => ReceiptPhoto(
+    /// <summary>The private receipt that is discarded right after upload.</summary>
+    internal static byte[] Tankstelle() => ReceiptPhoto(
     [
         "#TANKSTELLE MUSTER",
         "BEISPIELWEG 7",
@@ -136,7 +149,8 @@ internal static class DemoBelegeSeeder
         IReadOnlyList<(string Text, string Netto)> zeilen,
         string netto,
         string umsatzsteuer,
-        string brutto)
+        string brutto,
+        string? hinweis = null)
     {
         var lines = new List<PdfLine>
         {
@@ -165,6 +179,11 @@ internal static class DemoBelegeSeeder
         lines.Add(new PdfLine(470, y - 18, 11, umsatzsteuer));
         lines.Add(new PdfLine(330, y - 40, 12, "Gesamt €", Bold: true));
         lines.Add(new PdfLine(470, y - 40, 12, brutto, Bold: true));
+        if (hinweis is not null)
+        {
+            lines.Add(new PdfLine(56, y - 80, 10, hinweis));
+        }
+
         lines.Add(new PdfLine(56, 120, 14, "BEISPIELBELEG – erfundene Daten, keine echte Rechnung", Bold: true));
         lines.Add(new PdfLine(56, 102, 9, "Erzeugt vom Demo-Modus der Humer Buchhaltung."));
         return Pdf(lines, [574, 552, y + 14, y - 26]);

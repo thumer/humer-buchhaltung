@@ -93,6 +93,17 @@ internal static class BuchhaltungModel
             entity.HasIndex(e => new { e.MandantId, e.EingegangenAm });
         });
 
+        builder.Entity<BelegErkennung>(entity =>
+        {
+            Table(entity, "BelegErkennungen", nameof(BelegErkennung.Id));
+            entity.Property(e => e.Quelle).HasMaxLength(BelegErkennung.QuelleMaxLength);
+            Refers<BelegErkennung, Beleg>(entity, nameof(BelegErkennung.BelegId));
+
+            // The last recognition of a Beleg; recognising again replaces it.
+            entity.HasIndex(e => new { e.MandantId, e.BelegId }).IsUnique();
+            entity.HasIndex(e => new { e.MandantId, e.VorschlagId });
+        });
+
         builder.Entity<Wirtschaftsgut>(entity =>
         {
             Table(entity, "Wirtschaftsgueter", nameof(Wirtschaftsgut.Id));

@@ -1,0 +1,179 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Azure.Core;
+using HumerBuchhaltung.Application.Belege;
+using HumerBuchhaltung.Infrastructure.Belege.Erkennung;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+
+namespace HumerBuchhaltung.Infrastructure.Tests.Belege;
+
+/// <summary>
+/// The conversation with Content Understanding as the documentation describes it, against a recorded
+/// stand-in of the service: analyzer checked and created, document sent inline with the model
+/// deployments and the processing location, result polled and deleted, refusals turned into problems.
+/// Nothing leaves the test.
+/// </summary>
+[TestClass]
+public sealed class ContentUnderstandingBelegErkennungTests
+{
+    private const string Endpoint = "https://beispiel.cognitiveservices.azure.com/";
+    private const string Result = """{ "status": "Succeeded", "result": { "contents": [{ "startPageNumber": 1, "endPageNumber": 1, "fields": { "DocumentNumber": { "type": "string", "valueString": "R-1", "confidence": 0.9 } } }] } }""";
+
+    private static ContentUnderstandingBelegErkennung Create(FakeService service, string model, int maxSeiten = 10) =>
+        new(
+            new HttpClient(service),
+            new FakeCredential(),
+            Options.Create(new BelegerkennungOptions { Enabled = true, Endpoint = Endpoint, CompletionModel = model, CompletionDeployment = model + "-dep", MaxSeiten = maxSeiten }),
+            NullLogger<ContentUnderstandingBelegErkennung>.Instance);
+
+    private static BelegErkennungEingabe Pdf(int pages = 1) =>
+        new(Guid.NewGuid(), "application/pdf", new string('0', 64), 100, new MemoryStream(Encoding.Latin1.GetBytes("%PDF-1.4 " + string.Concat(Enumerable.Repeat("<< /Type /Page >> ", pages)))));
+
+    [TestMethod]
+    public async Task Erkennen_CreatesTheAnalyzer_SendsTheDocument_PollsAndDeletesTheResult()
+    {
+        var service = new FakeService(request => (request.Method.Method, request.RequestUri!.AbsolutePath) switch
+        {
+            ("GET", "/contentunderstanding/analyzers/humerBeleg") => new HttpResponseMessage(HttpStatusCode.NotFound),
+            ("PUT", "/contentunderstanding/analyzers/humerBeleg") => Accepted(HttpStatusCode.Created, "https://beispiel.cognitiveservices.azure.com/contentunderstanding/analyzers/humerBeleg/operations/op-1?api-version=2025-11-01"),
+            ("GET", "/contentunderstanding/analyzers/humerBeleg/operations/op-1") => Json("""{ "status": "Succeeded" }"""),
+            ("POST", "/contentunderstanding/analyzers/humerBeleg:analyze") => Accepted(HttpStatusCode.Accepted, "https://beispiel.cognitiveservices.azure.com/contentunderstanding/analyzerResults/res-1?api-version=2025-11-01"),
+            ("GET", "/contentunderstanding/analyzerResults/res-1") => Json(Result),
+            ("DELETE", "/contentunderstanding/analyzerResults/res-1") => new HttpResponseMessage(HttpStatusCode.NoContent),
+            _ => new HttpResponseMessage(HttpStatusCode.InternalServerError),
+        });
+
+        var antwort = await Create(service, "modell-a").ErkennenAsync(Pdf(), CancellationToken.None);
+
+        Assert.AreEqual("R-1", antwort.Beleg!.Belegnummer!.Wert);
+        Assert.IsTrue(service.Requests.All(request => request.Authorization == "Bearer token-for-https://cognitiveservices.azure.com/.default"), "Signed in with Entra ID, no key.");
+        var put = service.Requests.Single(request => request.Method == "PUT");
+        StringAssert.Contains(put.Uri, "allowReplace=true");
+        StringAssert.Contains(put.Body, "\"completion\":\"modell-a\"");
+        var post = service.Requests.Single(request => request.Method == "POST");
+        StringAssert.Contains(post.Uri, "api-version=2025-11-01");
+        StringAssert.Contains(post.Uri, "processingLocation=dataZone");
+        using var body = JsonDocument.Parse(post.Body);
+        var input = body.RootElement.GetProperty("inputs")[0];
+        Assert.AreEqual("application/pdf", input.GetProperty("mimeType").GetString());
+        Assert.AreEqual("1-10", input.GetProperty("range").GetString(), "Never more pages than the limit are read and charged.");
+        Assert.IsFalse(string.IsNullOrEmpty(input.GetProperty("data").GetString()));
+        Assert.AreEqual("modell-a-dep", body.RootElement.GetProperty("modelDeployments").GetProperty("modell-a").GetString());
+
+        await WaitForAsync(() => service.Requests.Any(request => request.Method == "DELETE"));
+    }
+
+    [TestMethod]
+    public async Task Erkennen_AnalyzerOfTheCurrentVersion_IsNotSentAgain()
+    {
+        var version = ContentUnderstandingBelegErkennung.AnalyzerDefinition(new BelegerkennungOptions { CompletionModel = "modell-b" })["tags"]!["humerSchema"]!.GetValue<string>();
+        var service = new FakeService(request => (request.Method.Method, request.RequestUri!.AbsolutePath) switch
+        {
+            ("GET", "/contentunderstanding/analyzers/humerBeleg") => Json($$"""{ "analyzerId": "humerBeleg", "tags": { "humerSchema": "{{version}}" } }"""),
+            ("POST", _) => Accepted(HttpStatusCode.Accepted, "https://beispiel.cognitiveservices.azure.com/contentunderstanding/analyzerResults/res-2?api-version=2025-11-01"),
+            ("GET", _) => Json(Result),
+            _ => new HttpResponseMessage(HttpStatusCode.NoContent),
+        });
+
+        var antwort = await Create(service, "modell-b").ErkennenAsync(Pdf(), CancellationToken.None);
+
+        Assert.IsNotNull(antwort.Beleg);
+        Assert.IsFalse(service.Requests.Any(request => request.Method == "PUT"));
+    }
+
+    [TestMethod]
+    public async Task Erkennen_TooManyPages_IsRefusedBeforeAnythingIsSent()
+    {
+        var service = new FakeService(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError));
+
+        var antwort = await Create(service, "modell-c", maxSeiten: 2).ErkennenAsync(Pdf(pages: 3), CancellationToken.None);
+
+        Assert.AreEqual(BelegErkennungProblem.ZuVieleSeiten, antwort.Problem);
+        Assert.IsEmpty(service.Requests);
+    }
+
+    [TestMethod]
+    public async Task Erkennen_RefusedAsBusy_IsTriedOnceMore_RefusedFile_IsNot()
+    {
+        var version = ContentUnderstandingBelegErkennung.AnalyzerDefinition(new BelegerkennungOptions { CompletionModel = "modell-d" })["tags"]!["humerSchema"]!.GetValue<string>();
+        var posts = 0;
+        var service = new FakeService(request => (request.Method.Method, request.RequestUri!.AbsolutePath) switch
+        {
+            ("GET", "/contentunderstanding/analyzers/humerBeleg") => Json($$"""{ "tags": { "humerSchema": "{{version}}" } }"""),
+            ("POST", _) => Interlocked.Increment(ref posts) == 1
+                ? new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Headers = { RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromMilliseconds(10)) } }
+                : Json("""{ "error": { "code": "InvalidRequest", "innererror": { "code": "UnsupportedContent" } } }""", HttpStatusCode.BadRequest),
+            _ => new HttpResponseMessage(HttpStatusCode.InternalServerError),
+        });
+
+        var antwort = await Create(service, "modell-d").ErkennenAsync(Pdf(), CancellationToken.None);
+
+        Assert.AreEqual(BelegErkennungProblem.FormatNichtUnterstuetzt, antwort.Problem);
+        Assert.AreEqual(2, posts);
+    }
+
+    [TestMethod]
+    public async Task Erkennen_OperationAddressOnAnotherHost_GetsNoToken()
+    {
+        var version = ContentUnderstandingBelegErkennung.AnalyzerDefinition(new BelegerkennungOptions { CompletionModel = "modell-e" })["tags"]!["humerSchema"]!.GetValue<string>();
+        var service = new FakeService(request => (request.Method.Method, request.RequestUri!.AbsolutePath) switch
+        {
+            ("GET", "/contentunderstanding/analyzers/humerBeleg") => Json($$"""{ "tags": { "humerSchema": "{{version}}" } }"""),
+            ("POST", _) => Accepted(HttpStatusCode.Accepted, "https://anderswo.example.invalid/result"),
+            _ => Json(Result),
+        });
+
+        var antwort = await Create(service, "modell-e").ErkennenAsync(Pdf(), CancellationToken.None);
+
+        Assert.AreEqual(BelegErkennungProblem.NichtErreichbar, antwort.Problem);
+        Assert.IsFalse(service.Requests.Any(request => request.Uri.Contains("anderswo", StringComparison.Ordinal)));
+    }
+
+    private static HttpResponseMessage Json(string json, HttpStatusCode status = HttpStatusCode.OK) =>
+        new(status) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+
+    private static HttpResponseMessage Accepted(HttpStatusCode status, string operation)
+    {
+        var response = new HttpResponseMessage(status) { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
+        response.Headers.Add("Operation-Location", operation);
+        return response;
+    }
+
+    private static async Task WaitForAsync(Func<bool> condition)
+    {
+        for (var attempt = 0; attempt < 50 && !condition(); attempt++)
+        {
+            await Task.Delay(100);
+        }
+
+        Assert.IsTrue(condition());
+    }
+
+    private sealed record Recorded(string Method, string Uri, string? Authorization, string Body);
+
+    private sealed class FakeService(Func<HttpRequestMessage, HttpResponseMessage> answer) : HttpMessageHandler
+    {
+        private readonly ConcurrentQueue<Recorded> _requests = new();
+
+        public IReadOnlyCollection<Recorded> Requests => _requests;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var body = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
+            _requests.Enqueue(new Recorded(request.Method.Method, request.RequestUri!.ToString(), request.Headers.Authorization?.ToString(), body));
+            return answer(request);
+        }
+    }
+
+    private sealed class FakeCredential : TokenCredential
+    {
+        public override AccessToken GetToken(TokenRequestContext requestContext, CancellationToken cancellationToken) =>
+            new($"token-for-{string.Join(',', requestContext.Scopes)}", DateTimeOffset.UtcNow.AddHours(1));
+
+        public override ValueTask<AccessToken> GetTokenAsync(TokenRequestContext requestContext, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(GetToken(requestContext, cancellationToken));
+    }
+}
