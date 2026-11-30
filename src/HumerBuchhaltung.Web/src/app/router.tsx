@@ -27,8 +27,8 @@ import { BelegpruefungPage } from '../prototype/pages/BelegpruefungPage.tsx'
 import { BuchungenPage } from '../prototype/pages/BuchungenPage.tsx'
 import { BuchungFormPage } from '../prototype/pages/BuchungFormPage.tsx'
 import { EingangPage } from '../prototype/pages/EingangPage.tsx'
+import { StartPage } from '../prototype/pages/StartPage.tsx'
 import { UvaPage } from '../prototype/pages/UvaPage.tsx'
-import { MandantStart, PrototypeGate } from '../prototype/PrototypeGate.tsx'
 import {
   validateAnlagenSuche,
   validateBelegSuche,
@@ -79,26 +79,24 @@ const mandantRoute = createRoute({
   component: MandantLayout,
 })
 
-const mandantHomeRoute = createRoute({ getParentRoute: () => mandantRoute, path: '/', component: MandantStart })
+const mandantHomeRoute = createRoute({ getParentRoute: () => mandantRoute, path: '/', component: StartPage })
 const mandantAuditRoute = createRoute({ getParentRoute: () => mandantRoute, path: 'protokoll', component: MandantAuditPage })
 
-// The clickable prototype (docs/UMSETZUNGSPLAN.md, section 5): only in demo mode, otherwise these
-// addresses answer like unknown ones. Each page lives in src/prototype/pages.
-const prototypRoute = createRoute({ getParentRoute: () => mandantRoute, id: '_prototyp', component: PrototypeGate })
-
-const prototypPages = [
-  createRoute({ getParentRoute: () => prototypRoute, path: 'eingang', validateSearch: validateEingangSuche, component: EingangPage }),
-  createRoute({ getParentRoute: () => prototypRoute, path: 'buchungen', validateSearch: validateBuchungenSuche, component: BuchungenPage }),
-  createRoute({ getParentRoute: () => prototypRoute, path: 'buchungen/neu', validateSearch: validateBuchungNeuSuche, component: BuchungFormPage }),
-  createRoute({ getParentRoute: () => prototypRoute, path: 'buchungen/$buchungId', component: BuchungFormPage }),
-  createRoute({ getParentRoute: () => prototypRoute, path: 'belege', validateSearch: validateBelegSuche, component: BelegpruefungPage }),
-  createRoute({ getParentRoute: () => prototypRoute, path: 'anlagen', validateSearch: validateAnlagenSuche, component: AnlagenPage }),
-  createRoute({ getParentRoute: () => prototypRoute, path: 'uva', validateSearch: validateUvaSuche, component: UvaPage }),
-  createRoute({ getParentRoute: () => prototypRoute, path: 'beleg-aufnehmen', component: BelegAufnehmenPage }),
-  createRoute({ getParentRoute: () => prototypRoute, path: 'einnahmen-ausgaben', component: EinnahmenAusgabenPage }),
-  createRoute({ getParentRoute: () => prototypRoute, path: 'fahrten', component: FahrtenPage }),
-  createRoute({ getParentRoute: () => prototypRoute, path: 'eigenverbrauch', component: EigenverbrauchPage }),
-  createRoute({ getParentRoute: () => prototypRoute, path: 'export', component: ExportPage }),
+// The work screens of a Mandant. They grew out of the clickable prototype and still live in
+// src/prototype/pages; all of them run on the API.
+const workPages = [
+  createRoute({ getParentRoute: () => mandantRoute, path: 'eingang', validateSearch: validateEingangSuche, component: EingangPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'buchungen', validateSearch: validateBuchungenSuche, component: BuchungenPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'buchungen/neu', validateSearch: validateBuchungNeuSuche, component: BuchungFormPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'buchungen/$buchungId', component: BuchungFormPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'belege', validateSearch: validateBelegSuche, component: BelegpruefungPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'beleg-aufnehmen', component: BelegAufnehmenPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'uva', validateSearch: validateUvaSuche, component: UvaPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'einnahmen-ausgaben', component: EinnahmenAusgabenPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'anlagen', validateSearch: validateAnlagenSuche, component: AnlagenPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'fahrten', component: FahrtenPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'eigenverbrauch', component: EigenverbrauchPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'export', component: ExportPage }),
 ] as const
 
 const stammdatenIndexRoute = createRoute({
@@ -147,7 +145,7 @@ const routeTree = rootRoute.addChildren([
     mandantAuditRoute,
     stammdatenIndexRoute,
     stammdatenRoute,
-    prototypRoute.addChildren(prototypPages),
+    ...workPages,
   ]),
   accountRoute,
   galleryRoute,

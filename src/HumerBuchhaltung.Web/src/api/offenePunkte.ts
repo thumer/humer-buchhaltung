@@ -75,7 +75,17 @@ export interface OffenePunkte {
 }
 
 export const offenePunkteKeys = {
-  jahr: (mandantId: string, jahr: number) => ['mandanten', mandantId, 'offene-punkte', jahr] as const,
+  all: (mandantId: string) => ['mandanten', mandantId, 'offene-punkte'] as const,
+  jahr: (mandantId: string, jahr: number) => [...offenePunkteKeys.all(mandantId), jahr] as const,
+}
+
+/**
+ * Whether a cached query is „Was ist zu tun?“ of some Mandant. Almost every change anywhere moves
+ * one of its numbers (a Buchung, a Beleg, a Vorlage, a report, a Steuerprofil), so the query client
+ * marks it stale after every successful change (src/api/queries.ts) instead of each change naming it.
+ */
+export function istOffenePunkte(queryKey: readonly unknown[]): boolean {
+  return queryKey[0] === 'mandanten' && queryKey[2] === 'offene-punkte'
 }
 
 /**
@@ -91,4 +101,18 @@ export const offenePunkteQuery = (mandantId: string, jahr: number) =>
 
 export function useOffenePunkte(mandantId: string, jahr: number) {
   return useQuery(offenePunkteQuery(mandantId, jahr))
+}
+
+/**
+ * How many Vorschläge wait in the Eingang, for the number at the menu entry. Read from the same
+ * query as the start page, so the number and the page never disagree and the start page asks once.
+ */
+export function useEingangAnzahl(mandantId: string | undefined, jahr: number): number | undefined {
+  return useQuery({
+    ...offenePunkteQuery(mandantId ?? '', jahr),
+    enabled: mandantId !== undefined,
+    // The menu stays mounted: changes mark the query stale anyway, so opening the phone menu need not ask again.
+    staleTime: 30_000,
+    select: (punkte) => punkte.eingang.anzahl,
+  }).data
 }
