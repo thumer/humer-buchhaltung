@@ -34,7 +34,7 @@ Gelesen am 30.11.2026 in der offiziellen Dokumentation. „Gesehen“ heißt: so
 - **Eigener Analyzer `humerBeleg`** auf Basis `prebuilt-document` statt `prebuilt-invoice`: nur so gibt es die Art „Gutschrift des Abnehmers“, den Übergang der Steuerschuld, Leistungszeitraum, Zählpunkt, Standort und IBAN. Das Feldschema liegt bei der Anwendung (`Infrastructure/Belege/Erkennung/humerBeleg.analyzer.json`); die Anwendung legt den Analyzer beim ersten Erkennen an und erneuert ihn, wenn sich Schema oder Modell ändern (Kennung im Tag `humerSchema`). Kein Schritt im Portal, keine Datenebene im Workflow. Ausweg ohne eigenen Analyzer: `Belegerkennung__AnalyzerId=prebuilt-invoice`; das Lesen versteht auch dessen Feldnamen.
 - **REST statt SDK:** ein Aufruf, ein Abfragen, ein Löschen. So bleibt die Abhängigkeit klein, die Anmeldung läuft wie bei E-Mail und Speicher über `DefaultAzureCredential`, und Tests spielen den Dienst nach. Das SDK ist eine spätere Option.
 - **Dokument inline mit `:analyze`** (Base64) statt `:analyzeBinary`, weil nur dort `modelDeployments` mitgeht; die Ressource braucht dann keine Standardwerte. PDF-Seiten werden vor dem Senden gezählt (höchstens 10, einstellbar) und zusätzlich mit `range` begrenzt; bezahlt wird nie mehr.
-- **Modelle:** gpt-5.4-mini und text-embedding-3-large, beide „Data Zone Standard“ in Sweden Central. Embeddings kosten nur beim Training mit beschrifteten Daten, sind aber vorgeschrieben.
+- **Modelle:** gpt-6.1-sol und text-embedding-3-large, beide „Data Zone Standard“ in Sweden Central (entschieden am 30.11.2026; für gpt-5.4-mini hat das Abonnement in der EU-Datenzone kein Kontingent, der erste Stand war kurz gpt-6-luna). Die Preisangabe oben ist für gpt-5.4-mini gerechnet und für gpt-6.1-sol noch nachzurechnen. Embeddings kosten nur beim Training mit beschrifteten Daten, sind aber vorgeschrieben.
 - **Ergebnis wird gelöscht**, sobald es gelesen ist (statt 24 Stunden beim Dienst). In der Anwendung bleibt das aufbereitete Ergebnis je Beleg (Tabelle `BelegErkennungen`), damit ein bezahltes Ergebnis nicht zweimal gelesen wird und der Eingang die Hinweise zeigen kann.
 - **Kein `AuthRateLimit`:** Die Erkennung prüft kein Passwort, keinen Code und kein Token, und jene Grenze zählt je Adresse gemeinsam mit der Anmeldung. Kosten begrenzen stattdessen: nur Zugeordnete mit zweitem Faktor, eine Erkennung je Mandant gleichzeitig, Seitenobergrenze, und nichts geht ohne den Klick „Erkennen“ an den Dienst.
 
@@ -79,7 +79,7 @@ Im Demo-Modus liest ein Stand-in ohne Verbindung nach außen die erfundenen Demo
 | `Belegerkennung__Endpoint` | `https://ai-humer-buchhaltung.cognitiveservices.azure.com/` |
 | `Belegerkennung__AnalyzerId` | Vorgabe `humerBeleg` |
 | `Belegerkennung__ProcessingLocation` | Vorgabe `dataZone` |
-| `Belegerkennung__CompletionModel` / `…Deployment` | Vorgabe `gpt-5.4-mini` |
+| `Belegerkennung__CompletionModel` / `…Deployment` | Vorgabe `gpt-6.1-sol` |
 | `Belegerkennung__EmbeddingModel` / `…Deployment` | Vorgabe `text-embedding-3-large` |
 | `Belegerkennung__MaxSeiten`, `__Timeout` | 10 Seiten, 120 Sekunden |
 
@@ -92,7 +92,7 @@ Im Demo-Modus liest ein Stand-in ohne Verbindung nach außen die erfundenen Demo
 Ändert nur `infra/` und die zwei Workflows (eine optionale Variable). Das Ausrollen legt an:
 
 - `ai-humer-buchhaltung`: Foundry-Ressource (AIServices, S0) in **Sweden Central**, eigene Subdomain, `disableLocalAuth`, öffentlich erreichbar (wie App Service und Speicher).
-- Zwei Bereitstellungen „Data Zone Standard“ mit je 50.000 Token je Minute: `gpt-5.4-mini` (Version 2026-03-17) und `text-embedding-3-large` (Version 1).
+- Zwei Bereitstellungen „Data Zone Standard“ mit je 50.000 Token je Minute: `gpt-6.1-sol` (Version 2026-09-29) und `text-embedding-3-large` (Version 1). Eine Bereitstellung einer früheren Wahl (`gpt-6-luna`) entfernt das Ausrollen nicht von selbst.
 - Rolle „Cognitive Services User“ für die Identität der Anwendung; optional dieselbe Rolle für ein Entra-Benutzerkonto aus der GitHub-Variable `BELEGERKENNUNG_DEVELOPER_PRINCIPAL_ID`.
 - Diagnoseeinstellung (Audit, Metriken) in den bestehenden Arbeitsbereich.
 - App-Einstellungen `Belegerkennung__*` am App Service.

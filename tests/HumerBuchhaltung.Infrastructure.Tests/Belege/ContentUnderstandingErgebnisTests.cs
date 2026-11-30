@@ -175,7 +175,7 @@ public sealed class ContentUnderstandingErgebnisTests
         var other = ContentUnderstandingBelegErkennung.AnalyzerDefinition(new BelegerkennungOptions { CompletionModel = "gpt-4.1-mini" });
 
         Assert.AreEqual("prebuilt-document", definition["baseAnalyzerId"]!.GetValue<string>());
-        Assert.AreEqual("gpt-5.4-mini", definition["models"]!["completion"]!.GetValue<string>());
+        Assert.AreEqual("gpt-6.1-sol", definition["models"]!["completion"]!.GetValue<string>());
         Assert.AreEqual("dataZone", definition["processingLocation"]!.GetValue<string>());
         Assert.IsTrue(definition["config"]!["estimateFieldSourceAndConfidence"]!.GetValue<bool>());
         Assert.AreEqual(definition["tags"]!["humerSchema"]!.GetValue<string>(), again["tags"]!["humerSchema"]!.GetValue<string>());

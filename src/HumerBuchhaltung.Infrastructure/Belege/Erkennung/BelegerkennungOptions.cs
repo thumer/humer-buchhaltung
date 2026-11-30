@@ -26,10 +26,10 @@ public sealed class BelegerkennungOptions
     public string ProcessingLocation { get; set; } = "dataZone";
 
     /// <summary>The name of the chat model the analyzer uses (must be one Content Understanding supports).</summary>
-    public string CompletionModel { get; set; } = "gpt-5.4-mini";
+    public string CompletionModel { get; set; } = "gpt-6.1-sol";
 
     /// <summary>The name of its deployment in the resource.</summary>
-    public string CompletionDeployment { get; set; } = "gpt-5.4-mini";
+    public string CompletionDeployment { get; set; } = "gpt-6.1-sol";
 
     public string EmbeddingModel { get; set; } = "text-embedding-3-large";
 
