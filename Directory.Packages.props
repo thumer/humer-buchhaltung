@@ -18,9 +18,12 @@
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.0" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="11.0.0" />
     <PackageVersion Include="MSTest" Version="4.2.3" />
+    <!-- Reads and writes .xls; only for the takeover tool and its tests. 2.7.5 is the last release under Apache 2.0 alone; from 2.8 the binaries come with a separate maintenance-fee agreement (docs/UEBERNAHME.md). -->
+    <PackageVersion Include="NPOI" Version="2.7.5" />
     <PackageVersion Include="QuestPDF" Version="2026.9.2" />
-    <!-- Only named to lift the vulnerable version Microsoft.Data.SqlClient would bring into the backup tool. -->
+    <!-- Only named to lift the vulnerable versions Microsoft.Data.SqlClient and NPOI would bring into the tools. -->
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="11.0.0" />
+    <PackageVersion Include="System.Security.Cryptography.Xml" Version="11.0.0" />
   </ItemGroup>
 
 </Project>
