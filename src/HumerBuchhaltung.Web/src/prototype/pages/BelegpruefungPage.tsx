@@ -16,7 +16,6 @@ import { Kbd, useHotkey } from '../../ui/Keyboard.tsx'
 import { PageHeader, SplitView, WidePage } from '../../ui/Layout.tsx'
 import { useToast } from '../../ui/Toast.tsx'
 import { BuchungForm } from '../buchung/BuchungForm.tsx'
-import { EchteDatenHinweis } from '../buchung/EchteDatenHinweis.tsx'
 import { heuteEcht, useEchteStammdaten, useGemeldeteZeitraeume, zuApiEingabe, zuBuchung, type EchteStammdaten } from '../buchung/echteDaten.ts'
 import { useBuchungZuruecknehmen } from '../buchung/useBuchungZuruecknehmen.ts'
 import type { BuchungEntwurf } from '../buchung/werte.ts'
@@ -48,7 +47,6 @@ interface Laufend {
 export function BelegpruefungPage() {
   return (
     <>
-      <EchteDatenHinweis />
       <Belegpruefung />
     </>
   )

@@ -17,7 +17,6 @@ import { PageHeader, SplitView, WidePage } from '../../ui/Layout.tsx'
 import { useToast } from '../../ui/Toast.tsx'
 import { BelegeDerBuchung } from '../buchung/BelegeDerBuchung.tsx'
 import { BuchungForm, type SpeicherWeise } from '../buchung/BuchungForm.tsx'
-import { EchteDatenHinweis } from '../buchung/EchteDatenHinweis.tsx'
 import { eingabeAusVorlage, heuteEcht, useEchteStammdaten, useGemeldeteZeitraeume, zuApiEingabe, zuBuchung, type EchteBuchung } from '../buchung/echteDaten.ts'
 import { StornoDialog } from '../buchung/StornoDialog.tsx'
 import { useBuchungZuruecknehmen } from '../buchung/useBuchungZuruecknehmen.ts'
@@ -39,7 +38,6 @@ export function BuchungFormPage() {
 
   return (
     <>
-      <EchteDatenHinweis />
       {buchungId ? (
         <BestehendeBuchung key={buchungId} buchungId={buchungId} />
       ) : search.vorgang ? (

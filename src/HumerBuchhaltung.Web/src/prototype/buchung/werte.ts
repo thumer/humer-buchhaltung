@@ -322,7 +322,7 @@ export function buchungSchema(partner: readonly Partner[], schluessel: readonly 
       else if (!findePartner(partner, name))
         context.addIssue({
           code: 'custom',
-          message: `„${name.trim()}“ ist kein bekannter Partner. Bitte einen aus der Liste wählen (Pfeil nach unten); neue Partner lassen sich im Entwurf noch nicht anlegen.`,
+          message: `„${name.trim()}“ ist kein bekannter Partner. Bitte einen aus der Liste wählen (Pfeil nach unten); neue Partner kommen in den Stammdaten unter „Geschäftspartner“ dazu.`,
         })
     }),
     belegnummer: z.string().trim().min(1, 'Bitte die Belegnummer eintragen, wie sie auf dem Beleg steht.'),
