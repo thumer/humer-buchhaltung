@@ -592,7 +592,8 @@ public sealed class BuchungenTests
         var rows = list.GetProperty("buchungen").EnumerateArray().ToList();
 
         Assert.HasCount(49, rows);
-        Assert.IsTrue(rows.All(row => row.GetProperty("status").GetString() == "Geprueft"));
+        Assert.IsTrue(rows.All(row => row.GetProperty("status").GetString() is "Geprueft" or "Gemeldet"));
+        Assert.IsTrue(rows.Where(row => row.GetProperty("status").GetString() == "Gemeldet").All(row => string.CompareOrdinal(row.GetProperty("stichtag").GetString(), "2026-10-01") < 0), "Q1 to Q3 are reported.");
         var storno = rows.Single(row => row.GetProperty("stornoVonId").ValueKind == JsonValueKind.String);
         Assert.AreEqual("RE-2026-0231", storno.GetProperty("original").GetProperty("belegnummer").GetString());
         Assert.AreEqual(1, rows.Count(row => row.GetProperty("stichtagVorlaeufig").GetBoolean()), "One phone bill is still unpaid.");

@@ -1,0 +1,229 @@
+using HumerBuchhaltung.Application.Buchhaltung;
+using HumerBuchhaltung.Domain.Regelwerk;
+using HumerBuchhaltung.Domain.Stammdaten;
+
+namespace HumerBuchhaltung.Application.Uva;
+
+/// <summary>Where a period stands in time: not begun, running (today falls into it) or over.</summary>
+public enum UvaLage
+{
+    Kommend,
+    Laufend,
+    Abgeschlossen,
+}
+
+/// <summary>Open (not reported), reported once, or reported and corrected with at least one Berichtigung.</summary>
+public enum UvaZeitraumStatus
+{
+    Offen,
+    Gemeldet,
+    Berichtigt,
+}
+
+/// <summary>Kennzahl 095 said without a sign: Zahllast or Guthaben and the amount.</summary>
+public sealed record UvaErgebnisView(UvaErgebnisArt Art, decimal Betrag)
+{
+    public static UvaErgebnisView From(UvaErgebnis ergebnis)
+    {
+        ArgumentNullException.ThrowIfNull(ergebnis);
+        return new UvaErgebnisView(ergebnis.Art, ergebnis.Amount);
+    }
+}
+
+/// <summary>One figure of a report as stored: Kennzahl, amount and, where the form has the column, the tax.</summary>
+public sealed record UvaGemeldeterWert(string Kennzahl, decimal Betrag, decimal? Steuer);
+
+/// <summary>
+/// One report of a period: the first one or a Berichtigung, the day it was filed as the person
+/// said, who marked it and when, the result and the figures exactly as reported.
+/// </summary>
+public sealed record UvaMeldungView(
+    Guid Id,
+    bool Berichtigung,
+    DateOnly GemeldetAm,
+    DateTimeOffset ErfasstAm,
+    string ErfasstVon,
+    UvaErgebnisView Ergebnis,
+    string? Regelwerk,
+    IReadOnlyList<UvaGemeldeterWert> Kennzahlen);
+
+/// <summary>
+/// A Voranmeldungszeitraum of the open Mandant. <see cref="Kennung"/> („2026-Q3“, „2026-07“) names it
+/// in addresses. <see cref="Ergebnis"/> is what today's data give (null for a year without rule set);
+/// for a reported period <see cref="Gemeldet"/> is what counts now (the last report of the chain) and
+/// <see cref="Abweichung"/> says whether today's data differ from it.
+/// </summary>
+public sealed record UvaZeitraumView(
+    string Kennung,
+    UvaZeitraum Art,
+    int Nummer,
+    string Bezeichnung,
+    DateOnly Von,
+    DateOnly Bis,
+    DateOnly FaelligAm,
+    UvaLage Lage,
+    UvaZeitraumStatus Status,
+    UvaMeldungView? Gemeldet,
+    UvaErgebnisView? Ergebnis,
+    bool Abweichung);
+
+/// <summary>The periods of a year in order. <see cref="Heute"/> is today in Austria, which decides <see cref="UvaLage"/>.</summary>
+public sealed record UvaJahr(int Jahr, DateOnly Heute, bool Regelwerk, IReadOnlyList<UvaZeitraumView> Zeitraeume);
+
+/// <summary>
+/// One item behind a figure: a position of a Buchung with what it adds to that figure.
+/// <see cref="Datum"/> is the Stichtag of the Buchung (the Belegdatum while unpaid).
+/// </summary>
+public sealed record UvaPostenView(Guid BuchungId, int PositionNr, DateOnly Datum, string Belegnummer, string PartnerName, string Bezeichnung, decimal Betrag);
+
+/// <summary>
+/// One Kennzahl of the form with its figure, the tax beside it where the form has that column,
+/// and the items each of the two consists of.
+/// </summary>
+public sealed record UvaKennzahlView(
+    string Nummer,
+    UvaKennzahlRole Rolle,
+    string Label,
+    string Erklaerung,
+    decimal Betrag,
+    decimal? Steuer,
+    IReadOnlyList<UvaPostenView> Posten,
+    IReadOnlyList<UvaPostenView> SteuerPosten);
+
+/// <summary>
+/// A Kennzahl whose figure from today's data differs from the one reported, with the difference
+/// (calculated by the rule set) and the items of Buchungen that are part of no report of the period.
+/// </summary>
+public sealed record UvaAbweichungView(
+    string Nummer,
+    string Label,
+    decimal Gemeldet,
+    decimal Heute,
+    decimal Differenz,
+    decimal? GemeldetSteuer,
+    decimal? HeuteSteuer,
+    decimal? SteuerDifferenz,
+    IReadOnlyList<UvaPostenView> Posten);
+
+/// <summary>
+/// What should be done before reporting, or what is missing from a report: Vorschläge dated in the
+/// period (Eingang), Belege received in the period and waiting for the Belegprüfung, Buchungen that
+/// count but have no Beleg, and Buchungen dated in the period that do not count because they are
+/// unpaid (Istbesteuerung). Amounts of the items are gross as on the Beleg, Ausgaben negative.
+/// </summary>
+public sealed record UvaNochOffen(
+    int Vorschlaege,
+    int BelegeZuPruefen,
+    IReadOnlyList<UvaPostenView> OhneBeleg,
+    IReadOnlyList<UvaPostenView> Unbezahlt);
+
+/// <summary>
+/// The UVA of one period. <see cref="Kennzahlen"/> and <see cref="Ergebnis"/> come from today's data:
+/// what to type into FinanzOnline while the period is open. For a reported period
+/// <see cref="Meldungen"/> holds the chain of reports (first report, then Berichtigungen),
+/// <see cref="Gemeldet"/> the figures that count now with the items of the reported Buchungen, and
+/// <see cref="Abweichungen"/> where today's data differ; <see cref="Nachtraege"/> are Buchungen of the
+/// period that are part of no report yet.
+/// </summary>
+public sealed record UvaAuswertungView(
+    UvaZeitraumView Zeitraum,
+    Versteuerungsart Versteuerungsart,
+    string? Regelwerk,
+    IReadOnlyList<UvaKennzahlView> Kennzahlen,
+    UvaErgebnisView? Ergebnis,
+    IReadOnlyList<UvaMeldungView> Meldungen,
+    IReadOnlyList<UvaKennzahlView> Gemeldet,
+    IReadOnlyList<UvaAbweichungView> Abweichungen,
+    IReadOnlyList<UvaPostenView> Nachtraege,
+    UvaNochOffen NochOffen);
+
+/// <summary>
+/// Marking a period as reported. <see cref="GemeldetAm"/> is the day it was filed in FinanzOnline;
+/// <see cref="TrotzLaufendemZeitraum"/> confirms reporting a period that is still running.
+/// </summary>
+public sealed record UvaMeldenEingabe(DateOnly? GemeldetAm, bool TrotzLaufendemZeitraum = false);
+
+/// <summary>Marking a Berichtigung as reported; <see cref="GemeldetAm"/> is the day it was filed.</summary>
+public sealed record UvaBerichtigungEingabe(DateOnly? GemeldetAm);
+
+public enum UvaFailure
+{
+    /// <summary>The open Mandant has no such period.</summary>
+    NotFound,
+
+    /// <summary>See <see cref="UvaResult.Errors"/>.</summary>
+    Invalid,
+
+    /// <summary>The year of the period has no rule set, so nothing can be calculated.</summary>
+    KeinRegelwerk,
+
+    /// <summary>The period has not begun.</summary>
+    NotBegun,
+
+    /// <summary>The period is still running and reporting it was not confirmed.</summary>
+    Running,
+
+    /// <summary>The period is reported already.</summary>
+    AlreadyReported,
+
+    /// <summary>A Berichtigung for a period that is not reported.</summary>
+    NotReported,
+
+    /// <summary>A Berichtigung although today's data give exactly what was reported.</summary>
+    NothingToCorrect,
+
+    /// <summary>Someone reported or corrected the period at the same moment.</summary>
+    Concurrent,
+}
+
+/// <summary>Why the day of filing was refused.</summary>
+public enum UvaEingabeFehler
+{
+    Fehlt,
+    InDerZukunft,
+    VorZeitraumbeginn,
+    VorLetzterMeldung,
+}
+
+public sealed record UvaFieldError(string Field, UvaEingabeFehler Fehler, DateOnly? Grenze = null);
+
+public sealed record UvaResult(UvaAuswertungView? Value, UvaFailure? Failure, IReadOnlyList<UvaFieldError> Errors)
+{
+    public static UvaResult Ok(UvaAuswertungView value) => new(value, null, []);
+
+    public static UvaResult Failed(UvaFailure failure) => new(null, failure, []);
+
+    public static UvaResult Invalid(params UvaFieldError[] errors) => new(null, UvaFailure.Invalid, errors);
+}
+
+/// <summary>
+/// The Umsatzsteuervoranmeldung of the Mandant open in the current request: its periods, the
+/// figures of one period calculated by the rule set, reporting it and correcting a report. Nothing
+/// is sent to FinanzOnline from here; the figures are typed there and the result marked here.
+/// </summary>
+public interface IUvaService
+{
+    /// <summary>The periods of the year; null for a year outside 2000 to 2100.</summary>
+    Task<UvaJahr?> ListAsync(int jahr, CancellationToken cancellationToken);
+
+    /// <summary>The UVA of one period (<see cref="Voranmeldungszeitraum.Kennung"/>); null for a period the Mandant does not have.</summary>
+    Task<UvaAuswertungView?> GetAsync(string kennung, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Stores the figures as reported and marks every Buchung of the period Gemeldet, together.
+    /// Refused for a period not begun, a running one without confirmation, and a second time.
+    /// </summary>
+    Task<UvaResult> MeldenAsync(string kennung, UvaMeldenEingabe eingabe, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Stores a Berichtigung of a reported period whose data differ from what counts now, and marks
+    /// the Buchungen not reported so far Gemeldet with it, together.
+    /// </summary>
+    Task<UvaResult> BerichtigenAsync(string kennung, UvaBerichtigungEingabe eingabe, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Enters a Buchung that belongs into the reported period but was missing (<see cref="IBuchungService.CreateNachtragAsync"/>).
+    /// Null when the Mandant has no such period; refused (Locked) while the period is not reported.
+    /// </summary>
+    Task<BuchungResult?> NachtragAsync(string kennung, BuchungEingabe eingabe, CancellationToken cancellationToken);
+}
