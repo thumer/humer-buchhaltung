@@ -5,6 +5,8 @@ using HumerBuchhaltung.Domain.Anlagenverzeichnis;
 using HumerBuchhaltung.Domain.Audit;
 using HumerBuchhaltung.Domain.Backup;
 using HumerBuchhaltung.Domain.Buchhaltung;
+using HumerBuchhaltung.Domain.Eigenverbrauch;
+using HumerBuchhaltung.Domain.Fahrten;
 using HumerBuchhaltung.Domain.Mandanten;
 using HumerBuchhaltung.Domain.Meldungen;
 using HumerBuchhaltung.Domain.Stammdaten;
@@ -70,6 +72,7 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
         }
 
         await EnsureReportedStaysAsync(context, changed, cancellationToken);
+        await UebernommenBleibtStehen.EnsureAsync(context, changed, cancellationToken);
         var names = await NameLookup.LoadAsync(context, changed, cancellationToken);
         var actor = actors.Current;
         var now = time.GetUtcNow();
@@ -227,6 +230,21 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
             Beleg beleg => Of(beleg, beleg.Id.ToString(), beleg.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version], cancellationToken)),
             Wirtschaftsgut gut => Of(gut, gut.Id.ToString(), gut.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version], cancellationToken)),
             UvaMeldung meldung => Of(meldung, meldung.Id.ToString(), meldung.DisplayLabel, await AllFieldChangesAsync(context, entry, keys, cancellationToken)),
+            Fahrt fahrt => Of(fahrt, fahrt.Id.ToString(), fahrt.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version], cancellationToken)),
+            FahrtenJahresuebernahme uebernahme => Of(uebernahme, uebernahme.Id.ToString(), uebernahme.DisplayLabel, await AllFieldChangesAsync(context, entry, keys, cancellationToken)),
+
+            // The snapshot repeats what the log has recorded field by field already; its result fields are recorded.
+            EigenverbrauchJahr jahr => Of(jahr, jahr.Id.ToString(), await EigenverbrauchLabelAsync(context, jahr, cancellationToken), await AllFieldChangesAsync(context, entry, [.. keys, Version, nameof(EigenverbrauchJahr.Snapshot)], cancellationToken)),
+            EigenverbrauchQuelle quelle => Of(
+                quelle,
+                quelle.Id.ToString(),
+                $"{await EigenverbrauchLabelAsync(context, await TrackedOrFindAsync<EigenverbrauchJahr>(context, quelle.EigenverbrauchJahrId, cancellationToken), cancellationToken)}, {quelle.DisplayLabel}",
+                await AllFieldChangesAsync(context, entry, [.. keys, nameof(EigenverbrauchQuelle.EigenverbrauchJahrId)], cancellationToken)),
+            EigenverbrauchRechnungszeile zeile => Of(
+                zeile,
+                zeile.Id.ToString(),
+                $"{await EigenverbrauchLabelAsync(context, await TrackedOrFindAsync<EigenverbrauchJahr>(context, zeile.EigenverbrauchJahrId, cancellationToken), cancellationToken)}, {zeile.DisplayLabel}",
+                await AllFieldChangesAsync(context, entry, [.. keys, nameof(EigenverbrauchRechnungszeile.EigenverbrauchJahrId)], cancellationToken)),
             _ => null,
         };
 
@@ -282,6 +300,18 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
             entry.State == EntityState.Added ? null : (BuchungStatus)entry.Property(nameof(Buchung.Status)).OriginalValue!;
 
         static bool IsLocked(BuchungStatus? status) => status is BuchungStatus.Gemeldet or BuchungStatus.Festgeschrieben;
+    }
+
+    /// <summary>„Eigenverbrauch 2026, Wohnhaus“: the year with the name of its site.</summary>
+    private static async Task<string> EigenverbrauchLabelAsync(DbContext context, EigenverbrauchJahr? jahr, CancellationToken cancellationToken)
+    {
+        if (jahr is null)
+        {
+            return "Eigenverbrauch";
+        }
+
+        var standort = await TrackedOrFindAsync<Standort>(context, jahr.StandortId, cancellationToken);
+        return standort is null ? jahr.DisplayLabel : $"{jahr.DisplayLabel}, {standort.DisplayLabel}";
     }
 
     private static async Task<TEntity?> TrackedOrFindAsync<TEntity>(DbContext context, Guid id, CancellationToken cancellationToken)

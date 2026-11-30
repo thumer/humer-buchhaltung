@@ -63,7 +63,10 @@ public sealed class BackupRestoreTests
         {
             var mandantId = await books.Mandanten.OrderBy(mandant => mandant.Name).Select(mandant => mandant.Id).FirstAsync();
             var stammdaten = await BuchhaltungSamples.AddStammdatenAsync(books, mandantId);
-            await BuchhaltungSamples.AddBooksAsync(books, stammdaten);
+            var sampleBooks = await BuchhaltungSamples.AddBooksAsync(books, stammdaten);
+
+            // The Fahrtenliste and the Eigenverbrauch: routes, trips, a transfer, a year with sources, invoices and snapshot.
+            await FahrtenSamples.AddAsync(books, sampleBooks);
         }
 
         var documents = s_factory.Services.GetRequiredService<IDocumentStore>();
@@ -141,7 +144,11 @@ public sealed class BackupRestoreTests
             Assert.IsGreaterThan(50, before.Values.Sum(rows => rows.Length), "The rehearsal must run with real amounts of data.");
             Assert.IsNotEmpty(before["[core].[Mandanten]"]);
             Assert.IsNotEmpty(before["[audit].[Entries]"]);
-            foreach (var table in new[] { "Buchungen", "BuchungPositionen", "Belege", "Wirtschaftsgueter", "UvaMeldungen", "Vorlagen" })
+            foreach (var table in new[]
+                     {
+                         "Buchungen", "BuchungPositionen", "Belege", "Wirtschaftsgueter", "UvaMeldungen", "Vorlagen",
+                         "Strecken", "Fahrten", "FahrtenJahresuebernahmen", "EigenverbrauchJahre", "EigenverbrauchQuellen", "EigenverbrauchRechnungszeilen",
+                     })
             {
                 Assert.IsNotEmpty(before[$"[core].[{table}]"], $"The rehearsal must cover the table {table}.");
             }

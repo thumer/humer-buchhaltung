@@ -17,7 +17,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261129195947_AddStammdatenRegelwerk";
+    public override string LastMigrationId => "20261130074433_AddFahrtenEigenverbrauch";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -556,6 +556,382 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Vorlagen", "core");
             });
 
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Eigenverbrauch.EigenverbrauchJahr", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("AnhangDocumentId")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<Guid?>("BuchungId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<decimal?>("ErgebnisBrutto")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<decimal?>("ErgebnisKwh")
+                    .HasPrecision(12, 3)
+                    .HasColumnType("decimal(12,3)");
+
+                b.Property<decimal?>("ErgebnisNetto")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<decimal?>("ErgebnisPreis")
+                    .HasPrecision(9, 6)
+                    .HasColumnType("decimal(9,6)");
+
+                b.Property<decimal?>("ErgebnisUmsatzsteuer")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<int>("Jahr")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Methode")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)");
+
+                b.Property<string>("MethodeParameter")
+                    .HasMaxLength(4000)
+                    .HasColumnType("nvarchar(4000)");
+
+                b.Property<string>("Note")
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.Property<string>("Preisbestandteile")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<string>("PreisbestandteileBegruendung")
+                    .IsRequired()
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.Property<string>("Snapshot")
+                    .HasColumnType("nvarchar(max)");
+
+                b.Property<Guid>("StandortId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Steuerschluessel")
+                    .HasMaxLength(10)
+                    .HasColumnType("nvarchar(10)");
+
+                b.Property<DateTimeOffset?>("UebernommenAm")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid?>("UebernommenVon")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Umsatzsteuer")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)");
+
+                b.Property<string>("UmsatzsteuerBegruendung")
+                    .IsRequired()
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.Property<int>("Version")
+                    .IsConcurrencyToken()
+                    .HasColumnType("int");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId", "BuchungId")
+                    .IsUnique()
+                    .HasFilter("[BuchungId] IS NOT NULL");
+
+                b.HasIndex("MandantId", "StandortId");
+
+                b.HasIndex("MandantId", "Jahr", "StandortId")
+                    .IsUnique();
+
+                b.ToTable("EigenverbrauchJahre", "core");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Eigenverbrauch.EigenverbrauchQuelle", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Art")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)");
+
+                b.Property<DateOnly?>("Bis")
+                    .HasColumnType("date");
+
+                b.Property<Guid>("EigenverbrauchJahrId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<bool>("Gewaehlt")
+                    .HasColumnType("bit");
+
+                b.Property<decimal>("Kwh")
+                    .HasPrecision(12, 3)
+                    .HasColumnType("decimal(12,3)");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Menge")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)");
+
+                b.Property<string>("Note")
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.Property<DateOnly?>("Von")
+                    .HasColumnType("date");
+
+                b.Property<decimal?>("ZaehlerstandBeginn")
+                    .HasPrecision(12, 3)
+                    .HasColumnType("decimal(12,3)");
+
+                b.Property<decimal?>("ZaehlerstandEnde")
+                    .HasPrecision(12, 3)
+                    .HasColumnType("decimal(12,3)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId", "EigenverbrauchJahrId");
+
+                b.ToTable("EigenverbrauchQuellen", "core");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Eigenverbrauch.EigenverbrauchRechnungszeile", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid?>("BelegId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateOnly>("Bis")
+                    .HasColumnType("date");
+
+                b.Property<Guid?>("BuchungId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("EigenverbrauchJahrId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<decimal>("EnergiekostenNetto")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<decimal>("Kwh")
+                    .HasPrecision(12, 3)
+                    .HasColumnType("decimal(12,3)");
+
+                b.Property<Guid>("LieferantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Note")
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.Property<DateOnly>("Von")
+                    .HasColumnType("date");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId", "BelegId");
+
+                b.HasIndex("MandantId", "BuchungId");
+
+                b.HasIndex("MandantId", "EigenverbrauchJahrId");
+
+                b.HasIndex("MandantId", "LieferantId");
+
+                b.ToTable("EigenverbrauchRechnungszeilen", "core");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Fahrten.Fahrt", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateOnly>("Datum")
+                    .HasColumnType("date");
+
+                b.Property<Guid>("FahrerId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<bool>("HinUndZurueck")
+                    .HasColumnType("bit");
+
+                b.Property<decimal>("KmEinfach")
+                    .HasPrecision(7, 1)
+                    .HasColumnType("decimal(7,1)");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Mitfahrer")
+                    .HasColumnType("int");
+
+                b.Property<string>("MitfahrerNamen")
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<string>("Nach")
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<string>("Note")
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.Property<Guid?>("StreckeId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Version")
+                    .IsConcurrencyToken()
+                    .HasColumnType("int");
+
+                b.Property<string>("Von")
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<string>("Zweck")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId", "Datum");
+
+                b.HasIndex("MandantId", "FahrerId");
+
+                b.HasIndex("MandantId", "StreckeId");
+
+                b.ToTable("Fahrten", "core");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Fahrten.FahrtenJahresuebernahme", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("AnzahlFahrten")
+                    .HasColumnType("int");
+
+                b.Property<decimal>("Betrag")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<Guid>("BuchungId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Jahr")
+                    .HasColumnType("int");
+
+                b.Property<decimal>("KmAngesetzt")
+                    .HasPrecision(9, 1)
+                    .HasColumnType("decimal(9,1)");
+
+                b.Property<decimal>("KmGefahren")
+                    .HasPrecision(9, 1)
+                    .HasColumnType("decimal(9,1)");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("MaxKmPerJahr")
+                    .HasColumnType("int");
+
+                b.Property<decimal>("MitfahrerSurchargePerKm")
+                    .HasPrecision(9, 4)
+                    .HasColumnType("decimal(9,4)");
+
+                b.Property<decimal>("MitfahrerZuschlag")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<decimal>("RatePerKm")
+                    .HasPrecision(9, 4)
+                    .HasColumnType("decimal(9,4)");
+
+                b.Property<DateTimeOffset>("UebernommenAm")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("UebernommenVon")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId", "BuchungId")
+                    .IsUnique();
+
+                b.HasIndex("MandantId", "Jahr")
+                    .IsUnique();
+
+                b.ToTable("FahrtenJahresuebernahmen", "core");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Fahrten.Strecke", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<bool>("HinUndZurueck")
+                    .HasColumnType("bit");
+
+                b.Property<decimal>("KmEinfach")
+                    .HasPrecision(7, 1)
+                    .HasColumnType("decimal(7,1)");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Nach")
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<string>("Note")
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.Property<string>("Von")
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId", "Name")
+                    .IsUnique();
+
+                b.ToTable("Strecken", "core");
+            });
+
         modelBuilder.Entity("HumerBuchhaltung.Domain.Mandanten.Mandant", b =>
             {
                 b.Property<Guid>("Id")
@@ -966,8 +1342,6 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.HasIndex("MandantId");
-
                 b.ToTable("Personen", "core");
             });
 
@@ -1001,8 +1375,6 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("nvarchar(200)");
 
                 b.HasKey("Id");
-
-                b.HasIndex("MandantId");
 
                 b.ToTable("Standorte", "core");
             });
@@ -1493,6 +1865,126 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Restrict);
             });
 
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Eigenverbrauch.EigenverbrauchJahr", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("HumerBuchhaltung.Domain.Buchhaltung.Buchung", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId", "BuchungId")
+                    .HasPrincipalKey("MandantId", "Id")
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                b.HasOne("HumerBuchhaltung.Domain.Stammdaten.Standort", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId", "StandortId")
+                    .HasPrincipalKey("MandantId", "Id")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Eigenverbrauch.EigenverbrauchQuelle", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("HumerBuchhaltung.Domain.Eigenverbrauch.EigenverbrauchJahr", null)
+                    .WithMany("Quellen")
+                    .HasForeignKey("MandantId", "EigenverbrauchJahrId")
+                    .HasPrincipalKey("MandantId", "Id")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Eigenverbrauch.EigenverbrauchRechnungszeile", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("HumerBuchhaltung.Domain.Buchhaltung.Beleg", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId", "BelegId")
+                    .HasPrincipalKey("MandantId", "Id")
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                b.HasOne("HumerBuchhaltung.Domain.Buchhaltung.Buchung", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId", "BuchungId")
+                    .HasPrincipalKey("MandantId", "Id")
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                b.HasOne("HumerBuchhaltung.Domain.Eigenverbrauch.EigenverbrauchJahr", null)
+                    .WithMany("Rechnungszeilen")
+                    .HasForeignKey("MandantId", "EigenverbrauchJahrId")
+                    .HasPrincipalKey("MandantId", "Id")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("HumerBuchhaltung.Domain.Stammdaten.Geschaeftspartner", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId", "LieferantId")
+                    .HasPrincipalKey("MandantId", "Id")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Fahrten.Fahrt", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("HumerBuchhaltung.Domain.Stammdaten.Person", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId", "FahrerId")
+                    .HasPrincipalKey("MandantId", "Id")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("HumerBuchhaltung.Domain.Fahrten.Strecke", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId", "StreckeId")
+                    .HasPrincipalKey("MandantId", "Id")
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Fahrten.FahrtenJahresuebernahme", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("HumerBuchhaltung.Domain.Buchhaltung.Buchung", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId", "BuchungId")
+                    .HasPrincipalKey("MandantId", "Id")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Fahrten.Strecke", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("HumerBuchhaltung.Domain.Mandanten.MandantAccess", b =>
             {
                 b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
@@ -1680,6 +2172,13 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("HumerBuchhaltung.Domain.Buchhaltung.Buchung", b =>
             {
                 b.Navigation("Positionen");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Eigenverbrauch.EigenverbrauchJahr", b =>
+            {
+                b.Navigation("Quellen");
+
+                b.Navigation("Rechnungszeilen");
             });
 #pragma warning restore 612, 618
     }
