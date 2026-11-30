@@ -97,6 +97,24 @@ public sealed class QuarterTests
         CollectionAssert.AreEqual(new[] { 1, 2 }, result.Datei.Quartale.Select(quartal => quartal.Quartal).ToArray());
         Assert.HasCount(2, result.Skipped);
         Assert.IsTrue(result.Skipped.All(file => file.Grund.Contains("bitte in Excel als .xlsx speichern", StringComparison.Ordinal)));
+
+        // The .xls of Q1 is the old copy next to its .xlsx; the one of Q3 is all there is: that quarter is missing.
+        Assert.IsNull(result.Skipped.Single(file => file.Datei.Contains("1.Quartal", StringComparison.Ordinal)).QuartalFehlt);
+        Assert.AreEqual(3, result.Skipped.Single(file => file.Datei.Contains("3.Quartal", StringComparison.Ordinal)).QuartalFehlt);
+    }
+
+    [TestMethod]
+    public void QuarterOnlyAsXls_EndsWithFindingsAndSaysSo()
+    {
+        using var folder = new TempFolder();
+        Muster.Quartal(1).Save(folder.Path, Muster.FileName(1));
+        File.WriteAllBytes(folder.File("USTVoranmeldung 2.Quartal 26.xls"), [0xD0, 0xCF, 0x11, 0xE0]);
+        using var output = new StringWriter();
+
+        var exit = Cli.Run(["read", "--year", "2026", "--folder", folder.Path], output, TextWriter.Null, new FixedTime(DateTimeOffset.UnixEpoch));
+
+        Assert.AreEqual(Cli.Findings, exit);
+        StringAssert.Contains(output.ToString(), "MISSING   Q2 2026");
     }
 
     [TestMethod]

@@ -6,7 +6,8 @@ using HumerBuchhaltung.Domain.Stammdaten;
 namespace HumerBuchhaltung.Uebernahme;
 
 /// <summary>A workbook in the folder that is not read, and why.</summary>
-internal sealed record SkippedFile(string Datei, string Grund);
+/// <param name="QuartalFehlt">An old .xls that names a quarter of the year for which no .xlsx was read: that quarter is missing.</param>
+internal sealed record SkippedFile(string Datei, string Grund, int? QuartalFehlt = null);
 
 internal sealed record YearResult(UebernahmeDatei Datei, IReadOnlyList<SkippedFile> Skipped);
 
@@ -77,6 +78,18 @@ internal static class YearReader
             var content = WorkbookReader.Read(path);
             var sheets = content.Sheets.Select((sheet, index) => SheetParser.Parse(sheet, index, regelwerk)).ToList();
             workbooks.Add((named.Quartal, content, sheets));
+        }
+
+        // An .xls next to the .xlsx of its quarter is the old copy; an .xls alone means its quarter is missing from the file.
+        for (var index = 0; index < skipped.Count; index++)
+        {
+            if (skipped[index].Grund == SaveAsXlsx
+                && SheetParser.QuarterIn(Path.GetFileNameWithoutExtension(skipped[index].Datei)) is { } alt
+                && alt.Jahr == year
+                && workbooks.All(workbook => workbook.Quartal != alt.Quartal))
+            {
+                skipped[index] = skipped[index] with { QuartalFehlt = alt.Quartal };
+            }
         }
 
         var quarters = workbooks.OrderBy(workbook => workbook.Quartal)

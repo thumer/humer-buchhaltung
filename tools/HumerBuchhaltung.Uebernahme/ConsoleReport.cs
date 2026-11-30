@@ -11,10 +11,11 @@ internal static class ConsoleReport
 {
     private static readonly CultureInfo Austrian = CultureInfo.GetCultureInfo("de-AT");
 
-    public static bool HasFindings(UebernahmeDatei datei)
+    public static bool HasFindings(YearResult result)
     {
-        ArgumentNullException.ThrowIfNull(datei);
-        return datei.Quartale.Any(quarter => quarter.NichtZugeordnet.Count > 0 || quarter.Kontrollsummen.Any(total => total.Stimmt == false));
+        ArgumentNullException.ThrowIfNull(result);
+        return result.Skipped.Any(file => file.QuartalFehlt is not null)
+            || result.Datei.Quartale.Any(quarter => quarter.NichtZugeordnet.Count > 0 || quarter.Kontrollsummen.Any(total => total.Stimmt == false));
     }
 
     public static void Write(YearResult result, TextWriter output, bool details)
@@ -25,6 +26,11 @@ internal static class ConsoleReport
         foreach (var file in result.Skipped)
         {
             output.WriteLine($"Skipped   {file.Datei}: {file.Grund}");
+        }
+
+        foreach (var file in result.Skipped.Where(file => file.QuartalFehlt is not null))
+        {
+            output.WriteLine($"MISSING   Q{file.QuartalFehlt} {datei.Jahr}: only the old {file.Datei} is there, so this quarter is NOT in the transfer file. Bitte in Excel als .xlsx speichern und noch einmal lesen.");
         }
 
         foreach (var quarter in datei.Quartale)

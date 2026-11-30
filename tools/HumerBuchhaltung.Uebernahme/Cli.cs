@@ -32,7 +32,8 @@ internal static class Cli
                                   references only.
 
         Exit codes: 0 fine, 1 failed (nothing written), 2 called wrongly or refused,
-                    3 done, but rows were not mapped or totals of a workbook differ.
+                    3 done, but rows were not mapped, totals of a workbook differ, or a quarter
+                    is there only as an old .xls.
         See docs/UEBERNAHME.md.
         """;
 
@@ -113,7 +114,7 @@ internal static class Cli
             output.WriteLine("Nothing written (no --target).");
         }
 
-        return ConsoleReport.HasFindings(result.Datei) ? Findings : Ok;
+        return ConsoleReport.HasFindings(result) ? Findings : Ok;
     }
 
     private static string CheckTarget(string target, bool overwrite)
