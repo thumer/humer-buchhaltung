@@ -6,6 +6,7 @@ using HumerBuchhaltung.Application.Stammdaten;
 using HumerBuchhaltung.Application.Uebernahmen;
 using HumerBuchhaltung.Application.Uva;
 using HumerBuchhaltung.Domain.Buchhaltung;
+using HumerBuchhaltung.Domain.Money;
 using HumerBuchhaltung.Domain.Regelwerk;
 using HumerBuchhaltung.Domain.Stammdaten;
 using HumerBuchhaltung.Domain.Uebernahmen;
@@ -22,13 +23,15 @@ namespace HumerBuchhaltung.Infrastructure.Uebernahmen;
 /// Rows become Vorschläge through <see cref="IVorschlagService.ProposeAsync"/>, one hand-in per
 /// quarter of the file, so that the Eingang names each with its quarter („Übernahme 2026,
 /// 1. Quartal“). New partners are created through <see cref="IStammdatenService"/>. All of it –
-/// partners, Vorschläge, replaced Vorschläge and the record of the takeover – is saved in one
+/// partners, Vorschläge, replaced Vorschläge, moved rows and the record of the takeover – is saved in one
 /// transaction: a hand-in is stored completely or not at all.
 /// </para>
 /// <para>
-/// A row is known again by its key in the file and the year, whatever happened to its Vorschlag
-/// since; a changed row (other fingerprint) is only reported, and replaces its Vorschlag only when
-/// asked and only while that is unconfirmed. A confirmed Buchung is never changed from here.
+/// A row is known again by its key and content (<see cref="UebernahmeAbgleich"/>), whatever happened to its Vorschlag
+/// since. A changed row is only reported, and replaces its Vorschlag only when asked and only while that is unconfirmed;
+/// the replacement keeps what a person assigned (partner, Kategorien, Anlage, Privatanteil). A removed row is handed in
+/// again only when asked. A confirmed Buchung is never changed from here. A file that differs from the last one taken
+/// over is stored even without a row to hand in, so that its totals count in the comparison.
 /// </para>
 /// </remarks>
 internal sealed class UebernahmeService(
@@ -42,7 +45,6 @@ internal sealed class UebernahmeService(
 {
     private const int UniqueIndexViolation = 2601;
     private const int UniqueConstraintViolation = 2627;
-    private const int MaxHinweisLength = 300;
     private const string Zeilensumme = "Summe der Zeilen";
 
     private static readonly CultureInfo Austrian = CultureInfo.GetCultureInfo("de-AT");
@@ -59,31 +61,49 @@ internal sealed class UebernahmeService(
             return UebernahmeProbeResult.Invalid(fehler);
         }
 
-        var zeilen = await AnalyseAsync(datei!, cancellationToken);
+        var abgleich = await AbgleichAsync(datei!, cancellationToken);
         var stamm = await StammAsync(cancellationToken);
-        var zuUebernehmen = zeilen.Where(zeile => zeile.Status == UebernahmeZeilenStatus.Neu || zeile.Ersetzbar).ToList();
-        var quartale = datei!.Quartale!
+        var zuUebernehmen = abgleich.Zeilen.Where(zeile => zeile.Status == UebernahmeZeilenStatus.Neu || zeile.Erneut).ToList();
+        var belegnummern = await BelegnummernAsync(abgleich, cancellationToken);
+        var jahr = datei!.Jahr!.Value;
+        var quartale = datei.Quartale!
             .OrderBy(quartal => quartal.Quartal)
             .Select(quartal => new UebernahmeProbeQuartal(
                 quartal.Quartal!.Value,
-                Bezeichnung(datei.Jahr!.Value, quartal.Quartal.Value),
+                Bezeichnung(jahr, quartal.Quartal.Value),
                 quartal.Quelle?.Datei,
-                [.. zeilen.Where(zeile => zeile.Quartal == quartal.Quartal).Select(ToProbeZeile)],
+                [.. abgleich.Zeilen.Where(zeile => zeile.Quartal == quartal.Quartal).Select(ToProbeZeile)],
                 [.. (quartal.NichtZugeordnet ?? []).Where(zeile => zeile is not null).Select(ToNichtZugeordnet)],
-                [.. (quartal.Hinweise ?? []).Where(hinweis => hinweis?.Stufe == UebernahmeStufe.Pruefen && !string.IsNullOrWhiteSpace(hinweis.Text)).Select(hinweis => Kurz(hinweis!.Text!))],
+                [
+                    .. abgleich.Fehlend.Where(fehlend => fehlend.Zeile.Quartal == quartal.Quartal).Select(fehlend => new UebernahmeFehlendeZeile(
+                        fehlend.Zeile.Key,
+                        fehlend.Zeile.Quartal,
+                        fehlend.Zeile.Quelle,
+                        belegnummern.GetValueOrDefault(fehlend.Zeile.BuchungId),
+                        fehlend.Zeile.Netto,
+                        fehlend.Zeile.Umsatzsteuer,
+                        fehlend.Stand,
+                        UebernahmeAbgleich.Weg(fehlend.Stand))),
+                ],
+                [.. (quartal.Hinweise ?? []).Where(hinweis => hinweis?.Stufe == UebernahmeStufe.Pruefen && !string.IsNullOrWhiteSpace(hinweis.Text)).Select(hinweis => UebernahmeTexte.Kurz(hinweis!.Text!))],
                 MappenSummen(quartal)))
             .ToList();
 
+        var verschoben = abgleich.Zeilen.Count(zeile => zeile.Status == UebernahmeZeilenStatus.Verschoben);
+        var neu = abgleich.Zeilen.Count(zeile => zeile.Status == UebernahmeZeilenStatus.Neu);
         return UebernahmeProbeResult.Ok(new UebernahmeProbe(
-            datei.Jahr!.Value,
+            jahr,
             Pruefsumme(datei),
             quartale,
             PartnerVorschlaege(zuUebernehmen, stamm),
             AnlagenVorschlaege(zuUebernehmen, stamm),
-            zeilen.Count(zeile => zeile.Status == UebernahmeZeilenStatus.Neu),
-            zeilen.Count(zeile => zeile.Status == UebernahmeZeilenStatus.SchonUebernommen),
-            zeilen.Count(zeile => zeile.Status == UebernahmeZeilenStatus.Geaendert),
-            zeilen.Count(zeile => zeile.Status == UebernahmeZeilenStatus.NichtUebernommen)));
+            neu,
+            abgleich.Zeilen.Count(zeile => zeile.Status == UebernahmeZeilenStatus.SchonUebernommen),
+            verschoben,
+            abgleich.Zeilen.Count(zeile => zeile.Status == UebernahmeZeilenStatus.Geaendert),
+            abgleich.Zeilen.Count(zeile => zeile.Status == UebernahmeZeilenStatus.NichtUebernommen),
+            abgleich.Fehlend.Count,
+            neu > 0 || verschoben > 0 || !await LetzteDateiAsync(jahr, Pruefsumme(datei), cancellationToken)));
     }
 
     public async Task<UebernahmeResult> EinreichenAsync(UebernahmeEinreichen eingabe, CancellationToken cancellationToken)
@@ -98,25 +118,33 @@ internal sealed class UebernahmeService(
 
         var datei = eingabe.Datei!;
         var jahr = datei.Jahr!.Value;
-        var zeilen = await AnalyseAsync(datei, cancellationToken);
+        var abgleich = await AbgleichAsync(datei, cancellationToken);
         var stamm = await StammAsync(cancellationToken);
         var fehler = new List<UebernahmeFehler>();
 
         var ersetzen = (eingabe.Ersetzen ?? []).Where(key => key is not null).ToHashSet(StringComparer.Ordinal);
-        if (ersetzen.Any(key => !zeilen.Any(zeile => zeile.Key == key && zeile.Ersetzbar)))
+        if (ersetzen.Any(key => !abgleich.Zeilen.Any(zeile => zeile.Key == key && zeile.Ersetzbar)))
         {
             fehler.Add(new UebernahmeFehler(null, "ersetzen", FieldErrorCode.InvalidValue));
         }
 
-        var neu = zeilen.Where(zeile => zeile.Status == UebernahmeZeilenStatus.Neu).ToList();
-        var ersetzt = zeilen.Where(zeile => zeile.Ersetzbar && ersetzen.Contains(zeile.Key)).ToList();
-        var plan = PlanZuordnung([.. neu, .. ersetzt], eingabe, stamm, fehler);
+        var erneutKeys = (eingabe.Erneut ?? []).Where(key => key is not null).ToHashSet(StringComparer.Ordinal);
+        if (erneutKeys.Any(key => !abgleich.Zeilen.Any(zeile => zeile.Key == key && zeile.Erneut)))
+        {
+            fehler.Add(new UebernahmeFehler(null, "erneut", FieldErrorCode.InvalidValue));
+        }
+
+        var neu = abgleich.Zeilen.Where(zeile => zeile.Status == UebernahmeZeilenStatus.Neu).ToList();
+        var erneut = abgleich.Zeilen.Where(zeile => zeile.Erneut && erneutKeys.Contains(zeile.Key)).ToList();
+        var ersetzt = abgleich.Zeilen.Where(zeile => zeile.Ersetzbar && ersetzen.Contains(zeile.Key)).ToList();
+        var verschoben = abgleich.Zeilen.Where(zeile => zeile.Status == UebernahmeZeilenStatus.Verschoben).ToList();
+        var plan = PlanZuordnung([.. neu, .. erneut], eingabe, stamm, fehler);
         if (fehler.Count > 0)
         {
             return UebernahmeResult.Invalid(fehler);
         }
 
-        if (neu.Count == 0 && ersetzt.Count == 0)
+        if (neu.Count == 0 && erneut.Count == 0 && ersetzt.Count == 0 && verschoben.Count == 0 && await LetzteDateiAsync(jahr, Pruefsumme(datei), cancellationToken))
         {
             return UebernahmeResult.Failed(UebernahmeFailure.NichtsNeues);
         }
@@ -126,7 +154,12 @@ internal sealed class UebernahmeService(
         try
         {
             outcome = await context.Database.CreateExecutionStrategy().ExecuteAsync(() =>
-                HandInAsync(mandantId, datei, zeilen, neu, ersetzt, plan, durch, cancellationToken));
+                HandInAsync(mandantId, datei, abgleich, new Schritte(neu, erneut, ersetzt, verschoben), plan, durch, cancellationToken));
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // A Vorschlag to replace was confirmed or changed at the same moment.
+            outcome = UebernahmeResult.Failed(UebernahmeFailure.Concurrent);
         }
         catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: UniqueIndexViolation or UniqueConstraintViolation })
         {
@@ -147,7 +180,7 @@ internal sealed class UebernahmeService(
 
         var uebernahmen = await context.Set<Uebernahme>().AsNoTracking()
             .Where(uebernahme => uebernahme.Jahr == jahr)
-            .OrderByDescending(uebernahme => uebernahme.EingereichtAm)
+            .OrderByDescending(uebernahme => uebernahme.EingereichtAm).ThenByDescending(uebernahme => uebernahme.Id)
             .ToListAsync(cancellationToken);
         var namen = await NamenAsync([.. uebernahmen.Select(uebernahme => uebernahme.EingereichtVon)], cancellationToken);
         var eintraege = uebernahmen
@@ -158,38 +191,44 @@ internal sealed class UebernahmeService(
             return new UebernahmeVergleich(jahr, eintraege, []);
         }
 
-        var letzte = uebernahmen[0].Id;
-        var summen = await context.Set<UebernahmeKontrollsumme>().AsNoTracking().Where(summe => summe.UebernahmeId == letzte).ToListAsync(cancellationToken);
+        // Per quarter the totals of the newest takeover that brought that quarter: quarters may come in separate files.
+        var ids = uebernahmen.Select(uebernahme => uebernahme.Id).ToList();
+        var alleSummen = await context.Set<UebernahmeKontrollsumme>().AsNoTracking().Where(summe => ids.Contains(summe.UebernahmeId)).ToListAsync(cancellationToken);
+        var rang = uebernahmen.Select((uebernahme, index) => (uebernahme.Id, index)).ToDictionary(entry => entry.Id, entry => entry.index);
+        var summen = alleSummen
+            .GroupBy(summe => summe.Quartal)
+            .SelectMany(group => group.Where(summe => summe.UebernahmeId == group.MinBy(candidate => rang[candidate.UebernahmeId])!.UebernahmeId))
+            .ToList();
+
         var zeilen = await context.Set<UebernahmeZeile>().AsNoTracking().Where(zeile => zeile.Jahr == jahr).ToListAsync(cancellationToken);
         var buchungIds = zeilen.Select(zeile => zeile.BuchungId).ToList();
         var ausUebernahme = await context.Set<Buchung>().AsNoTracking().Where(buchung => buchungIds.Contains(buchung.Id)).ToDictionaryAsync(buchung => buchung.Id, cancellationToken);
         var perioden = await BuchungenQuery.PeriodenAsync(context, cancellationToken);
+        var gebucht = (await BuchungenQuery.Kandidaten(context.Set<Buchung>().AsNoTracking(), new DateOnly(jahr, 1, 1), new DateOnly(jahr, 12, 31))
+                .Where(buchung => buchung.Status != BuchungStatus.Vorschlag)
+                .ToListAsync(cancellationToken))
+            .Select(buchung => (Buchung: buchung, Stichtag: perioden.Stichtag(buchung)))
+            .Where(entry => !entry.Stichtag.Vorlaeufig)
+            .ToList();
+        var partnerNamen = await context.Set<Geschaeftspartner>().AsNoTracking().ToDictionaryAsync(partner => partner.Id, partner => partner.Name, cancellationToken);
         var quartalsnummern = zeilen.Select(zeile => zeile.Quartal).Concat(summen.Select(summe => summe.Quartal)).Distinct().Order().ToList();
 
         var quartale = new List<UebernahmeVergleichQuartal>();
         foreach (var nummer in quartalsnummern)
         {
-            quartale.Add(await QuartalAsync(jahr, nummer, summen, zeilen, ausUebernahme, perioden, cancellationToken));
+            quartale.Add(await QuartalAsync(jahr, nummer, new VergleichsDaten(summen, zeilen, ausUebernahme, perioden, gebucht, partnerNamen), cancellationToken));
         }
 
         return new UebernahmeVergleich(jahr, eintraege, quartale);
     }
 
-    private async Task<UebernahmeVergleichQuartal> QuartalAsync(
-        int jahr,
-        int nummer,
-        List<UebernahmeKontrollsumme> summen,
-        List<UebernahmeZeile> zeilen,
-        Dictionary<Guid, Buchung> ausUebernahme,
-        BuchungPerioden perioden,
-        CancellationToken cancellationToken)
+    private async Task<UebernahmeVergleichQuartal> QuartalAsync(int jahr, int nummer, VergleichsDaten daten, CancellationToken cancellationToken)
     {
         var zeitraum = Voranmeldungszeitraum.Create(jahr, UvaZeitraum.Quartal, nummer);
-        var buchungen = (await BuchungenQuery.Kandidaten(context.Set<Buchung>().AsNoTracking(), zeitraum.Von, zeitraum.Bis)
-                .Where(buchung => buchung.Status != BuchungStatus.Vorschlag)
-                .ToListAsync(cancellationToken))
-            .Where(buchung => perioden.Stichtag(buchung) is { Vorlaeufig: false } stichtag && zeitraum.Contains(stichtag.Tag))
-            .ToList();
+
+        // Each Buchung counts where the UVA counts it: on the day of its period, which for an Ausgabe of a reported period
+        // is the period its Vorsteuer was caught up in.
+        var buchungen = daten.Gebucht.Where(entry => zeitraum.Contains(entry.Stichtag.PeriodenTag)).Select(entry => entry.Buchung).ToList();
         var auswertung = await uva.GetAsync(zeitraum.Kennung, cancellationToken);
         decimal? Kennzahl(string kz) => auswertung?.Kennzahlen.FirstOrDefault(kennzahl => kennzahl.Nummer == kz)?.Betrag;
 
@@ -197,43 +236,79 @@ internal sealed class UebernahmeService(
         var ausgaben = buchungen.Where(buchung => buchung.Art == BuchungArt.Ausgabe).SelectMany(buchung => buchung.Positionen).ToList();
         var werte = new List<UebernahmeVergleichsZeile>
         {
-            Wert(UebernahmeBedeutung.EinnahmenNetto, "Einnahmen netto", summen, nummer, einnahmen, "000", Kennzahl("000")),
-            Wert(UebernahmeBedeutung.AusgabenNetto, "Ausgaben netto", summen, nummer, ausgaben.Sum(position => position.Netto), null, null),
-            Wert(UebernahmeBedeutung.Vorsteuer, "Vorsteuer", summen, nummer, ausgaben.Sum(position => position.Umsatzsteuer), "060", Kennzahl("060")),
+            Wert(UebernahmeBedeutung.EinnahmenNetto, "Einnahmen netto", daten.Summen, nummer, einnahmen, "000", Kennzahl("000")),
+            Wert(UebernahmeBedeutung.AusgabenNetto, "Ausgaben netto", daten.Summen, nummer, ausgaben.Sum(position => position.Netto), null, null),
+            Wert(UebernahmeBedeutung.Vorsteuer, "Vorsteuer", daten.Summen, nummer, ausgaben.Sum(position => position.Umsatzsteuer), "060", Kennzahl("060")),
         };
 
-        var eigene = zeilen.Where(zeile => zeile.Quartal == nummer).ToList();
+        var imQuartal = buchungen.Select(buchung => buchung.Id).ToHashSet();
+        var eigene = daten.Zeilen.Where(zeile => zeile.Quartal == nummer).OrderBy(zeile => UebernahmeAbgleich.Ordnung(zeile.Quelle)).ToList();
         var erklaerungen = new List<UebernahmeErklaerung>();
+        var offenImGemeldeten = 0;
         foreach (var zeile in eigene)
         {
-            if (!ausUebernahme.TryGetValue(zeile.BuchungId, out var buchung))
+            if (!daten.AusUebernahme.TryGetValue(zeile.BuchungId, out var buchung))
             {
-                erklaerungen.Add(new UebernahmeErklaerung(zeile.Quelle, "Im Eingang abgelehnt; zählt nicht.", zeile.Netto, zeile.Umsatzsteuer));
+                erklaerungen.Add(new UebernahmeErklaerung(zeile.Quelle, "Abgelehnt oder gelöscht; zählt nicht.", zeile.Netto, zeile.Umsatzsteuer));
+                continue;
             }
-            else if (buchung.Status == BuchungStatus.Vorschlag)
+
+            var stichtag = daten.Perioden.Stichtag(buchung);
+            if (buchung.Status == BuchungStatus.Vorschlag)
             {
-                erklaerungen.Add(new UebernahmeErklaerung(zeile.Quelle, "Noch nicht bestätigt; zählt erst nach dem Bestätigen im Eingang.", zeile.Netto, zeile.Umsatzsteuer));
+                var einordnung = daten.Perioden.Einordnen(buchung.Art, stichtag);
+                if (einordnung.NurNachtrag)
+                {
+                    offenImGemeldeten++;
+                }
+
+                var text = einordnung.NurNachtrag
+                    ? "Noch nicht bestätigt, und das Quartal ist schon gemeldet: Diese Einnahme lässt sich nur noch als Nachtrag mit Berichtigung buchen."
+                    : einordnung.NachholenIn is { } nachholen ? $"Noch nicht bestätigt; die Vorsteuer würde im {nachholen.Label} nachgeholt."
+                    : "Noch nicht bestätigt; zählt erst nach dem Bestätigen im Eingang.";
+                erklaerungen.Add(new UebernahmeErklaerung(zeile.Quelle, text, zeile.Netto, zeile.Umsatzsteuer));
+                continue;
             }
-            else if (!buchungen.Any(candidate => candidate.Id == buchung.Id))
+
+            var (netto, ust) = Betraege(buchung);
+            if (!imQuartal.Contains(buchung.Id))
             {
-                var stichtag = perioden.Stichtag(buchung);
-                var wo = stichtag.Vorlaeufig ? "noch keinem Zeitraum (unbezahlt)" : Voranmeldungszeitraum.Containing(stichtag.Tag, UvaZeitraum.Quartal).Label;
-                erklaerungen.Add(new UebernahmeErklaerung(zeile.Quelle, $"Zählt laut Datum im {wo}, nicht in diesem Quartal.", zeile.Netto, zeile.Umsatzsteuer));
+                var text = stichtag.Vorlaeufig ? "Noch nicht bezahlt; zählt erst mit dem Zahlungsdatum."
+                    : stichtag.Nachgeholt ? $"Vorsteuer nachgeholt im {daten.Perioden.ZeitraumOf(stichtag.PeriodenTag)?.Label ?? Label(stichtag.PeriodenTag)}, weil dieses Quartal beim Bestätigen schon gemeldet war."
+                    : $"Zählt laut Datum im {Label(stichtag.PeriodenTag)}, nicht in diesem Quartal.";
+                erklaerungen.Add(new UebernahmeErklaerung(zeile.Quelle, text, netto, ust));
+                continue;
             }
+
+            if (netto != zeile.Netto || ust != zeile.Umsatzsteuer)
+            {
+                erklaerungen.Add(new UebernahmeErklaerung(zeile.Quelle, "Beim Bestätigen geändert; gezeigt ist der Unterschied gebucht minus Mappe.", netto - zeile.Netto, ust - zeile.Umsatzsteuer));
+            }
+
+            Privatanteil(zeile.Quelle, buchung, erklaerungen);
         }
 
-        var hierherGezaehlt = zeilen.Where(zeile => zeile.Quartal != nummer && buchungen.Any(buchung => buchung.Id == zeile.BuchungId));
-        erklaerungen.AddRange(hierherGezaehlt.Select(zeile =>
-            new UebernahmeErklaerung(zeile.Quelle, $"Aus der Mappe des {UebernahmeRegeln.QuartalLabel(zeile.Quartal)}s; zählt laut Datum in diesem Quartal.", zeile.Netto, zeile.Umsatzsteuer)));
+        var uebernommen = daten.Zeilen.Select(zeile => zeile.BuchungId).ToHashSet();
+        foreach (var zeile in daten.Zeilen.Where(zeile => zeile.Quartal != nummer && imQuartal.Contains(zeile.BuchungId)).OrderBy(zeile => UebernahmeAbgleich.Ordnung(zeile.Quelle)))
+        {
+            var buchung = daten.AusUebernahme[zeile.BuchungId];
+            var (netto, ust) = Betraege(buchung);
+            var text = daten.Perioden.Stichtag(buchung).Nachgeholt
+                ? $"Aus der Mappe des {UebernahmeRegeln.QuartalLabel(zeile.Quartal)}s; die Vorsteuer ist hier nachgeholt."
+                : $"Aus der Mappe des {UebernahmeRegeln.QuartalLabel(zeile.Quartal)}s; zählt laut Datum in diesem Quartal.";
+            erklaerungen.Add(new UebernahmeErklaerung(zeile.Quelle, text, netto, ust));
+            Privatanteil(zeile.Quelle, buchung, erklaerungen);
+        }
 
-        var uebernommen = zeilen.Select(zeile => zeile.BuchungId).ToHashSet();
-        erklaerungen.Sort((left, right) => ZeilenOrdnung(left.Quelle).CompareTo(ZeilenOrdnung(right.Quelle)));
-        erklaerungen.AddRange(buchungen.Where(buchung => !uebernommen.Contains(buchung.Id)).Select(buchung =>
-            new UebernahmeErklaerung(
-                buchung.Belegnummer,
-                "Nicht aus der Übernahme, in diesem Quartal gebucht.",
-                buchung.Positionen.Sum(position => position.Netto),
-                buchung.Art == BuchungArt.Ausgabe ? buchung.Positionen.Sum(position => position.Umsatzsteuer) : 0m)));
+        foreach (var buchung in buchungen.Where(buchung => !uebernommen.Contains(buchung.Id)).OrderBy(buchung => buchung.Belegnummer, StringComparer.Ordinal))
+        {
+            var (netto, ust) = Betraege(buchung);
+            var partner = daten.PartnerNamen.GetValueOrDefault(buchung.GeschaeftspartnerId) ?? "–";
+            var text = buchung.IsStorno
+                ? $"Storno, von Hand gebucht ({partner}); nicht aus der Mappe."
+                : $"Von Hand gebucht ({partner}); nicht aus der Mappe.";
+            erklaerungen.Add(new UebernahmeErklaerung(buchung.Belegnummer, text, netto, ust));
+        }
 
         return new UebernahmeVergleichQuartal(
             nummer,
@@ -241,18 +316,29 @@ internal sealed class UebernahmeService(
             Bezeichnung(jahr, nummer),
             auswertung?.Zeitraum.Status,
             eigene.Count,
-            eigene.Count(zeile => ausUebernahme.TryGetValue(zeile.BuchungId, out var buchung) && buchung.Status == BuchungStatus.Vorschlag),
-            eigene.Count(zeile => ausUebernahme.TryGetValue(zeile.BuchungId, out var buchung) && buchung.Status != BuchungStatus.Vorschlag),
-            eigene.Count(zeile => !ausUebernahme.ContainsKey(zeile.BuchungId)),
+            eigene.Count(zeile => daten.AusUebernahme.TryGetValue(zeile.BuchungId, out var buchung) && buchung.Status == BuchungStatus.Vorschlag),
+            offenImGemeldeten,
+            eigene.Count(zeile => daten.AusUebernahme.TryGetValue(zeile.BuchungId, out var buchung) && buchung.Status != BuchungStatus.Vorschlag),
+            eigene.Count(zeile => !daten.AusUebernahme.ContainsKey(zeile.BuchungId)),
             werte,
             erklaerungen);
     }
 
-    /// <summary>Rows of the workbooks in sheet and row order („Tabelle1!7“ before „Tabelle1!23“).</summary>
-    private static (string Blatt, int Zeile) ZeilenOrdnung(string quelle) =>
-        quelle.LastIndexOf('!') is var bang and > 0 && int.TryParse(quelle[(bang + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out var zeile)
-            ? (quelle[..bang], zeile)
-            : (quelle, int.MaxValue);
+    /// <summary>A Privatanteil a person gave when confirming lowers the deductible Vorsteuer (Kennzahl 060) against the workbook.</summary>
+    private static void Privatanteil(string quelle, Buchung buchung, List<UebernahmeErklaerung> erklaerungen)
+    {
+        foreach (var position in buchung.Positionen.Where(position => buchung.Art == BuchungArt.Ausgabe && position.PrivatanteilProzent is > 0))
+        {
+            var gekuerzt = position.Umsatzsteuer - Domain.Regelwerk.Privatanteil.BusinessShare(position.Umsatzsteuer, position.PrivatanteilProzent!.Value);
+            erklaerungen.Add(new UebernahmeErklaerung(
+                quelle,
+                string.Create(Austrian, $"Privatanteil {position.PrivatanteilProzent:0.##} % kürzt die abziehbare Vorsteuer (Kennzahl 060) um diesen Betrag."),
+                0m,
+                gekuerzt));
+        }
+    }
+
+    private static string Label(DateOnly tag) => Voranmeldungszeitraum.Containing(tag, UvaZeitraum.Quartal).Label;
 
     private static UebernahmeVergleichsZeile Wert(UebernahmeBedeutung bedeutung, string bezeichnung, List<UebernahmeKontrollsumme> summen, int quartal, decimal buchungen, string? kennzahl, decimal? uvaWert)
     {
@@ -262,13 +348,12 @@ internal sealed class UebernahmeService(
         return new UebernahmeVergleichsZeile(bedeutung, bezeichnung, mappe?.Wert, mappe is null ? null : mappe.Zelle ?? Zeilensumme, buchungen, kennzahl, uvaWert, stimmt, differenz);
     }
 
-    /// <summary>Partners, Vorschläge, replacements and the record of the takeover, in one transaction; the refusal, or the result when all is stored.</summary>
+    /// <summary>Partners, Vorschläge, replacements, moved rows and the record of the takeover, in one transaction; the refusal, or the result when all is stored.</summary>
     private async Task<UebernahmeResult> HandInAsync(
         Guid mandantId,
         UebernahmeDatei datei,
-        List<Zeile> alle,
-        List<Zeile> neu,
-        List<Zeile> ersetzt,
+        Abgleich abgleich,
+        Schritte schritte,
         Zuordnung plan,
         Confirmation durch,
         CancellationToken cancellationToken)
@@ -285,7 +370,8 @@ internal sealed class UebernahmeService(
             var created = await stammdaten.CreateAsync<Geschaeftspartner, GeschaeftspartnerData>(anlegen, cancellationToken);
             if (created.Value is not { } stored)
             {
-                return UebernahmeResult.Invalid([new UebernahmeFehler(null, $"partner:{normalisiert}.name", FieldErrorCode.Duplicate)]);
+                var grund = created.Errors.FirstOrDefault();
+                return UebernahmeResult.Invalid([new UebernahmeFehler(null, $"partner:{normalisiert}.name", grund?.Code ?? FieldErrorCode.InvalidValue, grund?.Limit)]);
             }
 
             partnerIds[normalisiert] = stored.Id;
@@ -294,7 +380,7 @@ internal sealed class UebernahmeService(
 
         var uebernahmeId = Guid.CreateVersion7();
         var buchungIds = new Dictionary<string, Guid>(StringComparer.Ordinal);
-        foreach (var quartal in neu.GroupBy(zeile => zeile.Quartal).OrderBy(group => group.Key))
+        foreach (var quartal in schritte.Neu.Concat(schritte.Erneut).GroupBy(zeile => zeile.Quartal).OrderBy(group => group.Key))
         {
             var liste = quartal.ToList();
             var eingereicht = await vorschlaege.ProposeAsync(
@@ -316,7 +402,7 @@ internal sealed class UebernahmeService(
         }
 
         var checks = new BuchungChecks(context);
-        foreach (var zeile in ersetzt)
+        foreach (var zeile in schritte.Ersetzt)
         {
             var vorschlag = await context.Set<Buchung>().SingleOrDefaultAsync(buchung => buchung.Id == zeile.Bestehend!.BuchungId && buchung.Status == BuchungStatus.Vorschlag, cancellationToken);
             if (vorschlag is null)
@@ -324,7 +410,7 @@ internal sealed class UebernahmeService(
                 return UebernahmeResult.Failed(UebernahmeFailure.Concurrent);
             }
 
-            var data = Data(zeile, partnerIds, plan);
+            var data = Ersatz(zeile, vorschlag);
             var errors = await checks.ShapeAndReferencesAsync(data, [], cancellationToken);
             if (errors.Count > 0)
             {
@@ -334,43 +420,103 @@ internal sealed class UebernahmeService(
             vorschlag.ChangeVorschlag(data);
         }
 
-        context.Add(Uebernahme.Create(uebernahmeId, mandantId, jahr, Pruefsumme(datei), datei.Werkzeug, durch, neu.Count, ersetzt.Count));
+        // Rows taken over before that change their key: first out of the way, then to their new keys (keys are unique per year).
+        var tracked = await context.Set<UebernahmeZeile>().Where(zeile => zeile.Jahr == jahr).ToDictionaryAsync(zeile => zeile.Id, cancellationToken);
+        var neueKeys = schritte.Neu.Select(zeile => zeile.Key).Concat(schritte.Verschoben.Select(zeile => zeile.Key)).ToHashSet(StringComparer.Ordinal);
+        var bleibend = schritte.Verschoben.Select(zeile => zeile.Bestehend!.Id).ToHashSet();
+        var weichen = tracked.Values.Where(zeile => !bleibend.Contains(zeile.Id) && neueKeys.Contains(zeile.Key)).ToList();
+        if (schritte.Verschoben.Count > 0 || weichen.Count > 0)
+        {
+            schritte.Verschoben.ForEach(zeile => tracked[zeile.Bestehend!.Id].VorlaeufigerKey());
+
+            // A row no longer in the workbook whose place another row takes keeps a key of its own; it stays missing.
+            weichen.ForEach(zeile => zeile.VorlaeufigerKey());
+            await context.SaveChangesAsync(cancellationToken);
+            foreach (var zeile in schritte.Verschoben)
+            {
+                tracked[zeile.Bestehend!.Id].Verschieben(zeile.Key, zeile.Quelle, uebernahmeId);
+            }
+        }
+
+        context.Add(Uebernahme.Create(uebernahmeId, mandantId, jahr, Pruefsumme(datei), datei.Werkzeug, durch, schritte.Neu.Count + schritte.Erneut.Count, schritte.Ersetzt.Count));
         foreach (var (quartal, bedeutung, zelle, wert) in Kontrollsummen(datei))
         {
             context.Add(UebernahmeKontrollsumme.Create(Guid.CreateVersion7(), mandantId, uebernahmeId, quartal, bedeutung, zelle, wert));
         }
 
-        foreach (var zeile in neu)
+        foreach (var zeile in schritte.Neu)
         {
             var (netto, ust) = Betraege(zeile.Buchung);
             context.Add(UebernahmeZeile.Create(Guid.CreateVersion7(), mandantId, jahr, zeile.Key, zeile.Quartal, zeile.Quelle, buchungIds[zeile.Key], uebernahmeId, zeile.Buchung.Art!.Value, netto, ust, zeile.Fingerabdruck, zeile.Hinweise));
         }
 
-        foreach (var zeile in ersetzt)
+        foreach (var zeile in schritte.Erneut)
         {
-            var tracked = await context.Set<UebernahmeZeile>().SingleAsync(candidate => candidate.Id == zeile.Bestehend!.Id, cancellationToken);
             var (netto, ust) = Betraege(zeile.Buchung);
-            tracked.Ersetzen(uebernahmeId, zeile.Buchung.Art!.Value, netto, ust, zeile.Fingerabdruck, zeile.Hinweise);
+            tracked[zeile.Bestehend!.Id].ErneutUebernommen(buchungIds[zeile.Key], uebernahmeId, zeile.Buchung.Art!.Value, netto, ust, zeile.Fingerabdruck, zeile.Hinweise);
+        }
+
+        foreach (var zeile in schritte.Ersetzt)
+        {
+            var (netto, ust) = Betraege(zeile.Buchung);
+            tracked[zeile.Bestehend!.Id].Ersetzen(uebernahmeId, zeile.Buchung.Art!.Value, netto, ust, zeile.Fingerabdruck, zeile.Hinweise);
         }
 
         await context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        var alle = abgleich.Zeilen;
         return UebernahmeResult.Ok(new UebernahmeErgebnis(
             uebernahmeId,
             jahr,
-            neu.Count,
-            ersetzt.Count,
-            alle.Count(zeile => zeile.Status == UebernahmeZeilenStatus.SchonUebernommen),
-            alle.Count(zeile => zeile.Status == UebernahmeZeilenStatus.Geaendert) - ersetzt.Count,
+            schritte.Neu.Count,
+            schritte.Ersetzt.Count,
+            schritte.Erneut.Count,
+            schritte.Verschoben.Count,
+            alle.Count(zeile => zeile.Status == UebernahmeZeilenStatus.SchonUebernommen) - schritte.Erneut.Count(zeile => zeile.Status == UebernahmeZeilenStatus.SchonUebernommen),
+            alle.Count(zeile => zeile.Status == UebernahmeZeilenStatus.Geaendert) - schritte.Ersetzt.Count - schritte.Erneut.Count(zeile => zeile.Status == UebernahmeZeilenStatus.Geaendert),
             alle.Count(zeile => zeile.Status == UebernahmeZeilenStatus.NichtUebernommen),
+            abgleich.Fehlend.Count,
             neuePartner));
+    }
+
+    /// <summary>
+    /// The replacement of an unconfirmed Vorschlag by its changed row: what the workbook says (dates, numbers, texts,
+    /// amounts, tax keys) from the row; what a person assigned (partner, Kategorien, Anlage, Zahlungsweg, Begründung,
+    /// Privatanteil) stays as it is in the Eingang.
+    /// </summary>
+    private static BuchungData Ersatz(AbgleichZeile zeile, Buchung vorschlag)
+    {
+        var buchung = zeile.Buchung;
+        var bisher = vorschlag.Positionen;
+        return new BuchungData(
+            vorschlag.Art,
+            vorschlag.GeschaeftspartnerId,
+            vorschlag.Belegnummer,
+            buchung.Belegdatum,
+            buchung.Leistungsdatum,
+            buchung.Zahlungsdatum,
+            vorschlag.Zahlungsweg,
+            vorschlag.TechnischeAnlageId,
+            vorschlag.Begruendung,
+            [.. buchung.Positionen!.Select((position, index) =>
+            {
+                var vorbild = bisher[Math.Min(index, bisher.Count - 1)];
+                return new BuchungPositionData(
+                    string.IsNullOrWhiteSpace(position.Bezeichnung) ? null : position.Bezeichnung.Trim(),
+                    vorbild.KategorieId,
+                    position.Steuerschluessel,
+                    position.Netto,
+                    position.Umsatzsteuer,
+                    position.Brutto,
+                    vorbild.PrivatanteilProzent);
+            })]);
     }
 
     /// <summary>
     /// Checks the assignments for the rows to hand in and resolves them: partner IDs by name, partners
     /// to create, the Kategorie per name and Art, the Anlage per heading. Adds what is wrong to <paramref name="fehler"/>.
     /// </summary>
-    private static Zuordnung PlanZuordnung(List<Zeile> zeilen, UebernahmeEinreichen eingabe, Stamm stamm, List<UebernahmeFehler> fehler)
+    private static Zuordnung PlanZuordnung(List<AbgleichZeile> zeilen, UebernahmeEinreichen eingabe, Stamm stamm, List<UebernahmeFehler> fehler)
     {
         var plan = new Zuordnung();
         var zuordnungen = new Dictionary<string, UebernahmePartnerZuordnung>(StringComparer.Ordinal);
@@ -382,8 +528,7 @@ internal sealed class UebernahmeService(
             }
         }
 
-        var namen = zeilen.GroupBy(zeile => zeile.Normalisiert, StringComparer.Ordinal);
-        foreach (var gruppe in namen)
+        foreach (var gruppe in zeilen.GroupBy(zeile => zeile.Normalisiert, StringComparer.Ordinal))
         {
             var feld = $"partner:{gruppe.Key}";
             var einnahmen = gruppe.Any(zeile => zeile.Buchung.Art == BuchungArt.Einnahme);
@@ -424,12 +569,7 @@ internal sealed class UebernahmeService(
         var ueberschriften = zeilen.Where(zeile => zeile.Buchung.Anlage is not null).Select(zeile => zeile.Buchung.Anlage!).ToHashSet(StringComparer.Ordinal);
         foreach (var zuordnung in eingabe.Anlagen ?? [])
         {
-            if (zuordnung?.Anlage is not { } anlage)
-            {
-                continue;
-            }
-
-            if (!ueberschriften.Contains(anlage))
+            if (zuordnung?.Anlage is not { } anlage || !ueberschriften.Contains(anlage))
             {
                 continue;
             }
@@ -464,7 +604,7 @@ internal sealed class UebernahmeService(
     }
 
     /// <summary>The Vorschlag of a row: as in the file, with the assigned partner, Kategorie and Anlage, paid by bank.</summary>
-    private static BuchungData Data(Zeile zeile, Dictionary<string, Guid> partnerIds, Zuordnung plan)
+    private static BuchungData Data(AbgleichZeile zeile, Dictionary<string, Guid> partnerIds, Zuordnung plan)
     {
         var buchung = zeile.Buchung;
         var art = buchung.Art!.Value;
@@ -489,84 +629,39 @@ internal sealed class UebernahmeService(
                 null))]);
     }
 
-    /// <summary>Every row of the file with what it is against the rows taken over before, and its notes.</summary>
-    private async Task<List<Zeile>> AnalyseAsync(UebernahmeDatei datei, CancellationToken cancellationToken)
+    /// <summary>The file's rows against the rows taken over before, with the state of their Vorschläge and Buchungen.</summary>
+    private async Task<Abgleich> AbgleichAsync(UebernahmeDatei datei, CancellationToken cancellationToken)
     {
         var jahr = datei.Jahr!.Value;
-        var bestehend = await context.Set<UebernahmeZeile>().AsNoTracking().Where(zeile => zeile.Jahr == jahr).ToDictionaryAsync(zeile => zeile.Key, StringComparer.Ordinal, cancellationToken);
-        var ids = bestehend.Values.Select(zeile => zeile.BuchungId).ToList();
-        var status = await context.Set<Buchung>().AsNoTracking().Where(buchung => ids.Contains(buchung.Id)).ToDictionaryAsync(buchung => buchung.Id, buchung => buchung.Status, cancellationToken);
-
-        var alle = datei.Quartale!
-            .SelectMany(quartal => (quartal.Buchungen ?? []).Select(buchung => (Quartal: quartal.Quartal!.Value, Buchung: buchung)))
-            .ToList();
-        var nachKey = alle.ToDictionary(entry => entry.Buchung.Key!, StringComparer.Ordinal);
-
-        var zeilen = new List<Zeile>();
-        foreach (var (quartal, buchung) in alle)
-        {
-            var fingerabdruck = UebernahmeRegeln.Fingerabdruck(buchung);
-            var vorher = bestehend.GetValueOrDefault(buchung.Key!);
-            UebernahmeVorschlagStand? stand = vorher is null ? null
-                : !status.TryGetValue(vorher.BuchungId, out var buchungStatus) ? UebernahmeVorschlagStand.Abgelehnt
-                : buchungStatus == BuchungStatus.Vorschlag ? UebernahmeVorschlagStand.Vorschlag
-                : UebernahmeVorschlagStand.Bestaetigt;
-            var zeilenStatus = buchung.Abschnitt == UebernahmeAbschnitt.Eigenleistung ? UebernahmeZeilenStatus.NichtUebernommen
-                : vorher is null ? UebernahmeZeilenStatus.Neu
-                : vorher.Fingerabdruck == fingerabdruck ? UebernahmeZeilenStatus.SchonUebernommen
-                : UebernahmeZeilenStatus.Geaendert;
-            zeilen.Add(new Zeile(
-                quartal,
-                buchung,
-                UebernahmeRegeln.Ort(quartal, buchung),
-                buchung.Quelle?.ToString() ?? buchung.Key!,
-                fingerabdruck,
-                vorher,
-                stand,
-                zeilenStatus,
-                zeilenStatus == UebernahmeZeilenStatus.Geaendert && stand == UebernahmeVorschlagStand.Vorschlag,
-                UebernahmeRegeln.Normalisieren(buchung.Partner?.Name),
-                Hinweise(buchung, nachKey)));
-        }
-
-        return zeilen;
+        var bestehend = await context.Set<UebernahmeZeile>().AsNoTracking().Where(zeile => zeile.Jahr == jahr).ToListAsync(cancellationToken);
+        var ids = bestehend.Select(zeile => zeile.BuchungId).ToList();
+        var buchungen = await context.Set<Buchung>().AsNoTracking().Where(buchung => ids.Contains(buchung.Id)).ToDictionaryAsync(buchung => buchung.Id, cancellationToken);
+        var perioden = await BuchungenQuery.PeriodenAsync(context, cancellationToken);
+        return UebernahmeAbgleich.Abgleichen(
+            datei,
+            bestehend,
+            zeile => !buchungen.TryGetValue(zeile.BuchungId, out var buchung) ? UebernahmeVorschlagStand.Entfernt
+                : buchung.Status == BuchungStatus.Vorschlag ? UebernahmeVorschlagStand.Vorschlag
+                : buchung.IsLocked || perioden.GemeldetIn(perioden.Stichtag(buchung)) is not null ? UebernahmeVorschlagStand.Gemeldet
+                : UebernahmeVorschlagStand.Bestaetigt,
+            buchung => UebernahmeTexte.Periode(perioden, buchung));
     }
 
-    /// <summary>The sentences a person should read before confirming: the row's notes of level „Prüfen“ and its Storno links.</summary>
-    private static List<string> Hinweise(UebernahmeDateiBuchung buchung, Dictionary<string, (int Quartal, UebernahmeDateiBuchung Buchung)> nachKey)
+    private async Task<Dictionary<Guid, string>> BelegnummernAsync(Abgleich abgleich, CancellationToken cancellationToken)
     {
-        if (buchung.Abschnitt == UebernahmeAbschnitt.Eigenleistung)
-        {
-            return ["Nicht übernommen: Eigene Arbeitszeit der Beteiligten ist keine Ausgabe."];
-        }
-
-        var hinweise = (buchung.Hinweise ?? [])
-            .Where(hinweis => hinweis?.Stufe == UebernahmeStufe.Pruefen && !string.IsNullOrWhiteSpace(hinweis.Text))
-            .Select(hinweis => Kurz(hinweis!.Text!))
-            .ToList();
-        if (buchung.Storno is { } storno)
-        {
-            Add(storno.StornoVon, "Storniert den Beleg {0}.");
-            Add(storno.StorniertDurch, "Wurde später mit {0} storniert.");
-            Add(storno.Ersetzt, "Ersetzt den stornierten Beleg {0}.");
-            Add(storno.ErsetztDurch, "Wurde storniert und durch {0} ersetzt.");
-        }
-
-        return hinweise;
-
-        void Add(string? key, string satz)
-        {
-            if (key is null)
-            {
-                return;
-            }
-
-            var beleg = nachKey.TryGetValue(key, out var anderer)
-                ? string.Create(Austrian, $"{anderer.Buchung.Belegnummer ?? anderer.Buchung.BelegnummerVorschlag} vom {anderer.Buchung.Zahlungsdatum:dd.MM.yyyy} ({UebernahmeRegeln.Ort(anderer.Quartal, anderer.Buchung)})")
-                : key;
-            hinweise.Add(string.Format(Austrian, satz, beleg));
-        }
+        var ids = abgleich.Fehlend.Select(fehlend => fehlend.Zeile.BuchungId).ToList();
+        return ids.Count == 0
+            ? []
+            : await context.Set<Buchung>().AsNoTracking().Where(buchung => ids.Contains(buchung.Id)).ToDictionaryAsync(buchung => buchung.Id, buchung => buchung.Belegnummer, cancellationToken);
     }
+
+    /// <summary>Whether the newest takeover of the year was this very file: then a hand-in without rows stores nothing.</summary>
+    private async Task<bool> LetzteDateiAsync(int jahr, string pruefsumme, CancellationToken cancellationToken) =>
+        await context.Set<Uebernahme>().AsNoTracking()
+            .Where(uebernahme => uebernahme.Jahr == jahr)
+            .OrderByDescending(uebernahme => uebernahme.EingereichtAm).ThenByDescending(uebernahme => uebernahme.Id)
+            .Select(uebernahme => uebernahme.DateiPruefsumme)
+            .FirstOrDefaultAsync(cancellationToken) == pruefsumme;
 
     private async Task<Stamm> StammAsync(CancellationToken cancellationToken) =>
         new(
@@ -576,12 +671,16 @@ internal sealed class UebernahmeService(
             await context.Set<Standort>().AsNoTracking().ToListAsync(cancellationToken),
             await context.Set<Vorlage>().AsNoTracking().ToListAsync(cancellationToken));
 
-    private static List<UebernahmePartnerVorschlag> PartnerVorschlaege(List<Zeile> zeilen, Stamm stamm)
+    /// <summary>
+    /// Each partner name once. The same normalised name suggests that partner; otherwise partners whose names are alike
+    /// (one contains the other, or they begin with the same word) are offered to choose from, and nothing is chosen.
+    /// </summary>
+    private static List<UebernahmePartnerVorschlag> PartnerVorschlaege(List<AbgleichZeile> zeilen, Stamm stamm)
     {
-        var nachName = stamm.Partner
-            .GroupBy(partner => UebernahmeRegeln.Normalisieren(partner.Name), StringComparer.Ordinal)
+        var normalisiert = stamm.Partner.Select(partner => (Partner: partner, Name: UebernahmeRegeln.Normalisieren(partner.Name))).ToList();
+        var nachName = normalisiert.GroupBy(entry => entry.Name, StringComparer.Ordinal)
             .Where(group => group.Count() == 1)
-            .ToDictionary(group => group.Key, group => group.Single(), StringComparer.Ordinal);
+            .ToDictionary(group => group.Key, group => group.Single().Partner, StringComparer.Ordinal);
         return
         [
             .. zeilen
@@ -592,6 +691,12 @@ internal sealed class UebernahmeService(
                     var partner = nachName.GetValueOrDefault(group.Key);
                     var einnahmen = group.Count(zeile => zeile.Buchung.Art == BuchungArt.Einnahme);
                     var ausgaben = group.Count(zeile => zeile.Buchung.Art == BuchungArt.Ausgabe);
+                    var aehnliche = partner is not null ? [] : normalisiert
+                        .Where(entry => Aehnlich(group.Key, entry.Name))
+                        .OrderBy(entry => entry.Partner.Name, StringComparer.Create(Austrian, ignoreCase: true))
+                        .Take(10)
+                        .Select(entry => new UebernahmePartnerTreffer(entry.Partner.Id, entry.Partner.Name))
+                        .ToList();
                     return new UebernahmePartnerVorschlag(
                         group.First().Buchung.Partner!.Name!.Trim(),
                         group.Key,
@@ -599,9 +704,27 @@ internal sealed class UebernahmeService(
                         ausgaben,
                         partner?.Id,
                         einnahmen > 0 ? UeblicheKategorie(partner, BuchungArt.Einnahme, stamm) : null,
-                        ausgaben > 0 ? UeblicheKategorie(partner, BuchungArt.Ausgabe, stamm) : null);
+                        ausgaben > 0 ? UeblicheKategorie(partner, BuchungArt.Ausgabe, stamm) : null,
+                        aehnliche);
                 }),
         ];
+    }
+
+    /// <summary>Two normalised names that probably name the same partner: one contains the other as whole words, or they start with the same word of at least three letters.</summary>
+    private static bool Aehnlich(string datei, string stamm)
+    {
+        if (datei.Length == 0 || stamm.Length == 0)
+        {
+            return false;
+        }
+
+        if (Enthaelt(datei, stamm) || Enthaelt(stamm, datei))
+        {
+            return true;
+        }
+
+        var erstes = datei.Split(' ')[0];
+        return erstes.Length >= 3 && stamm.Split(' ')[0] == erstes;
     }
 
     /// <summary>The partner's default Kategorie when it fits the Art, otherwise the Kategorie of one of its Vorlagen of that Art.</summary>
@@ -622,7 +745,7 @@ internal sealed class UebernahmeService(
     }
 
     /// <summary>Each heading once, with the one Anlage whose name or site the heading names, if exactly one does.</summary>
-    private static List<UebernahmeAnlageVorschlag> AnlagenVorschlaege(List<Zeile> zeilen, Stamm stamm) =>
+    private static List<UebernahmeAnlageVorschlag> AnlagenVorschlaege(List<AbgleichZeile> zeilen, Stamm stamm) =>
     [
         .. zeilen
             .Where(zeile => zeile.Buchung.Anlage is not null && zeile.Buchung.Abschnitt == UebernahmeAbschnitt.Einnahmen)
@@ -642,7 +765,7 @@ internal sealed class UebernahmeService(
     private static bool Enthaelt(string text, string wort) =>
         wort.Length > 0 && $" {text} ".Contains($" {wort} ", StringComparison.Ordinal);
 
-    private static UebernahmeProbeZeile ToProbeZeile(Zeile zeile)
+    private static UebernahmeProbeZeile ToProbeZeile(AbgleichZeile zeile)
     {
         var (netto, ust) = Betraege(zeile.Buchung);
         return new UebernahmeProbeZeile(
@@ -658,14 +781,20 @@ internal sealed class UebernahmeService(
             zeile.Status,
             zeile.Stand,
             zeile.Ersetzbar,
+            zeile.Erneut,
+            zeile.Status == UebernahmeZeilenStatus.Verschoben ? zeile.Bestehend!.Quelle : null,
             zeile.Hinweise);
     }
 
     private static UebernahmeNichtZugeordnet ToNichtZugeordnet(UebernahmeDateiNichtZugeordnet zeile) =>
-        new(zeile.Quelle?.ToString() ?? "–", Kurz(zeile.Text ?? zeile.Grund ?? string.Empty), [.. (zeile.Zellen ?? new Dictionary<string, string>()).Select(zelle => Kurz($"{zelle.Key}={zelle.Value}"))]);
+        new(zeile.Quelle?.ToString() ?? "–", UebernahmeTexte.Kurz(zeile.Text ?? zeile.Grund ?? string.Empty), [.. (zeile.Zellen ?? new Dictionary<string, string>()).Select(zelle => UebernahmeTexte.Kurz($"{zelle.Key}={zelle.Value}"))]);
 
     private static (decimal Netto, decimal Umsatzsteuer) Betraege(UebernahmeDateiBuchung buchung) =>
         ((buchung.Positionen ?? []).Sum(position => position?.Netto ?? 0m), (buchung.Positionen ?? []).Sum(position => position?.Umsatzsteuer ?? 0m));
+
+    /// <summary>Net and tax of a booked Buchung as the comparison counts them: tax only for an Ausgabe (Vorsteuer).</summary>
+    private static (decimal Netto, decimal Umsatzsteuer) Betraege(Buchung buchung) =>
+        (buchung.Positionen.Sum(position => position.Netto), buchung.Art == BuchungArt.Ausgabe ? buchung.Positionen.Sum(position => position.Umsatzsteuer) : 0m);
 
     /// <summary>The totals of the workbooks to keep: each quarter total of the income and the Vorsteuer, and the sums of the rows.</summary>
     private static IEnumerable<(int Quartal, UebernahmeBedeutung Bedeutung, string? Zelle, decimal Wert)> Kontrollsummen(UebernahmeDatei datei)
@@ -685,23 +814,21 @@ internal sealed class UebernahmeService(
             {
                 if (berechnet.EinnahmenNetto is { } einnahmen)
                 {
-                    yield return (nummer, UebernahmeBedeutung.EinnahmenNetto, null, MoneyCents(einnahmen));
+                    yield return (nummer, UebernahmeBedeutung.EinnahmenNetto, null, MoneyRounding.ToCents(einnahmen));
                 }
 
                 if (berechnet.AusgabenNetto is { } ausgaben)
                 {
-                    yield return (nummer, UebernahmeBedeutung.AusgabenNetto, null, MoneyCents(ausgaben));
+                    yield return (nummer, UebernahmeBedeutung.AusgabenNetto, null, MoneyRounding.ToCents(ausgaben));
                 }
 
                 if (berechnet.Vorsteuer is { } vorsteuer)
                 {
-                    yield return (nummer, UebernahmeBedeutung.Vorsteuer, null, MoneyCents(vorsteuer));
+                    yield return (nummer, UebernahmeBedeutung.Vorsteuer, null, MoneyRounding.ToCents(vorsteuer));
                 }
             }
         }
     }
-
-    private static decimal MoneyCents(decimal value) => Domain.Money.MoneyRounding.ToCents(value);
 
     private static UebernahmeMappenSummen MappenSummen(UebernahmeDateiQuartal quartal)
     {
@@ -713,22 +840,17 @@ internal sealed class UebernahmeService(
             Erste(nameof(UebernahmeBedeutung.Vorsteuer)) ?? quartal.Berechnet?.Vorsteuer);
     }
 
-    /// <summary>A fingerprint of the whole file as read: the fingerprints of its rows and its totals, in order.</summary>
+    /// <summary>A fingerprint of the whole file as read: the keys and fingerprints of its rows and its totals, in order.</summary>
     private static string Pruefsumme(UebernahmeDatei datei)
     {
         var teile = datei.Quartale!.OrderBy(quartal => quartal.Quartal).SelectMany(quartal =>
-            (quartal.Buchungen ?? []).Select(UebernahmeRegeln.Fingerabdruck)
-                .Concat((quartal.Kontrollsummen ?? []).Select(summe => string.Create(CultureInfo.InvariantCulture, $"{summe?.Zelle}={summe?.Wert}"))));
+            (quartal.Buchungen ?? []).Select(buchung => $"{buchung.Key}={UebernahmeRegeln.Fingerabdruck(buchung)}")
+                .Concat((quartal.Kontrollsummen ?? []).Select(summe => string.Create(CultureInfo.InvariantCulture, $"{summe?.Zelle}={summe?.Wert}")))
+                .Prepend(string.Create(CultureInfo.InvariantCulture, $"Q{quartal.Quartal}")));
         return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join('\n', teile))));
     }
 
     private static string Bezeichnung(int jahr, int quartal) => Voranmeldungszeitraum.Create(jahr, UvaZeitraum.Quartal, quartal).Label;
-
-    private static string Kurz(string text)
-    {
-        var trimmed = text.Replace('\n', ' ').Trim();
-        return trimmed.Length <= MaxHinweisLength ? trimmed : trimmed[..(MaxHinweisLength - 1)] + "…";
-    }
 
     private async Task<Dictionary<Guid, string>> NamenAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
         ids.Count == 0
@@ -737,21 +859,15 @@ internal sealed class UebernahmeService(
                 .Where(user => ids.Contains(user.Id))
                 .ToDictionaryAsync(user => user.Id, user => user.DisplayName, cancellationToken);
 
-    private sealed record Zeile(
-        int Quartal,
-        UebernahmeDateiBuchung Buchung,
-        string Ort,
-        string Quelle,
-        string Fingerabdruck,
-        UebernahmeZeile? Bestehend,
-        UebernahmeVorschlagStand? Stand,
-        UebernahmeZeilenStatus Status,
-        bool Ersetzbar,
-        string Normalisiert,
-        List<string> Hinweise)
-    {
-        public string Key => Buchung.Key!;
-    }
+    private sealed record Schritte(List<AbgleichZeile> Neu, List<AbgleichZeile> Erneut, List<AbgleichZeile> Ersetzt, List<AbgleichZeile> Verschoben);
+
+    private sealed record VergleichsDaten(
+        List<UebernahmeKontrollsumme> Summen,
+        List<UebernahmeZeile> Zeilen,
+        Dictionary<Guid, Buchung> AusUebernahme,
+        BuchungPerioden Perioden,
+        List<(Buchung Buchung, BuchungStichtag Stichtag)> Gebucht,
+        Dictionary<Guid, string> PartnerNamen);
 
     private sealed record Stamm(
         List<Geschaeftspartner> Partner,

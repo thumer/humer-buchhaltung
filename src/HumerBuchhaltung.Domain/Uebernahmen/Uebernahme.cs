@@ -219,6 +219,30 @@ public sealed class UebernahmeZeile : IBuchhaltungsdaten
         Set(art, netto, umsatzsteuer, fingerabdruck, hinweise);
     }
 
+    /// <summary>
+    /// The same row stands in another place of the workbook now (a row above was deleted or inserted): it is known by
+    /// its new key from now on; its Vorschlag or Buchung stays as it is.
+    /// </summary>
+    public void Verschieben(string key, string quelle, Guid uebernahmeId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(key.Length, KeyMaxLength);
+        Key = key;
+        Quelle = Cut(quelle, QuelleMaxLength) ?? string.Empty;
+        ErsetztDurchUebernahmeId = uebernahmeId;
+    }
+
+    /// <summary>The row's Vorschlag was rejected or its Buchung deleted; on explicit wish it was handed in again as a new Vorschlag.</summary>
+    public void ErneutUebernommen(Guid buchungId, Guid uebernahmeId, BuchungArt art, decimal netto, decimal umsatzsteuer, string fingerabdruck, IReadOnlyList<string> hinweise)
+    {
+        BuchungId = buchungId;
+        ErsetztDurchUebernahmeId = uebernahmeId;
+        Set(art, netto, umsatzsteuer, fingerabdruck, hinweise);
+    }
+
+    /// <summary>Only the key, while keys are swapped in two steps (the key is unique per year).</summary>
+    public void VorlaeufigerKey() => Key = $"~{Id:N}";
+
     private void Set(BuchungArt art, decimal netto, decimal umsatzsteuer, string fingerabdruck, IReadOnlyList<string> hinweise)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(fingerabdruck);

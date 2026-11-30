@@ -10,8 +10,11 @@ internal static class RequestLimits
     /// <summary>A seed file with several Mandanten and all their master data.</summary>
     public const long ImportBodyBytes = 5 * 1024 * 1024;
 
-    /// <summary>A transfer file of the takeover (at most 5 MB) with the assignments made for it.</summary>
-    public const long UebernahmeBodyBytes = (5 * 1024 * 1024) + (256 * 1024);
+    /// <summary>
+    /// A transfer file of the takeover with the assignments made for it. The file itself may have 5 MB, which the
+    /// takeover checks with a German sentence; the body may be somewhat larger, so that it gets that far.
+    /// </summary>
+    public const long UebernahmeBodyBytes = 8 * 1024 * 1024;
 
     /// <summary>
     /// One Beleg of at most <see cref="BelegFiles.MaxBytes"/> as multipart/form-data. The frame

@@ -73,12 +73,20 @@ public static class UebernahmeRegeln
                 PruefeZeile(jahr, nummer, buchung, regelwerk, keys, fehler);
             }
 
-            foreach (var summe in quartal.Kontrollsummen ?? [])
+            var summen = (quartal.Kontrollsummen ?? []).Select(summe => summe?.Wert)
+                .Concat([quartal.Berechnet?.EinnahmenNetto, quartal.Berechnet?.AusgabenNetto, quartal.Berechnet?.Vorsteuer]);
+            foreach (var summe in (quartal.Kontrollsummen ?? []).Where(summe => summe?.Wert is null))
             {
-                if (summe?.Wert is not { } wert || wert != decimal.Round(wert, 2))
-                {
-                    fehler.Add(new UebernahmeFehler(QuartalLabel(nummer), "kontrollsumme", FieldErrorCode.NotWholeCents));
-                }
+                fehler.Add(new UebernahmeFehler(QuartalLabel(nummer), "kontrollsumme", FieldErrorCode.Required));
+            }
+
+            if (summen.Any(wert => wert is { } betrag && Math.Abs(betrag) >= Checker.MaxMoney))
+            {
+                fehler.Add(new UebernahmeFehler(QuartalLabel(nummer), "kontrollsumme", FieldErrorCode.OutOfRange));
+            }
+            else if (summen.Any(wert => wert is { } betrag && betrag != decimal.Round(betrag, 2)))
+            {
+                fehler.Add(new UebernahmeFehler(QuartalLabel(nummer), "kontrollsumme", FieldErrorCode.NotWholeCents));
             }
         }
 
@@ -142,8 +150,9 @@ public static class UebernahmeRegeln
     }
 
     /// <summary>
-    /// A fingerprint of what a row says (dates, partner, numbers, texts, amounts, tax keys); the
-    /// notes are left out, they change with other rows. A corrected row has another one.
+    /// A fingerprint of what a row says (dates, partner, a Belegnummer of its own, texts, amounts, tax keys). Left out is
+    /// what depends on its place in the workbook (key, row, the substitute Belegnummer „… Z7“) and the notes, which change
+    /// with other rows: the same row moved by a deleted row above keeps its fingerprint, a corrected row gets another one.
     /// </summary>
     public static string Fingerabdruck(UebernahmeDateiBuchung buchung)
     {
@@ -155,7 +164,6 @@ public static class UebernahmeRegeln
         Add(buchung.Anlage);
         Add(buchung.Partner?.Name);
         Add(buchung.Belegnummer);
-        Add(buchung.BelegnummerVorschlag);
         Add(buchung.Belegdatum?.ToString("O", CultureInfo.InvariantCulture));
         Add(buchung.Leistungsdatum?.ToString("O", CultureInfo.InvariantCulture));
         Add(buchung.Zahlungsdatum?.ToString("O", CultureInfo.InvariantCulture));
@@ -277,6 +285,10 @@ public static class UebernahmeRegeln
             if (position.Netto is not { } netto || position.Umsatzsteuer is not { } ust || position.Brutto is not { } brutto)
             {
                 Add("betrag", FieldErrorCode.Required);
+            }
+            else if (Math.Abs(netto) >= Checker.MaxMoney || Math.Abs(ust) >= Checker.MaxMoney || Math.Abs(brutto) >= Checker.MaxMoney)
+            {
+                Add("betrag", FieldErrorCode.OutOfRange);
             }
             else if (netto != decimal.Round(netto, 2) || ust != decimal.Round(ust, 2) || brutto != decimal.Round(brutto, 2))
             {

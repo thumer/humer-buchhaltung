@@ -12,8 +12,14 @@ public enum UebernahmeZeilenStatus
     /// <summary>Not taken over yet: becomes a Vorschlag.</summary>
     Neu,
 
-    /// <summary>Taken over with the same content; nothing happens.</summary>
+    /// <summary>Taken over with the same content at the same place; nothing happens.</summary>
     SchonUebernommen,
+
+    /// <summary>
+    /// Taken over with the same content, now in another row of the workbook (a row above was deleted or inserted).
+    /// The same document: nothing is booked, only the row it is known by moves with it.
+    /// </summary>
+    Verschoben,
 
     /// <summary>Taken over before, the row says something else now. Only reported; replaces an unconfirmed Vorschlag on request.</summary>
     Geaendert,
@@ -28,18 +34,23 @@ public enum UebernahmeVorschlagStand
     /// <summary>Still in the Eingang.</summary>
     Vorschlag,
 
-    /// <summary>Confirmed by a person (or reported since).</summary>
+    /// <summary>Confirmed by a person, its period not reported.</summary>
     Bestaetigt,
 
-    /// <summary>Rejected in the Eingang.</summary>
-    Abgelehnt,
+    /// <summary>Confirmed, and its period reported: it stays, a correction is a Storno.</summary>
+    Gemeldet,
+
+    /// <summary>Rejected in the Eingang or deleted from the Buchungen: it counts nowhere.</summary>
+    Entfernt,
 }
 
 /// <summary>One row of the file in the trial run.</summary>
 /// <param name="Quelle">„Tabelle1!7“.</param>
-/// <param name="Hinweise">What to look at before confirming (the file's notes of level „Prüfen“ and the Storno links), as sentences.</param>
+/// <param name="Hinweise">What to look at before confirming (the file's notes of level „Prüfen“, the Storno links, a reported quarter), as sentences.</param>
 /// <param name="Stand">For a row taken over before: what became of its Vorschlag.</param>
 /// <param name="Ersetzbar">A changed row whose Vorschlag is still unconfirmed: it may replace it.</param>
+/// <param name="Erneut">A row whose Vorschlag or Buchung was removed: on explicit wish it is handed in again.</param>
+/// <param name="VorherQuelle">For a moved row: the row of the workbook it stood in before.</param>
 public sealed record UebernahmeProbeZeile(
     string Key,
     string Quelle,
@@ -53,7 +64,23 @@ public sealed record UebernahmeProbeZeile(
     UebernahmeZeilenStatus Status,
     UebernahmeVorschlagStand? Stand,
     bool Ersetzbar,
+    bool Erneut,
+    string? VorherQuelle,
     IReadOnlyList<string> Hinweise);
+
+/// <summary>
+/// A row taken over before that the file no longer has (the file names its quarter): it was deleted or emptied in
+/// the workbook. Nothing happens to it by itself; <see cref="Weg"/> says what a person does if it is not to count.
+/// </summary>
+public sealed record UebernahmeFehlendeZeile(
+    string Key,
+    int Quartal,
+    string Quelle,
+    string? Belegnummer,
+    decimal Netto,
+    decimal Umsatzsteuer,
+    UebernahmeVorschlagStand Stand,
+    string Weg);
 
 /// <summary>A row of the workbook the tool could not read as a transaction: shown for information.</summary>
 public sealed record UebernahmeNichtZugeordnet(string Quelle, string Grund, IReadOnlyList<string> Zellen);
@@ -62,19 +89,25 @@ public sealed record UebernahmeNichtZugeordnet(string Quelle, string Grund, IRea
 /// <param name="AusgabenNetto">The workbooks state no total of the expenses; this is the sum of their rows.</param>
 public sealed record UebernahmeMappenSummen(decimal? EinnahmenNetto, decimal? AusgabenNetto, decimal? Vorsteuer);
 
+/// <param name="NichtMehrInDerMappe">Rows of this quarter taken over before that the file no longer has.</param>
 public sealed record UebernahmeProbeQuartal(
     int Quartal,
     string Bezeichnung,
     string? Datei,
     IReadOnlyList<UebernahmeProbeZeile> Zeilen,
     IReadOnlyList<UebernahmeNichtZugeordnet> NichtZugeordnet,
+    IReadOnlyList<UebernahmeFehlendeZeile> NichtMehrInDerMappe,
     IReadOnlyList<string> Hinweise,
     UebernahmeMappenSummen Mappe);
 
+/// <summary>An existing Geschäftspartner whose name resembles one of the file.</summary>
+public sealed record UebernahmePartnerTreffer(Guid Id, string Name);
+
 /// <summary>
 /// A partner name of the file to assign once: to an existing Geschäftspartner or a new one, with a
-/// Kategorie per Art it occurs with. The suggestion comes from the Stammdaten (same name; the
-/// partner's default Kategorie and Vorlagen).
+/// Kategorie per Art it occurs with. The suggestion comes from the Stammdaten: the same name
+/// (<see cref="GeschaeftspartnerId"/>), else partners with a similar name (<see cref="Aehnliche"/>, to choose from),
+/// and the partner's default Kategorie and Vorlagen.
 /// </summary>
 public sealed record UebernahmePartnerVorschlag(
     string Name,
@@ -83,7 +116,8 @@ public sealed record UebernahmePartnerVorschlag(
     int Ausgaben,
     Guid? GeschaeftspartnerId,
     Guid? KategorieEinnahmeId,
-    Guid? KategorieAusgabeId);
+    Guid? KategorieAusgabeId,
+    IReadOnlyList<UebernahmePartnerTreffer> Aehnliche);
 
 /// <summary>A heading of an income block of the file (a site), to assign to a technische Anlage or to none.</summary>
 public sealed record UebernahmeAnlageVorschlag(string Anlage, int Zeilen, Guid? TechnischeAnlageId);
@@ -91,7 +125,8 @@ public sealed record UebernahmeAnlageVorschlag(string Anlage, int Zeilen, Guid? 
 /// <summary>
 /// The trial run: what a hand-in would do with the file, row by row, and what has to be assigned
 /// first. Nothing is stored. <see cref="Partner"/> and <see cref="Anlagen"/> name only what the rows
-/// to hand in need.
+/// that may be handed in need. <see cref="Speichert"/> says whether a hand-in would store anything at
+/// all: new, moved or chosen rows, or a file that differs from the last one taken over (its totals then count).
 /// </summary>
 public sealed record UebernahmeProbe(
     int Jahr,
@@ -101,8 +136,11 @@ public sealed record UebernahmeProbe(
     IReadOnlyList<UebernahmeAnlageVorschlag> Anlagen,
     int Neu,
     int SchonUebernommen,
+    int Verschoben,
     int Geaendert,
-    int NichtUebernommen);
+    int NichtUebernommen,
+    int NichtMehrInDerMappe,
+    bool Speichert);
 
 /// <summary>A transfer file as uploaded, for the trial run.</summary>
 public sealed record UebernahmePruefen(UebernahmeDatei? Datei);
@@ -115,22 +153,28 @@ public sealed record UebernahmePartnerZuordnung(string? Normalisiert, Guid? Gesc
 
 public sealed record UebernahmeAnlageZuordnung(string? Anlage, Guid? TechnischeAnlageId);
 
-/// <summary>Handing a file in: the file again, the assignments, and the changed rows whose unconfirmed Vorschlag is to be replaced.</summary>
+/// <summary>
+/// Handing a file in: the file again, the assignments, the changed rows whose unconfirmed Vorschlag is to be
+/// replaced, and the removed rows to hand in again (<see cref="UebernahmeProbeZeile.Erneut"/>).
+/// </summary>
 public sealed record UebernahmeEinreichen(
     UebernahmeDatei? Datei,
     IReadOnlyList<UebernahmePartnerZuordnung>? Partner,
     IReadOnlyList<UebernahmeAnlageZuordnung>? Anlagen,
-    IReadOnlyList<string>? Ersetzen);
-
+    IReadOnlyList<string>? Ersetzen,
+    IReadOnlyList<string>? Erneut = null);
 /// <summary>What a hand-in did.</summary>
 public sealed record UebernahmeErgebnis(
     Guid UebernahmeId,
     int Jahr,
     int Eingereicht,
     int Ersetzt,
+    int Erneut,
+    int Verschoben,
     int SchonUebernommen,
     int Geaendert,
     int NichtUebernommen,
+    int NichtMehrInDerMappe,
     IReadOnlyList<string> NeuePartner);
 
 public enum UebernahmeFailure
@@ -138,7 +182,7 @@ public enum UebernahmeFailure
     /// <summary>The file or the assignments are wrong; see the errors.</summary>
     Invalid,
 
-    /// <summary>The file has no row to hand in: everything is taken over already, or only Eigenleistung.</summary>
+    /// <summary>The same file was taken over last already, and nothing is chosen to replace or hand in again.</summary>
     NichtsNeues,
 
     /// <summary>The Eingang refused the Vorschläge; see <see cref="UebernahmeResult.Vorschlaege"/>.</summary>
@@ -190,9 +234,16 @@ public sealed record UebernahmeVergleichsZeile(
     bool Stimmt,
     decimal? Differenz);
 
-/// <summary>A row that explains part of a difference: still unconfirmed, rejected, or booked into another period than its workbook's.</summary>
+/// <summary>
+/// A row that explains part of a difference: still unconfirmed, rejected or deleted, counted in another period than its
+/// workbook's (by its date, or its Vorsteuer caught up later), changed when confirmed, or a Buchung of the quarter that
+/// does not come from the takeover.
+/// </summary>
 public sealed record UebernahmeErklaerung(string Quelle, string Text, decimal Netto, decimal Umsatzsteuer);
 
+/// <param name="Offen">Rows of this quarter's workbook whose Vorschlag is still in the Eingang: confirm them before the quarter is reported.</param>
+/// <param name="OffenImGemeldeten">Of those, Einnahmen whose period is reported already: they can only be booked as a Nachtrag with a Berichtigung.</param>
+/// <param name="Entfernt">Rows whose Vorschlag was rejected or whose Buchung was deleted.</param>
 public sealed record UebernahmeVergleichQuartal(
     int Quartal,
     string Kennung,
@@ -200,8 +251,9 @@ public sealed record UebernahmeVergleichQuartal(
     UvaZeitraumStatus? UvaStatus,
     int Zeilen,
     int Offen,
+    int OffenImGemeldeten,
     int Bestaetigt,
-    int Abgelehnt,
+    int Entfernt,
     IReadOnlyList<UebernahmeVergleichsZeile> Werte,
     IReadOnlyList<UebernahmeErklaerung> Erklaerungen)
 {

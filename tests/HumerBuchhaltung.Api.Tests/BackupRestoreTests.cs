@@ -5,6 +5,8 @@ using System.Text;
 using HumerBuchhaltung.Application.Backup;
 using HumerBuchhaltung.Backup;
 using HumerBuchhaltung.BackupTool;
+using HumerBuchhaltung.Domain.Buchhaltung;
+using HumerBuchhaltung.Domain.Uebernahmen;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using HumerBuchhaltung.Testing;
 using Microsoft.Data.SqlClient;
@@ -67,6 +69,16 @@ public sealed class BackupRestoreTests
 
             // The Fahrtenliste and the Eigenverbrauch: routes, trips, a transfer, a year with sources, invoices and snapshot.
             await FahrtenSamples.AddAsync(books, sampleBooks);
+
+            // A takeover of the workbooks: its record, a total and a row sum, a row with its Vorschlag and a row whose was rejected.
+            var uebernahme = Uebernahme.Create(Guid.CreateVersion7(), mandantId, 2026, new string('a', 63) + "1", "hb-uebernahme 0.1.0", BuchhaltungSamples.ByTester, 1, 0);
+            books.AddRange(
+                uebernahme,
+                UebernahmeKontrollsumme.Create(Guid.CreateVersion7(), mandantId, uebernahme.Id, 1, UebernahmeBedeutung.EinnahmenNetto, "Tabelle1!D18", 680.60m),
+                UebernahmeKontrollsumme.Create(Guid.CreateVersion7(), mandantId, uebernahme.Id, 1, UebernahmeBedeutung.Vorsteuer, null, -2.68m),
+                UebernahmeZeile.Create(Guid.CreateVersion7(), mandantId, 2026, "2026-Q1/Tabelle1/7", 1, "Tabelle1!7", sampleBooks.Open.Id, uebernahme.Id, BuchungArt.Ausgabe, 280.00m, 56.00m, new string('b', 64), ["Das Datum liegt nicht im Quartal der Mappe.", "Storniert den Beleg Übernahme 1/2026 Z8."]),
+                UebernahmeZeile.Create(Guid.CreateVersion7(), mandantId, 2026, "2026-Q1/Tabelle1/8", 1, "Tabelle1!8", Guid.CreateVersion7(), uebernahme.Id, BuchungArt.Einnahme, -120.40m, 0m, new string('c', 64), []));
+            await books.SaveChangesAsync();
         }
 
         var documents = s_factory.Services.GetRequiredService<IDocumentStore>();
@@ -148,11 +160,16 @@ public sealed class BackupRestoreTests
                      {
                          "Buchungen", "BuchungPositionen", "Belege", "Wirtschaftsgueter", "UvaMeldungen", "Vorlagen",
                          "Strecken", "Fahrten", "FahrtenJahresuebernahmen", "EigenverbrauchJahre", "EigenverbrauchQuellen", "EigenverbrauchRechnungszeilen",
+                         "Uebernahmen", "UebernahmeKontrollsummen", "UebernahmeZeilen",
                      })
             {
                 Assert.IsNotEmpty(before[$"[core].[{table}]"], $"The rehearsal must cover the table {table}.");
             }
             Assert.AreEqual(before.Sum(entry => (long)entry.Value.Length) - 1, restored.Rows);
+
+            // The fixed-length checksums of the takeover come back exactly, without padding or trimming.
+            StringAssert.Contains(string.Join("\n", after["[core].[Uebernahmen]"]), new string('a', 63) + "1");
+            StringAssert.Contains(string.Join("\n", after["[core].[UebernahmeZeilen]"]), new string('b', 64));
 
             CollectionAssert.AreEquivalent(s_files.Keys, restored.FileHashes.Keys.ToArray());
             CollectionAssert.IsSubsetOf(s_documents.Keys, s_files.Keys);

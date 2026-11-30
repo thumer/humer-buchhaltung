@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text;
+using System.Text.Json;
 using HumerBuchhaltung.Api.Buchhaltung;
 using HumerBuchhaltung.Application.Uebernahmen;
 using HumerBuchhaltung.Domain.Regelwerk;
@@ -17,6 +19,42 @@ internal static class UebernahmeAnswers
 {
     public const string DateiFeld = "datei";
 
+    /// <summary>
+    /// The file as the application reads it, or why it cannot: a value in the wrong form (with the place in the file),
+    /// or more than <see cref="UebernahmeDatei.MaxBytes"/>.
+    /// </summary>
+    public static Gelesen Read(JsonElement datei, JsonSerializerOptions options)
+    {
+        if (datei.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
+        {
+            return new Gelesen(null, null, null);
+        }
+
+        if (Encoding.UTF8.GetByteCount(datei.GetRawText()) > UebernahmeDatei.MaxBytes)
+        {
+            return new Gelesen(null, null, TypedResults.Problem(
+                statusCode: StatusCodes.Status413PayloadTooLarge,
+                title: "Datei zu groß",
+                detail: "Die Übergabedatei ist größer als 5 MB. Bitte in Teilen übernehmen: das Werkzeug je Quartal mit einem eigenen Ordner laufen lassen und die Dateien nacheinander hochladen."));
+        }
+
+        try
+        {
+            return new Gelesen(datei.Deserialize<UebernahmeDatei>(options), null, null);
+        }
+        catch (JsonException exception)
+        {
+            var stelle = exception.Path is { Length: > 2 } path ? path[2..] : "einer Stelle";
+            return new Gelesen(null, InvalidInput.WithTitle(
+                "Die Datei wurde nicht übernommen.",
+                DateiFeld,
+                $"Die Datei lässt sich bei „{stelle}“ nicht lesen: Dort steht ein Wert in falscher Form (Datum als JJJJ-MM-TT, Beträge als Zahl mit Punkt, Art und Abschnitt mit den Namen des Werkzeugs). Bitte die Datei mit dem Werkzeug neu schreiben, statt sie von Hand zu ändern."), null);
+        }
+    }
+
+    /// <summary>The outcome of <see cref="Read"/>: the file, or exactly one of the two refusals.</summary>
+    public sealed record Gelesen(UebernahmeDatei? Datei, ValidationProblem? Unlesbar, ProblemHttpResult? ZuGross);
+
     public static Results<Ok<UebernahmeErgebnis>, ValidationProblem, ProblemHttpResult> From(UebernahmeResult result)
     {
         if (result.Value is { } ergebnis)
@@ -30,7 +68,7 @@ internal static class UebernahmeAnswers
             UebernahmeFailure.NichtsNeues => TypedResults.Problem(
                 statusCode: StatusCodes.Status409Conflict,
                 title: "Nichts zu übernehmen",
-                detail: "Alle Zeilen dieser Datei sind schon übernommen oder werden nicht übernommen (Eigenleistung). Geänderte Zeilen ersetzen ihren Vorschlag nur, wenn sie dafür ausgewählt sind."),
+                detail: "Genau diese Datei ist schon übernommen, und es ist nichts zum Ersetzen oder erneuten Übernehmen ausgewählt."),
             UebernahmeFailure.Concurrent => TypedResults.Problem(
                 statusCode: StatusCodes.Status409Conflict,
                 title: "Inzwischen übernommen",
@@ -60,7 +98,7 @@ internal static class UebernahmeAnswers
     private static string Key(UebernahmeFehler fehler) => fehler.Feld switch
     {
         var feld when feld.StartsWith("partner:", StringComparison.Ordinal) || feld.StartsWith("anlage:", StringComparison.Ordinal) => feld[..feld.LastIndexOf('.')],
-        "ersetzen" => "ersetzen",
+        "ersetzen" or "erneut" => fehler.Feld,
         _ => DateiFeld,
     };
 
@@ -79,7 +117,9 @@ internal static class UebernahmeAnswers
         ("quartale", _) => "Die Datei enthält kein Quartal.",
         ("quartal", _) => "Ein Quartal fehlt oder kommt doppelt vor. Bitte die Datei neu schreiben.",
         ("buchungen", FieldErrorCode.TooMany) => $"Die Datei hat mehr als {fehler.Limit} Zeilen. Bitte in Teilen übernehmen, etwa je Quartal.",
-        ("kontrollsumme", _) => "Eine Kontrollsumme ist kein Betrag auf den Cent. Bitte die Datei neu schreiben.",
+        ("kontrollsumme", FieldErrorCode.OutOfRange) => "Eine Summe der Mappe ist unmöglich groß. Bitte die Summen in der Mappe prüfen und die Datei neu schreiben.",
+        ("kontrollsumme", FieldErrorCode.Required) => "Einer Summe der Mappe fehlt ihr Wert. Bitte die Datei neu schreiben.",
+        ("kontrollsumme", _) => "Eine Summe der Mappe ist kein Betrag auf den Cent. Bitte die Datei neu schreiben.",
         ("key", FieldErrorCode.Duplicate) => "Diese Zeile kommt in der Datei zweimal vor. Bitte die Datei neu schreiben.",
         ("key", _) => "Der Zeile fehlt ihre Kennung. Bitte die Datei neu schreiben.",
         ("abschnitt", _) or ("art", _) => "Es ist nicht klar, ob das eine Einnahme oder eine Ausgabe ist. Bitte die Zeile in der Mappe prüfen.",
@@ -91,6 +131,7 @@ internal static class UebernahmeAnswers
         ("positionen", FieldErrorCode.TooMany) => $"Zu viele Positionen (höchstens {fehler.Limit}).",
         ("positionen", _) => "Die Zeile hat keinen Betrag.",
         ("bezeichnung", _) => $"Der Text ist zu lang (höchstens {fehler.Limit} Zeichen). Bitte in der Mappe kürzen.",
+        ("betrag", FieldErrorCode.OutOfRange) => "Ein Betrag ist unmöglich groß. Bitte den Betrag in der Mappe prüfen.",
         ("betrag", FieldErrorCode.NotWholeCents) => "Ein Betrag hat mehr als zwei Nachkommastellen. Bitte die Datei neu schreiben; das Werkzeug rundet auf Cent.",
         ("betrag", FieldErrorCode.AmountsDoNotAddUp) => "Netto und Umsatzsteuer ergeben nicht den Bruttobetrag. Bitte die Beträge in der Mappe prüfen.",
         ("betrag", _) => "Ein Betrag fehlt.",
@@ -98,7 +139,9 @@ internal static class UebernahmeAnswers
         ("steuerschluessel", _) => "Kein Steuersatz passt zu den Beträgen. Bitte Steuersatz und Umsatzsteuer in der Mappe prüfen.",
         ("partner:geschaeftspartnerId", FieldErrorCode.Required) => "Bitte einen Geschäftspartner wählen oder „neu anlegen“.",
         ("partner:geschaeftspartnerId", _) => "Diesen Geschäftspartner gibt es in diesem Mandanten nicht. Bitte einen aus der Liste wählen.",
-        ("partner:name", _) => "Ein Geschäftspartner mit diesem Namen lässt sich nicht anlegen. Bitte einen bestehenden wählen.",
+        ("partner:name", FieldErrorCode.Duplicate) => "Einen Geschäftspartner mit diesem Namen gibt es schon. Bitte ihn statt „neu anlegen“ wählen.",
+        ("partner:name", FieldErrorCode.TooLong) => $"Der Name ist für einen Geschäftspartner zu lang (höchstens {fehler.Limit} Zeichen). Bitte in der Mappe kürzen oder einen bestehenden Partner wählen.",
+        ("partner:name", _) => "Mit diesem Namen lässt sich kein Geschäftspartner anlegen. Bitte einen bestehenden wählen oder den Namen in der Mappe richtigstellen.",
         ("partner:kategorieEinnahmeId", FieldErrorCode.Required) => "Bitte die Kategorie für die Einnahmen dieses Partners wählen.",
         ("partner:kategorieAusgabeId", FieldErrorCode.Required) => "Bitte die Kategorie für die Ausgaben dieses Partners wählen.",
         ("partner:kategorieEinnahmeId", _) => "Diese Kategorie gibt es nicht oder sie ist keine Einnahmen-Kategorie. Bitte eine aus der Liste wählen.",
@@ -106,7 +149,8 @@ internal static class UebernahmeAnswers
         ("partner:unbekannt", _) => "Diesen Namen gibt es in der Datei nicht.",
         ("anlage:technischeAnlageId", _) => "Diese Anlage gibt es in diesem Mandanten nicht. Bitte eine aus der Liste wählen oder „keine“.",
         ("anlage:unbekannt", _) => "Diese Überschrift gibt es in der Datei nicht.",
-        ("ersetzen", _) => "Ersetzt werden können nur geänderte Zeilen, deren Vorschlag noch im Eingang liegt.",
+        ("ersetzen", _) => "Ersetzt werden können nur geänderte Zeilen, deren Vorschlag noch im Eingang liegt. Bitte die Datei noch einmal prüfen lassen.",
+        ("erneut", _) => "Noch einmal übernommen werden können nur Zeilen, deren Vorschlag abgelehnt oder deren Buchung gelöscht wurde. Bitte die Datei noch einmal prüfen lassen.",
         _ => "Dieser Wert ist nicht möglich.",
     };
 

@@ -14,7 +14,7 @@ namespace HumerBuchhaltung.Api.Tests;
 /// repeated upload, and the comparison of each quarter with the books and the UVA. All values invented.
 /// </summary>
 [TestClass]
-public sealed class UebernahmeTests
+public sealed partial class UebernahmeTests
 {
     private const string Strom = "Strom Muster AG";
     private const string Elektro = "Elektro Probe";
@@ -236,10 +236,11 @@ public sealed class UebernahmeTests
         var probe = await OkAsync(await books.Client.PostAsJsonAsync($"{books.Uebernahme}/pruefen", new { datei = Datei(Q1()) }));
         var row = Row(probe.GetProperty("quartale")[0], "2026-Q1/Tabelle1/23");
         Assert.AreEqual("SchonUebernommen", row.GetProperty("status").GetString());
-        Assert.AreEqual("Abgelehnt", row.GetProperty("stand").GetString());
+        Assert.AreEqual("Entfernt", row.GetProperty("stand").GetString());
+        Assert.IsTrue(row.GetProperty("erneut").GetBoolean());
         var q1 = (await VergleichAsync(books)).GetProperty("quartale")[0];
-        Assert.AreEqual(1, q1.GetProperty("abgelehnt").GetInt32());
-        Assert.IsTrue(q1.GetProperty("erklaerungen").EnumerateArray().Any(entry => entry.GetProperty("quelle").GetString() == "Tabelle1!23" && entry.GetProperty("text").GetString()!.Contains("abgelehnt", StringComparison.Ordinal)));
+        Assert.AreEqual(1, q1.GetProperty("entfernt").GetInt32());
+        Assert.IsTrue(q1.GetProperty("erklaerungen").EnumerateArray().Any(entry => entry.GetProperty("quelle").GetString() == "Tabelle1!23" && entry.GetProperty("text").GetString()!.StartsWith("Abgelehnt oder gelöscht", StringComparison.Ordinal)));
     }
 
     [TestMethod]
@@ -439,7 +440,7 @@ public sealed class UebernahmeTests
 
     // --- Steps ---
 
-    private static async Task<Books> NewBooksAsync()
+    private static async Task<Books> NewBooksAsync(string? uvaZeitraum = "Quartal")
     {
         var (admin, _) = await s_factory.SignInNewUserAsync(isAdmin: true);
         HttpClient client;
@@ -455,15 +456,18 @@ public sealed class UebernahmeTests
         }
 
         var path = $"/api/mandanten/{mandantId}";
-        await CreateAsync(client, $"{path}/steuerprofile", new
+        if (uvaZeitraum is not null)
         {
-            validFrom = "2012-04-01",
-            gewinnermittlung = "EinnahmenAusgabenRechnung",
-            umsatzsteuer = "Regelbesteuerung",
-            verzichtAufKleinunternehmerbefreiung = true,
-            uvaZeitraum = "Quartal",
-            versteuerungsart = "Istbesteuerung",
-        });
+            await CreateAsync(client, $"{path}/steuerprofile", new
+            {
+                validFrom = "2012-04-01",
+                gewinnermittlung = "EinnahmenAusgabenRechnung",
+                umsatzsteuer = "Regelbesteuerung",
+                verzichtAufKleinunternehmerbefreiung = true,
+                uvaZeitraum,
+                versteuerungsart = "Istbesteuerung",
+            });
+        }
         var einspeisung = await CreateAsync(client, $"{path}/kategorien", new { name = "Einspeisung", kind = "Einnahme", isActive = true, auswertungszeilen = new[] { new { jahr = 2026, zeile = "Erloese" } } });
         var instandhaltung = await CreateAsync(client, $"{path}/kategorien", new { name = "Instandhaltung", kind = "Ausgabe", isActive = true, auswertungszeilen = new[] { new { jahr = 2026, zeile = "Instandhaltung" } } });
         var elektro = await CreateAsync(client, $"{path}/geschaeftspartner", new { name = Elektro, isSupplier = true, isCustomer = false, defaultKategorieId = instandhaltung.Id });
@@ -473,7 +477,7 @@ public sealed class UebernahmeTests
     }
 
     /// <summary>Hands the file in with what the trial run suggests, new partners created, Kategorien by Art.</summary>
-    private static async Task<HttpResponseMessage> EinreichenAsync(Books books, object datei, string[]? ersetzen = null)
+    private static async Task<HttpResponseMessage> EinreichenAsync(Books books, object datei, string[]? ersetzen = null, string[]? erneut = null)
     {
         var probe = await OkAsync(await books.Client.PostAsJsonAsync($"{books.Uebernahme}/pruefen", new { datei }));
         var partner = probe.GetProperty("partner").EnumerateArray().Select(entry => new
@@ -489,7 +493,7 @@ public sealed class UebernahmeTests
             anlage = entry.GetProperty("anlage").GetString(),
             technischeAnlageId = entry.GetProperty("technischeAnlageId").ValueKind == JsonValueKind.Null ? (Guid?)null : entry.GetProperty("technischeAnlageId").GetGuid(),
         }).ToArray();
-        return await books.Client.PostAsJsonAsync(books.Uebernahme, new { datei, partner, anlagen, ersetzen = ersetzen ?? [] });
+        return await books.Client.PostAsJsonAsync(books.Uebernahme, new { datei, partner, anlagen, ersetzen = ersetzen ?? [], erneut = erneut ?? [] });
     }
 
     private static async Task ConfirmAllAsync(Books books)
