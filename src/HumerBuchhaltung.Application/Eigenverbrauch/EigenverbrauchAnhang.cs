@@ -84,10 +84,11 @@ public static class EigenverbrauchAnhangInhalt
         var jahr = b.Jahr.ToString(CultureInfo.InvariantCulture);
         var e = daten.Einstellungen;
 
+        var eigenerWert = b.Methode == Bewertungsmethode.EigenerWert ? b.EigenerWert : null;
         var ergebnisWerte = new List<AnhangWert>
         {
             new("Selbst verbrauchter Strom", EigenverbrauchRechner.Kwh(ergebnis.Kwh)),
-            new("Durchschnittspreis", $"{EigenverbrauchRechner.Cent(ergebnis.Durchschnittspreis)} je kWh"),
+            new(eigenerWert is null ? "Zukaufspreis" : "Eigener Wert", $"{EigenverbrauchRechner.Cent(ergebnis.Durchschnittspreis)} je kWh"),
             new("Betrag netto", EigenverbrauchRechner.Euro(ergebnis.BetragNetto)),
         };
         if (b.Umsatzsteuer == EigenverbrauchUmsatzsteuer.Umsatzsteuerpflichtig)
@@ -115,12 +116,63 @@ public static class EigenverbrauchAnhangInhalt
             EigenverbrauchRechner.Euro(zeile.KostenAngesetzt),
         ]).ToList();
 
-        var abschnitte = new List<AnhangAbschnitt>
+        var bewertungstext = eigenerWert is { } wert
+            ? $"mit einem eigenen Wert je kWh ({wert.Quelle})"
+            : $"mit dem durchschnittlichen Energiepreis der Lieferantenrechnungen {jahr}";
+        var rechnungenTabelle = new AnhangTabelle(
+            ["Zeitraum", "Lieferant", "kWh", "Energiekosten netto", "im Jahr", "kWh angesetzt", "Kosten angesetzt"],
+            rechnungen,
+            2,
+            ["Summe", string.Empty, string.Empty, string.Empty, string.Empty, EigenverbrauchRechner.Kwh(b.Preis.KwhSumme), EigenverbrauchRechner.Euro(b.Preis.KostenSumme)]);
+        var anteilig = $"Eine Rechnung, deren Zeitraum über das Jahr hinausreicht, zählt mit dem Anteil ihrer Tage in {jahr}; kWh und Kosten im selben Verhältnis.";
+        var exakt = b.Befunde.Where(befund => befund.Code == EigenverbrauchBefundCode.ExakterPreis).Select(befund => befund.Text).ToList();
+
+        // The price of the valuation: the own value with its source, else the purchase price of the invoices. With an own
+        // value, invoices entered are printed for comparison.
+        var preisAbschnitte = eigenerWert is { } eigener
+            ? new List<AnhangAbschnitt>
+            {
+                new("Eigener Wert je kWh", [
+                        new("Wert", $"{EigenverbrauchRechner.Cent(eigener.Cent / 100m)} je kWh"),
+                        new("Quelle", eigener.Quelle),
+                        new("Gerundet", $"{EigenverbrauchRechner.Cent(ergebnis.Durchschnittspreis)} je kWh"),
+                    ],
+                    null,
+                    [EigenverbrauchRechner.Rundungsregel, .. exakt]),
+            }
+            : [
+                new("Rechnungen des Stromlieferanten", [], rechnungenTabelle, [anteilig]),
+                new("Zukaufspreis", [
+                        new("Energiekosten netto ÷ kWh", $"{EigenverbrauchRechner.Euro(b.Preis.KostenSumme)} ÷ {EigenverbrauchRechner.Kwh(b.Preis.KwhSumme)}"),
+                        new("Genau", $"{EigenverbrauchRechner.Cent(b.Preis.Exakt!.Value)} je kWh"),
+                        new("Gerundet", $"{EigenverbrauchRechner.Cent(ergebnis.Durchschnittspreis)} je kWh"),
+                    ],
+                    null,
+                    [EigenverbrauchRechner.Rundungsregel, .. exakt]),
+            ];
+        if (eigenerWert is not null && b.Rechnungen.Count > 0)
         {
+            preisAbschnitte.Add(new("Rechnungen des Stromlieferanten – zum Vergleich", [], rechnungenTabelle,
+            [
+                anteilig,
+                .. b.Befunde.Where(befund => befund.Code == EigenverbrauchBefundCode.Bewertungsvergleich).Select(befund => befund.Text),
+            ]));
+        }
+
+        var bewertungWerte = new List<AnhangWert> { new("Bewertung", $"{EigenverbrauchRechner.Name(b.Methode)} – {EigenverbrauchRechner.BewertungHinweis}") };
+        if (eigenerWert is null)
+        {
+            bewertungWerte.Add(new("Preisbestandteile", Bestandteile(e.Preisbestandteile)));
+            bewertungWerte.Add(new("Begründung", e.PreisbestandteileBegruendung ?? string.Empty));
+        }
+
+        List<AnhangAbschnitt> abschnitte =
+        [
             new("Ergebnis", ergebnisWerte, null,
             [
-                $"Der selbst verbrauchte Photovoltaikstrom (Erzeugung − Verkauf) wird mit dem durchschnittlichen Energiepreis der Lieferantenrechnungen {jahr} bewertet: " +
+                $"Der selbst verbrauchte Photovoltaikstrom (Erzeugung − Verkauf) wird {bewertungstext} bewertet: " +
                 $"{EigenverbrauchRechner.Kwh(ergebnis.Kwh)} × {EigenverbrauchRechner.Cent(ergebnis.Durchschnittspreis)} = {EigenverbrauchRechner.Euro(ergebnis.BetragNetto)} netto.",
+                b.Bewertung ?? EigenverbrauchRechner.Bewertung(b.Methode, eigenerWert, b.Preis.Gerundet),
             ]),
             new("Mengen am Hauszähler", [
                     new("Zukauf", Menge(b, EigenverbrauchMenge.Zukauf)),
@@ -131,23 +183,9 @@ public static class EigenverbrauchAnhangInhalt
                 ],
                 new AnhangTabelle(["Menge", "Quelle", "kWh", "Abweichung zur gewählten"], mengen, 2),
                 ["Liegen für eine Menge mehrere Quellen vor, zählt die gewählte; die Abweichung der anderen steht daneben."]),
-            new("Rechnungen des Stromlieferanten", [], new AnhangTabelle(
-                    ["Zeitraum", "Lieferant", "kWh", "Energiekosten netto", "im Jahr", "kWh angesetzt", "Kosten angesetzt"],
-                    rechnungen,
-                    2,
-                    ["Summe", string.Empty, string.Empty, string.Empty, string.Empty, EigenverbrauchRechner.Kwh(b.Preis.KwhSumme), EigenverbrauchRechner.Euro(b.Preis.KostenSumme)]),
-                [$"Eine Rechnung, deren Zeitraum über das Jahr hinausreicht, zählt mit dem Anteil ihrer Tage in {jahr}; kWh und Kosten im selben Verhältnis."]),
-            new("Durchschnittspreis", [
-                    new("Energiekosten netto ÷ kWh", $"{EigenverbrauchRechner.Euro(b.Preis.KostenSumme)} ÷ {EigenverbrauchRechner.Kwh(b.Preis.KwhSumme)}"),
-                    new("Genau", $"{EigenverbrauchRechner.Cent(b.Preis.Exakt!.Value)} je kWh"),
-                    new("Gerundet", $"{EigenverbrauchRechner.Cent(ergebnis.Durchschnittspreis)} je kWh"),
-                ],
-                null,
-                [EigenverbrauchRechner.Rundungsregel, .. b.Befunde.Where(befund => befund.Code == EigenverbrauchBefundCode.ExakterPreis).Select(befund => befund.Text)]),
-            new("Methode und Einstellungen", [
-                    new("Methode", "Durchschnittspreis der Lieferantenrechnungen des Jahres, über einen Wechsel des Lieferanten oder Tarifs hinweg"),
-                    new("Preisbestandteile", Bestandteile(e.Preisbestandteile)),
-                    new("Begründung", e.PreisbestandteileBegruendung ?? string.Empty),
+            .. preisAbschnitte,
+            new("Bewertung und Einstellungen", [
+                    .. bewertungWerte,
                     new("Umsatzsteuer", b.Umsatzsteuer == EigenverbrauchUmsatzsteuer.Umsatzsteuerpflichtig
                         ? $"umsatzsteuerpflichtig ({daten.SteuerschluesselLabel})"
                         : "keine Umsatzsteuer – gewählte Behandlung; die UVA bleibt unberührt"),
@@ -156,7 +194,7 @@ public static class EigenverbrauchAnhangInhalt
                 null,
                 e.Note is { } notiz ? [notiz] : []),
             new("Befunde der Plausibilitätsprüfung", [], null,
-                [.. b.Befunde.Where(befund => befund.Code != EigenverbrauchBefundCode.ExakterPreis).Select(befund => $"{Stufe(befund.Stufe)}: {befund.Text}")]),
+                [.. b.Befunde.Where(befund => befund.Code is not (EigenverbrauchBefundCode.ExakterPreis or EigenverbrauchBefundCode.Bewertungsvergleich)).Select(befund => $"{Stufe(befund.Stufe)}: {befund.Text}")]),
             new("Übernahme in die Buchhaltung", [
                     new("Buchung", $"{daten.Belegnummer} vom {Datum(daten.Buchungsdatum)}, Einnahme auf „{daten.KategorieName}“"),
                     new("Geschäftspartner", daten.PartnerName),
@@ -164,11 +202,11 @@ public static class EigenverbrauchAnhangInhalt
                 ],
                 null,
                 ["Die Buchung zählt am 31.12. als Einnahme des Jahres; es fließt kein Geld (Zahlungsweg „Entnahme“). Nach der Übernahme ändert sich diese Berechnung nicht mehr; eine Korrektur nimmt die Übernahme zurück."]),
-        };
+        ];
 
         var stichworte = string.Create(
             CultureInfo.InvariantCulture,
-            $"Eigenverbrauch {jahr}; kWh {ergebnis.Kwh}; Preis {ergebnis.Durchschnittspreis} EUR/kWh; Netto {ergebnis.BetragNetto} EUR; Umsatzsteuer {ergebnis.Umsatzsteuer} EUR; Brutto {ergebnis.BetragBrutto} EUR; {daten.Belegnummer}");
+            $"Eigenverbrauch {jahr}; Bewertung {b.Methode}; kWh {ergebnis.Kwh}; Preis {ergebnis.Durchschnittspreis} EUR/kWh; Netto {ergebnis.BetragNetto} EUR; Umsatzsteuer {ergebnis.Umsatzsteuer} EUR; Brutto {ergebnis.BetragBrutto} EUR; {daten.Belegnummer}");
         return new EigenverbrauchAnhang(
             $"Berechnung Eigenverbrauch {jahr}",
             $"{daten.MandantName} · Standort {daten.StandortName}",

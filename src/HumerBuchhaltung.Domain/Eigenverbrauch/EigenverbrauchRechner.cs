@@ -4,37 +4,40 @@ using HumerBuchhaltung.Domain.Money;
 namespace HumerBuchhaltung.Domain.Eigenverbrauch;
 
 /// <summary>
-/// Calculates the Eigenverbrauch of a year and site by method (a), the average price of the supplier's
-/// invoices, and checks it for plausibility. Pure: everything comes in through <see cref="EigenverbrauchGrundlagen"/>.
-/// The rules:
+/// Calculates the Eigenverbrauch of a year and site and checks it for plausibility. Pure: everything comes in through
+/// <see cref="EigenverbrauchGrundlagen"/>. The valuation is a choice per year (<see cref="Bewertungsmethode"/>): an own value
+/// per kWh with its source – the family's way, who take the average feed-in price of the year from their portal –, or the
+/// purchase price from the supplier's invoices. The rules:
 /// <list type="bullet">
 /// <item><b>Quantities</b>: each quantity counts with its chosen source. Site consumption = Zukauf + Erzeugung − Verkauf;
 /// self-consumed PV electricity (Eigenverbrauch) = Erzeugung − Verkauf.</item>
-/// <item><b>Which invoice lines count</b>: each line counts with the share of its days that lie in the year, kWh and
-/// cost alike (kWh to three decimals, cost to the cent). A line within the year counts fully – then this is exactly
-/// how the family summed the year's invoices –, a line from November to February counts with its days in the year.
-/// Reason: the price should be that of the electricity bought in the year; a line entered in two years is not
-/// counted twice; and since kWh and cost shrink by the same share, the line's own price is kept and only its
-/// weight changes. It assumes an even consumption over the line's days, which matters only for that weight.</item>
-/// <item><b>Average price</b>: Σ cost ÷ Σ kWh of what counts, across a change of supplier or tariff. The exact price is
-/// kept to six decimals (as stored) for information; the amount is calculated with the price rounded by
-/// <see cref="Rundungsregel"/>, from the unrounded quotient (never rounded twice).</item>
-/// <item><b>Amount</b>: kWh × rounded price, rounded once to the cent; Umsatzsteuer on it by the stated treatment;
-/// gross = net + Umsatzsteuer.</item>
-/// <item><b>Findings</b> (requirement N-14): hints at the place they concern, never refusals – see the bands below.</item>
+/// <item><b>Own value</b>: the value in Cent as entered (up to three decimals); no invoices are needed. Entered invoices
+/// are shown with the purchase price they would give and the amount with it, for comparison only.</item>
+/// <item><b>Which invoice lines count</b> for the purchase price: each line counts with the share of its days that lie in
+/// the year, kWh and cost alike (kWh to three decimals, cost to the cent). A line within the year counts fully, a line
+/// from November to February with its days in the year. Reason: the price should be that of the electricity bought in
+/// the year; a line entered in two years is not counted twice; and since kWh and cost shrink by the same share, the
+/// line's own price is kept and only its weight changes. It assumes an even consumption over the line's days, which
+/// matters only for that weight.</item>
+/// <item><b>Purchase price</b>: Σ cost ÷ Σ kWh of what counts, across a change of supplier or tariff, kept to six decimals.</item>
+/// <item><b>Amount</b>: kWh × the price of the valuation rounded by <see cref="Rundungsregel"/> (from the unrounded value,
+/// never rounded twice), rounded once to the cent; Umsatzsteuer on it by the stated treatment; gross = net + Umsatzsteuer.
+/// The amount with the unrounded price is shown for information.</item>
+/// <item><b>Findings</b> (requirement N-14): hints at the place they concern, never refusals – see the bands below. Those
+/// about the invoices against the Zukauf count only when the invoices give the price.</item>
 /// </list>
 /// </summary>
 public static class EigenverbrauchRechner
 {
-    /// <summary>
-    /// The price is rounded to three decimals in euro, a tenth of a cent per kWh, as the family worked with
-    /// (5,9 Cent). With it their figures can be reproduced to the cent.
-    /// </summary>
+    /// <summary>The price per kWh is rounded to three decimals in euro, a tenth of a cent per kWh (5,9 Cent).</summary>
     public const int PreisNachkommastellen = 3;
 
     public const string Rundungsregel =
-        "Der Durchschnittspreis (Summe der Energiekosten netto ÷ Summe der kWh) wird kaufmännisch auf drei Nachkommastellen in Euro gerundet, " +
-        "also auf eine Zehntelcent je kWh. Der Betrag ist kWh × gerundeter Preis, einmal kaufmännisch auf Cent gerundet.";
+        "Der Preis je kWh – der eigene Wert oder der Zukaufspreis (Summe der Energiekosten netto ÷ Summe der kWh) – wird kaufmännisch " +
+        "auf drei Nachkommastellen in Euro gerundet, also auf eine Zehntelcent je kWh. Der Betrag ist kWh × gerundeter Preis, einmal kaufmännisch auf Cent gerundet.";
+
+    /// <summary>The words every valuation is named with: the choice is the family's, the tax adviser has the last word.</summary>
+    public const string BewertungHinweis = "gewählte Bewertung, mit dem Steuerberater klären";
 
     /// <summary>
     /// Production per kWp and year that is usual in Austria: about 900 to 1.200 kWh for a roof facing south;
@@ -59,7 +62,10 @@ public static class EigenverbrauchRechner
     /// <summary>The kWh of the invoices and the chosen Zukauf differ by more than this (percent): an invoice may be missing.</summary>
     public const decimal RechnungenToleranzProzent = 5m;
 
-    /// <summary>An energy price per kWh net outside 2 to 50 Cent is most likely a typo (cent as euro, gross, a missing digit).</summary>
+    /// <summary>
+    /// A price per kWh net outside 2 to 50 Cent is most likely a typo (cent as euro, gross, a missing digit); for an own value
+    /// as for the purchase price.
+    /// </summary>
     public const decimal PreisMin = 0.02m;
 
     public const decimal PreisMax = 0.50m;
@@ -126,14 +132,25 @@ public static class EigenverbrauchRechner
 
         var rechnungen = grundlagen.Rechnungszeilen.OrderBy(zeile => zeile.Von).ThenBy(zeile => zeile.Id).Select(zeile => Anteil(zeile, jahr)).ToList();
         var preis = Preis(rechnungen);
-        if (preis.Exakt is null)
+        var eigenerWert = grundlagen.Methode == Bewertungsmethode.EigenerWert ? grundlagen.EigenerWert : null;
+        var (bewertungExakt, bewertungGerundet) = grundlagen.Methode == Bewertungsmethode.EigenerWert
+            ? (eigenerWert?.Cent / 100m, eigenerWert is { } wert ? Math.Round(wert.Cent / 100m, PreisNachkommastellen, MidpointRounding.AwayFromZero) : (decimal?)null)
+            : (preis.Exakt, preis.Gerundet);
+        if (grundlagen.Methode == Bewertungsmethode.EigenerWert)
         {
-            fehlt.Add(EigenverbrauchFehlt.Rechnungen);
-            befunde.Add(new(EigenverbrauchBefundCode.RechnungenFehlen, EigenverbrauchBefundStufe.Fehlt, EigenverbrauchBereich.Rechnungen,
-                $"Für {Jahr(jahr)} ist noch keine Rechnung des Stromlieferanten eingetragen, die in das Jahr fällt. Ohne sie gibt es keinen Durchschnittspreis."));
+            EigenerWertBefunde(grundlagen, eigenerWert, fehlt, befunde);
         }
+        else
+        {
+            if (preis.Exakt is null)
+            {
+                fehlt.Add(EigenverbrauchFehlt.Rechnungen);
+                befunde.Add(new(EigenverbrauchBefundCode.RechnungenFehlen, EigenverbrauchBefundStufe.Fehlt, EigenverbrauchBereich.Rechnungen,
+                    $"Für {Jahr(jahr)} ist noch keine Rechnung des Stromlieferanten eingetragen, die in das Jahr fällt. Ohne sie gibt es keinen Zukaufspreis."));
+            }
 
-        Ueberschneidungen(rechnungen, befunde);
+            Ueberschneidungen(rechnungen, befunde);
+        }
 
         if (grundlagen.Umsatzsteuer == EigenverbrauchUmsatzsteuer.Umsatzsteuerpflichtig && grundlagen.UmsatzsteuerSatzProzent is null)
         {
@@ -152,24 +169,46 @@ public static class EigenverbrauchRechner
 
         var (leistung, ertrag) = Erzeugung(grundlagen, erzeugung, befunde);
         Anteilbefund(grundlagen, eigenverbrauch, erzeugung, anteil, befunde);
-        Rechnungsbefunde(preis, zukauf, befunde);
-        Vorjahrbefunde(grundlagen.Vorjahr, erzeugung, eigenverbrauch, preis.Exakt, befunde);
+        if (grundlagen.Methode == Bewertungsmethode.Durchschnittspreis)
+        {
+            Rechnungsbefunde(preis, zukauf, befunde);
+        }
 
-        // A running year shows its result as it stands; only the transfer waits for the year's end.
+        Vorjahrbefunde(grundlagen.Vorjahr, grundlagen.Methode, erzeugung, eigenverbrauch, bewertungExakt, befunde);
+
+        // A running year, and a year whose own value waits to be confirmed, show their result as it stands; only the
+        // transfer waits.
         EigenverbrauchErgebnis? ergebnis = null;
         decimal? mitExaktemPreis = null;
-        if (fehlt.All(entry => entry == EigenverbrauchFehlt.JahrLaeuftNoch))
+        decimal? mitZukaufspreis = null;
+        if (fehlt.All(entry => entry is EigenverbrauchFehlt.JahrLaeuftNoch or EigenverbrauchFehlt.EigenerWertPruefen))
         {
             var kwh = eigenverbrauch!.Value;
-            var netto = MoneyRounding.ToCents(kwh * preis.Gerundet!.Value);
+            var netto = MoneyRounding.ToCents(kwh * bewertungGerundet!.Value);
             var umsatzsteuer = grundlagen.Umsatzsteuer == EigenverbrauchUmsatzsteuer.Umsatzsteuerpflichtig
                 ? MoneyRounding.Umsatzsteuer(netto, grundlagen.UmsatzsteuerSatzProzent!.Value)
                 : 0m;
-            ergebnis = new EigenverbrauchErgebnis(kwh, preis.Gerundet.Value, netto, umsatzsteuer, netto + umsatzsteuer);
-            mitExaktemPreis = MoneyRounding.ToCents(kwh * preis.Exakt!.Value);
-            befunde.Add(new(EigenverbrauchBefundCode.ExakterPreis, EigenverbrauchBefundStufe.Information, EigenverbrauchBereich.Ergebnis, mitExaktemPreis == netto
-                ? $"Mit dem ungerundeten Durchschnittspreis von {Cent(preis.Exakt.Value)} ergibt sich derselbe Betrag."
-                : $"Mit dem ungerundeten Durchschnittspreis von {Cent(preis.Exakt.Value)} wären es {Euro(mitExaktemPreis.Value)} statt {Euro(netto)} netto."));
+            ergebnis = new EigenverbrauchErgebnis(kwh, bewertungGerundet.Value, netto, umsatzsteuer, netto + umsatzsteuer);
+            mitExaktemPreis = MoneyRounding.ToCents(kwh * bewertungExakt!.Value);
+            var was = grundlagen.Methode == Bewertungsmethode.EigenerWert ? "Wert" : "Zukaufspreis";
+            if (mitExaktemPreis != netto)
+            {
+                befunde.Add(new(EigenverbrauchBefundCode.ExakterPreis, EigenverbrauchBefundStufe.Information, EigenverbrauchBereich.Ergebnis,
+                    $"Mit dem ungerundeten {was} von {Cent(bewertungExakt.Value)} wären es {Euro(mitExaktemPreis.Value)} statt {Euro(netto)} netto."));
+            }
+            else if (bewertungExakt != bewertungGerundet)
+            {
+                befunde.Add(new(EigenverbrauchBefundCode.ExakterPreis, EigenverbrauchBefundStufe.Information, EigenverbrauchBereich.Ergebnis,
+                    $"Mit dem ungerundeten {was} von {Cent(bewertungExakt.Value)} ergibt sich derselbe Betrag."));
+            }
+
+            if (grundlagen.Methode == Bewertungsmethode.EigenerWert && preis.Gerundet is { } zukaufspreis)
+            {
+                // Calmly, for information: what the other valuation would give with the invoices entered.
+                mitZukaufspreis = MoneyRounding.ToCents(kwh * zukaufspreis);
+                befunde.Add(new(EigenverbrauchBefundCode.Bewertungsvergleich, EigenverbrauchBefundStufe.Information, EigenverbrauchBereich.Ergebnis,
+                    $"Mit dem Zukaufspreis aus den Lieferantenrechnungen ({Cent(zukaufspreis)} je kWh) wären es {Euro(mitZukaufspreis.Value)} netto. Bewertet wird mit dem eigenen Wert."));
+            }
         }
 
         return new EigenverbrauchBerechnung(
@@ -188,7 +227,58 @@ public static class EigenverbrauchRechner
             mitExaktemPreis,
             fehlt,
             [.. befunde.OrderBy(befund => befund.Bereich).ThenByDescending(befund => befund.Stufe)],
-            Rundungsregel);
+            Rundungsregel,
+            grundlagen.Methode,
+            eigenerWert,
+            mitZukaufspreis,
+            Bewertung(grundlagen.Methode, eigenerWert, preis.Gerundet));
+    }
+
+    /// <summary>
+    /// The valuation in one sentence, as the page, the annex and the Buchung name it: „Eigener Wert je kWh: 2,9 Cent
+    /// (Durchschnittlicher Einspeisepreis laut Portal) – gewählte Bewertung, mit dem Steuerberater klären.“
+    /// </summary>
+    public static string Bewertung(Bewertungsmethode methode, EigenverbrauchEigenerWert? eigenerWert, decimal? zukaufspreis) => methode switch
+    {
+        Bewertungsmethode.EigenerWert when eigenerWert is { } wert => $"Eigener Wert je kWh: {Cent(wert.Cent / 100m)} ({wert.Quelle}) – {BewertungHinweis}.",
+        Bewertungsmethode.EigenerWert => $"Eigener Wert je kWh, noch nicht eingetragen – {BewertungHinweis}.",
+        _ when zukaufspreis is { } preis => $"Zukaufspreis aus den Lieferantenrechnungen: {Cent(preis)} je kWh – {BewertungHinweis}.",
+        _ => $"Zukaufspreis aus den Lieferantenrechnungen – {BewertungHinweis}.",
+    };
+
+    /// <summary>German name of a valuation.</summary>
+    public static string Name(Bewertungsmethode methode) => methode switch
+    {
+        Bewertungsmethode.EigenerWert => "Eigener Wert je kWh",
+        Bewertungsmethode.Durchschnittspreis => "Zukaufspreis aus den Lieferantenrechnungen",
+        _ => throw new ArgumentOutOfRangeException(nameof(methode)),
+    };
+
+    /// <summary>What an own value lacks or asks, and whether it is a price at all.</summary>
+    private static void EigenerWertBefunde(EigenverbrauchGrundlagen grundlagen, EigenverbrauchEigenerWert? wert, List<EigenverbrauchFehlt> fehlt, List<EigenverbrauchBefund> befunde)
+    {
+        var jahr = Jahr(grundlagen.Jahr);
+        if (wert is null)
+        {
+            fehlt.Add(EigenverbrauchFehlt.EigenerWert);
+            befunde.Add(new(EigenverbrauchBefundCode.EigenerWertFehlt, EigenverbrauchBefundStufe.Fehlt, EigenverbrauchBereich.Ergebnis,
+                $"Bewertet wird mit einem eigenen Wert je kWh; für {jahr} ist noch keiner eingetragen. Bitte in den Einstellungen den Wert in Cent und seine Quelle angeben, zum Beispiel den durchschnittlichen Einspeisepreis des Jahres laut Portal."));
+            return;
+        }
+
+        if (wert.ZuPruefen)
+        {
+            fehlt.Add(EigenverbrauchFehlt.EigenerWertPruefen);
+            befunde.Add(new(EigenverbrauchBefundCode.EigenerWertPruefen, EigenverbrauchBefundStufe.Pruefen, EigenverbrauchBereich.Ergebnis,
+                $"Der eigene Wert von {Cent(wert.Cent / 100m)} je kWh ({wert.Quelle}) ist aus dem Vorjahr vorgeschlagen. Bitte für {jahr} prüfen und bestätigen oder ändern; erst dann lässt sich das Jahr übernehmen."));
+        }
+
+        var euro = wert.Cent / 100m;
+        if (euro is < PreisMin or > PreisMax)
+        {
+            befunde.Add(new(EigenverbrauchBefundCode.PreisUngewoehnlich, EigenverbrauchBefundStufe.Pruefen, EigenverbrauchBereich.Ergebnis,
+                $"Ein eigener Wert von {Cent(euro)} je kWh liegt außerhalb dessen, was ein Strompreis sein kann ({Cent(PreisMin)} bis {Cent(PreisMax)} netto). Ist der Wert in Cent und ohne Umsatzsteuer eingetragen?"));
+        }
     }
 
     /// <summary>The average price of invoice lines as they count: the exact quotient to six decimals, and rounded by the rule.</summary>
@@ -424,7 +514,8 @@ public static class EigenverbrauchRechner
                   (auffaellig ? " Bitte prüfen, ob alle Rechnungen des Jahres eingetragen sind und der Zukauf zum selben Zeitraum gehört." : " Kleine Unterschiede entstehen durch Ablesetage und Schätzungen.")));
     }
 
-    private static void Vorjahrbefunde(EigenverbrauchVorjahr? vorjahr, decimal? erzeugung, decimal? eigenverbrauch, decimal? preis, List<EigenverbrauchBefund> befunde)
+    /// <param name="preis">The price of this year's valuation; compared with the price last year was valued with.</param>
+    private static void Vorjahrbefunde(EigenverbrauchVorjahr? vorjahr, Bewertungsmethode methode, decimal? erzeugung, decimal? eigenverbrauch, decimal? preis, List<EigenverbrauchBefund> befunde)
     {
         if (vorjahr is null)
         {
@@ -434,7 +525,14 @@ public static class EigenverbrauchRechner
         var jahr = Jahr(vorjahr.Jahr);
         Vergleich(EigenverbrauchBereich.Erzeugung, "Erzeugung", vorjahr.ErzeugungKwh, erzeugung, VorjahrToleranzErzeugung, Kwh);
         Vergleich(EigenverbrauchBereich.Ergebnis, "Eigenverbrauch", vorjahr.EigenverbrauchKwh, eigenverbrauch, VorjahrToleranzEigenverbrauch, Kwh);
-        Vergleich(EigenverbrauchBereich.Rechnungen, "Durchschnittspreis", vorjahr.Durchschnittspreis, preis, VorjahrToleranzPreis, Cent);
+        if (methode == Bewertungsmethode.EigenerWert)
+        {
+            Vergleich(EigenverbrauchBereich.Ergebnis, "Wert je kWh", vorjahr.Durchschnittspreis, preis, VorjahrToleranzPreis, Cent);
+        }
+        else
+        {
+            Vergleich(EigenverbrauchBereich.Rechnungen, "Durchschnittspreis", vorjahr.Durchschnittspreis, preis, VorjahrToleranzPreis, Cent);
+        }
 
         void Vergleich(EigenverbrauchBereich bereich, string was, decimal? damals, decimal? heuer, decimal toleranz, Func<decimal, string> format)
         {

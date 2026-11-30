@@ -14,13 +14,35 @@ export type QuellenArt = 'Zaehlerstand' | 'Lieferantenrechnungen' | 'Netzbetreib
 export type Umsatzsteuer = 'KeineUmsatzsteuer' | 'Umsatzsteuerpflichtig'
 export type Bereich = 'Zukauf' | 'Erzeugung' | 'Verkauf' | 'Rechnungen' | 'Ergebnis'
 export type BefundStufe = 'Information' | 'Pruefen' | 'Fehlt'
-export type Fehlt = 'Zukauf' | 'Erzeugung' | 'Verkauf' | 'Rechnungen' | 'VerkaufUeberErzeugung' | 'KeinEigenverbrauch' | 'JahrLaeuftNoch' | 'Steuerschluessel'
+export type Fehlt =
+  | 'Zukauf'
+  | 'Erzeugung'
+  | 'Verkauf'
+  | 'Rechnungen'
+  | 'VerkaufUeberErzeugung'
+  | 'KeinEigenverbrauch'
+  | 'JahrLaeuftNoch'
+  | 'Steuerschluessel'
+  | 'EigenerWert'
+  | 'EigenerWertPruefen'
+
+/** EigenerWert: „Eigener Wert je kWh“ with its source (the family's way). Durchschnittspreis: „Zukaufspreis aus den Lieferantenrechnungen“. */
+export type Bewertungsmethode = 'EigenerWert' | 'Durchschnittspreis'
+
+/** The own value per kWh in Cent; `zuPruefen` while it is last year's, proposed and not yet confirmed for this year. */
+export interface EigenerWert {
+  cent: number
+  quelle: string
+  zuPruefen: boolean
+}
 /** The price parts, as the server writes the flags: "Energiepreis" or "Energiepreis, Grundpreis". */
 export type Preisbestandteil = 'Energiepreis' | 'Grundpreis' | 'Netzentgelte' | 'AbgabenUndSteuern'
 
 export interface Einstellungen {
-  methode: 'Durchschnittspreis'
-  methodeParameter: string | null
+  methode: Bewertungsmethode
+  eigenerWertCent: number | null
+  eigenerWertQuelle: string | null
+  eigenerWertZuPruefen: boolean
   preisbestandteile: string
   preisbestandteileBegruendung: string
   umsatzsteuer: Umsatzsteuer
@@ -108,6 +130,12 @@ export interface Berechnung {
   betragMitExaktemPreis: number | null
   fehlt: Fehlt[]
   befunde: Befund[]
+  methode: Bewertungsmethode
+  eigenerWert: EigenerWert | null
+  /** With an own value: what the purchase price of the invoices entered would give, net, for comparison. */
+  betragMitZukaufspreis: number | null
+  /** The valuation in one sentence: kind, value, source and „gewählte Bewertung, mit dem Steuerberater klären“. */
+  bewertung: string | null
 }
 
 /** The transfer into the books. `zuruecknehmbar`: it can be taken back or released now (see `ruecknahme`). */
@@ -170,7 +198,9 @@ export interface RechnungEingabe {
 }
 
 export interface EinstellungenEingabe {
-  methode: 'Durchschnittspreis'
+  methode: Bewertungsmethode
+  eigenerWertCent: number | null
+  eigenerWertQuelle: string | null
   preisbestandteile: string
   preisbestandteileBegruendung: string
   umsatzsteuer: Umsatzsteuer

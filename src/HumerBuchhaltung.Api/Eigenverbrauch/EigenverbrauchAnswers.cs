@@ -71,6 +71,11 @@ internal static class EigenverbrauchAnswers
         ("lieferantId", FieldErrorCode.Required) => "Bitte den Stromlieferanten wählen.",
         ("lieferantId", FieldErrorCode.UnknownReference) => "Diesen Stromlieferanten gibt es in diesem Mandanten nicht. Bitte einen aus der Liste wählen.",
         ("buchungId" or "belegId", FieldErrorCode.UnknownReference) => "Diese Buchung oder diesen Beleg gibt es in diesem Mandanten nicht.",
+        ("eigenerWertCent", FieldErrorCode.Required) => "Bitte den eigenen Wert je kWh in Cent angeben, zum Beispiel 2,9.",
+        ("eigenerWertCent", FieldErrorCode.OutOfRange) => "Bitte einen Wert je kWh in Cent angeben, der größer als 0 und kleiner als 100 ist.",
+        ("eigenerWertCent", FieldErrorCode.InvalidValue) => "Bitte den Wert in Cent mit höchstens drei Nachkommastellen angeben.",
+        ("eigenerWertQuelle", FieldErrorCode.Required) => "Bitte angeben, woher der Wert kommt, zum Beispiel „Durchschnittlicher Einspeisepreis laut Portal“.",
+        ("eigenerWertCent" or "eigenerWertQuelle", FieldErrorCode.Inconsistent) => "Ein eigener Wert gehört nur zur Bewertung „Eigener Wert je kWh“.",
         ("preisbestandteile", FieldErrorCode.Required) => "Bitte mindestens einen Preisbestandteil wählen, üblicherweise den Energiepreis.",
         ("preisbestandteileBegruendung", FieldErrorCode.Required) => "Bitte begründen, warum genau diese Preisbestandteile zählen.",
         ("umsatzsteuerBegruendung", FieldErrorCode.Required) => "Bitte begründen, warum die Umsatzsteuer so behandelt wird.",
@@ -97,6 +102,8 @@ internal static class EigenverbrauchAnswers
             EigenverbrauchFehlt.KeinEigenverbrauch => "ein Eigenverbrauch: Erzeugung und Verkauf sind gleich, selbst verbraucht wurde nichts",
             EigenverbrauchFehlt.JahrLaeuftNoch => $"das Ende des Jahres: {jahr} wird ab dem 1. Jänner übernommen, wenn alle Mengen feststehen",
             EigenverbrauchFehlt.Steuerschluessel => $"ein Steuerschlüssel des Regelwerks {jahr} für den Eigenverbrauch (in den Einstellungen die Umsatzsteuer neu wählen)",
+            EigenverbrauchFehlt.EigenerWert => $"der eigene Wert je kWh für {jahr} mit seiner Quelle (in den Einstellungen)",
+            EigenverbrauchFehlt.EigenerWertPruefen => $"die Bestätigung des eigenen Werts je kWh für {jahr}: er ist aus dem Vorjahr vorgeschlagen (in den Einstellungen prüfen und speichern)",
             _ => throw UnexpectedOutcome.Of(entry),
         });
         return TypedResults.Problem(

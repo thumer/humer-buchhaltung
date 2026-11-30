@@ -566,12 +566,15 @@ internal sealed class EigenverbrauchService(
         return (tracking ? query : query.AsNoTracking()).SingleOrDefaultAsync(entry => entry.Jahr == jahr && entry.StandortId == standortId, cancellationToken);
     }
 
-    /// <summary>What a new year starts with: last year's settings of the site, else the standard.</summary>
+    /// <summary>
+    /// What a new year starts with: last year's settings of the site – an own value proposed again, to be checked for this
+    /// year –, else the standard.
+    /// </summary>
     private async Task<EigenverbrauchJahrData> StartwerteAsync(int jahr, Guid standortId, CancellationToken cancellationToken) =>
         (await context.Set<EigenverbrauchJahr>().IgnoreAutoIncludes().AsNoTracking()
             .Where(entry => entry.StandortId == standortId && entry.Jahr < jahr)
             .OrderByDescending(entry => entry.Jahr)
-            .FirstOrDefaultAsync(cancellationToken))?.ToData() ?? EigenverbrauchJahrData.Standard;
+            .FirstOrDefaultAsync(cancellationToken))?.ToData().FuerFolgejahr() ?? EigenverbrauchJahrData.Standard;
 
     /// <summary>The sites, the one with the house meter (a meter for electricity bought) first, then by name.</summary>
     private async Task<List<EigenverbrauchStandort>> StandorteAsync(CancellationToken cancellationToken)
@@ -662,7 +665,9 @@ internal sealed class EigenverbrauchService(
             ],
             await VorjahrAsync(jahr - 1, standortId, partnerNamen, cancellationToken),
             DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), Wien).DateTime),
-            code);
+            code,
+            einstellungen.Methode ?? Bewertungsmethode.EigenerWert,
+            einstellungen.EigenerWert);
     }
 
     /// <summary>Last year's figures of the site: as taken over, else as they stand.</summary>
@@ -680,13 +685,16 @@ internal sealed class EigenverbrauchService(
             return new EigenverbrauchVorjahr(jahr, Gewaehlt(EigenverbrauchMenge.Zukauf), Gewaehlt(EigenverbrauchMenge.Erzeugung), Gewaehlt(EigenverbrauchMenge.Verkauf), snapshot.Ergebnis.Durchschnittspreis, Uebernommen: true);
         }
 
-        var preis = EigenverbrauchRechner.Preis([.. record.Rechnungszeilen.Select(zeile => EigenverbrauchRechner.Anteil(zeile.ToSnapshot(partnerNamen.GetValueOrDefault(zeile.LieferantId)), jahr))]);
+        // As it stands: valued with its own value, else with the purchase price of its invoices.
+        var preis = record.Methode == Bewertungsmethode.EigenerWert
+            ? record.EigenerWert is { } wert ? Math.Round(wert.Cent / 100m, EigenverbrauchRechner.PreisNachkommastellen, MidpointRounding.AwayFromZero) : (decimal?)null
+            : EigenverbrauchRechner.Preis([.. record.Rechnungszeilen.Select(zeile => EigenverbrauchRechner.Anteil(zeile.ToSnapshot(partnerNamen.GetValueOrDefault(zeile.LieferantId)), jahr))]).Gerundet;
         return new EigenverbrauchVorjahr(
             jahr,
             record.MengeKwh(EigenverbrauchMenge.Zukauf),
             record.MengeKwh(EigenverbrauchMenge.Erzeugung),
             record.MengeKwh(EigenverbrauchMenge.Verkauf),
-            preis.Gerundet,
+            preis,
             Uebernommen: false);
     }
 
@@ -788,12 +796,15 @@ internal sealed class EigenverbrauchService(
         var jahr = record.Jahr.ToString(CultureInfo.InvariantCulture);
         var datum = new DateOnly(record.Jahr, 12, 31);
         var teile = record.Preisbestandteile == Preisbestandteile.Energiepreis ? "nur Energiepreis" : $"Preisbestandteile: {record.Preisbestandteile}";
+        var bewertung = record is { Methode: Bewertungsmethode.EigenerWert, EigenerWert: { } wert }
+            ? $"eigener Wert, {wert.Quelle}"
+            : $"Zukaufspreis aus den Lieferantenrechnungen, {teile}";
         var umsatzsteuer = record.Umsatzsteuer == EigenverbrauchUmsatzsteuer.Umsatzsteuerpflichtig
             ? $"Mit Umsatzsteuer ({steuerschluessel})."
             : "Ohne Umsatzsteuer: gewählte Behandlung, offene Frage an den Steuerberater.";
         var begruendung =
             $"Aus der Berechnung Eigenverbrauch {jahr} übernommen: {EigenverbrauchRechner.Kwh(ergebnis.Kwh)} selbst verbrauchter Photovoltaikstrom am Standort {standortName} " +
-            $"× {EigenverbrauchRechner.Cent(ergebnis.Durchschnittspreis)} je kWh (Durchschnittspreis der Lieferantenrechnungen, {teile}). {umsatzsteuer}";
+            $"× {EigenverbrauchRechner.Cent(ergebnis.Durchschnittspreis)} je kWh ({bewertung}; {EigenverbrauchRechner.BewertungHinweis}). {umsatzsteuer}";
         return new BuchungEingabe(
             BuchungArt.Einnahme,
             partnerId,

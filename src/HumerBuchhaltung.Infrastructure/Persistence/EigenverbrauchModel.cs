@@ -38,7 +38,13 @@ internal static class EigenverbrauchModel
         {
             FahrtenModel.Table(entity, "EigenverbrauchJahre");
             entity.Property(e => e.Methode).HasConversion<string>().HasMaxLength(EnumLength);
-            entity.Property(e => e.MethodeParameter).HasMaxLength(EigenverbrauchJahr.MethodeParameterMaxLength);
+            // The parameters of the valuation, as JSON in the text column that was kept for them: no change of the schema.
+            entity.Property(e => e.EigenerWert)
+                .HasColumnName("MethodeParameter")
+                .HasMaxLength(EigenverbrauchJahr.MethodeParameterMaxLength)
+                .HasConversion(
+                    wert => wert == null ? null : JsonSerializer.Serialize(wert, SnapshotJson),
+                    json => json == null ? null : JsonSerializer.Deserialize<EigenverbrauchEigenerWert>(json, SnapshotJson));
             entity.Property(e => e.Preisbestandteile).HasConversion<string>().HasMaxLength(200);
             entity.Property(e => e.PreisbestandteileBegruendung).HasMaxLength(Limits.Note);
             entity.Property(e => e.Umsatzsteuer).HasConversion<string>().HasMaxLength(EnumLength);

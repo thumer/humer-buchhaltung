@@ -1,4 +1,4 @@
-import type { Befund, Bereich, Menge, Preisbestandteil, QuellenArt } from '../api/eigenverbrauch.ts'
+import type { Befund, Bereich, Bewertungsmethode, Menge, Preisbestandteil, QuellenArt } from '../api/eigenverbrauch.ts'
 
 // Words and number formats of the Eigenverbrauch screen. Amounts and dates go through ui/format.ts;
 // kWh have up to three decimals and prices are read in cent, so they have their own formats here.
@@ -27,6 +27,20 @@ export function parseKwh(input: string): number | null {
   if (!/^\d+(\.\d+)?$/.test(normalised)) return null
   const value = Number(normalised)
   return Number.isFinite(value) ? value : null
+}
+
+/** Reads a value in Cent as typed: "2,9", "2.857", "3". Up to three decimals, more than 0 and below 100; null for anything else. */
+export function parseCent(input: string): number | null {
+  const text = input.replace(/\s|cent/gi, '').replace(',', '.')
+  if (!/^\d{1,2}(\.\d{1,3})?$/.test(text)) return null
+  const value = Number(text)
+  return value > 0 && value < 100 ? value : null
+}
+
+/** How the two valuations are called. */
+export const bewertungText: Record<Bewertungsmethode, string> = {
+  EigenerWert: 'Eigener Wert je kWh',
+  Durchschnittspreis: 'Zukaufspreis aus den Lieferantenrechnungen',
 }
 
 export const mengen: readonly Menge[] = ['Zukauf', 'Erzeugung', 'Verkauf']

@@ -54,9 +54,14 @@ public sealed record EigenverbrauchView(
     IReadOnlyList<EigenverbrauchSteuerschluessel> Steuerschluessel,
     Guid? VorgeschlagenerPartnerId);
 
-/// <summary>The settings as a person changes them; <see cref="Version"/> is the version of the year read (0 before it is stored).</summary>
+/// <summary>
+/// The settings as a person changes them; <see cref="Version"/> is the version of the year read (0 before it is stored).
+/// With <see cref="Bewertungsmethode.EigenerWert"/> the value in Cent and its source; saving confirms a value carried over.
+/// </summary>
 public sealed record EigenverbrauchEinstellungenEingabe(
     Bewertungsmethode? Methode,
+    decimal? EigenerWertCent,
+    string? EigenerWertQuelle,
     Preisbestandteile? Preisbestandteile,
     string? PreisbestandteileBegruendung,
     EigenverbrauchUmsatzsteuer? Umsatzsteuer,
@@ -66,7 +71,7 @@ public sealed record EigenverbrauchEinstellungenEingabe(
     int? Version)
 {
     public EigenverbrauchJahrData ToData() =>
-        new(Methode, null, Preisbestandteile, PreisbestandteileBegruendung, Umsatzsteuer, Steuerschluessel, UmsatzsteuerBegruendung, Note);
+        new(Methode, EigenerWertCent, EigenerWertQuelle, Preisbestandteile, PreisbestandteileBegruendung, Umsatzsteuer, Steuerschluessel, UmsatzsteuerBegruendung, Note);
 }
 
 /// <summary>A source of a quantity as a person enters or changes it, with the version of the year read.</summary>

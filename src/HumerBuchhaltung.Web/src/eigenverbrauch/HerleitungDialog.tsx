@@ -8,7 +8,7 @@ export type Herleitung = 'menge' | 'preis' | 'betrag'
 
 const titel: Record<Herleitung, string> = {
   menge: 'Woher die kWh kommen',
-  preis: 'Woher der Durchschnittspreis kommt',
+  preis: 'Woher der Preis je kWh kommt',
   betrag: 'Wie der Betrag entsteht',
 }
 
@@ -35,7 +35,17 @@ export function HerleitungDialog({ daten, was, onClose }: { daten: Eigenverbrauc
             <dd className="font-semibold tabular-nums">{b.eigenverbrauchKwh !== null ? formatKwh(b.eigenverbrauchKwh) : '–'}</dd>
           </>
         ) : null}
-        {was === 'preis' ? (
+        {was === 'preis' && b.methode === 'EigenerWert' ? (
+          <>
+            <dt className="text-ink-muted">Eigener Wert</dt>
+            <dd className="tabular-nums">{b.eigenerWert ? formatCent(b.eigenerWert.cent / 100) : 'noch nicht eingetragen'}</dd>
+            <dt className="text-ink-muted">Quelle</dt>
+            <dd>{b.eigenerWert?.quelle ?? '–'}</dd>
+            <dt className="font-semibold">gerechnet mit</dt>
+            <dd className="font-semibold tabular-nums">{ergebnis ? formatCent(ergebnis.durchschnittspreis) : '–'}</dd>
+          </>
+        ) : null}
+        {was === 'preis' && b.methode === 'Durchschnittspreis' ? (
           <>
             <dt className="text-ink-muted">Energiekosten netto, wie sie zählen</dt>
             <dd className="tabular-nums">{formatEuro(b.preis.kostenSumme)}</dd>
@@ -51,7 +61,7 @@ export function HerleitungDialog({ daten, was, onClose }: { daten: Eigenverbrauc
           <>
             <dt className="text-ink-muted">Eigenverbrauch</dt>
             <dd className="tabular-nums">{formatKwh(ergebnis.kwh)}</dd>
-            <dt className="text-ink-muted">× Durchschnittspreis</dt>
+            <dt className="text-ink-muted">× {b.methode === 'EigenerWert' ? 'eigener Wert' : 'Zukaufspreis'}</dt>
             <dd className="tabular-nums">{formatCent(ergebnis.durchschnittspreis)}</dd>
             <dt className="font-semibold">= netto</dt>
             <dd className="font-semibold tabular-nums">{formatEuro(ergebnis.betragNetto)}</dd>
@@ -70,7 +80,9 @@ export function HerleitungDialog({ daten, was, onClose }: { daten: Eigenverbrauc
         {was === 'menge'
           ? 'Erzeugt, aber nicht eingespeist: Diesen Strom hat der Haushalt selbst verbraucht. Gibt es für eine Menge mehrere Quellen, zählt die gewählte.'
           : was === 'preis'
-            ? `Durchschnittspreis: alle Rechnungen des Jahres zusammen, über einen Wechsel des Lieferanten hinweg. Eine Rechnung, die über das Jahr hinausreicht, zählt mit ihren Tagen im Jahr. ${daten.rundungsregel}`
+            ? b.methode === 'EigenerWert'
+              ? `${b.bewertung ?? ''} ${daten.rundungsregel}`
+              : `Zukaufspreis: alle Rechnungen des Jahres zusammen, über einen Wechsel des Lieferanten hinweg. Eine Rechnung, die über das Jahr hinausreicht, zählt mit ihren Tagen im Jahr. ${daten.rundungsregel}`
             : b.betragMitExaktemPreis !== null
               ? `Mit dem ungerundeten Preis wären es ${formatEuro(b.betragMitExaktemPreis)} netto. ${daten.rundungsregel}`
               : daten.rundungsregel}

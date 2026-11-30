@@ -167,10 +167,15 @@ public sealed class EigenverbrauchTests
     /// The worked year: Zukauf 2.815 kWh by the meter and 2.801,4 by the invoices, Erzeugung 6.930, Verkauf 3.560,
     /// three invoices across a change of supplier in June. 3.370 kWh × 5,9 Cent = 198,83 €.
     /// </summary>
-    internal static async Task<JsonElement> WorkedYearAsync(Books books, int j = 2026)
+    internal static async Task<JsonElement> WorkedYearAsync(Books books, int j = 2026, bool zukaufspreis = true)
     {
         var pfad = books.Eigenverbrauch(j);
         var jahr = await JahrAsync(books, j);
+        if (zukaufspreis)
+        {
+            jahr = await BewertungAsync(books, jahr, j, "Durchschnittspreis");
+        }
+
         jahr = await PostOkAsync(books.Client, $"{pfad}/quellen", Quelle("Zukauf", "Zaehlerstand", 2_815m, Version(jahr), 41_250m, 44_065m, j));
         jahr = await PostOkAsync(books.Client, $"{pfad}/quellen", Quelle("Zukauf", "Lieferantenrechnungen", 2_801.4m, Version(jahr), jahr: j));
         jahr = await PostOkAsync(books.Client, $"{pfad}/quellen", Quelle("Erzeugung", "Wechselrichterportal", 6_930m, Version(jahr), jahr: j));
@@ -179,6 +184,20 @@ public sealed class EigenverbrauchTests
         jahr = await PostOkAsync(books.Client, $"{pfad}/rechnungen", Rechnung(books.StromAlt, $"{j}-05-01", $"{j}-05-31", 180m, 10.80m, Version(jahr)));
         return await PostOkAsync(books.Client, $"{pfad}/rechnungen", Rechnung(books.StromNeu, $"{j}-06-01", $"{j}-12-31", 1_501.4m, 87.08m, Version(jahr)));
     }
+
+    /// <summary>Chooses the valuation of the year: by the purchase price, or by an own value with its source.</summary>
+    internal static async Task<JsonElement> BewertungAsync(Books books, JsonElement jahr, int j, string methode, decimal? cent = null, string? quelle = null) =>
+        await OkAsync(await books.Client.PutAsJsonAsync($"{books.Eigenverbrauch(j)}/einstellungen", new
+        {
+            methode,
+            eigenerWertCent = cent,
+            eigenerWertQuelle = quelle,
+            preisbestandteile = "Energiepreis",
+            preisbestandteileBegruendung = "Nur der Energiepreis.",
+            umsatzsteuer = "KeineUmsatzsteuer",
+            umsatzsteuerBegruendung = "Fiktive Annahme für den Test.",
+            version = Version(jahr),
+        }));
 
     private static JsonElement Menge(JsonElement jahr, string menge) =>
         jahr.GetProperty("berechnung").GetProperty("mengen").EnumerateArray().Single(stand => stand.GetProperty("menge").GetString() == menge);
@@ -231,9 +250,10 @@ public sealed class EigenverbrauchTests
         Assert.IsTrue(leer.GetProperty("standorte")[0].GetProperty("hauszaehler").GetBoolean());
         Assert.AreEqual(2, leer.GetProperty("standorte").GetArrayLength());
         var einstellungen = leer.GetProperty("einstellungen");
-        Assert.AreEqual(("Durchschnittspreis", "Energiepreis", "KeineUmsatzsteuer"), (einstellungen.GetProperty("methode").GetString(), einstellungen.GetProperty("preisbestandteile").GetString(), einstellungen.GetProperty("umsatzsteuer").GetString()));
+        Assert.AreEqual(("EigenerWert", "Energiepreis", "KeineUmsatzsteuer"), (einstellungen.GetProperty("methode").GetString(), einstellungen.GetProperty("preisbestandteile").GetString(), einstellungen.GetProperty("umsatzsteuer").GetString()));
+        Assert.AreEqual(JsonValueKind.Null, einstellungen.GetProperty("eigenerWertCent").ValueKind, "The family's way, the value still to be entered.");
         Assert.Contains("Steuerberater", einstellungen.GetProperty("umsatzsteuerBegruendung").GetString()!);
-        CollectionAssert.AreEqual(new[] { "Zukauf", "Erzeugung", "Verkauf", "Rechnungen" }, leer.GetProperty("berechnung").GetProperty("fehlt").EnumerateArray().Select(entry => entry.GetString()).ToArray());
+        CollectionAssert.AreEqual(new[] { "Zukauf", "Erzeugung", "Verkauf", "EigenerWert" }, leer.GetProperty("berechnung").GetProperty("fehlt").EnumerateArray().Select(entry => entry.GetString()).ToArray(), "No invoice is asked for.");
         Assert.AreEqual(JsonValueKind.Null, Ergebnis(leer).ValueKind);
         Assert.AreEqual(books.Kategorie, leer.GetProperty("kategorien")[0].GetProperty("id").GetGuid());
         Assert.AreEqual(books.Beteiligte, leer.GetProperty("vorgeschlagenerPartnerId").GetGuid(), "Its usual Kategorie is the Eigenverbrauch.");
@@ -358,6 +378,73 @@ public sealed class EigenverbrauchTests
         Assert.AreEqual(JsonValueKind.Null, Ergebnis(ohneSchluessel).ValueKind, "Never a silent 0 %.");
         Assert.Contains("Steuerschlüssel", (await ProblemAsync(transfer)).Detail!);
         Assert.AreEqual(Version(jahr) + 1, Version(ohneSchluessel));
+    }
+
+    [TestMethod]
+    public async Task OwnValue_ValuesTheYearWithoutInvoices_ShowsThePurchasePriceForComparison_AndIsTakenOverSo()
+    {
+        using var books = await NewBooksAsync();
+        var jahr = await WorkedYearAsync(books, zukaufspreis: false);
+
+        var ohneWert = jahr;
+        using var ohneQuelle = await books.Client.PutAsJsonAsync($"{books.Eigenverbrauch()}/einstellungen", new
+        {
+            methode = "EigenerWert",
+            eigenerWertCent = 2.9m,
+            preisbestandteile = "Energiepreis",
+            preisbestandteileBegruendung = "Nur der Energiepreis.",
+            umsatzsteuer = "KeineUmsatzsteuer",
+            umsatzsteuerBegruendung = "Fiktive Annahme für den Test.",
+            version = Version(jahr),
+        });
+        var bewertet = await BewertungAsync(books, jahr, 2026, "EigenerWert", 2.9m, "Durchschnittlicher Einspeisepreis laut Portal");
+        var uebernommen = await UebernehmenAsync(books, bewertet);
+        var buchungId = uebernommen.GetProperty("uebernahme").GetProperty("buchungId").GetGuid();
+        var buchung = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/buchungen/{buchungId}");
+        using var datei = await books.Client.GetAsync($"{books.Path}/belege/{uebernommen.GetProperty("uebernahme").GetProperty("anhangBelegId").GetGuid()}/file");
+        var pdf = Encoding.Latin1.GetString(await datei.Content.ReadAsByteArrayAsync());
+        using var andereBewertung = await books.Client.PutAsJsonAsync($"{books.Eigenverbrauch()}/einstellungen", new
+        {
+            methode = "Durchschnittspreis",
+            preisbestandteile = "Energiepreis",
+            preisbestandteileBegruendung = "Nur der Energiepreis.",
+            umsatzsteuer = "KeineUmsatzsteuer",
+            umsatzsteuerBegruendung = "Fiktive Annahme für den Test.",
+            version = Version(uebernommen),
+        });
+
+        CollectionAssert.AreEqual(new[] { "EigenerWert" }, ohneWert.GetProperty("berechnung").GetProperty("fehlt").EnumerateArray().Select(entry => entry.GetString()).ToArray(), "The invoices are there, but they do not value the year.");
+        Assert.Contains("woher der Wert kommt", (await ErrorsAsync(ohneQuelle))["eigenerWertQuelle"][0], "A value without its source is refused.");
+        var berechnung = bewertet.GetProperty("berechnung");
+        Assert.AreEqual((0.029m, 97.73m), (Ergebnis(bewertet).GetProperty("durchschnittspreis").GetDecimal(), Ergebnis(bewertet).GetProperty("betragNetto").GetDecimal()), "3.370 kWh × 2,9 Cent.");
+        Assert.AreEqual(("EigenerWert", 198.83m), (berechnung.GetProperty("methode").GetString(), berechnung.GetProperty("betragMitZukaufspreis").GetDecimal()), "The purchase price, for comparison.");
+        Assert.Contains("gewählte Bewertung, mit dem Steuerberater klären", berechnung.GetProperty("bewertung").GetString()!);
+        Assert.AreEqual((97.73m, "EVohneUSt"), (buchung.GetProperty("positionen")[0].GetProperty("netto").GetDecimal(), buchung.GetProperty("positionen")[0].GetProperty("steuerschluessel").GetString()));
+        Assert.Contains("eigener Wert, Durchschnittlicher Einspeisepreis laut Portal", buchung.GetProperty("begruendung").GetString()!);
+        Assert.Contains("Bewertung EigenerWert", pdf, "The annex names the valuation.");
+        Assert.Contains("Preis 0.029 EUR/kWh", pdf);
+        Assert.AreEqual("Jahr übernommen", (await ProblemAsync(andereBewertung)).Title, "The valuation does not change after the transfer.");
+    }
+
+    [TestMethod]
+    public async Task OwnValue_IsProposedForTheNextYear_AndTakenOverOnlyOnceConfirmed()
+    {
+        using var books = await NewBooksAsync();
+        var vorjahr = await JahrAsync(books, 2025);
+        await BewertungAsync(books, vorjahr, 2025, "EigenerWert", 3.1m, "Durchschnittlicher Einspeisepreis laut Portal");
+
+        var jahr = await WorkedYearAsync(books, zukaufspreis: false);
+        using var vorschnell = await books.Client.PostAsJsonAsync(books.Uebernahme(), new { geschaeftspartnerId = books.Beteiligte, version = Version(jahr) });
+        var bestaetigt = await BewertungAsync(books, jahr, 2026, "EigenerWert", 3.1m, "Durchschnittlicher Einspeisepreis laut Portal");
+
+        var einstellungen = jahr.GetProperty("einstellungen");
+        Assert.AreEqual((3.1m, true), (einstellungen.GetProperty("eigenerWertCent").GetDecimal(), einstellungen.GetProperty("eigenerWertZuPruefen").GetBoolean()), "Last year's value, to be checked for this year.");
+        CollectionAssert.AreEqual(new[] { "EigenerWertPruefen" }, jahr.GetProperty("berechnung").GetProperty("fehlt").EnumerateArray().Select(entry => entry.GetString()).ToArray());
+        Assert.AreEqual(104.47m, Ergebnis(jahr).GetProperty("betragNetto").GetDecimal(), "The result is shown meanwhile.");
+        Assert.Contains("Bestätigung des eigenen Werts", (await ProblemAsync(vorschnell)).Detail!);
+        Assert.IsFalse(bestaetigt.GetProperty("einstellungen").GetProperty("eigenerWertZuPruefen").GetBoolean());
+        Assert.AreEqual(0, bestaetigt.GetProperty("berechnung").GetProperty("fehlt").GetArrayLength());
+        await UebernehmenAsync(books, bestaetigt);
     }
 
     [TestMethod]
@@ -648,7 +735,18 @@ public sealed class EigenverbrauchTests
         using var books = await NewBooksAsync();
         await UebernehmenAsync(books, await WorkedYearAsync(books));
         var wiese = $"{books.Path}/eigenverbrauch/2026/{books.Wiese}";
-        var jahr = await PostOkAsync(books.Client, $"{wiese}/quellen", Quelle("Zukauf", "Netzbetreiber", 400m, 0));
+        var jahr = await OkAsync(await books.Client.PutAsJsonAsync($"{wiese}/einstellungen", new
+        {
+            methode = "EigenerWert",
+            eigenerWertCent = 2.9m,
+            eigenerWertQuelle = "Durchschnittlicher Einspeisepreis laut Portal",
+            preisbestandteile = "Energiepreis",
+            preisbestandteileBegruendung = "Nur der Energiepreis.",
+            umsatzsteuer = "KeineUmsatzsteuer",
+            umsatzsteuerBegruendung = "Fiktive Annahme für den Test.",
+            version = 0,
+        }));
+        jahr = await PostOkAsync(books.Client, $"{wiese}/quellen", Quelle("Zukauf", "Netzbetreiber", 400m, Version(jahr)));
         jahr = await PostOkAsync(books.Client, $"{wiese}/quellen", Quelle("Erzeugung", "Wechselrichterportal", 19_300m, Version(jahr)));
         jahr = await PostOkAsync(books.Client, $"{wiese}/quellen", Quelle("Verkauf", "Netzbetreiber", 19_100m, Version(jahr)));
         jahr = await PostOkAsync(books.Client, $"{wiese}/rechnungen", Rechnung(books.StromAlt, "2026-01-01", "2026-12-31", 400m, 24.00m, Version(jahr)));
