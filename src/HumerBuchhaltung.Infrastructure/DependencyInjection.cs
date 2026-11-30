@@ -76,6 +76,7 @@ public static class DependencyInjection
         services.AddScoped<IAnlagenverzeichnisService, AnlagenverzeichnisService>();
         services.AddScoped<IVorlagenService, VorlagenService>();
         services.AddScoped<IBuchungService, BuchungService>();
+        services.AddScoped<IVorschlagService, VorschlagService>();
         services.AddScoped<IEinnahmenAusgabenService, EinnahmenAusgabenService>();
         services.AddScoped<IUvaService, UvaService>();
 
