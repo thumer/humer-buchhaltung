@@ -35,7 +35,7 @@ public sealed class UvaController(IUvaService uva) : MandantScopedController
         await uva.GetAsync(zeitraum, cancellationToken) is { } view ? TypedResults.Ok(view) : UvaAnswers.NotFound();
 
     [HttpPost("{zeitraum}/meldung", Name = "MeldeUva")]
-    [EndpointSummary("Marks a period as reported: stores its figures and locks its Buchungen. Not for a period not begun, a running one only when confirmed, and only once.")]
+    [EndpointSummary("Marks a period as reported: stores its figures and locks its Buchungen. Only from the day after the period ended, and only once.")]
     public async Task<Results<Ok<UvaAuswertungView>, ValidationProblem, ProblemHttpResult>> MeldenAsync(
         string zeitraum,
         [FromBody] UvaMeldenEingabe eingabe,

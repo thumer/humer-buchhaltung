@@ -81,7 +81,7 @@ public sealed class OffenePunkteTests
 
         var fristen = offen.GetProperty("fristen").EnumerateArray().ToList();
         Assert.HasCount(2, fristen);
-        Assert.AreEqual(("Uva", "UVA 3. Quartal 2026", "2026-11-15", -15, true, 2026, "2026-Q3"), Frist(fristen[0]), "Not reported and overdue: it comes first.");
+        Assert.AreEqual(("Uva", "UVA 3. Quartal 2026", "2026-11-16", -14, true, 2026, "2026-Q3"), Frist(fristen[0]), "Not reported and overdue: it comes first. The 15th was a Sunday, so it was due on Monday.");
         Assert.AreEqual(("Uva", "UVA 4. Quartal 2026", "2027-02-15", 77, false, 2026, "2026-Q4"), Frist(fristen[1]));
 
         var laufend = offen.GetProperty("laufend");

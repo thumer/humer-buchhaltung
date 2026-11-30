@@ -285,7 +285,8 @@ public sealed class UvaTests
 
         var q = quartale.GetProperty("zeitraeume").EnumerateArray().ToList();
         CollectionAssert.AreEqual(new[] { "2026-Q1", "2026-Q2", "2026-Q3", "2026-Q4" }, q.Select(z => z.GetProperty("kennung").GetString()).ToArray());
-        CollectionAssert.AreEqual(new[] { "2026-05-15", "2026-08-15", "2026-11-15", "2027-02-15" }, q.Select(z => z.GetProperty("faelligAm").GetString()).ToArray());
+        CollectionAssert.AreEqual(new[] { "2026-05-15", "2026-08-17", "2026-11-16", "2027-02-15" }, q.Select(z => z.GetProperty("faelligAm").GetString()).ToArray(), "Moved past weekends and holidays (§ 108 Abs. 3 BAO).");
+        CollectionAssert.AreEqual(new[] { "2026-04-01", "2026-07-01", "2026-10-01", "2027-01-01" }, q.Select(z => z.GetProperty("meldbarAb").GetString()).ToArray());
         CollectionAssert.AreEqual(new[] { "Abgeschlossen", "Abgeschlossen", "Abgeschlossen", "Laufend" }, q.Select(z => z.GetProperty("lage").GetString()).ToArray());
         Assert.IsTrue(q.All(z => z.GetProperty("status").GetString() == "Offen"));
         Assert.AreEqual("4. Quartal 2026", q[3].GetProperty("bezeichnung").GetString());
@@ -333,7 +334,7 @@ public sealed class UvaTests
         var change = Eingabe(books, "Ausgabe", "RE-2026-0231", "2026-09-10", "2026-09-15", null, Position(books.Ausgabe, "Fehlersuche", "VSt20", 250.00m, 50.00m));
         change["version"] = original.GetProperty("version").GetInt32();
         using var changeReported = await books.Client.PutAsJsonAsync($"{books.Buchungen}/{storniert}", change);
-        using var lateIntoQ3 = await books.Client.PostAsJsonAsync(books.Buchungen, Eingabe(books, "Ausgabe", "RE-2026-0250", "2026-09-20", "2026-09-21", null, Position(books.Ausgabe, "Kabel", "VSt20", 10m, 2m)));
+        using var lateIntoQ3 = await books.Client.PostAsJsonAsync(books.Buchungen, Eingabe(books, "Einnahme", "GS-2026-0950", "2026-09-20", "2026-09-21", "2026-09-15", Position(books.Einnahme, "Einspeisung Nachzahlung", "RC", 10m, 0m)));
 
         Assert.IsTrue((await ErrorsAsync(noDay)).ContainsKey("gemeldetAm"));
         Assert.Contains("Zukunft", (await ErrorsAsync(future))["gemeldetAm"][0]);
@@ -347,7 +348,7 @@ public sealed class UvaTests
         Assert.HasCount(4, Kennzahl(reported.GetProperty("gemeldet"), "060").GetProperty("posten").EnumerateArray().ToList());
         Assert.AreEqual("Schon gemeldet", (await ProblemAsync(twice, HttpStatusCode.Conflict)).Title);
         Assert.AreEqual(HttpStatusCode.Conflict, changeReported.StatusCode);
-        Assert.AreEqual(HttpStatusCode.Conflict, lateIntoQ3.StatusCode, "The usual way into a reported quarter stays closed.");
+        Assert.AreEqual(HttpStatusCode.Conflict, lateIntoQ3.StatusCode, "The usual way into a reported quarter stays closed for an Einnahme.");
 
         await using var context = StandaloneAppDbContext.Create(s_factory.ConnectionString);
         var meldung = await context.Set<UvaMeldung>().AsNoTracking().SingleAsync(entry => entry.MandantId == books.MandantId);
@@ -373,23 +374,131 @@ public sealed class UvaTests
     }
 
     [TestMethod]
-    public async Task RunningPeriod_NeedsAConfirmation_AndOneNotBegunCannotBeReported()
+    public async Task Melden_IsPossibleOnlyFromTheDayAfterThePeriodEnded()
     {
         using var quartal = await NewBooksAsync();
         using var monat = await NewBooksAsync(uvaZeitraum: "Monat", name: "Monatsmelder Muster");
 
-        using var unconfirmed = await quartal.Client.PostAsJsonAsync($"{quartal.Uva}/2026-Q4/meldung", new { gemeldetAm = "2026-11-30" });
-        var confirmed = await PostOkAsync(quartal.Client, $"{quartal.Uva}/2026-Q4/meldung", new { gemeldetAm = "2026-11-30", trotzLaufendemZeitraum = true });
-        using var december = await monat.Client.PostAsJsonAsync($"{monat.Uva}/2026-12/meldung", new { gemeldetAm = "2026-11-30", trotzLaufendemZeitraum = true });
-        using var beforeItBegan = await monat.Client.PostAsJsonAsync($"{monat.Uva}/2026-11/meldung", new { gemeldetAm = "2026-10-30", trotzLaufendemZeitraum = true });
+        // Today is 30 November 2026: the fourth quarter and November are still running, December has not begun.
+        using var running = await quartal.Client.PostAsJsonAsync($"{quartal.Uva}/2026-Q4/meldung", new { gemeldetAm = "2026-11-30" });
+        using var runningAnyway = await quartal.Client.PostAsJsonAsync($"{quartal.Uva}/2026-Q4/meldung", new { gemeldetAm = "2026-11-30", trotzLaufendemZeitraum = true });
+        using var november = await monat.Client.PostAsJsonAsync($"{monat.Uva}/2026-11/meldung", new { gemeldetAm = "2026-11-30" });
+        using var december = await monat.Client.PostAsJsonAsync($"{monat.Uva}/2026-12/meldung", new { gemeldetAm = "2026-11-30" });
+        using var filedBeforeTheEnd = await monat.Client.PostAsJsonAsync($"{monat.Uva}/2026-10/meldung", new { gemeldetAm = "2026-10-30" });
+        var october = await PostOkAsync(monat.Client, $"{monat.Uva}/2026-10/meldung", new { gemeldetAm = "2026-11-01" });
+        var q4 = await GetOkAsync(quartal.Client, $"{quartal.Uva}/2026-Q4");
 
-        Assert.AreEqual("Zeitraum läuft noch", (await ProblemAsync(unconfirmed, HttpStatusCode.Conflict)).Title);
-        Assert.AreEqual("Gemeldet", confirmed.GetProperty("zeitraum").GetProperty("status").GetString());
-        Assert.AreEqual(0m, Betrag(confirmed, "095", "gemeldet"), "An empty quarter reports zero.");
+        var titel = "Zeitraum läuft noch";
+        Assert.AreEqual(titel, (await ProblemAsync(running, HttpStatusCode.Conflict)).Title);
+        Assert.AreEqual(titel, (await ProblemAsync(runningAnyway, HttpStatusCode.Conflict)).Title, "There is no confirmation that reports a running period any more.");
+        Assert.AreEqual(titel, (await ProblemAsync(november, HttpStatusCode.Conflict)).Title);
         Assert.AreEqual("Zeitraum hat noch nicht begonnen", (await ProblemAsync(december, HttpStatusCode.Conflict)).Title);
-        Assert.Contains("01.11.2026", (await ErrorsAsync(beforeItBegan))["gemeldetAm"][0]);
+        Assert.Contains("01.11.2026", (await ErrorsAsync(filedBeforeTheEnd))["gemeldetAm"][0]);
+        Assert.AreEqual("Gemeldet", october.GetProperty("zeitraum").GetProperty("status").GetString());
+        Assert.AreEqual(0m, Betrag(october, "095", "gemeldet"), "An empty month reports zero.");
+        Assert.AreEqual("2027-01-01", q4.GetProperty("zeitraum").GetProperty("meldbarAb").GetString());
+        Assert.AreEqual("Offen", q4.GetProperty("zeitraum").GetProperty("status").GetString());
     }
 
+    [TestMethod]
+    public async Task AusgabeOfAReportedQuarter_IsBooked_AndItsVorsteuerCountsInTheOpenQuarter_WhileTheReportStays()
+    {
+        // Arrange: Q3 worked and reported; then an invoice of September turns up.
+        using var books = await NewBooksAsync();
+        await WorkedQuarterAsync(books);
+        await PostOkAsync(books.Client, $"{books.Uva}/2026-Q3/meldung", new { gemeldetAm = "2026-11-10" });
+
+        // Act
+        var spaet = await PostOkAsync(books.Client, books.Buchungen, Eingabe(books, "Ausgabe", "RE-2026-0246", "2026-09-17", "2026-09-22", null, Position(books.Ausgabe, "Ersatzsicherung", "VSt20", 50.00m, 10.00m)));
+        var q3 = await GetOkAsync(books.Client, $"{books.Uva}/2026-Q3");
+        var q4 = await GetOkAsync(books.Client, $"{books.Uva}/2026-Q4");
+        var list = await GetOkAsync(books.Client, $"{books.Buchungen}?jahr=2026");
+
+        // Assert: booked the normal way, its dates as they are, counted in Q4 and marked there.
+        Assert.AreEqual("4. Quartal 2026", spaet.GetProperty("nachgeholtIn").GetString());
+        Assert.AreEqual("3. Quartal 2026", spaet.GetProperty("nachgeholtAus").GetString());
+        Assert.AreEqual("2026-09-22", spaet.GetProperty("stichtag").GetString());
+        Assert.IsFalse(spaet.GetProperty("gesperrt").GetBoolean(), "Its period is the open Q4.");
+        Assert.AreEqual(-52.00m + 10.00m, Betrag(q4, "060"), "The Storno of October and the caught-up Vorsteuer.");
+        var posten = Kennzahl(q4.GetProperty("kennzahlen"), "060").GetProperty("posten").EnumerateArray().Single(entry => entry.GetProperty("belegnummer").GetString() == "RE-2026-0246");
+        Assert.AreEqual("2026-09-22", posten.GetProperty("datum").GetString(), "With its real day of payment.");
+        Assert.AreEqual("3. Quartal 2026", posten.GetProperty("nachgeholtAus").GetString());
+        Assert.IsFalse(q3.GetProperty("zeitraum").GetProperty("abweichung").GetBoolean(), "The reported quarter does not change.");
+        Assert.AreEqual(139.00m, Betrag(q3, "060"));
+        Assert.IsEmpty(q3.GetProperty("nachtraege").EnumerateArray().ToList());
+        Assert.IsTrue(list.GetProperty("buchungen").EnumerateArray().Any(row => row.GetProperty("belegnummer").GetString() == "RE-2026-0246"));
+
+        // The period it was caught up in is stored with the Buchung, not derived from the day it is asked.
+        await using var context = StandaloneAppDbContext.Create(s_factory.ConnectionString);
+        var stored = await context.Set<Buchung>().AsNoTracking().SingleAsync(buchung => buchung.Id == spaet.GetProperty("id").GetGuid());
+        Assert.AreEqual(new DateOnly(2026, 10, 1), stored.VorsteuerNachgeholtAb);
+    }
+
+    [TestMethod]
+    public async Task AusgabeOfAYearWithoutAnOpenPeriod_GoesOnlyAsANachtrag()
+    {
+        // Arrange: the fourth quarter of 2025 is reported; no period of 2025 is left open.
+        using var books = await NewBooksAsync();
+        await PostOkAsync(books.Client, $"{books.Uva}/2025-Q4/meldung", new { gemeldetAm = "2026-02-10" });
+
+        // Act
+        using var normal = await books.Client.PostAsJsonAsync(books.Buchungen, Eingabe(books, "Ausgabe", "RE-2025-0412", "2025-12-10", "2025-12-12", null, Position(books.Ausgabe, "Kabel", "VSt20", 40.00m, 8.00m)));
+        var nachtrag = await PostOkAsync(books.Client, $"{books.Uva}/2025-Q4/nachtraege", Eingabe(books, "Ausgabe", "RE-2025-0412", "2025-12-10", "2025-12-12", null, Position(books.Ausgabe, "Kabel", "VSt20", 40.00m, 8.00m)));
+
+        // Assert
+        var sperre = await ErrorsAsync(normal, HttpStatusCode.Conflict);
+        Assert.Contains("4. Quartal 2025", sperre["zahlungsdatum"][0]);
+        Assert.AreEqual(JsonValueKind.Null, nachtrag.GetProperty("nachgeholtIn").ValueKind);
+        Assert.AreEqual("4. Quartal 2025", nachtrag.GetProperty("gemeldetIn").GetString());
+    }
+
+    [TestMethod]
+    public async Task Einordnung_SaysWhereABuchungGoes_WhileTyping()
+    {
+        using var books = await NewBooksAsync();
+        await PostOkAsync(books.Client, $"{books.Uva}/2026-Q3/meldung", new { gemeldetAm = "2026-11-10" });
+        var gwg = await CreateAsync(books.Client, $"{books.Path}/kategorien", new { name = "Geringwertige Wirtschaftsgüter", kind = "Ausgabe", isActive = true, auswertungszeilen = new[] { new { jahr = 2026, zeile = "GeringwertigeWirtschaftsgueter" } } });
+        var wiederkehrend = await CreateAsync(books.Client, $"{books.Path}/kategorien", new { name = "Netzentgelt", kind = "Ausgabe", isActive = true, regelmaessigWiederkehrend = true });
+
+        var ausgabe = await PostOkAsync(books.Client, $"{books.Buchungen}/einordnung", new { art = "Ausgabe", belegdatum = "2026-09-10", zahlungsdatum = "2026-09-12", positionen = new[] { new { kategorieId = gwg.Id, netto = 1_200.00m }, new { kategorieId = gwg.Id, netto = 450.00m } } });
+        var einnahme = await PostOkAsync(books.Client, $"{books.Buchungen}/einordnung", new { art = "Einnahme", belegdatum = "2026-09-10", zahlungsdatum = "2026-09-12", positionen = new[] { new { kategorieId = books.Einnahme, netto = 10.00m } } });
+        var offen = await PostOkAsync(books.Client, $"{books.Buchungen}/einordnung", new { art = "Ausgabe", belegdatum = "2026-10-10", zahlungsdatum = "2026-10-12", positionen = Array.Empty<object>() });
+        var jahreswechsel = await PostOkAsync(books.Client, $"{books.Buchungen}/einordnung", new { art = "Ausgabe", belegdatum = "2026-01-03", leistungsdatum = "2025-12-31", zahlungsdatum = "2026-01-08", positionen = new[] { new { kategorieId = wiederkehrend.Id, netto = 38.90m } } });
+        var leer = await PostOkAsync(books.Client, $"{books.Buchungen}/einordnung", new { art = "Ausgabe" });
+
+        Assert.AreEqual("3. Quartal 2026", ausgabe.GetProperty("gemeldet").GetProperty("bezeichnung").GetString());
+        Assert.AreEqual("4. Quartal 2026", ausgabe.GetProperty("nachgeholtIn").GetString());
+        Assert.IsFalse(ausgabe.GetProperty("nurNachtrag").GetBoolean());
+        var gwgHinweis = ausgabe.GetProperty("gwg").EnumerateArray().Single();
+        Assert.AreEqual((0, 1_000m), (gwgHinweis.GetProperty("index").GetInt32(), gwgHinweis.GetProperty("grenze").GetDecimal()), "Only the position above the limit.");
+        Assert.IsTrue(einnahme.GetProperty("nurNachtrag").GetBoolean());
+        Assert.AreEqual(JsonValueKind.Null, einnahme.GetProperty("nachgeholtIn").ValueKind);
+        Assert.AreEqual(JsonValueKind.Null, offen.GetProperty("gemeldet").ValueKind);
+        var wechsel = jahreswechsel.GetProperty("jahreswechsel");
+        Assert.AreEqual((2026, 2025, false), (wechsel.GetProperty("zahlungsjahr").GetInt32(), wechsel.GetProperty("zieljahr").GetInt32(), wechsel.GetProperty("zugeordnet").GetBoolean()));
+        Assert.AreEqual(JsonValueKind.Null, leer.GetProperty("gemeldet").ValueKind);
+    }
+
+    [TestMethod]
+    public async Task Storno_OfABuchungWithAKeyOfTheYearBefore_MirrorsItsOriginal_AndTheReportedFiguresStay()
+    {
+        // Arrange: a fictitious sale at 0 % (USt0, valid only in 2025) in the first quarter of 2025, reported.
+        using var books = await NewBooksAsync();
+        var original = await PostOkAsync(books.Client, books.Buchungen, Eingabe(books, "Einnahme", "AR-2025-007", "2025-03-03", "2025-03-10", null, Position(books.Einnahme, "Lieferung Modul", "USt0", 2_400.00m, 0m)));
+        await PostOkAsync(books.Client, $"{books.Uva}/2025-Q1/meldung", new { gemeldetAm = "2025-04-14" });
+
+        // Act: cancelled in November 2026, when 2026 no longer knows USt0.
+        var storno = await PostOkAsync(books.Client, $"{books.Buchungen}/{original.GetProperty("id").GetGuid()}/storno", new { datum = "2026-11-20", begruendung = "Lieferung rückabgewickelt" });
+        var q4 = await GetOkAsync(books.Client, $"{books.Uva}/2026-Q4");
+        var q1 = await GetOkAsync(books.Client, $"{books.Uva}/2025-Q1");
+
+        // Assert: the Storno takes the 2.400 out of Kennzahl 000 in Q4 2026, as USt0 put it in; Q1 2025 stays as reported.
+        Assert.AreEqual("2026-11-20", storno.GetProperty("stichtag").GetString());
+        Assert.AreEqual(-2_400.00m, Betrag(q4, "000"));
+        Assert.AreEqual(0m, Betrag(q4, "095"));
+        Assert.IsFalse(q1.GetProperty("zeitraum").GetProperty("abweichung").GetBoolean());
+        Assert.AreEqual(2_400.00m, Betrag(q1, "000", "gemeldet"));
+    }
     [TestMethod]
     public async Task Nachtrag_ShowsTheDifference_AndTheBerichtigungReportsItAsAReportOfItsOwn()
     {

@@ -22,7 +22,7 @@ public sealed class EinnahmenAusgabenRechnungTests
         var rechnung = Rechnung2026;
 
         CollectionAssert.AreEqual(
-            new[] { "Erloese", "Eigenverbrauch", "UebrigeErtraege", "Material", "Instandhaltung", "ReiseUndFahrtspesen", "VersicherungenGebuehrenZinsen", "Abschreibung", "UebrigeAufwendungen" },
+            new[] { "Erloese", "Eigenverbrauch", "UebrigeErtraege", "Material", "Instandhaltung", "ReiseUndFahrtspesen", "VersicherungenGebuehrenZinsen", "GeringwertigeWirtschaftsgueter", "Abschreibung", "UebrigeAufwendungen" },
             rechnung.Zeilen.Select(zeile => zeile.Zeile.Code).ToArray(),
             "Every line of the year in the order of the rule set, also those without items.");
         Assert.AreEqual(4_836.49m, rechnung.Zeile("Erloese").Summe);
@@ -58,19 +58,126 @@ public sealed class EinnahmenAusgabenRechnungTests
     }
 
     [TestMethod]
-    public void Zufluss_ThePaymentDecides_AndThe15DayRuleOnlyWhereTheKategorieIsRegelmaessigWiederkehrend()
+    public void Zufluss_ThePaymentDecides_AndAnAssignedBuchungCountsInTheYearItWasAssignedTo()
     {
         var rechnung = Rechnung2026;
         var erloese = rechnung.Zeile("Erloese").Posten;
         var aufwendungen = rechnung.Zeile("UebrigeAufwendungen").Posten;
 
         var dezember = erloese.Single(posten => posten.BuchungId == GutschriftWieseDez2026);
-        Assert.AreEqual(D(2027, 1, 5), dezember.Zahlungsdatum, "Paid in 2027, counted in 2026.");
+        Assert.AreEqual(D(2027, 1, 5), dezember.Zahlungsdatum, "Paid in 2027, assigned to and counted in 2026.");
         CollectionAssert.AreEqual(new[] { PostenHinweis.FuenfzehnTageRegel }, dezember.Hinweise.ToArray());
-        Assert.IsFalse(erloese.Any(posten => posten.BuchungId == GutschriftWieseDez2025), "December 2025, paid on 5 January, belongs to 2025.");
+        Assert.IsFalse(erloese.Any(posten => posten.BuchungId == GutschriftWieseDez2025), "December 2025, paid on 5 January, assigned to 2025.");
 
         Assert.IsTrue(aufwendungen.Any(posten => posten.BuchungId == NetzDez2025 && posten.Hinweise.Count == 0), "Not recurring: paid 2026, counts 2026.");
         Assert.IsFalse(rechnung.Zeilen.SelectMany(zeile => zeile.Posten).Any(posten => posten.BuchungId == NetzDez2026), "Not recurring: paid 2027, counts 2027.");
+    }
+
+    [TestMethod]
+    public void Jahreswechsel_WithoutAssignment_TheYearOfPaymentCounts_AndTheBuchungIsListed()
+    {
+        // Arrange: the same books, but nobody assigned the two December credits.
+        var grundlagen = Grundlagen with { Positionen = [.. Positionen.Select(position => position with { EaJahr = null })] };
+
+        // Act
+        var rechnung = EinnahmenAusgabenRechnung.Berechnen(Regelwerke.ForJahr(2026), grundlagen);
+
+        // Assert: December 2025 paid on 5 January 2026 now counts in 2026, December 2026 paid in 2027 not yet.
+        CollectionAssert.AreEqual(new[] { 2_184.37m, 1_912.64m, 87.40m, 641.33m }, Betraege(rechnung.Zeile("Erloese")));
+        Assert.IsTrue(rechnung.Zeilen.SelectMany(zeile => zeile.Posten).All(posten => posten.Hinweise.All(hinweis => hinweis != PostenHinweis.FuenfzehnTageRegel)));
+        CollectionAssert.AreEqual(
+            new[]
+            {
+                new JahreswechselPosten(GutschriftWieseDez2025, KategorieKind.Einnahme, D(2026, 1, 5), D(2025, 12, 31), 2025, false, 87.40m),
+                new JahreswechselPosten(GutschriftWieseDez2026, KategorieKind.Einnahme, D(2027, 1, 5), D(2026, 12, 31), 2026, false, 98.15m),
+            },
+            rechnung.Jahreswechsel.ToArray(),
+            "Only the recurring credits; the grid invoices of December are not marked recurring.");
+    }
+
+    [TestMethod]
+    public void Jahreswechsel_AnAssignedBuchung_IsListedAsAssignedInBothYears()
+    {
+        var rechnung2026 = Rechnung2026;
+        var rechnung2025 = EinnahmenAusgabenRechnung.Berechnen(Regelwerke.ForJahr(2025), Grundlagen with { Abschreibungen = [] });
+
+        Assert.IsTrue(rechnung2026.Jahreswechsel.All(posten => posten.Zugeordnet));
+        CollectionAssert.AreEqual(new Guid[] { GutschriftWieseDez2025, GutschriftWieseDez2026 }, rechnung2026.Jahreswechsel.Select(posten => posten.BuchungId).ToArray());
+        CollectionAssert.AreEqual(new Guid[] { GutschriftWieseDez2025 }, rechnung2025.Jahreswechsel.Select(posten => posten.BuchungId).ToArray());
+    }
+
+    [TestMethod]
+    public void Jahreswechsel_ARecurringPaymentOutsideTheWindow_IsNoCandidate_AndItsAssignmentDoesNotCount()
+    {
+        // Paid on 16 January for December: one day too late. An assignment stored anyway does not count.
+        var spaet = Einnahme(Id("b50"), Musterjahr.Einspeisung, 50.00m, beleg: D(2026, 1, 10), leistung: D(2025, 12, 31), zahlung: D(2026, 1, 16), eaJahr: 2025);
+        var grundlagen = Grundlagen with { Positionen = [.. Positionen, spaet] };
+
+        var rechnung = EinnahmenAusgabenRechnung.Berechnen(Regelwerke.ForJahr(2026), grundlagen);
+
+        Assert.IsTrue(rechnung.Zeile("Erloese").Posten.Any(posten => posten.BuchungId == Id("b50") && posten.Hinweise.Count == 0));
+        Assert.IsFalse(rechnung.Jahreswechsel.Any(posten => posten.BuchungId == Id("b50")));
+    }
+
+    [TestMethod]
+    public void Grundfreibetrag_ForALoss_IsNothing_AndTheResultStays()
+    {
+        var rechnung = Rechnung2026;
+
+        Assert.AreEqual(new GrundfreibetragAbzug(new GrundfreibetragRegel(15m, 33_000m), 0m, 0m), rechnung.Grundfreibetrag);
+        Assert.AreEqual(-1_553.31m, rechnung.ErgebnisNachGrundfreibetrag);
+    }
+
+    [TestMethod]
+    public void Grundfreibetrag_OfAProfit_IsDeductedForTheWholeBusiness_AndDividedByTheShares()
+    {
+        // Arrange: the worked year with one more credit of 12.000,01 € – a profit of 10.446,70 €.
+        var gross = Einnahme(Id("b51"), Musterjahr.Einspeisung, 12_000.01m, beleg: D(2026, 8, 3), leistung: D(2026, 7, 31), zahlung: D(2026, 8, 10), anlage: Tracker);
+        var grundlagen = Grundlagen with { Positionen = [.. Positionen, gross] };
+
+        // Act
+        var rechnung = EinnahmenAusgabenRechnung.Berechnen(Regelwerke.ForJahr(2026), grundlagen);
+
+        // Assert: 15 % of 10.446,70 = 1.567,005 → 1.567,01; after it 8.879,69; 783,51 and 783,50 for the two halves.
+        Assert.AreEqual(10_446.70m, rechnung.Ergebnis);
+        Assert.AreEqual(new GrundfreibetragAbzug(new GrundfreibetragRegel(15m, 33_000m), 10_446.70m, 1_567.01m), rechnung.Grundfreibetrag);
+        Assert.AreEqual(8_879.69m, rechnung.ErgebnisNachGrundfreibetrag);
+        CollectionAssert.AreEqual(new[] { 783.51m, 783.50m }, rechnung.Verteilung.Anteile.Select(anteil => anteil.Grundfreibetrag).ToArray());
+        Assert.AreEqual(rechnung.ErgebnisNachGrundfreibetrag, rechnung.Verteilung.Anteile.Sum(anteil => anteil.NachGrundfreibetrag));
+    }
+
+    [TestMethod]
+    public void Grundfreibetrag_AboveTheCap_IsFifteenPercentOf33000()
+    {
+        var gross = Einnahme(Id("b52"), Musterjahr.Einspeisung, 61_553.31m, beleg: D(2026, 8, 3), leistung: D(2026, 7, 31), zahlung: D(2026, 8, 10), anlage: Tracker);
+        var grundlagen = Grundlagen with { Positionen = [.. Positionen, gross] };
+
+        var rechnung = EinnahmenAusgabenRechnung.Berechnen(Regelwerke.ForJahr(2026), grundlagen);
+
+        Assert.AreEqual(60_000.00m, rechnung.Ergebnis);
+        Assert.AreEqual((33_000.00m, 4_950.00m), (rechnung.Grundfreibetrag.Bemessungsgrundlage, rechnung.Grundfreibetrag.Betrag));
+        Assert.AreEqual(55_050.00m, rechnung.ErgebnisNachGrundfreibetrag);
+    }
+
+    [TestMethod]
+    public void GeringwertigesWirtschaftsgut_CountsAsAnExpenseInItsLine_AndAboveTheLimitCarriesAHint()
+    {
+        var gwg = Kategorie("c22", KategorieKind.Ausgabe, wiederkehrend: false, (2026, GeringwertigeWirtschaftsgueter.Zeile));
+        var grundlagen = Grundlagen with
+        {
+            Kategorien = [.. Kategorien, gwg],
+            Positionen =
+            [
+                Ausgabe(Id("b42"), gwg, 1_000.00m, beleg: D(2026, 4, 1), leistung: null, zahlung: D(2026, 4, 1)),
+                Ausgabe(Id("b43"), gwg, 1_000.01m, beleg: D(2026, 4, 2), leistung: null, zahlung: D(2026, 4, 2)),
+            ],
+        };
+
+        var zeile = EinnahmenAusgabenRechnung.Berechnen(Regelwerke.ForJahr(2026), grundlagen).Zeile(GeringwertigeWirtschaftsgueter.Zeile);
+
+        Assert.AreEqual(2_000.01m, zeile.Summe);
+        Assert.IsEmpty(zeile.Posten[0].Hinweise, "Exactly the limit is still geringwertig.");
+        CollectionAssert.AreEqual(new[] { PostenHinweis.UeberGwgGrenze }, zeile.Posten[1].Hinweise.ToArray());
     }
 
     [TestMethod]
@@ -283,7 +390,7 @@ public sealed class EinnahmenAusgabenRechnungTests
     {
         var rechnung = EinnahmenAusgabenRechnung.Berechnen(Regelwerke.ForJahr(2026), new EinnahmenAusgabenGrundlagen([], [], [], [], []));
 
-        Assert.HasCount(9, rechnung.Zeilen);
+        Assert.HasCount(10, rechnung.Zeilen);
         Assert.IsTrue(rechnung.Zeilen.All(zeile => zeile.Summe == 0m && zeile.Posten.Count == 0));
         Assert.AreEqual(0m, rechnung.Ergebnis);
         Assert.IsTrue(rechnung.Vollstaendig);

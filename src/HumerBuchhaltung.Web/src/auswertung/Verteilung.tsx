@@ -32,7 +32,7 @@ export function Anteile({ rechnung, onOpen }: { rechnung: EinnahmenAusgabenRechn
             size="sm"
             label={satz === undefined ? anteil.name : `${anteil.name}, ${formatPercent(satz)}`}
             amount={anteil.betrag}
-            sub={anteil.grundfreibetrag > 0 ? `Grundfreibetrag zur Information: ${formatEuro(anteil.grundfreibetrag)}` : undefined}
+            sub={anteil.grundfreibetrag > 0 ? `Nach Grundfreibetrag (${formatEuro(anteil.grundfreibetrag)}): ${formatEuro(anteil.nachGrundfreibetrag)}` : undefined}
             onOpen={onOpen}
             openHint="Aufteilung anzeigen"
           />
@@ -94,7 +94,14 @@ export function VerteilungDialog({ rechnung, onClose }: { rechnung: EinnahmenAus
       <ul className="mt-5 grid gap-2">
         {verteilung.anteile.map((anteil) => (
           <li key={anteil.personId} className="flex flex-wrap items-baseline justify-between gap-x-6 border-b border-line pb-2">
-            <span>{anteil.name}</span>
+            <span className="grid">
+              <span>{anteil.name}</span>
+              {anteil.grundfreibetrag > 0 ? (
+                <span className="text-sm text-ink-muted">
+                  abzüglich Grundfreibetrag {formatEuro(anteil.grundfreibetrag)}, bleiben {formatEuro(anteil.nachGrundfreibetrag)}
+                </span>
+              ) : null}
+            </span>
             <Amount value={anteil.betrag} className="font-semibold" />
           </li>
         ))}
@@ -106,9 +113,9 @@ export function VerteilungDialog({ rechnung, onClose }: { rechnung: EinnahmenAus
       </p>
       {verteilung.grundfreibetrag ? (
         <p className="mt-3 text-sm text-ink-muted">
-          Zur Information: Der Grundfreibetrag ({formatPercent(verteilung.grundfreibetrag.prozent)} des Gewinns bis {formatNumber(verteilung.grundfreibetrag.hoechstBemessungsgrundlage)} €,
-          aufgeteilt nach den Anteilen) wird hier nicht abgezogen. Er steht jedem Beteiligten persönlich zu, gilt über alle seine Betriebe zusammen und wird in der Erklärung
-          geltend gemacht. Ob und in welcher Höhe, klärt die Steuerberatung.
+          Der Grundfreibetrag ({formatPercent(verteilung.grundfreibetrag.prozent)} des Gewinns, bemessen höchstens von{' '}
+          {formatNumber(verteilung.grundfreibetrag.hoechstBemessungsgrundlage)} € für den ganzen Betrieb) wird nach den Anteilen am Gewinn aufgeteilt, ebenfalls auf den
+          Cent. Gezeigt ist nur der Grundfreibetrag, kein investitionsbedingter Gewinnfreibetrag.
         </p>
       ) : null}
       <DialogActions>

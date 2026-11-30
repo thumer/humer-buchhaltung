@@ -28,7 +28,7 @@ internal static class UvaAnswers
                 "Dieser Zeitraum hat noch nicht begonnen und kann deshalb nicht gemeldet werden."),
             UvaFailure.Running => Conflict(
                 "Zeitraum läuft noch",
-                "Dieser Zeitraum läuft noch. Was bis zu seinem Ende anfällt, könnte danach nicht mehr hineingebucht werden. Soll er trotzdem schon als gemeldet gelten, bitte das ausdrücklich bestätigen."),
+                "Dieser Zeitraum läuft noch. Als gemeldet markieren lässt er sich ab dem Tag nach seinem Ende; bis dahin kann noch etwas hineinfallen."),
             UvaFailure.AlreadyReported => Conflict(
                 "Schon gemeldet",
                 "Dieser Zeitraum ist bereits als gemeldet markiert. Weicht etwas ab, wird eine Berichtigung gemeldet."),
@@ -55,7 +55,7 @@ internal static class UvaAnswers
     {
         UvaEingabeFehler.Fehlt => "Bitte den Tag angeben, an dem die UVA in FinanzOnline abgeschickt wurde.",
         UvaEingabeFehler.InDerZukunft => $"Dieser Tag liegt in der Zukunft. Bitte den Tag angeben, an dem abgeschickt wurde, spätestens {Day(error.Grenze)}.",
-        UvaEingabeFehler.VorZeitraumbeginn => $"Vor dem Beginn des Zeitraums am {Day(error.Grenze)} lässt er sich nicht melden. Bitte das Datum prüfen.",
+        UvaEingabeFehler.VorZeitraumende => $"Gemeldet werden kann der Zeitraum erst nach seinem Ende, frühestens am {Day(error.Grenze)}. Bitte das Datum prüfen.",
         UvaEingabeFehler.VorLetzterMeldung => $"Die Berichtigung kann nicht vor der letzten Meldung am {Day(error.Grenze)} abgeschickt worden sein. Bitte das Datum prüfen.",
         _ => "Dieses Datum ist nicht möglich.",
     };

@@ -431,6 +431,7 @@ public sealed class BuchungenTests
     [TestMethod]
     public async Task ReportedPeriod_RefusesNewChangedAndDeletedBuchungen_ButAllowsTheStorno()
     {
+        // Without a Steuerprofil the year has no open period after the reported quarter: an Ausgabe cannot be caught up either.
         using var books = await NewBooksAsync();
         var inQ3 = await PostOkAsync(books.Client, books.Buchungen, Ausgabe(books, "RE-2026-0231", belegdatum: "2026-09-24", zahlungsdatum: "2026-09-30"));
         var inQ4 = await PostOkAsync(books.Client, books.Buchungen, Ausgabe(books, "RE-2026-0300", belegdatum: "2026-10-24", zahlungsdatum: "2026-10-30"));
@@ -451,7 +452,7 @@ public sealed class BuchungenTests
 
         var createErrors = await ErrorsAsync(create, HttpStatusCode.Conflict);
         Assert.AreEqual(
-            "Der Zeitraum „3. Quartal 2026“ ist bereits gemeldet. Dort wird nichts mehr gebucht oder geändert; Korrekturen laufen als Storno im laufenden Zeitraum.",
+            "Der Zeitraum „3. Quartal 2026“ ist bereits gemeldet. Dort wird nichts mehr gebucht oder geändert; Korrekturen laufen als Storno im laufenden Zeitraum. Fehlt dort eine Einnahme, wird sie auf der Seite „UVA“ als Nachtrag erfasst.",
             createErrors["zahlungsdatum"][0]);
         Assert.AreEqual(HttpStatusCode.Conflict, changeInside.StatusCode);
         Assert.IsTrue((await ErrorsAsync(changeInto, HttpStatusCode.Conflict)).ContainsKey("zahlungsdatum"));
@@ -591,13 +592,15 @@ public sealed class BuchungenTests
         var list = await demo.GetFromJsonAsync<JsonElement>($"/api/mandanten/{sonnenstrom.Id}/buchungen?jahr=2026");
         var rows = list.GetProperty("buchungen").EnumerateArray().ToList();
 
-        Assert.HasCount(49, rows);
+        Assert.HasCount(52, rows, "With the credit for December 2025 paid in January, a geringwertiges Wirtschaftsgut and an Ausgabe caught up in Q4.");
         Assert.IsTrue(rows.All(row => row.GetProperty("status").GetString() is "Geprueft" or "Gemeldet"));
         Assert.IsTrue(rows.Where(row => row.GetProperty("status").GetString() == "Gemeldet").All(row => string.CompareOrdinal(row.GetProperty("stichtag").GetString(), "2026-10-01") < 0), "Q1 to Q3 are reported.");
         var storno = rows.Single(row => row.GetProperty("stornoVonId").ValueKind == JsonValueKind.String);
         Assert.AreEqual("RE-2026-0231", storno.GetProperty("original").GetProperty("belegnummer").GetString());
         Assert.AreEqual(1, rows.Count(row => row.GetProperty("stichtagVorlaeufig").GetBoolean()), "One phone bill is still unpaid.");
         Assert.IsTrue(rows.Any(row => row.GetProperty("positionen").GetArrayLength() == 2 && row.GetProperty("belegnummer").GetString() == "Bon 2026-1008-17"));
+        var nachgeholt = rows.Single(row => row.GetProperty("nachgeholtIn").ValueKind == JsonValueKind.String);
+        Assert.AreEqual(("RE-2026-0219", "4. Quartal 2026", "3. Quartal 2026", "Geprueft"), (nachgeholt.GetProperty("belegnummer").GetString(), nachgeholt.GetProperty("nachgeholtIn").GetString(), nachgeholt.GetProperty("nachgeholtAus").GetString(), nachgeholt.GetProperty("status").GetString()));
     }
 
     private static async Task<Guid> UploadBelegAsync(Books books, string marker)

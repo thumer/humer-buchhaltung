@@ -9,11 +9,21 @@ namespace HumerBuchhaltung.Application.Buchhaltung;
 /// and which of its dates that is. While it belongs to no period yet (unpaid under Istbesteuerung),
 /// the Belegdatum stands in for showing and sorting, marked as provisional.
 /// </summary>
-/// <param name="Tag">The Stichtag, or the Belegdatum while there is none.</param>
+/// <param name="Tag">The Stichtag, or the Belegdatum while there is none. Always the Buchung's own date, also when caught up.</param>
 /// <param name="Vorlaeufig">True while the Buchung belongs to no period yet.</param>
 /// <param name="Field">The input field of the date that decided: "zahlungsdatum", "leistungsdatum" or "belegdatum".</param>
-public sealed record BuchungStichtag(DateOnly Tag, bool Vorlaeufig, string Field)
+/// <param name="NachgeholtAb">
+/// Set for an Ausgabe whose Vorsteuer is caught up in a later period (<see cref="Buchung.VorsteuerNachgeholtAb"/>): the first
+/// day of that period. The period is then that one, not the one of <see cref="Tag"/>.
+/// </param>
+public sealed record BuchungStichtag(DateOnly Tag, bool Vorlaeufig, string Field, DateOnly? NachgeholtAb = null)
 {
+    /// <summary>The day whose Voranmeldungszeitraum the Buchung counts in: the start of the catching-up period, else <see cref="Tag"/>.</summary>
+    public DateOnly PeriodenTag => NachgeholtAb ?? Tag;
+
+    /// <summary>The Vorsteuer is caught up in a later period than the one of its own date.</summary>
+    public bool Nachgeholt => NachgeholtAb is not null;
+
     public static BuchungStichtag Of(Versteuerungsart versteuerungsart, BuchungArt art, DateOnly belegdatum, DateOnly? leistungsdatum, DateOnly? zahlungsdatum)
     {
         var kind = art == BuchungArt.Einnahme ? KategorieKind.Einnahme : KategorieKind.Ausgabe;
@@ -30,6 +40,7 @@ public sealed record BuchungStichtag(DateOnly Tag, bool Vorlaeufig, string Field
     public static BuchungStichtag Of(Versteuerungsart versteuerungsart, Buchung buchung)
     {
         ArgumentNullException.ThrowIfNull(buchung);
-        return Of(versteuerungsart, buchung.Art, buchung.Belegdatum, buchung.Leistungsdatum, buchung.Zahlungsdatum);
+        var stichtag = Of(versteuerungsart, buchung.Art, buchung.Belegdatum, buchung.Leistungsdatum, buchung.Zahlungsdatum);
+        return stichtag.Vorlaeufig ? stichtag : stichtag with { NachgeholtAb = buchung.VorsteuerNachgeholtAb };
     }
 }

@@ -125,6 +125,9 @@ public enum RuleViolation
 
     /// <summary>The Wirtschaftsgut has not left the business; there is no disposal to take back.</summary>
     WirtschaftsgutNotDisposed,
+
+    /// <summary>The dates of the Buchung do not allow counting it in another year of the Einnahmen-Ausgaben-Rechnung.</summary>
+    JahreswechselNichtMoeglich,
 }
 
 /// <summary>A change the books refuse because a rule forbids it, not because an input is malformed.</summary>

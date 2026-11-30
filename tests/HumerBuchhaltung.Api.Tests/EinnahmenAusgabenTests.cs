@@ -7,10 +7,13 @@ using HumerBuchhaltung.Domain.Anlagen;
 using HumerBuchhaltung.Domain.Anlagenverzeichnis;
 using HumerBuchhaltung.Domain.Auswertung;
 using HumerBuchhaltung.Domain.Buchhaltung;
+using HumerBuchhaltung.Domain.Meldungen;
+using HumerBuchhaltung.Domain.Regelwerk;
 using HumerBuchhaltung.Domain.Stammdaten;
 using HumerBuchhaltung.Infrastructure.Identity;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace HumerBuchhaltung.Api.Tests;
 
@@ -91,6 +94,7 @@ public sealed class EinnahmenAusgabenTests
         Add("Dach", dach, dach.Id);
         var partner = Add("Partner", Geschaeftspartner.Create(Guid.CreateVersion7(), mandantId, new GeschaeftspartnerData("Elektro Probe", null, null, null, "Wels", "AT", true, true, null, [], [], null, null)), Guid.Empty);
 
+        ids["Partner"] = partner.Id;
         var einspeisung = Kategorie("Einspeisung", KategorieKind.Einnahme, true, (2025, "Erloese"), (2026, "Erloese"));
         var verkauf = Kategorie("Verkauf", KategorieKind.Einnahme, false, (2026, "UebrigeErtraege"));
         var netzkosten = Kategorie("Netzkosten", KategorieKind.Ausgabe, false, (2026, "UebrigeAufwendungen"));
@@ -115,8 +119,9 @@ public sealed class EinnahmenAusgabenTests
 
         Record("GS-WIESE-H1", BuchungArt.Einnahme, einspeisung, "RC", 2_184.37m, 0m, D(2026, 7, 5), D(2026, 6, 30), D(2026, 7, 10), tracker);
         Record("GS-WIESE-H2", BuchungArt.Einnahme, einspeisung, "RC", 1_912.64m, 0m, D(2026, 12, 5), D(2026, 11, 30), D(2026, 12, 10), tracker);
-        Record("GS-WIESE-DEZ26", BuchungArt.Einnahme, einspeisung, "RC", 98.15m, 0m, D(2027, 1, 3), D(2026, 12, 31), D(2027, 1, 5), tracker);
-        Record("GS-WIESE-DEZ25", BuchungArt.Einnahme, einspeisung, "RC", 87.40m, 0m, D(2026, 1, 3), D(2025, 12, 31), D(2026, 1, 5), tracker);
+        // Both December credits are assigned to the year they belong to, as a person does on the page (15-day rule).
+        Record("GS-WIESE-DEZ26", BuchungArt.Einnahme, einspeisung, "RC", 98.15m, 0m, D(2027, 1, 3), D(2026, 12, 31), D(2027, 1, 5), tracker).ZuordnenEaJahr(2026);
+        Record("GS-WIESE-DEZ25", BuchungArt.Einnahme, einspeisung, "RC", 87.40m, 0m, D(2026, 1, 3), D(2025, 12, 31), D(2026, 1, 5), tracker).ZuordnenEaJahr(2025);
         Record("GS-DACH", BuchungArt.Einnahme, einspeisung, "RC", 641.33m, 0m, D(2026, 12, 5), D(2026, 11, 30), D(2026, 12, 12), dach);
         Record("AR-ALTMODULE", BuchungArt.Einnahme, verkauf, "USt20", 150.00m, 30.00m, D(2026, 9, 2), null, D(2026, 9, 9), tracker);
         Record("NB-DEZ25", BuchungArt.Ausgabe, netzkosten, "VSt20", 41.20m, 8.24m, D(2025, 12, 31), D(2025, 12, 31), D(2026, 1, 5), tracker);
@@ -192,10 +197,10 @@ public sealed class EinnahmenAusgabenTests
         var rechnung = await RechnungAsync(books);
 
         CollectionAssert.AreEqual(
-            new[] { 4_836.49m, 0m, 150.00m, 1_474.90m, 38.50m, 0m, 560.60m, 4_004.00m, 461.80m },
+            new[] { 4_836.49m, 0m, 150.00m, 1_474.90m, 38.50m, 0m, 560.60m, 0m, 4_004.00m, 461.80m },
             rechnung.Zeilen.Select(zeile => zeile.Summe).ToArray());
         CollectionAssert.AreEqual(
-            new[] { "Erlöse", "Eigenverbrauch", "Übrige Erträge", "Wareneinsatz und Material", "Instandhaltung", "Reise- und Fahrtspesen", "Versicherungen, Gebühren und Zinsen", "Abschreibung", "Übrige Aufwendungen" },
+            new[] { "Erlöse", "Eigenverbrauch", "Übrige Erträge", "Wareneinsatz und Material", "Instandhaltung", "Reise- und Fahrtspesen", "Versicherungen, Gebühren und Zinsen", "Geringwertige Wirtschaftsgüter", "Abschreibung", "Übrige Aufwendungen" },
             rechnung.Zeilen.Select(zeile => zeile.Bezeichnung).ToArray());
         Assert.AreEqual(4_986.49m, rechnung.SummeEinnahmen);
         Assert.AreEqual(2_535.80m, rechnung.SummeAusgaben);
@@ -263,10 +268,12 @@ public sealed class EinnahmenAusgabenTests
             new[] { new AnlagenErgebnisView(books.Ids["Tracker"], "PV Tracker, Musterwiese", 4_345.16m, 392.57m, 3_384.50m, 568.09m), new AnlagenErgebnisView(books.Ids["Dach"], "PV Dach, Wohnhaus", 641.33m, 0m, 619.50m, 21.83m), new AnlagenErgebnisView(null, null, 0m, 2_143.23m, 0m, -2_143.23m) },
             rechnung.NachAnlage.ToArray());
         CollectionAssert.AreEqual(
-            new[] { new GewinnanteilView(books.Ids["Anna"], "Anna Muster", -776.66m, 0m), new GewinnanteilView(books.Ids["Bernd"], "Bernd Beispiel", -776.65m, 0m) },
+            new[] { new GewinnanteilView(books.Ids["Anna"], "Anna Muster", -776.66m, 0m, -776.66m), new GewinnanteilView(books.Ids["Bernd"], "Bernd Beispiel", -776.65m, 0m, -776.65m) },
             rechnung.Verteilung.Anteile.ToArray(),
             "50 : 50 of a loss; by name on the tie, so Anna gets the odd cent.");
         Assert.AreEqual(new GrundfreibetragRegel(15m, 33_000m), rechnung.Verteilung.Grundfreibetrag);
+        Assert.AreEqual(new GrundfreibetragView(15m, 33_000m, 0m, 0m), rechnung.Grundfreibetrag, "No Grundfreibetrag for a loss.");
+        Assert.AreEqual(rechnung.Ergebnis, rechnung.ErgebnisNachGrundfreibetrag);
         Assert.AreEqual((365, 365, false), (rechnung.Verteilung.TageImJahr, rechnung.Verteilung.TageVerteilt, rechnung.Verteilung.Unterjaehrig));
     }
 
@@ -328,6 +335,130 @@ public sealed class EinnahmenAusgabenTests
         Assert.AreEqual(HttpStatusCode.Unauthorized, withoutSession.StatusCode);
     }
 
+    private static async Task<int> VersionAsync(Books books, string key) =>
+        (await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/buchungen/{books.Ids[key]}")).GetProperty("version").GetInt32();
+
+    private static Task<HttpResponseMessage> SetEaJahrAsync(Books books, string key, int? jahr, int version) =>
+        books.Client.PutAsJsonAsync($"{books.Path}/buchungen/{books.Ids[key]}/ea-jahr", new { jahr, version });
+
+    [TestMethod]
+    public async Task Jahreswechsel_ARecurringPayment_IsAssignedOnPurpose_AndTakenBack()
+    {
+        // Arrange: the December credit of 2025, paid on 5 January 2026, starts assigned to 2025.
+        using var books = await NewBooksAsync();
+        var vorher = await RechnungAsync(books);
+
+        // Act: back to the year of payment, then once more to 2025.
+        using var zurueck = await SetEaJahrAsync(books, "GS-WIESE-DEZ25", null, await VersionAsync(books, "GS-WIESE-DEZ25"));
+        var nachher2026 = await RechnungAsync(books);
+        var nachher2025 = await RechnungAsync(books, 2025);
+        using var stale = await SetEaJahrAsync(books, "GS-WIESE-DEZ25", 2025, 1);
+        using var wieder = await SetEaJahrAsync(books, "GS-WIESE-DEZ25", 2025, await VersionAsync(books, "GS-WIESE-DEZ25"));
+        var wieder2026 = await RechnungAsync(books);
+
+        // Assert
+        Assert.AreEqual(HttpStatusCode.OK, zurueck.StatusCode, await zurueck.Content.ReadAsStringAsync());
+        var kandidat = vorher.Jahreswechsel.Single(posten => posten.BuchungId == books.Ids["GS-WIESE-DEZ25"]);
+        Assert.AreEqual((2026, 2025, true, 87.40m), (kandidat.Zahlungsjahr, kandidat.Zieljahr, kandidat.Zugeordnet, kandidat.Betrag));
+        Assert.AreEqual(4_836.49m + 87.40m, Zeile(nachher2026, "Erloese").Summe, "Back in the year of payment.");
+        Assert.AreEqual(0m, Zeile(nachher2025, "Erloese").Summe);
+        Assert.IsFalse(nachher2026.Jahreswechsel.Single(posten => posten.BuchungId == books.Ids["GS-WIESE-DEZ25"]).Zugeordnet);
+        Assert.AreEqual(HttpStatusCode.Conflict, stale.StatusCode);
+        Assert.AreEqual(HttpStatusCode.OK, wieder.StatusCode);
+        Assert.AreEqual(4_836.49m, Zeile(wieder2026, "Erloese").Summe);
+
+        var log = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/audit?take=200");
+        Assert.IsTrue(
+            log.GetProperty("entries").EnumerateArray().Count(entry => entry.GetProperty("entityType").GetString() == nameof(Buchung) && entry.GetProperty("action").GetString() == "Changed") >= 2,
+            "Every assignment is in the change log.");
+    }
+
+    [TestMethod]
+    public async Task Jahreswechsel_NotRecurring_OrOutsideTheWindow_IsRefused()
+    {
+        using var books = await NewBooksAsync();
+
+        using var netz = await SetEaJahrAsync(books, "NB-DEZ25", 2025, await VersionAsync(books, "NB-DEZ25"));
+        using var falschesJahr = await SetEaJahrAsync(books, "GS-WIESE-H1", 2025, await VersionAsync(books, "GS-WIESE-H1"));
+        using var ohneVersion = await books.Client.PutAsJsonAsync($"{books.Path}/buchungen/{books.Ids["GS-WIESE-DEZ25"]}/ea-jahr", new { jahr = 2025 });
+
+        Assert.AreEqual(HttpStatusCode.BadRequest, netz.StatusCode, "The grid invoices are not marked regelmäßig wiederkehrend.");
+        Assert.Contains("2025", (await netz.Content.ReadFromJsonAsync<ValidationProblemDetails>())!.Errors["jahr"][0]);
+        Assert.AreEqual(HttpStatusCode.BadRequest, falschesJahr.StatusCode, "Paid in July: no turn of the year near.");
+        Assert.AreEqual(HttpStatusCode.BadRequest, ohneVersion.StatusCode);
+    }
+
+    [TestMethod]
+    public async Task Jahreswechsel_OfAReportedBuchung_IsPossible_OfAFestgeschriebenenNot()
+    {
+        // Arrange: the credit of December 2025 is part of a reported first quarter, the one of December 2026 festgeschrieben.
+        using var books = await NewBooksAsync();
+        await using (var context = StandaloneAppDbContext.Create(s_factory.ConnectionString))
+        {
+            var meldung = UvaMeldung.Create(
+                Guid.CreateVersion7(), books.MandantId, 2026, MeldezeitraumArt.Quartal, 1, new DateOnly(2026, 5, 12),
+                [new("000", 87.40m), new("095", 0m)], 0m, "Regelwerk 2026", new Confirmation(books.User.Id, DateTimeOffset.UtcNow));
+            context.Add(meldung);
+            var gemeldet = await context.Set<Buchung>().IgnoreQueryFilters().SingleAsync(buchung => buchung.Id == books.Ids["GS-WIESE-DEZ25"] && buchung.MandantId == books.MandantId);
+            gemeldet.MarkGemeldet(meldung.Id);
+            var fest = await context.Set<Buchung>().IgnoreQueryFilters().SingleAsync(buchung => buchung.Id == books.Ids["GS-WIESE-DEZ26"] && buchung.MandantId == books.MandantId);
+            fest.Festschreiben();
+            await context.SaveChangesAsync();
+        }
+
+        // Act
+        using var reported = await SetEaJahrAsync(books, "GS-WIESE-DEZ25", null, await VersionAsync(books, "GS-WIESE-DEZ25"));
+        using var festgeschrieben = await SetEaJahrAsync(books, "GS-WIESE-DEZ26", null, await VersionAsync(books, "GS-WIESE-DEZ26"));
+        var rechnung = await RechnungAsync(books);
+
+        // Assert: the E/A is no part of the UVA report; the year closed with the declaration is.
+        Assert.AreEqual(HttpStatusCode.OK, reported.StatusCode, await reported.Content.ReadAsStringAsync());
+        Assert.AreEqual("Gemeldet", (await reported.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+        Assert.AreEqual(HttpStatusCode.Conflict, festgeschrieben.StatusCode);
+        Assert.IsFalse(rechnung.Jahreswechsel.Single(posten => posten.BuchungId == books.Ids["GS-WIESE-DEZ26"]).Aenderbar);
+    }
+
+    [TestMethod]
+    public async Task Jahreswechsel_OfAnotherMandant_IsNotFound()
+    {
+        using var books = await NewBooksAsync();
+        var (stranger, _, _) = await NewMandantAsync("Fremder Mandant");
+        using var _ = stranger;
+
+        using var foreign = await stranger.PutAsJsonAsync($"{books.Path}/buchungen/{books.Ids["GS-WIESE-DEZ25"]}/ea-jahr", new { jahr = (int?)null, version = 1 });
+
+        Assert.AreEqual(HttpStatusCode.NotFound, foreign.StatusCode);
+    }
+
+    [TestMethod]
+    public async Task Grundfreibetrag_OfAProfit_IsDeducted_AndDividedByTheShares()
+    {
+        // Arrange: one more credit of 12.000,01 € turns the worked year into a profit of 10.446,70 €.
+        using var books = await NewBooksAsync();
+        using var gutschrift = await books.Client.PostAsJsonAsync($"{books.Path}/buchungen", new
+        {
+            art = "Einnahme",
+            geschaeftspartnerId = books.Ids["Partner"],
+            belegnummer = "GS-WIESE-NACHZAHLUNG",
+            belegdatum = "2026-08-03",
+            leistungsdatum = "2026-07-31",
+            zahlungsdatum = "2026-08-10",
+            zahlungsweg = "Bank",
+            positionen = new[] { new { kategorieId = books.Ids["Einspeisung"], steuerschluessel = "RC", netto = 12_000.01m, umsatzsteuer = 0m, brutto = 12_000.01m } },
+        });
+        Assert.AreEqual(HttpStatusCode.OK, gutschrift.StatusCode, await gutschrift.Content.ReadAsStringAsync());
+
+        // Act
+        var rechnung = await RechnungAsync(books);
+
+        // Assert: 15 % of 10.446,70 = 1.567,005, to the cent 1.567,01; Anna gets the odd cent by name on the tie.
+        Assert.AreEqual(10_446.70m, rechnung.Ergebnis);
+        Assert.AreEqual(new GrundfreibetragView(15m, 33_000m, 10_446.70m, 1_567.01m), rechnung.Grundfreibetrag);
+        Assert.AreEqual(8_879.69m, rechnung.ErgebnisNachGrundfreibetrag);
+        CollectionAssert.AreEqual(
+            new[] { new GewinnanteilView(books.Ids["Anna"], "Anna Muster", 5_223.35m, 783.51m, 4_439.84m), new GewinnanteilView(books.Ids["Bernd"], "Bernd Beispiel", 5_223.35m, 783.50m, 4_439.85m) },
+            rechnung.Verteilung.Anteile.ToArray());
+    }
     [TestMethod]
     public async Task DemoMode_TheStatement2026OfSonnenstrom_IsCompleteAndMatchesTheAssetRegister()
     {

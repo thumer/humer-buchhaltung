@@ -25,6 +25,9 @@ public sealed record BuchungVerweis(Guid Id, string Belegnummer, DateOnly Datum)
 /// <see cref="Gesperrt"/> is true when the Buchung is reported or festgeschrieben, or its period
 /// was reported: then it is no longer changed, only cancelled. <see cref="Jahresuebernahme"/> names the
 /// yearly transfer that created the Buchung; such a Buchung is changed or taken back only there.
+/// <see cref="NachgeholtIn"/> names the open period an Ausgabe's Vorsteuer is caught up in because its own period
+/// (<see cref="NachgeholtAus"/>) was reported already; the Stichtag stays its own date. <see cref="EaJahr"/> is the
+/// neighbouring year a person assigned it to in the Einnahmen-Ausgaben-Rechnung.
 /// </summary>
 public sealed record BuchungView(
     Guid Id,
@@ -51,7 +54,10 @@ public sealed record BuchungView(
     DateTimeOffset? ConfirmedAt,
     int Version,
     IReadOnlyList<BuchungPositionView> Positionen,
-    BuchungJahresuebernahme? Jahresuebernahme = null);
+    BuchungJahresuebernahme? Jahresuebernahme = null,
+    string? NachgeholtIn = null,
+    string? NachgeholtAus = null,
+    int? EaJahr = null);
 
 /// <summary>A Meldezeitraum with a UVA report: nothing is booked into it or changed in it any more.</summary>
 public sealed record GemeldeterZeitraum(string Bezeichnung, DateOnly Von, DateOnly Bis, DateOnly GemeldetAm);
@@ -100,6 +106,56 @@ public sealed record BuchungEingabe(
 public sealed record StornoEingabe(DateOnly? Datum, DateOnly? Zahlungsdatum, string? Begruendung);
 
 /// <summary>
+/// Assigning a Buchung to the neighbouring year in the Einnahmen-Ausgaben-Rechnung, or with <see cref="Jahr"/> null back to
+/// the year of payment. <see cref="Version"/> is the version that was read.
+/// </summary>
+public sealed record EaJahrEingabe(int? Jahr, int? Version);
+
+/// <summary>One position as far as the hints need it: its Kategorie and net amount.</summary>
+public sealed record EinordnungPosition(Guid? KategorieId, decimal? Netto);
+
+/// <summary>
+/// The fields of a Buchung being typed, for the hints of <see cref="IBuchungService.EinordnenAsync"/>; every field may still
+/// be missing. <see cref="ExceptBuchungId"/> names the Buchung being changed, so that its own choices are kept.
+/// </summary>
+public sealed record EinordnungFrage(
+    BuchungArt? Art,
+    DateOnly? Belegdatum,
+    DateOnly? Leistungsdatum,
+    DateOnly? Zahlungsdatum,
+    IReadOnlyList<EinordnungPosition>? Positionen,
+    Guid? ExceptBuchungId = null);
+
+/// <summary>The reported period a Buchung would fall into by its own dates, with the day it was reported.</summary>
+public sealed record EinordnungGemeldet(string Bezeichnung, DateOnly GemeldetAm);
+
+/// <summary>
+/// A payment within 15 days of a turn of the year for a Leistung of the other year, all of its Kategorien regelmäßig
+/// wiederkehrend: it counts in <see cref="Zahlungsjahr"/> unless a person assigns it to <see cref="Zieljahr"/>.
+/// <see cref="Zugeordnet"/>: the Buchung being changed is assigned there already.
+/// </summary>
+public sealed record EinordnungJahreswechsel(int Zahlungsjahr, int Zieljahr, bool Zugeordnet);
+
+/// <summary>A position above the limit for geringwertige Wirtschaftsgüter in a Kategorie whose line takes purchases.</summary>
+public sealed record EinordnungGwg(int Index, string KategorieName, decimal Grenze);
+
+/// <summary>
+/// What the Buchung form says while typing, decided here and nowhere else: whether its period is reported
+/// (<see cref="Gemeldet"/>), the period its Vorsteuer would be caught up in (<see cref="NachgeholtIn"/>, an Ausgabe), or
+/// that it would be a Nachtrag (<see cref="NurNachtrag"/>); a possible assignment to another year
+/// (<see cref="Jahreswechsel"/>); positions that probably belong into the Anlagenverzeichnis (<see cref="Gwg"/>).
+/// </summary>
+public sealed record BuchungEinordnung(
+    EinordnungGemeldet? Gemeldet,
+    string? NachgeholtIn,
+    bool NurNachtrag,
+    EinordnungJahreswechsel? Jahreswechsel,
+    IReadOnlyList<EinordnungGwg> Gwg)
+{
+    public static BuchungEinordnung Leer { get; } = new(null, null, false, null, []);
+}
+
+/// <summary>
 /// Reads and writes the Buchungen of the Mandant that is open in the current request. Every
 /// Buchung entered here is confirmed by the signed-in person at once (status Geprueft); what
 /// lies in a reported period stays as it is, a correction is a Storno.
@@ -115,6 +171,8 @@ public interface IBuchungService
     /// Enters the Buchung and lays the Belege of <see cref="BuchungEingabe.BelegIds"/> to it in one
     /// transaction: either the Buchung is saved with all of them, or nothing is. A Beleg that is not in
     /// the open Mandant, discarded or laid to another Buchung refuses the whole input.
+    /// An Ausgabe whose period is reported catches its Vorsteuer up in the next open period of the year
+    /// (<see cref="BuchungPerioden.Einordnen"/>); an Einnahme there, or an Ausgabe of a year without one, is refused.
     /// </summary>
     Task<BuchungResult> CreateAsync(BuchungEingabe eingabe, CancellationToken cancellationToken);
 
@@ -134,4 +192,14 @@ public interface IBuchungService
 
     /// <summary>Takes a fresh entry back. Refused once locked, in a reported period, or when a Beleg, Storno or Wirtschaftsgut refers to it.</summary>
     Task<BuchungResult> DeleteAsync(Guid id, int? version, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Assigns a Buchung to the neighbouring year in the Einnahmen-Ausgaben-Rechnung, or back to the year of payment. Only
+    /// when every Kategorie is regelmäßig wiederkehrend and its dates allow it; also once reported (the UVA does not read it),
+    /// never once festgeschrieben. Recorded in the change log like every change.
+    /// </summary>
+    Task<BuchungResult> ZuordnenEaJahrAsync(Guid id, EaJahrEingabe eingabe, CancellationToken cancellationToken);
+
+    /// <summary>The hints for a Buchung being typed; nothing is saved. Incomplete input gives no hints.</summary>
+    Task<BuchungEinordnung> EinordnenAsync(EinordnungFrage frage, CancellationToken cancellationToken);
 }

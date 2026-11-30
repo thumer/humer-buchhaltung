@@ -39,7 +39,10 @@ internal static class PdfAuswertungen
                 ("Ausgaben", Euro(rechnung.SummeAusgaben)),
                 ("Abschreibung (AfA)", Euro(rechnung.SummeAbschreibung)),
                 (rechnung.Ergebnis < 0m ? "Ergebnis (Verlust)" : "Ergebnis (Gewinn)", Euro(rechnung.Ergebnis)),
+                ($"Grundfreibetrag ({Prozent(rechnung.Grundfreibetrag.Prozent)} von {Euro(rechnung.Grundfreibetrag.Bemessungsgrundlage)})", Euro(rechnung.Grundfreibetrag.Betrag)),
+                ("Ergebnis nach Grundfreibetrag", Euro(rechnung.ErgebnisNachGrundfreibetrag)),
             ]);
+            PdfBericht.Info(column, $"Abgezogen ist nur der Grundfreibetrag, kein investitionsbedingter Gewinnfreibetrag: {Prozent(rechnung.Grundfreibetrag.Prozent)} des Gewinns, bemessen höchstens von {Euro(rechnung.Grundfreibetrag.HoechstBemessungsgrundlage)} für den ganzen Betrieb; bei einem Verlust keiner.");
 
             Verteilung(column, rechnung.Verteilung);
             NachAnlage(column, rechnung.NachAnlage);
@@ -123,18 +126,16 @@ internal static class PdfAuswertungen
         var einAbschnitt = !verteilung.Unterjaehrig && verteilung.Abschnitte.Count == 1 ? verteilung.Abschnitte[0] : null;
         PdfBericht.Tabelle(
             column,
-            [new("Name", 3), new("Anteil", 1, Rechts: true), new("Betrag", 1.5f, Rechts: true), new("Grundfreibetrag (Information)", 2, Rechts: true)],
+            [new("Name", 2.6f), new("Anteil", 0.9f, Rechts: true), new("Ergebnis", 1.5f, Rechts: true), new("Grundfreibetrag", 1.5f, Rechts: true), new("Nach Grundfreibetrag", 1.7f, Rechts: true)],
             verteilung.Anteile.Select(anteil => new PdfZeile(
             [
                 anteil.Name,
                 einAbschnitt?.Anteile.FirstOrDefault(entry => entry.PersonId == anteil.PersonId) is { } prozent ? Prozent(prozent.Prozent) : string.Empty,
                 Euro(anteil.Betrag),
                 anteil.Grundfreibetrag > 0m ? Euro(anteil.Grundfreibetrag) : "–",
+                Euro(anteil.NachGrundfreibetrag),
             ])));
-        if (verteilung.Grundfreibetrag is { } regel)
-        {
-            PdfBericht.Info(column, $"Der Grundfreibetrag ({Prozent(regel.Prozent)}) ist hier nicht abgezogen; er wird in der Erklärung jeder Person geltend gemacht.");
-        }
+        PdfBericht.Info(column, "Der Grundfreibetrag des Betriebs ist nach den Anteilen am Gewinn aufgeteilt; zusammen ergeben die Teile genau den Betrag oben.");
     }
 
     private static void NachAnlage(ColumnDescriptor column, IReadOnlyList<AnlagenErgebnisView> anlagen)

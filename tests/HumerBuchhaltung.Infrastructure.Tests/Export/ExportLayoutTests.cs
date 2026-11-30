@@ -130,13 +130,16 @@ public sealed class ExportLayoutTests
             [],
             [],
             [],
-            new GewinnverteilungView(365, 365, false, [], [], null));
+            new GewinnverteilungView(365, 365, false, [], [], null),
+            new GrundfreibetragView(15m, 33000m, 0m, 0m),
+            -summe,
+            []);
     }
 
     private static UvaZeitraumView Zeitraum(UvaZeitraum art, int nummer)
     {
         var zeitraum = Voranmeldungszeitraum.Create(2026, art, nummer);
-        return new UvaZeitraumView(zeitraum.Kennung, art, nummer, zeitraum.Label, zeitraum.Von, zeitraum.Bis, zeitraum.Faelligkeit, UvaLage.Abgeschlossen, UvaZeitraumStatus.Offen, null, new UvaErgebnisView(UvaErgebnisArt.Guthaben, 0m), false);
+        return new UvaZeitraumView(zeitraum.Kennung, art, nummer, zeitraum.Label, zeitraum.Von, zeitraum.Bis, zeitraum.Faelligkeit, UvaLage.Abgeschlossen, UvaZeitraumStatus.Offen, null, new UvaErgebnisView(UvaErgebnisArt.Guthaben, 0m), false, zeitraum.MeldbarAb);
     }
 
     /// <summary>A Kennzahl of Vorsteuer with one item per amount given.</summary>

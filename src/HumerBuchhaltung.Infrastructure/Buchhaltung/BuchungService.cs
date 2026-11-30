@@ -2,6 +2,7 @@ using HumerBuchhaltung.Application.Audit;
 using HumerBuchhaltung.Application.Buchhaltung;
 using HumerBuchhaltung.Application.Mandanten;
 using HumerBuchhaltung.Domain.Anlagenverzeichnis;
+using HumerBuchhaltung.Domain.Auswertung;
 using HumerBuchhaltung.Domain.Buchhaltung;
 using HumerBuchhaltung.Domain.Regelwerk;
 using HumerBuchhaltung.Domain.Stammdaten;
@@ -97,6 +98,7 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
             return belegeInvalid;
         }
 
+        DateOnly? nachgeholtAb = null;
         if (nachtragIn is not null)
         {
             if (stichtag!.Vorlaeufig || !nachtragIn.Contains(stichtag.Tag) || perioden.GemeldetIn(stichtag) is null)
@@ -105,9 +107,16 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
                 return BuchungResult.Invalid([], [new BuchungRuleError(stichtag.Vorlaeufig ? "zahlungsdatum" : stichtag.Field, BuchungRule.NachtragNichtImZeitraum, nachtragIn.Label)]);
             }
         }
-        else if (BuchungChecks.Sperre(stichtag!, stichtag!.Field, perioden) is { } sperre)
+        else
         {
-            return BuchungResult.Locked(sperre);
+            // An Ausgabe of a reported period catches its Vorsteuer up in the open period; an Einnahme is refused there.
+            var (sperre, eingeordnet) = BuchungChecks.Einordnen(data.Art!.Value, stichtag!, stichtag!.Field, perioden);
+            if (sperre is not null)
+            {
+                return BuchungResult.Locked(sperre);
+            }
+
+            nachgeholtAb = eingeordnet.NachgeholtAb;
         }
 
         if (!eingabe.TrotzdemSpeichern && await _checks.DuplicateAsync(data, perioden, cancellationToken) is { } existing)
@@ -115,7 +124,7 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
             return BuchungResult.Duplicate(existing);
         }
 
-        var buchung = Buchung.Record(Guid.CreateVersion7(), mandantId, data, herkunft, BuchungChecks.Confirm(actors, time));
+        var buchung = Buchung.Record(Guid.CreateVersion7(), mandantId, data, herkunft, BuchungChecks.Confirm(actors, time), nachgeholtAb);
         context.Add(buchung);
         belege.ForEach(beleg => beleg.LinkTo(buchung));
         try
@@ -186,13 +195,15 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
             return BuchungResult.Locked(alt);
         }
 
-        if (BuchungChecks.Sperre(stichtag!, stichtag!.Field, perioden) is { } neu)
+        var (neu, eingeordnet) = BuchungChecks.Einordnen(data.Art!.Value, stichtag!, stichtag!.Field, perioden, buchung.VorsteuerNachgeholtAb);
+        if (neu is not null)
         {
             return BuchungResult.Locked(neu);
         }
 
+        var jahreswechselErlaubt = await _checks.AlleWiederkehrendAsync(data.Positionen!.Select(position => position.KategorieId!.Value), cancellationToken);
         context.Entry(buchung).Property(entity => entity.Version).OriginalValue = version;
-        buchung.Change(data, BuchungChecks.Confirm(actors, time));
+        buchung.Change(data, BuchungChecks.Confirm(actors, time), eingeordnet.NachgeholtAb, jahreswechselErlaubt);
         try
         {
             await context.SaveChangesAsync(cancellationToken);
@@ -236,12 +247,15 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
             return BuchungResult.Invalid(check.Errors, []);
         }
 
-        // The Storno counts in its own period, with the rules of its own year (§ 16 UStG).
+        // The Storno counts in its own period (§ 16 UStG) and mirrors its original: its keys mean what they meant in the
+        // original's year, also when the Storno's year no longer has them. Its year only has to have a rule set whose form
+        // takes the Kennzahlen of those keys.
         var perioden = await BuchungenQuery.PeriodenAsync(context, cancellationToken);
         var stichtag = perioden.Stichtag(original.Art, datum, datum, zahlungsdatum);
         var field = eingabe.Zahlungsdatum is not null && stichtag.Field == "zahlungsdatum" ? "zahlungsdatum" : "datum";
         var ruleErrors = new List<BuchungRuleError>();
         var jahr = stichtag.Tag.Year;
+        var originalJahr = perioden.Stichtag(original).Tag.Year;
         if (!Regelwerke.Exists(jahr))
         {
             ruleErrors.Add(new BuchungRuleError(field, BuchungRule.KeinRegelwerk, Jahr: jahr));
@@ -249,8 +263,11 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
         else
         {
             var regelwerk = Regelwerke.ForJahr(jahr);
+            var originalRegelwerk = Regelwerke.Exists(originalJahr) ? Regelwerke.ForJahr(originalJahr) : null;
             ruleErrors.AddRange(original.Positionen
-                .Where(position => !regelwerk.TryGetSteuerschluessel(position.Steuerschluessel, out _))
+                .Where(position => originalRegelwerk is null
+                    || !originalRegelwerk.TryGetSteuerschluessel(position.Steuerschluessel, out var key)
+                    || !regelwerk.KannStornoAbbilden(key))
                 .Select(position => position.Steuerschluessel)
                 .Distinct(StringComparer.Ordinal)
                 .Select(code => new BuchungRuleError(field, BuchungRule.SteuerschluesselUnbekannt, code, Jahr: jahr)));
@@ -340,5 +357,115 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
         }
 
         return BuchungResult.Ok(view);
+    }
+
+    public async Task<BuchungResult> ZuordnenEaJahrAsync(Guid id, EaJahrEingabe eingabe, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(eingabe);
+        _ = MandantId;
+        var buchung = await context.Set<Buchung>().SingleOrDefaultAsync(candidate => candidate.Id == id, cancellationToken);
+        if (buchung is null)
+        {
+            return BuchungResult.Failed(BuchungFailure.NotFound);
+        }
+
+        if (eingabe.Version is not { } version)
+        {
+            return BuchungResult.Invalid([new FieldError("version", FieldErrorCode.Required)], []);
+        }
+
+        if (buchung.Status == BuchungStatus.Festgeschrieben)
+        {
+            return BuchungResult.Locked(new BuchungSperre(null, null, buchung.Status));
+        }
+
+        if (buchung.Status == BuchungStatus.Vorschlag || buchung.IsStorno)
+        {
+            return BuchungResult.Failed(BuchungFailure.NotPossible);
+        }
+
+        if (version != buchung.Version)
+        {
+            return BuchungResult.Failed(BuchungFailure.Stale);
+        }
+
+        if (eingabe.Jahr is { } jahr
+            && (Periodenzuordnung.JahreswechselJahr(buchung.Zahlungsdatum, buchung.Leistungsdatum) != jahr
+                || !await _checks.AlleWiederkehrendAsync(buchung.Positionen.Select(position => position.KategorieId), cancellationToken)))
+        {
+            return BuchungResult.Invalid([], [new BuchungRuleError("jahr", BuchungRule.JahreswechselNichtMoeglich, Jahr: jahr)]);
+        }
+
+        if (buchung.EaJahr != eingabe.Jahr)
+        {
+            context.Entry(buchung).Property(entity => entity.Version).OriginalValue = version;
+            buchung.ZuordnenEaJahr(eingabe.Jahr);
+            try
+            {
+                await context.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                return BuchungResult.Failed(BuchungFailure.Stale);
+            }
+        }
+
+        var perioden = await BuchungenQuery.PeriodenAsync(context, cancellationToken);
+        return BuchungResult.Ok((await BuchungViews.ToViewsAsync(context, [buchung], perioden, cancellationToken))[0]);
+    }
+
+    public async Task<BuchungEinordnung> EinordnenAsync(EinordnungFrage frage, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(frage);
+        _ = MandantId;
+        if (frage.Art is not { } art || !Enum.IsDefined(art) || frage.Belegdatum is not { } belegdatum)
+        {
+            return BuchungEinordnung.Leer;
+        }
+
+        var perioden = await BuchungenQuery.PeriodenAsync(context, cancellationToken);
+        var bisher = frage.ExceptBuchungId is { } exceptId
+            ? await context.Set<Buchung>().IgnoreAutoIncludes().AsNoTracking().SingleOrDefaultAsync(candidate => candidate.Id == exceptId, cancellationToken)
+            : null;
+
+        var stichtag = perioden.Stichtag(art, belegdatum, frage.Leistungsdatum, frage.Zahlungsdatum);
+        var einordnung = perioden.Einordnen(art, stichtag, bisher?.VorsteuerNachgeholtAb);
+        var positionen = (frage.Positionen ?? []).Take(Buchung.MaxPositionen).ToList();
+        var kategorien = await _checks.KategorienLesenAsync(cancellationToken);
+        var kategorieIds = positionen.Select(position => position.KategorieId).ToList();
+
+        EinordnungJahreswechsel? jahreswechsel = null;
+        if (frage.Zahlungsdatum is { } zahlung
+            && Periodenzuordnung.JahreswechselJahr(zahlung, frage.Leistungsdatum) is { } ziel
+            && kategorieIds.Count > 0
+            && kategorieIds.All(kategorieId => kategorieId is { } known && kategorien.TryGetValue(known, out var kategorie) && kategorie.RegelmaessigWiederkehrend))
+        {
+            jahreswechsel = new EinordnungJahreswechsel(zahlung.Year, ziel, bisher?.EaJahr == ziel);
+        }
+
+        // Purchases above the limit for geringwertige Wirtschaftsgüter, in the year they count in by their payment.
+        var gwg = new List<EinordnungGwg>();
+        var eaJahr = (frage.Zahlungsdatum ?? belegdatum).Year;
+        if (art == BuchungArt.Ausgabe && Regelwerke.Exists(eaJahr))
+        {
+            var regelwerk = Regelwerke.ForJahr(eaJahr);
+            for (var index = 0; index < positionen.Count; index++)
+            {
+                if (positionen[index] is { KategorieId: { } kategorieId, Netto: { } netto }
+                    && kategorien.TryGetValue(kategorieId, out var kategorie)
+                    && !kategorie.NichtAnsetzbar
+                    && regelwerk.GeringwertigeWirtschaftsgueter.WirktWieAnlagenkauf(EinnahmenAusgabenKategorie.From(kategorie).ZeileFor(eaJahr), netto))
+                {
+                    gwg.Add(new EinordnungGwg(index, kategorie.Name, regelwerk.GeringwertigeWirtschaftsgueter.Grenze));
+                }
+            }
+        }
+
+        return new BuchungEinordnung(
+            einordnung.Gemeldet is { } meldung ? new EinordnungGemeldet(meldung.Bezeichnung, meldung.GemeldetAm) : null,
+            einordnung.NachholenIn?.Label,
+            einordnung.NurNachtrag,
+            jahreswechsel,
+            gwg);
     }
 }

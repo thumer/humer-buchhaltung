@@ -309,10 +309,29 @@ public sealed class VorschlaegeTests
     }
 
     [TestMethod]
-    public async Task Confirm_IntoAReportedQuarter_IsRefusedWithTheSameSentence()
+    public async Task Confirm_AnAusgabeOfAReportedQuarter_CatchesItsVorsteuerUpInTheOpenQuarter()
     {
         using var books = await NewBooksAsync();
-        var id = await ProposeOneAsync(books, Rechnung(books, "EP-2026-117") with { Belegdatum = new DateOnly(2026, 8, 14), Zahlungsdatum = new DateOnly(2026, 8, 20) });
+        var id = await ProposeOneAsync(books, Rechnung(books, "EP-2026-118") with { Belegdatum = new DateOnly(2026, 8, 14), Zahlungsdatum = new DateOnly(2026, 8, 20) });
+        await ReportAsync(books, 2);
+        await ReportAsync(books, 3);
+        var eingang = await ListAsync(books);
+
+        using var response = await ConfirmAsync(books, new { id, version = Version(eingang, id) });
+
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, await response.Content.ReadAsStringAsync());
+        var confirmed = (await response.Content.ReadFromJsonAsync<JsonElement>())[0];
+        Assert.AreEqual("4. Quartal 2026", confirmed.GetProperty("nachgeholtIn").GetString(), "As when entered by hand: the next open quarter.");
+        Assert.AreEqual("3. Quartal 2026", confirmed.GetProperty("nachgeholtAus").GetString());
+        Assert.AreEqual("2026-08-20", confirmed.GetProperty("stichtag").GetString());
+        Assert.IsFalse(confirmed.GetProperty("gesperrt").GetBoolean());
+    }
+
+    [TestMethod]
+    public async Task Confirm_AnEinnahmeIntoAReportedQuarter_IsRefusedWithTheSameSentence()
+    {
+        using var books = await NewBooksAsync();
+        var id = await ProposeOneAsync(books, Gutschrift(books, "GS-2026-0801", 98.40m) with { Belegdatum = new DateOnly(2026, 8, 5), Leistungsdatum = new DateOnly(2026, 7, 31), Zahlungsdatum = new DateOnly(2026, 8, 20) });
         await ReportAsync(books, 3);
         var eingang = await ListAsync(books);
 

@@ -263,7 +263,7 @@ function ErgebnisBlock({ daten, onHerleitung }: { daten: EigenverbrauchJahr; onH
             amount={ergebnis.betragBrutto}
             sub={
               `${formatKwh(ergebnis.kwh)} selbst verbraucht × ${formatCent(ergebnis.durchschnittspreis)} je kWh = ${formatEuro(ergebnis.betragNetto)} netto` +
-              (b.umsatzsteuer === 'Umsatzsteuerpflichtig' ? ` + ${formatEuro(ergebnis.umsatzsteuer)} Umsatzsteuer.` : ', ohne Umsatzsteuer (gewählte Behandlung).')
+              (b.umsatzsteuer === 'Umsatzsteuerpflichtig' ? ` + ${formatEuro(ergebnis.umsatzsteuer)} Umsatzsteuer.` : ', ohne Umsatzsteuer (gewählte Behandlung, mit dem Steuerberater klären).')
             }
             onOpen={() => onHerleitung('betrag')}
             openHint="Herleitung des Betrags anzeigen"

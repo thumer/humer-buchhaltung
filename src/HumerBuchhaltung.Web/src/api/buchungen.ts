@@ -69,6 +69,12 @@ export interface BuchungView {
   version: number
   positionen: BuchungPositionView[]
   jahresuebernahme: BuchungJahresuebernahme | null
+  /** An Ausgabe of a reported period: the open period its Vorsteuer is caught up in, „4. Quartal 2026“. */
+  nachgeholtIn: string | null
+  /** The reported period it belongs to by its own dates, when caught up. */
+  nachgeholtAus: string | null
+  /** The neighbouring year a person assigned it to in the Einnahmen-Ausgaben-Rechnung; null: the year of payment. */
+  eaJahr: number | null
 }
 
 export interface GemeldeterZeitraum {
@@ -152,6 +158,44 @@ export const stornoBuchung = (mandantId: string, id: string, storno: { datum?: s
 export const deleteBuchung = (mandantId: string, id: string, version?: number) =>
   api<BuchungView>(`${base(mandantId)}/${id}${version === undefined ? '' : `?version=${version}`}`, { method: 'DELETE' })
 
+/** One position as far as the hints while typing need it. */
+export interface EinordnungPosition {
+  kategorieId: string | null
+  netto: number | null
+}
+
+/** The fields of a Buchung being typed; every one may still be missing. */
+export interface EinordnungFrage {
+  art: BuchungArt
+  belegdatum: string | null
+  leistungsdatum: string | null
+  zahlungsdatum: string | null
+  positionen: EinordnungPosition[]
+  exceptBuchungId: string | null
+}
+
+/**
+ * What the form says while typing, decided by the server: the reported period the Buchung would fall into, the open
+ * period an Ausgabe's Vorsteuer is caught up in instead, or that only a Nachtrag remains; a possible assignment to the
+ * neighbouring year of the Einnahmen-Ausgaben-Rechnung; positions that probably belong into the Anlagenverzeichnis.
+ */
+export interface BuchungEinordnung {
+  gemeldet: { bezeichnung: string; gemeldetAm: string } | null
+  nachgeholtIn: string | null
+  nurNachtrag: boolean
+  jahreswechsel: { zahlungsjahr: number; zieljahr: number; zugeordnet: boolean } | null
+  gwg: { index: number; kategorieName: string; grenze: number }[]
+}
+
+/** Asked once typing pauses; nothing is saved. Without Art or Belegdatum there is nothing to say. */
+export const einordnungQuery = (mandantId: string, frage: EinordnungFrage | null) =>
+  queryOptions({
+    queryKey: [...buchungenKeys.all(mandantId), 'einordnung', frage] as const,
+    enabled: frage !== null && /^\d{4}-\d{2}-\d{2}$/.test(frage.belegdatum ?? ''),
+    staleTime: 10_000,
+    queryFn: ({ signal }) => api<BuchungEinordnung>(`${base(mandantId)}/einordnung`, { body: frage, signal }),
+  })
+
 /**
  * The server refused because the same Beleg seems booked already (same partner and Belegnummer);
  * saving again with `trotzdemSpeichern` books it anyway.
@@ -189,6 +233,23 @@ export function useUpdateBuchung(mandantId: string) {
 
 export function useStornoBuchung(mandantId: string) {
   return useBuchungMutation(mandantId, ({ id, begruendung }: { id: string; begruendung?: string }) => stornoBuchung(mandantId, id, { begruendung }))
+}
+
+/**
+ * Assigns a Buchung to the neighbouring year of the Einnahmen-Ausgaben-Rechnung, or back to the year of payment
+ * (`jahr` null). The statements of the years concerned reload.
+ */
+export function useSetEaJahr(mandantId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, jahr, version }: { id: string; jahr: number | null; version: number }) =>
+      api<BuchungView>(`${base(mandantId)}/${id}/ea-jahr`, { method: 'PUT', body: { jahr, version } }),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['mandanten', mandantId, 'einnahmen-ausgaben'] }),
+        queryClient.invalidateQueries({ queryKey: buchungenKeys.all(mandantId) }),
+      ]),
+  })
 }
 
 /** Takes back a fresh entry („Rückgängig“). */

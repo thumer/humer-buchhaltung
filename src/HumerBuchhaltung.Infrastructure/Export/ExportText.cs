@@ -75,7 +75,7 @@ internal static class ExportText
 
     public static string Hinweis(PostenHinweis hinweis) => hinweis switch
     {
-        PostenHinweis.FuenfzehnTageRegel => "15-Tage-Regel: zählt im Jahr, zu dem es gehört",
+        PostenHinweis.FuenfzehnTageRegel => "15-Tage-Regel: dem Jahr zugeordnet, zu dem es gehört",
         PostenHinweis.AnschaffungAlsAusgabe => "Anschaffung eines Wirtschaftsguts als Ausgabe gebucht – bitte prüfen",
         PostenHinweis.UeberGwgGrenze => "über der Grenze für geringwertige Wirtschaftsgüter – bitte prüfen",
         PostenHinweis.AnschaffungskostenWeichenAb => "Anschaffungskosten weichen von der Buchung ab – bitte prüfen",

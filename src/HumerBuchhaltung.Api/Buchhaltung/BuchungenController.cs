@@ -31,7 +31,7 @@ public sealed class BuchungenController(IBuchungService buchungen) : MandantScop
         await buchungen.GetAsync(id, cancellationToken) is { } view ? TypedResults.Ok(view) : BuchungAnswers.NotFound();
 
     [HttpPost(Name = "CreateBuchung")]
-    [EndpointSummary("Enters a Buchung, confirmed by the signed-in person, with the waiting Belege named in one step. Refused into a reported period and, unless confirmed, for a Beleg booked already.")]
+    [EndpointSummary("Enters a Buchung, confirmed by the signed-in person, with the waiting Belege named in one step. An Ausgabe of a reported period counts its Vorsteuer in the next open period of the year; anything else is refused there. Unless confirmed, refused for a Beleg booked already.")]
     public async Task<Results<Ok<BuchungView>, ValidationProblem, ProblemHttpResult>> CreateAsync(
         [FromBody] BuchungEingabe eingabe,
         CancellationToken cancellationToken) =>
@@ -56,6 +56,21 @@ public sealed class BuchungenController(IBuchungService buchungen) : MandantScop
         BuchungAnswers.From(
             await buchungen.StornoAsync(id, eingabe, cancellationToken),
             "Ein Storno lässt sich nicht stornieren, und ein Vorschlag zählt noch nirgends. Soll ein Storno weg, lässt es sich löschen, solange sein Zeitraum offen ist.");
+
+    [HttpPut("{id:guid}/ea-jahr", Name = "SetBuchungEaJahr")]
+    [EndpointSummary("Assigns a Buchung paid within 15 days of the turn of the year to the neighbouring year of the Einnahmen-Ausgaben-Rechnung, or back to the year of payment. Also once reported, never once festgeschrieben.")]
+    public async Task<Results<Ok<BuchungView>, ValidationProblem, ProblemHttpResult>> SetEaJahrAsync(
+        Guid id,
+        [FromBody] EaJahrEingabe eingabe,
+        CancellationToken cancellationToken) =>
+        BuchungAnswers.From(
+            await buchungen.ZuordnenEaJahrAsync(id, eingabe, cancellationToken),
+            "Ein Storno zählt im Jahr seiner eigenen Zahlung, und ein Vorschlag zählt noch nirgends. Einem anderen Jahr zuordnen lässt sich nur eine bestätigte Buchung.");
+
+    [HttpPost("einordnung", Name = "EinordnenBuchung")]
+    [EndpointSummary("Says for a Buchung being typed whether its period is reported, where its Vorsteuer would be caught up, whether it may count in a neighbouring year and which positions probably belong into the Anlagenverzeichnis. Saves nothing.")]
+    public async Task<Ok<BuchungEinordnung>> EinordnenAsync([FromBody] EinordnungFrage frage, CancellationToken cancellationToken) =>
+        TypedResults.Ok(await buchungen.EinordnenAsync(frage, cancellationToken));
 
     [HttpDelete("{id:guid}", Name = "DeleteBuchung")]
     [EndpointSummary("Takes back a fresh Buchung that is not reported and has no Beleg, Storno or Wirtschaftsgut.")]

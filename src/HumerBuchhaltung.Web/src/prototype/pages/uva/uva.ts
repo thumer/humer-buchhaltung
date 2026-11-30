@@ -38,7 +38,8 @@ export function alsEinzelposten(posten: readonly UvaPosten[]): Einzelposten[] {
     datum: entry.datum,
     belegnummer: entry.belegnummer,
     partnerName: entry.partnerName,
-    bezeichnung: entry.bezeichnung,
+    // An Ausgabe caught up from a reported period keeps its own date and says where it comes from.
+    bezeichnung: entry.nachgeholtAus ? `${entry.bezeichnung} · nachgeholt aus ${entry.nachgeholtAus}` : entry.bezeichnung,
     betrag: entry.betrag,
   }))
 }

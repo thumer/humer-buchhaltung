@@ -1,4 +1,5 @@
 using HumerBuchhaltung.Domain.Auswertung;
+using HumerBuchhaltung.Domain.Regelwerk;
 using static HumerBuchhaltung.Domain.Tests.Auswertung.Musterjahr;
 
 namespace HumerBuchhaltung.Domain.Tests.Auswertung;
@@ -8,6 +9,7 @@ namespace HumerBuchhaltung.Domain.Tests.Auswertung;
 public sealed class GewinnverteilungTests
 {
     private static readonly Guid Clara = Id("f3");
+    private static readonly GrundfreibetragRegel Regel = new(15m, 33_000m);
 
     [TestMethod]
     [DataRow("1234.57", "617.29", "617.28")]
@@ -84,7 +86,7 @@ public sealed class GewinnverteilungTests
     {
         BeteiligungsAnteil[] ab = [new(Anna, D(2026, 12, 1), 100m)];
 
-        var verteilung = Gewinnverteilung.Berechnen(2026, 500.00m, ab);
+        var verteilung = Gewinnverteilung.Berechnen(2026, 500.00m, ab, Regel);
 
         Assert.AreEqual(31, verteilung.TageVerteilt);
         Assert.AreEqual(365, verteilung.TageImJahr);
@@ -105,23 +107,73 @@ public sealed class GewinnverteilungTests
     }
 
     [TestMethod]
-    public void Grundfreibetrag_IsFifteenPercentOfTheShare_LimitedByTheShareOf33000()
+    public void Grundfreibetrag_BelowTheCap_IsFifteenPercentOfTheProfit_DividedByTheShares()
     {
-        var klein = Gewinnverteilung.Berechnen(2026, 8_000.00m, Beteiligungen);
-        var gross = Gewinnverteilung.Berechnen(2026, 50_000.00m, Beteiligungen);
-        var verlust = Gewinnverteilung.Berechnen(2026, -10.00m, Beteiligungen);
+        // Arrange: a fictitious profit of 8.000 € at 50 : 50.
+        // Act
+        var verteilung = Gewinnverteilung.Berechnen(2026, 8_000.00m, Beteiligungen, Regel);
 
-        Assert.AreEqual(new GrundfreibetragRegel(15m, 33_000m), klein.Grundfreibetrag);
-        CollectionAssert.AreEqual(new[] { 600.00m, 600.00m }, klein.Anteile.Select(anteil => anteil.Grundfreibetrag).ToArray());
-        CollectionAssert.AreEqual(new[] { 2_475.00m, 2_475.00m }, gross.Anteile.Select(anteil => anteil.Grundfreibetrag).ToArray(), "15 % of 16.500 each.");
-        Assert.IsTrue(verlust.Anteile.All(anteil => anteil.Grundfreibetrag == 0m));
+        // Assert: 15 % of 8.000 = 1.200 for the business, 600 each; after it 3.400 each.
+        Assert.AreEqual(1_200.00m, verteilung.GrundfreibetragGesamt);
+        CollectionAssert.AreEqual(new[] { 600.00m, 600.00m }, verteilung.Anteile.Select(anteil => anteil.Grundfreibetrag).ToArray());
+        CollectionAssert.AreEqual(new[] { 3_400.00m, 3_400.00m }, verteilung.Anteile.Select(anteil => anteil.NachGrundfreibetrag).ToArray());
     }
 
     [TestMethod]
-    public void Grundfreibetrag_ForAYearWhoseFiguresAreNotKnown_IsNotGiven()
+    public void Grundfreibetrag_AboveTheCap_IsLimitedForTheWholeBusiness()
     {
-        Assert.IsNull(GrundfreibetragRegel.ForJahr(2027));
-        Assert.IsNull(Gewinnverteilung.Berechnen(2023, 1_000m, Beteiligungen).Grundfreibetrag);
-        Assert.IsTrue(Gewinnverteilung.Berechnen(2023, 1_000m, Beteiligungen).Anteile.All(anteil => anteil.Grundfreibetrag == 0m));
+        // Arrange: 50.000 € profit; the base of 33.000 € applies once for the partnership, not per partner.
+        // Act
+        var verteilung = Gewinnverteilung.Berechnen(2026, 50_000.00m, Beteiligungen, Regel);
+
+        // Assert: 15 % of 33.000 = 4.950, 2.475 each – not 4.950 each.
+        Assert.AreEqual(4_950.00m, verteilung.GrundfreibetragGesamt);
+        CollectionAssert.AreEqual(new[] { 2_475.00m, 2_475.00m }, verteilung.Anteile.Select(anteil => anteil.Grundfreibetrag).ToArray());
+    }
+
+    [TestMethod]
+    public void Grundfreibetrag_ForALoss_IsNothing()
+    {
+        var verteilung = Gewinnverteilung.Berechnen(2026, -1_250.00m, Beteiligungen, Regel);
+
+        Assert.AreEqual(0m, verteilung.GrundfreibetragGesamt);
+        Assert.IsTrue(verteilung.Anteile.All(anteil => anteil.Grundfreibetrag == 0m));
+        CollectionAssert.AreEqual(new[] { -625.00m, -625.00m }, verteilung.Anteile.Select(anteil => anteil.NachGrundfreibetrag).ToArray());
+    }
+
+    [TestMethod]
+    public void Grundfreibetrag_WithAShareChangeDuringTheYear_FollowsTheSharesOfTheProfit()
+    {
+        // Arrange: 50 : 50 until 30 June (181 days), then 75 : 25 (184 days); profit 36.500 € above the cap – fictitious.
+        BeteiligungsAnteil[] wechsel = [.. Beteiligungen, new(Anna, D(2026, 7, 1), 75m), new(Bernd, D(2026, 7, 1), 25m)];
+
+        // Act
+        var verteilung = Gewinnverteilung.Berechnen(2026, 36_500.00m, wechsel, Regel);
+
+        // Assert: Anna 36.500 × (181 × 50 + 184 × 75) / 36.500 = 22.850, Bernd 13.650. The 4.950 of the business go by these
+        // shares: Anna 4.950 × 22.850 / 36.500 = 3.098,8356…, Bernd 1.851,164…; cut 3.098,83 + 1.851,16, the missing cent to Anna's larger remainder (0,0056 against 0,0044).
+        CollectionAssert.AreEqual(new[] { 22_850.00m, 13_650.00m }, verteilung.Anteile.Select(anteil => anteil.Betrag).ToArray());
+        CollectionAssert.AreEqual(new[] { 3_098.84m, 1_851.16m }, verteilung.Anteile.Select(anteil => anteil.Grundfreibetrag).ToArray());
+        Assert.AreEqual(4_950.00m, verteilung.Anteile.Sum(anteil => anteil.Grundfreibetrag));
+    }
+
+    [TestMethod]
+    public void Grundfreibetrag_InThirds_AddsUpToTheBusinessToTheCent()
+    {
+        BeteiligungsAnteil[] dritteln = [new(Anna, D(2020, 1, 1), 33.3333m), new(Bernd, D(2020, 1, 1), 33.3333m), new(Clara, D(2020, 1, 1), 33.3334m)];
+
+        var verteilung = Gewinnverteilung.Berechnen(2026, 10_000.01m, dritteln, Regel);
+
+        Assert.AreEqual(1_500.00m, verteilung.GrundfreibetragGesamt);
+        Assert.AreEqual(1_500.00m, verteilung.Anteile.Sum(anteil => anteil.Grundfreibetrag));
+    }
+
+    [TestMethod]
+    public void Grundfreibetrag_WithoutRule_IsNotGiven()
+    {
+        var verteilung = Gewinnverteilung.Berechnen(2026, 1_000m, Beteiligungen);
+
+        Assert.IsNull(verteilung.Grundfreibetrag);
+        Assert.IsTrue(verteilung.Anteile.All(anteil => anteil.Grundfreibetrag == 0m));
     }
 }

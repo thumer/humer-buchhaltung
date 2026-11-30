@@ -6,7 +6,8 @@ namespace HumerBuchhaltung.Domain.Regelwerk;
 /// <summary>
 /// From positions to the figures of the U 30. Every position is rounded to cents on its own; each
 /// figure is the sum of the rounded amounts its positions add, and Kennzahl 095 is the sum of what
-/// each position adds to Umsatzsteuer minus Vorsteuer.
+/// each position adds to Umsatzsteuer minus Vorsteuer. A position of a Storno whose original was booked in another year
+/// is read with the key of that year (<see cref="UvaPosition.SchluesselJahr"/>); its Kennzahlen must exist in this form.
 /// </summary>
 internal static class UvaCalculator
 {
@@ -21,7 +22,9 @@ internal static class UvaCalculator
         foreach (var position in positions)
         {
             ArgumentNullException.ThrowIfNull(position, nameof(positions));
-            var key = regelwerk.GetSteuerschluessel(position.Steuerschluessel);
+            var key = position.SchluesselJahr is { } jahr && jahr != regelwerk.Jahr
+                ? Regelwerke.ForJahr(jahr).GetSteuerschluessel(position.Steuerschluessel)
+                : regelwerk.GetSteuerschluessel(position.Steuerschluessel);
             var (net, umsatzsteuer) = Check(key, position);
 
             var effect = 0m;

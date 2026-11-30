@@ -88,7 +88,10 @@ internal static class BuchungViews
                                 position.Brutto,
                                 position.PrivatanteilProzent)),
                         ],
-                        jahresuebernahmen.GetValueOrDefault(buchung.Id));
+                        jahresuebernahmen.GetValueOrDefault(buchung.Id),
+                        stichtag.NachgeholtAb is { } ab ? perioden.ZeitraumOf(ab)?.Label : null,
+                        stichtag.Nachgeholt ? perioden.ZeitraumOf(stichtag.Tag)?.Label : null,
+                        buchung.EaJahr);
                 })
                 .OrderBy(view => view.Stichtag)
                 .ThenBy(view => view.Belegnummer, StringComparer.Create(CultureInfo.GetCultureInfo("de-AT"), CompareOptions.NumericOrdering | CompareOptions.IgnoreCase))

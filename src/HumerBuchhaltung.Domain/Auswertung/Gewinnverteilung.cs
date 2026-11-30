@@ -1,4 +1,4 @@
-using HumerBuchhaltung.Domain.Money;
+using HumerBuchhaltung.Domain.Regelwerk;
 
 namespace HumerBuchhaltung.Domain.Auswertung;
 
@@ -6,10 +6,14 @@ namespace HumerBuchhaltung.Domain.Auswertung;
 public sealed record VerteilungsAbschnitt(DateOnly Von, DateOnly Bis, int Tage, IReadOnlyList<BeteiligungsAnteil> Anteile);
 
 /// <summary>
-/// What one Beteiligter gets of the result: <see cref="Betrag"/> to the cent, and the Grundfreibetrag
-/// that would go with it (information only; it is not deducted in this statement).
+/// What one Beteiligter gets of the result: <see cref="Betrag"/> to the cent (before the Grundfreibetrag), the part of the
+/// Grundfreibetrag of the business that goes with it, and the share after it.
 /// </summary>
-public sealed record Gewinnanteil(Guid PersonId, decimal Betrag, decimal Grundfreibetrag);
+public sealed record Gewinnanteil(Guid PersonId, decimal Betrag, decimal Grundfreibetrag)
+{
+    /// <summary>The share of the result after the Grundfreibetrag.</summary>
+    public decimal NachGrundfreibetrag => Betrag - Grundfreibetrag;
+}
 
 /// <summary>
 /// How the result of a year is divided among the Beteiligte.
@@ -28,16 +32,23 @@ public sealed record Gewinnanteil(Guid PersonId, decimal Betrag, decimal Grundfr
 /// shares always add up to the result to the cent: of 1.234,57 € at 50 : 50 the first gets 617,29 €,
 /// the second 617,28 €; of a loss of the same amount the first −617,29 €.
 /// </para>
+/// <para>
+/// <b>Grundfreibetrag</b>: the Grundfreibetrag of the business as a whole (<see cref="GrundfreibetragRegel.Betrag"/>, the
+/// highest base applying once for the whole Mandant) is divided by the shares of the profit in the same way, so that the
+/// parts add up to it to the cent. Nothing for a loss.
+/// </para>
 /// </summary>
 /// <param name="Abschnitte">The parts of the year with their key, in order; empty when no key is valid in the year.</param>
 /// <param name="Anteile">One per person named in any part, in the order given.</param>
-/// <param name="Grundfreibetrag">The rule the information on the Grundfreibetrag uses, or null when none is known for the year.</param>
+/// <param name="Grundfreibetrag">The rule of the Grundfreibetrag, or null when none was given.</param>
+/// <param name="GrundfreibetragGesamt">The Grundfreibetrag of the business as a whole; zero without rule or for a loss.</param>
 public sealed record Gewinnverteilung(
     int Jahr,
     int TageImJahr,
     IReadOnlyList<VerteilungsAbschnitt> Abschnitte,
     IReadOnlyList<Gewinnanteil> Anteile,
-    GrundfreibetragRegel? Grundfreibetrag)
+    GrundfreibetragRegel? Grundfreibetrag,
+    decimal GrundfreibetragGesamt = 0m)
 {
     /// <summary>The days of the year a key applies to.</summary>
     public int TageVerteilt => Abschnitte.Sum(abschnitt => abschnitt.Tage);
@@ -45,22 +56,31 @@ public sealed record Gewinnverteilung(
     /// <summary>The shares changed during the year: the result is divided by days.</summary>
     public bool Unterjaehrig => Abschnitte.Count > 1;
 
-    public static Gewinnverteilung Berechnen(int jahr, decimal ergebnis, IReadOnlyList<BeteiligungsAnteil> beteiligungen)
+    public static Gewinnverteilung Berechnen(int jahr, decimal ergebnis, IReadOnlyList<BeteiligungsAnteil> beteiligungen, GrundfreibetragRegel? grundfreibetrag = null)
     {
         ArgumentNullException.ThrowIfNull(beteiligungen);
         var ersterTag = new DateOnly(jahr, 1, 1);
         var letzterTag = new DateOnly(jahr, 12, 31);
         var abschnitte = AbschnitteImJahr(ersterTag, letzterTag, beteiligungen);
-        var regel = GrundfreibetragRegel.ForJahr(jahr);
         var personen = beteiligungen.Select(anteil => anteil.PersonId).Distinct().Where(person => abschnitte.Any(abschnitt => abschnitt.Anteile.Any(anteil => anteil.PersonId == person))).ToList();
-        var betraege = Verteilen(ergebnis, abschnitte, personen);
+        var tage = abschnitte.Sum(abschnitt => abschnitt.Tage);
+        var betraege = Verteilen(
+            ergebnis,
+            [.. personen.Select(person => abschnitte.Sum(abschnitt => ergebnis * abschnitt.Tage * abschnitt.Anteile.Where(anteil => anteil.PersonId == person).Sum(anteil => anteil.Prozent)) / (100m * tage))]);
+
+        // The Grundfreibetrag of the whole business, divided by the shares of the profit.
+        var gesamt = grundfreibetrag?.Betrag(ergebnis) ?? 0m;
+        var freibetraege = gesamt == 0m || personen.Count == 0
+            ? new decimal[personen.Count]
+            : Verteilen(gesamt, [.. betraege.Select(betrag => gesamt * betrag / ergebnis)]);
 
         return new Gewinnverteilung(
             jahr,
             letzterTag.DayNumber - ersterTag.DayNumber + 1,
             abschnitte,
-            [.. personen.Select((person, index) => new Gewinnanteil(person, betraege[index], regel?.Fuer(ergebnis, betraege[index]) ?? 0m))],
-            regel);
+            [.. personen.Select((person, index) => new Gewinnanteil(person, betraege[index], freibetraege[index]))],
+            grundfreibetrag,
+            personen.Count == 0 ? 0m : gesamt);
     }
 
     private static List<VerteilungsAbschnitt> AbschnitteImJahr(DateOnly ersterTag, DateOnly letzterTag, IReadOnlyList<BeteiligungsAnteil> beteiligungen)
@@ -97,21 +117,17 @@ public sealed record Gewinnverteilung(
         return abschnitte;
     }
 
-    /// <summary>Exact shares by days, cut to the cent; the cents missing go by the largest remainder.</summary>
-    private static decimal[] Verteilen(decimal ergebnis, List<VerteilungsAbschnitt> abschnitte, List<Guid> personen)
+    /// <summary>Exact parts of <paramref name="summe"/>, cut to the cent; the cents missing go by the largest remainder, on a tie to the one named first.</summary>
+    private static decimal[] Verteilen(decimal summe, decimal[] genau)
     {
-        var tage = abschnitte.Sum(abschnitt => abschnitt.Tage);
-        var genau = personen
-            .Select(person => abschnitte.Sum(abschnitt => ergebnis * abschnitt.Tage * abschnitt.Anteile.Where(anteil => anteil.PersonId == person).Sum(anteil => anteil.Prozent)) / (100m * tage))
-            .ToArray();
         var abgeschnitten = genau.Select(betrag => Math.Truncate(betrag * 100m) / 100m).ToArray();
-        var fehlendeCent = (int)((ergebnis - abgeschnitten.Sum()) * 100m);
-        if (personen.Count == 0 || fehlendeCent == 0)
+        var fehlendeCent = (int)((summe - abgeschnitten.Sum()) * 100m);
+        if (genau.Length == 0 || fehlendeCent == 0)
         {
             return abgeschnitten;
         }
 
-        var reihenfolge = Enumerable.Range(0, personen.Count)
+        var reihenfolge = Enumerable.Range(0, genau.Length)
             .OrderByDescending(index => Math.Abs(genau[index] - abgeschnitten[index]))
             .ThenBy(index => index)
             .ToList();
@@ -122,37 +138,5 @@ public sealed record Gewinnverteilung(
         }
 
         return abgeschnitten;
-    }
-}
-
-/// <summary>
-/// The Grundfreibetrag of the Gewinnfreibetrag (§ 10 EStG), as information beside the shares: a part of
-/// the profit that stays free of income tax without any investment. It is not deducted in this
-/// statement, because it belongs to each Beteiligter as a natural person and is claimed in the
-/// declaration (for a partnership as part of the shares in the Feststellung), and because its limit
-/// applies per person over all their businesses. For a partnership the limit is divided by the shares
-/// of the profit. Only years whose figures are known are given; for others there is no information.
-/// Steuerberater: confirm the figures of each year and whether the information is wanted.
-/// </summary>
-/// <param name="Prozent">Share of the profit that is free.</param>
-/// <param name="HoechstBemessungsgrundlage">The profit up to which the share applies, for the partnership as a whole.</param>
-public sealed record GrundfreibetragRegel(decimal Prozent, decimal HoechstBemessungsgrundlage)
-{
-    /// <summary>15 % of a profit up to 33.000 € since 2024 (as far as known; Steuerberater: confirm for 2025 and 2026).</summary>
-    public static GrundfreibetragRegel? ForJahr(int jahr) => jahr is >= 2024 and <= 2026 ? new GrundfreibetragRegel(15m, 33_000m) : null;
-
-    /// <summary>
-    /// The Grundfreibetrag of a share <paramref name="anteil"/> of the profit <paramref name="ergebnis"/>:
-    /// the percentage of the share, the share counting at most with its part of the highest base. Zero for a loss.
-    /// </summary>
-    public decimal Fuer(decimal ergebnis, decimal anteil)
-    {
-        if (ergebnis <= 0m || anteil <= 0m)
-        {
-            return 0m;
-        }
-
-        var bemessung = ergebnis <= HoechstBemessungsgrundlage ? anteil : anteil * HoechstBemessungsgrundlage / ergebnis;
-        return MoneyRounding.ToCents(bemessung * Prozent / 100m);
     }
 }

@@ -82,9 +82,11 @@ export interface VerteilungsAbschnitt {
 export interface Gewinnanteil {
   personId: string
   name: string
+  /** The share of the result before the Grundfreibetrag. */
   betrag: number
-  /** Information only: not deducted in this statement. */
+  /** This person's part of the Grundfreibetrag of the business, by the shares of the profit. */
   grundfreibetrag: number
+  nachGrundfreibetrag: number
 }
 
 export interface Gewinnverteilung {
@@ -95,6 +97,35 @@ export interface Gewinnverteilung {
   abschnitte: VerteilungsAbschnitt[]
   anteile: Gewinnanteil[]
   grundfreibetrag: { prozent: number; hoechstBemessungsgrundlage: number } | null
+}
+
+/** The Grundfreibetrag deducted for the whole business: share, highest base, the base used and the amount. */
+export interface Grundfreibetrag {
+  prozent: number
+  hoechstBemessungsgrundlage: number
+  bemessungsgrundlage: number
+  betrag: number
+}
+
+/**
+ * A Buchung paid within 15 days of a turn of the year for a Leistung of the other year, its Kategorien regelmäßig
+ * wiederkehrend: it counts in `zahlungsjahr` unless assigned to `zieljahr`.
+ */
+export interface JahreswechselPosten {
+  buchungId: string
+  seite: Seite
+  zahlungsdatum: string
+  leistungsdatum: string
+  zahlungsjahr: number
+  zieljahr: number
+  zugeordnet: boolean
+  betrag: number
+  belegnummer: string
+  partner: string | null
+  text: string
+  /** False once festgeschrieben. */
+  aenderbar: boolean
+  version: number
 }
 
 export interface EinnahmenAusgabenRechnung {
@@ -113,6 +144,10 @@ export interface EinnahmenAusgabenRechnung {
   nichtBezahlt: EaPosten[]
   vorschlaege: EaPosten[]
   verteilung: Gewinnverteilung
+  grundfreibetrag: Grundfreibetrag
+  /** The result less the Grundfreibetrag; for a loss the result itself. */
+  ergebnisNachGrundfreibetrag: number
+  jahreswechsel: JahreswechselPosten[]
 }
 
 export const einnahmenAusgabenKeys = {

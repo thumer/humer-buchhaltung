@@ -24,7 +24,8 @@ internal static class BuchungenQuery
     /// <paramref name="from"/> and <paramref name="to"/>; the exact one is <see cref="BuchungPerioden.Stichtag(Buchung)"/>.
     /// The day that decides is one of the three dates or, under Sollbesteuerung, at most the end
     /// of the month after the service, so a Leistungsdatum up to a month earlier is taken too.
-    /// Also unpaid ones dated in the range, which belong to no period yet.
+    /// Also unpaid ones dated in the range, which belong to no period yet, and Ausgaben whose Vorsteuer is caught up in
+    /// a period starting in the range.
     /// </summary>
     public static IQueryable<Buchung> Kandidaten(IQueryable<Buchung> buchungen, DateOnly from, DateOnly to)
     {
@@ -32,7 +33,8 @@ internal static class BuchungenQuery
         return buchungen.Where(buchung =>
             (buchung.Belegdatum >= from && buchung.Belegdatum <= to)
             || (buchung.Zahlungsdatum >= from && buchung.Zahlungsdatum <= to)
-            || (buchung.Leistungsdatum >= leistungFrom && buchung.Leistungsdatum <= to));
+            || (buchung.Leistungsdatum >= leistungFrom && buchung.Leistungsdatum <= to)
+            || (buchung.VorsteuerNachgeholtAb >= from && buchung.VorsteuerNachgeholtAb <= to));
     }
 
     /// <summary>Today in Austria, where the books are kept.</summary>

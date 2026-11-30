@@ -89,40 +89,60 @@ public sealed class PeriodenzuordnungTests
     }
 
     [TestMethod]
-    public void EinnahmenAusgabenJahr_CountsInTheYearOfPayment()
+    public void EinnahmenAusgabenJahr_WithoutAssignment_CountsInTheYearOfPayment()
     {
-        Assert.AreEqual(2026, Periodenzuordnung.EinnahmenAusgabenJahr(D("2026-01-14"), regelmaessigWiederkehrend: false, D("2025-12-31")));
-        Assert.AreEqual(2025, Periodenzuordnung.EinnahmenAusgabenJahr(D("2025-12-30"), regelmaessigWiederkehrend: false, D("2026-01-31")));
+        // Arrange: a payment two weeks after the turn of the year for a December service, nobody assigned it.
+        // Act and Assert: the payment year counts; the application never applies the 15-day rule by itself.
+        Assert.AreEqual(2026, Periodenzuordnung.EinnahmenAusgabenJahr(D("2026-01-14"), zugeordnetesJahr: null, D("2025-12-31")));
+        Assert.AreEqual(2025, Periodenzuordnung.EinnahmenAusgabenJahr(D("2025-12-30"), zugeordnetesJahr: null, D("2026-01-31")));
     }
 
     [TestMethod]
     public void EinnahmenAusgabenJahr_Unpaid_BelongsToNoYearYet()
     {
-        Assert.IsNull(Periodenzuordnung.EinnahmenAusgabenJahr(null, regelmaessigWiederkehrend: true, D("2025-12-31")));
+        Assert.IsNull(Periodenzuordnung.EinnahmenAusgabenJahr(null, zugeordnetesJahr: 2025, D("2025-12-31")));
     }
 
     [TestMethod]
-    [DataRow("2026-01-15", 2025)]
-    [DataRow("2026-01-16", 2026)]
-    [DataRow("2026-02-01", 2026)]
-    public void EinnahmenAusgabenJahr_Recurring_PaidShortlyAfterTheYear_CountsInTheYearItBelongsTo(string paid, int expected)
+    public void EinnahmenAusgabenJahr_AssignedToTheYearItBelongsTo_CountsThere()
     {
-        Assert.AreEqual(expected, Periodenzuordnung.EinnahmenAusgabenJahr(D(paid), regelmaessigWiederkehrend: true, D("2025-12-31")));
+        Assert.AreEqual(2025, Periodenzuordnung.EinnahmenAusgabenJahr(D("2026-01-15"), zugeordnetesJahr: 2025, D("2025-12-31")));
+        Assert.AreEqual(2026, Periodenzuordnung.EinnahmenAusgabenJahr(D("2025-12-17"), zugeordnetesJahr: 2026, D("2026-01-31")));
+    }
+
+    [TestMethod]
+    public void EinnahmenAusgabenJahr_AssignmentTheDatesNoLongerAllow_CountsInTheYearOfPayment()
+    {
+        // Paid on 16 January: outside the 15 days, the stored assignment does not count.
+        Assert.AreEqual(2026, Periodenzuordnung.EinnahmenAusgabenJahr(D("2026-01-16"), zugeordnetesJahr: 2025, D("2025-12-31")));
+    }
+
+    [TestMethod]
+    [DataRow("2026-01-01", 2025)]
+    [DataRow("2026-01-15", 2025)]
+    [DataRow("2026-01-16", null)]
+    [DataRow("2026-02-01", null)]
+    public void JahreswechselJahr_PaidShortlyAfterTheYear_IsTheYearOfTheLeistung(string paid, int? expected)
+    {
+        Assert.AreEqual(expected, Periodenzuordnung.JahreswechselJahr(D(paid), D("2025-12-31")));
     }
 
     [TestMethod]
     [DataRow("2025-12-17", 2026)]
-    [DataRow("2025-12-16", 2025)]
-    public void EinnahmenAusgabenJahr_Recurring_PaidShortlyBeforeTheYear_CountsInTheYearItBelongsTo(string paid, int expected)
+    [DataRow("2025-12-31", 2026)]
+    [DataRow("2025-12-16", null)]
+    public void JahreswechselJahr_PaidShortlyBeforeTheYear_IsTheYearOfTheLeistung(string paid, int? expected)
     {
-        Assert.AreEqual(expected, Periodenzuordnung.EinnahmenAusgabenJahr(D(paid), regelmaessigWiederkehrend: true, D("2026-01-31")));
+        Assert.AreEqual(expected, Periodenzuordnung.JahreswechselJahr(D(paid), D("2026-01-31")));
     }
 
     [TestMethod]
-    public void EinnahmenAusgabenJahr_Recurring_TwoYearsApart_CountsInTheYearOfPayment()
+    public void JahreswechselJahr_SameYearTwoYearsApartOrWithoutLeistung_IsNone()
     {
-        Assert.AreEqual(2026, Periodenzuordnung.EinnahmenAusgabenJahr(D("2026-01-05"), regelmaessigWiederkehrend: true, D("2024-12-31")));
+        Assert.IsNull(Periodenzuordnung.JahreswechselJahr(D("2026-01-05"), D("2026-01-02")));
+        Assert.IsNull(Periodenzuordnung.JahreswechselJahr(D("2026-01-05"), D("2024-12-31")));
+        Assert.IsNull(Periodenzuordnung.JahreswechselJahr(D("2026-01-05"), null));
+        Assert.IsNull(Periodenzuordnung.JahreswechselJahr(null, D("2025-12-31")));
     }
-
     private static DateOnly D(string iso) => DateOnly.ParseExact(iso, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 }

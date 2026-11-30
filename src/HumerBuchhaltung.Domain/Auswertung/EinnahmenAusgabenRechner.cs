@@ -10,9 +10,11 @@ namespace HumerBuchhaltung.Domain.Auswertung;
 /// marked „Steuerberater“:
 /// <list type="bullet">
 /// <item><b>Which year</b>: the year of payment (Zufluss-Abfluss-Prinzip, § 19 EStG) through
-/// <see cref="Periodenzuordnung.EinnahmenAusgabenJahr"/>; the 15-day rule only for a Kategorie marked
-/// regelmäßig wiederkehrend. Unpaid Positionen count nowhere and are listed as not paid; a Storno
-/// counts with its negative amounts in the year of its own payment; a Vorschlag never counts.</item>
+/// <see cref="Periodenzuordnung.EinnahmenAusgabenJahr"/>, as the family has always counted. The 15-day rule is never
+/// applied by itself: a Buchung of regelmäßig wiederkehrende Kategorien paid within 15 days of the turn of the year is
+/// listed (<see cref="EinnahmenAusgabenRechnung.Jahreswechsel"/>), and counts in the other year only once a person assigned
+/// it there. Unpaid Positionen count nowhere and are listed as not paid; a Storno counts with its negative amounts in the
+/// year of its own payment; a Vorschlag never counts.</item>
 /// <item><b>What amount</b>: the net amount (net method: the Umsatzsteuer is neither income nor
 /// expense), less the private share of an Ausgabe, rounded per Position to the cent
 /// (<see cref="Privatanteil.BusinessShare"/>). Every sum is a sum of these rounded amounts.</item>
@@ -30,14 +32,12 @@ namespace HumerBuchhaltung.Domain.Auswertung;
 /// the business, its remaining book value (§ 4 Abs. 3 EStG; Steuerberater: confirm the Kennzahl of the
 /// remaining book value in the E 1a/E 6a).</item>
 /// <item><b>Result and shares</b>: Einnahmen minus Ausgaben minus Abschreibung, divided by
-/// <see cref="Gewinnverteilung"/>.</item>
+/// <see cref="Gewinnverteilung"/>. Then the Grundfreibetrag of the year (<see cref="GrundfreibetragRegel"/>) is deducted
+/// from a profit, for the business as a whole, and divided by the same shares.</item>
 /// </list>
 /// </summary>
 internal static class EinnahmenAusgabenRechner
 {
-    /// <summary>Lines into which the purchase of a Wirtschaftsgut is most easily booked by mistake.</summary>
-    private static readonly HashSet<string> ZeilenMitAnlagenkaufRisiko = new(StringComparer.Ordinal) { "Material", "Instandhaltung" };
-
     public static EinnahmenAusgabenRechnung Berechnen(Jahresregelwerk regelwerk, EinnahmenAusgabenGrundlagen grundlagen)
     {
         ArgumentNullException.ThrowIfNull(regelwerk);
@@ -66,7 +66,7 @@ internal static class EinnahmenAusgabenRechner
             }
 
             var betrag = Betrag(position);
-            var zaehltIn = Periodenzuordnung.EinnahmenAusgabenJahr(position.Zahlungsdatum, kategorie.RegelmaessigWiederkehrend, position.Leistungsdatum);
+            var zaehltIn = Periodenzuordnung.EinnahmenAusgabenJahr(position.Zahlungsdatum, position.StornoVonId is null ? position.EaJahr : null, position.Leistungsdatum);
             var hinweise = new List<PostenHinweis>();
             if (zaehltIn is { } year && year != position.Zahlungsdatum!.Value.Year)
             {
@@ -132,7 +132,7 @@ internal static class EinnahmenAusgabenRechner
             {
                 hinweise.Add(PostenHinweis.AnschaffungAlsAusgabe);
             }
-            else if (ZeilenMitAnlagenkaufRisiko.Contains(zeile.Code) && Math.Abs(betrag) > regelwerk.GeringwertigeWirtschaftsgueter.Grenze)
+            else if (regelwerk.GeringwertigeWirtschaftsgueter.WirktWieAnlagenkauf(zeile.Code, betrag))
             {
                 hinweise.Add(PostenHinweis.UeberGwgGrenze);
             }
@@ -145,6 +145,7 @@ internal static class EinnahmenAusgabenRechner
         var summeAusgaben = ergebnisZeilen.Where(zeile => zeile.Zeile.Kind == KategorieKind.Ausgabe && !IsAbschreibung(zeile.Zeile)).Sum(zeile => zeile.Summe);
         var summeAbschreibung = ergebnisZeilen.Where(zeile => IsAbschreibung(zeile.Zeile)).Sum(zeile => zeile.Summe);
         var ergebnis = summeEinnahmen - summeAusgaben - summeAbschreibung;
+        var grundfreibetrag = regelwerk.Grundfreibetrag;
 
         return new EinnahmenAusgabenRechnung(
             jahr,
@@ -158,8 +159,36 @@ internal static class EinnahmenAusgabenRechner
             MitAbweichung(anlagenzugaenge, grundlagen.Anschaffungen),
             nichtBezahlt,
             vorschlaege,
-            Gewinnverteilung.Berechnen(jahr, ergebnis, grundlagen.Beteiligungen));
+            Gewinnverteilung.Berechnen(jahr, ergebnis, grundlagen.Beteiligungen, grundfreibetrag),
+            new GrundfreibetragAbzug(grundfreibetrag, grundfreibetrag.Bemessungsgrundlage(ergebnis), grundfreibetrag.Betrag(ergebnis)),
+            Jahreswechsel(jahr, grundlagen.Positionen, kategorien));
     }
+
+    /// <summary>
+    /// The confirmed Buchungen paid within 15 days of a turn of the year of <paramref name="jahr"/> whose Leistung belongs to
+    /// the other year and whose every Kategorie is regelmäßig wiederkehrend: paid in the year and possibly belonging to a
+    /// neighbouring one, or paid in a neighbouring year and possibly belonging to this one. Each may be assigned consciously;
+    /// none is moved by itself. A Storno counts in the year of its own payment and is no candidate.
+    /// </summary>
+    private static List<JahreswechselPosten> Jahreswechsel(int jahr, IReadOnlyList<EinnahmenAusgabenPosition> positionen, Dictionary<Guid, EinnahmenAusgabenKategorie> kategorien) =>
+        [
+            .. positionen
+                .Where(position => position.Status != BuchungStatus.Vorschlag && position.StornoVonId is null)
+                .GroupBy(position => position.BuchungId)
+                .Select(buchung => (Positionen: buchung.ToList(), Erste: buchung.First()))
+                .Where(entry => entry.Positionen.All(position => kategorien[position.KategorieId].RegelmaessigWiederkehrend))
+                .Select(entry => (entry.Positionen, entry.Erste, Ziel: Periodenzuordnung.JahreswechselJahr(entry.Erste.Zahlungsdatum, entry.Erste.Leistungsdatum)))
+                .Where(entry => entry.Ziel is { } ziel && (ziel == jahr || entry.Erste.Zahlungsdatum!.Value.Year == jahr))
+                .OrderBy(entry => entry.Erste.Zahlungsdatum)
+                .Select(entry => new JahreswechselPosten(
+                    entry.Erste.BuchungId,
+                    entry.Erste.Seite,
+                    entry.Erste.Zahlungsdatum!.Value,
+                    entry.Erste.Leistungsdatum!.Value,
+                    entry.Ziel!.Value,
+                    entry.Erste.EaJahr == entry.Ziel,
+                    entry.Positionen.Sum(Betrag))),
+        ];
 
     /// <summary>The net amount less the private share, to the cent. A private share exists only on an Ausgabe.</summary>
     private static decimal Betrag(EinnahmenAusgabenPosition position)

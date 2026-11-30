@@ -1,10 +1,11 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import { Plus } from 'lucide-react'
 import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Controller, FormProvider, useFieldArray, useForm, useWatch, type FieldErrors, type FieldPath } from 'react-hook-form'
 import { duplicateHintsQuery } from '../../api/belege.ts'
-import { istDoppelterBeleg } from '../../api/buchungen.ts'
+import { einordnungQuery, istDoppelterBeleg, type BuchungEinordnung } from '../../api/buchungen.ts'
 import { ApiError } from '../../api/client.ts'
 import { errorText } from '../../api/queries.ts'
 import { betraegeQuery } from '../../api/regelwerke.ts'
@@ -12,7 +13,7 @@ import { Button, TextButton } from '../../ui/Button.tsx'
 import { Notice } from '../../ui/Feedback.tsx'
 import { Disclosure } from '../../ui/Disclosure.tsx'
 import { DateField, SelectField, SuggestField, TextAreaField, TextField, type Suggestion } from '../../ui/Field.tsx'
-import { formatDate } from '../../ui/format.ts'
+import { formatDate, formatEuro } from '../../ui/format.ts'
 import { Kbd, keyShortcuts, useHotkey } from '../../ui/Keyboard.tsx'
 import { Segmented } from '../../ui/Segmented.tsx'
 import { useToast } from '../../ui/Toast.tsx'
@@ -77,9 +78,12 @@ interface Bearbeiten extends Gemeinsam {
    */
   onSubmit: (eingabe: BuchungEingabe, weise: SpeicherWeise, optionen: { trotzdemSpeichern: boolean }) => Promise<void>
   /**
-   * Hints while typing at existing Buchungen that may stand for the same Beleg (same partner and
-   * Belegnummer, or same amount and day), with a link to each. Never a refusal. For a change, the
-   * Buchung itself is left out.
+   * Hints while typing, asked from the server once typing pauses, never a refusal: existing Buchungen
+   * that may stand for the same Beleg (same partner and Belegnummer, or same amount and day), with a
+   * link to each; where the Buchung goes in the UVA (a reported period, the open one an Ausgabe's
+   * Vorsteuer is caught up in, or only a Nachtrag); a payment around the turn of the year that may be
+   * assigned to the other year; positions that probably belong into the Anlagenverzeichnis. For a
+   * change, the Buchung itself is left out.
    */
   dublettenHinweise?: { mandantId: string; ausserBuchungId?: string }
   /** The main action, with Mod+Enter: „Speichern“, „Buchen“, „Änderungen speichern“. */
@@ -218,6 +222,23 @@ function Formular({
   const moeglicheDubletten = hinweiseFragen ? (hinweise.data ?? []) : []
   // A refusal belongs to the values it was given for; once partner or number change, it is gone.
   const verweigert = dublette && dublette.werte.partnerName === partnerName && dublette.werte.belegnummer === belegnummer ? dublette : null
+
+  // Where the Buchung goes, as the server's rules say: period, catching up, year, GWG limit.
+  const einordnungFrage = useVerzoegert(
+    dublettenHinweise
+      ? {
+          art,
+          belegdatum: /^\d{4}-\d{2}-\d{2}$/.test(belegdatum) ? belegdatum : null,
+          leistungsdatum: /^\d{4}-\d{2}-\d{2}$/.test(leistungsdatum) ? leistungsdatum : null,
+          zahlungsdatum: /^\d{4}-\d{2}-\d{2}$/.test(zahlungsdatum) ? zahlungsdatum : null,
+          positionen: alleWerte.map((position, index) => ({ kategorieId: position.kategorieId || null, netto: jePosition?.[index]?.netto ?? null })),
+          exceptBuchungId: dublettenHinweise.ausserBuchungId ?? null,
+        }
+      : null,
+    400,
+  )
+  const einordnung = useQuery({ ...einordnungQuery(dublettenHinweise?.mandantId ?? '', einordnungFrage), placeholderData: keepPreviousData })
+  const hinweis = dublettenHinweise ? einordnung.data : undefined
 
   // The page keeps the draft, so that the form comes back as it was left.
   const alles = useWatch({ control })
@@ -419,7 +440,8 @@ function Formular({
     if (ziel instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'file', 'reset'].includes(ziel.type)) event.preventDefault()
   }
 
-  const gemeldet = stichtagGemeldet({ art, belegdatum, leistungsdatum, zahlungsdatum })
+  // With the server's answer the server decides; otherwise the provisional rule of the page warns.
+  const gemeldet = dublettenHinweise ? undefined : stichtagGemeldet({ art, belegdatum, leistungsdatum, zahlungsdatum })
   const fehlerPositionen = errors.positionen?.root?.message ?? errors.positionen?.message
 
   return (
@@ -532,6 +554,10 @@ function Formular({
                     : 'Nur ein Hinweis: Ist es ein anderer Beleg, einfach weitermachen.'}
               </p>
             </div>
+          ) : null}
+
+          {hinweis && !errors.belegdatum && !errors.leistungsdatum && !errors.zahlungsdatum ? (
+            <ZeitraumHinweis mandantId={dublettenHinweise?.mandantId ?? ''} art={art} einordnung={hinweis} />
           ) : null}
 
           {/* Once the store refused the date, its message at the field says the same. */}
@@ -652,6 +678,8 @@ function Formular({
             </Button>
           </div>
 
+          {hinweis && hinweis.gwg.length > 0 ? <GwgHinweis mandantId={dublettenHinweise?.mandantId ?? ''} gwg={hinweis.gwg} /> : null}
+
           {betraege.isError ? (
             <Notice kind="error">{errorText(betraege.error, 'Die Beträge lassen sich gerade nicht berechnen. Bitte die Verbindung prüfen; gespeichert wird erst mit berechneten Beträgen.')}</Notice>
           ) : null}
@@ -708,5 +736,61 @@ function Formular({
         </div>
       </form>
     </FormProvider>
+  )
+}
+
+/**
+ * Where the Buchung goes, in the server's words: an Ausgabe of a reported period catches its Vorsteuer up
+ * in the open one; an Einnahme, or an Ausgabe of a year without an open period, goes there only as a
+ * Nachtrag. Below it a payment around the turn of the year that may count in the other year.
+ */
+function ZeitraumHinweis({ mandantId, art, einordnung }: { mandantId: string; art: BuchungArt; einordnung: BuchungEinordnung }) {
+  const { gemeldet, nachgeholtIn, nurNachtrag, jahreswechsel } = einordnung
+  return (
+    <>
+      {gemeldet && nachgeholtIn ? (
+        <Notice>
+          Das {gemeldet.bezeichnung} ist gemeldet. Die Vorsteuer zählt im laufenden Zeitraum ({nachgeholtIn}); die gemeldeten Werte bleiben, die Daten der Buchung
+          auch.
+        </Notice>
+      ) : null}
+      {gemeldet && nurNachtrag ? (
+        <Notice kind="warning">
+          Das {gemeldet.bezeichnung} ist bereits gemeldet (am {formatDate(gemeldet.gemeldetAm)}).{' '}
+          {art === 'Einnahme'
+            ? 'Eine Einnahme kommt dort nur als Nachtrag hinein, gemeldet mit einer Berichtigung: '
+            : 'Im selben Jahr ist kein Zeitraum mehr offen; die Ausgabe kommt dort nur als Nachtrag hinein, gemeldet mit einer Berichtigung: '}
+          <Link to="/m/$mandantId/uva" params={{ mandantId }}>
+            zur UVA
+          </Link>
+          .
+        </Notice>
+      ) : null}
+      {jahreswechsel ? (
+        <Notice>
+          {jahreswechsel.zugeordnet
+            ? `In der Einnahmen-Ausgaben-Rechnung ist diese Zahlung dem Jahr ${jahreswechsel.zieljahr} zugeordnet. `
+            : `Regelmäßig wiederkehrend und innerhalb von 15 Tagen um den Jahreswechsel bezahlt: Sie zählt im Jahr der Zahlung (${jahreswechsel.zahlungsjahr}). Gehört sie wirtschaftlich zu ${jahreswechsel.zieljahr}, lässt sie sich dort bewusst diesem Jahr zuordnen. `}
+          <Link to="/m/$mandantId/einnahmen-ausgaben" params={{ mandantId }} search={{ jahr: jahreswechsel.zahlungsjahr }}>
+            Zur Einnahmen-Ausgaben-Rechnung {jahreswechsel.zahlungsjahr}
+          </Link>
+        </Notice>
+      ) : null}
+    </>
+  )
+}
+
+/** Positions above the limit for geringwertige Wirtschaftsgüter in a Kategorie that takes purchases: a calm hint, never a refusal. */
+function GwgHinweis({ mandantId, gwg }: { mandantId: string; gwg: BuchungEinordnung['gwg'] }) {
+  const grenze = gwg[0]?.grenze ?? 0
+  const welche = gwg.map((entry) => `Position ${entry.index + 1} (${entry.kategorieName})`).join(', ')
+  return (
+    <Notice>
+      {welche} {gwg.length === 1 ? 'liegt' : 'liegen'} über {formatEuro(grenze)} netto. Ist es ein Gerät oder eine Anschaffung, die länger als ein Jahr genutzt wird,
+      gehört sie wahrscheinlich ins Anlagenverzeichnis und wird abgeschrieben.{' '}
+      <Link to="/m/$mandantId/anlagen" params={{ mandantId }}>
+        Zum Anlagenverzeichnis
+      </Link>
+    </Notice>
   )
 }

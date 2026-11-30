@@ -49,6 +49,8 @@ export interface UvaZeitraum {
   gemeldet: UvaMeldung | null
   ergebnis: UvaErgebnis | null
   abweichung: boolean
+  /** The first day it can be marked as reported: the day after it ended. */
+  meldbarAb: string
 }
 
 export interface UvaJahr {
@@ -70,6 +72,8 @@ export interface UvaPosten {
   partnerName: string
   bezeichnung: string
   betrag: number
+  /** An Ausgabe caught up here: the reported period it belongs to by its own date (`datum`). */
+  nachgeholtAus: string | null
 }
 
 export interface UvaKennzahl {
@@ -161,10 +165,10 @@ function useUvaMutation<Variables, Result>(mandantId: string, change: (variables
   })
 }
 
-/** Refused (409) for a period not begun, a running one without `trotzLaufendemZeitraum`, or a second time. */
+/** Refused (409) before the day after the period ended (`meldbarAb`), and a second time. */
 export function useMeldeUva(mandantId: string) {
-  return useUvaMutation(mandantId, ({ kennung, gemeldetAm, trotzLaufendemZeitraum }: { kennung: string; gemeldetAm: string; trotzLaufendemZeitraum?: boolean }) =>
-    api<UvaAuswertung>(`${base(mandantId)}/${encodeURIComponent(kennung)}/meldung`, { body: { gemeldetAm, trotzLaufendemZeitraum } }),
+  return useUvaMutation(mandantId, ({ kennung, gemeldetAm }: { kennung: string; gemeldetAm: string }) =>
+    api<UvaAuswertung>(`${base(mandantId)}/${encodeURIComponent(kennung)}/meldung`, { body: { gemeldetAm } }),
   )
 }
 
