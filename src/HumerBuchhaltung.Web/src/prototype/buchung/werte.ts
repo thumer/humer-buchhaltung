@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { sumEuro, toCents, toEuro, type Betraege } from '../calc.ts'
+import type { BetragsAntwort, BetragsEingabe, PositionsBetraege } from '../../api/regelwerke.ts'
+import type { Betraege } from '../calc.ts'
 import type {
   BuchungArt,
   BuchungEingabe,
@@ -16,10 +17,10 @@ import type {
 
 // What the Buchung form holds while it is filled in, and the way from and to BuchungEingabe.
 // Amounts are typed as they stand on the Beleg: one amount per position (gross or net, chosen
-// once for the whole Buchung) and the tax, which is calculated until the person types the one
-// printed on the Beleg. The Steuerschlüssel and their rates come with the Stammdaten the form is
-// given (from the server's rule set of the year); the form keeps no rules of its own. Amounts are
-// added in whole cents.
+// once for the whole Buchung) and the tax, which the server calculates until the person types the
+// one printed on the Beleg. The Steuerschlüssel come with the Stammdaten the form is given (from the
+// server's rule set of the year), the split into Netto, Umsatzsteuer and Brutto from the server too
+// (betragsEingaben); the form keeps no rules and does no tax arithmetic of its own.
 
 export type Betragsart = 'brutto' | 'netto'
 
@@ -122,49 +123,29 @@ export function schluesselVon(liste: readonly Steuerschluessel[], key: Steuersch
   return key ? liste.find((entry) => entry.key === key) : undefined
 }
 
-/** Commercial rounding: half away from zero, also for negative amounts. */
-function runden(value: number): number {
-  return Math.sign(value) * Math.round(Math.abs(value))
+/**
+ * What the server is asked for the amounts of each position (POST /regelwerke/{jahr}/betraege): the key,
+ * the amount as typed, the tax of the Beleg once typed, the private share. The server splits by the rule
+ * set of the year; this side does no tax arithmetic.
+ */
+export function betragsEingaben(positionen: readonly PositionWerte[], betragsart: Betragsart): BetragsEingabe[] {
+  return positionen.map((position) => ({
+    steuerschluessel: position.steuerschluessel || undefined,
+    betragsart: betragsart === 'brutto' ? 'Brutto' : 'Netto',
+    betrag: position.betrag ?? undefined,
+    umsatzsteuer: position.ustManuell && position.ust !== null ? position.ust : undefined,
+    privatanteilProzent: position.privatanteilProzent ?? undefined,
+  }))
 }
 
-/** Calculated tax and gross for a net amount at a rate. A proposal: the amount on the Beleg counts. */
-export function ausNetto(netto: number, satzProzent: number): Betraege {
-  const nettoCents = toCents(netto)
-  const ustCents = runden((nettoCents * satzProzent) / 100)
-  return { netto: toEuro(nettoCents), ust: toEuro(ustCents), brutto: toEuro(nettoCents + ustCents) }
+/** Whether the tax typed from the Beleg differs from the one the rate gives. */
+export function ustWeichtAb(position: Pick<PositionWerte, 'ustManuell'>, betraege: PositionsBetraege | null | undefined): boolean {
+  return Boolean(betraege && position.ustManuell && betraege.umsatzsteuer !== betraege.berechneteUmsatzsteuer)
 }
 
-/** Net and tax for a gross amount at a rate, for receipts that only show the total. */
-export function ausBrutto(brutto: number, satzProzent: number): Betraege {
-  const bruttoCents = toCents(brutto)
-  const nettoCents = runden((bruttoCents * 100) / (100 + satzProzent))
-  return { netto: toEuro(nettoCents), ust: toEuro(bruttoCents - nettoCents), brutto: toEuro(bruttoCents) }
-}
-
-/** The amounts as calculated from the typed amount and the rate, a proposal; null while incomplete. */
-export function berechneteBetraege(
-  position: Pick<PositionWerte, 'betrag' | 'steuerschluessel'>,
-  betragsart: Betragsart,
-  schluessel: readonly Steuerschluessel[],
-): Betraege | null {
-  const satz = schluesselVon(schluessel, position.steuerschluessel)?.satzProzent
-  if (position.betrag === null || satz === undefined) return null
-  return betragsart === 'brutto' ? ausBrutto(position.betrag, satz) : ausNetto(position.betrag, satz)
-}
-
-/** The amounts of a position as they will be saved: with the tax typed from the Beleg, if there is one. */
-export function betraegeVon(position: PositionWerte, betragsart: Betragsart, schluessel: readonly Steuerschluessel[]): Betraege | null {
-  const berechnet = berechneteBetraege(position, betragsart, schluessel)
-  if (!berechnet || position.betrag === null || !position.ustManuell || position.ust === null) return berechnet
-  return betragsart === 'brutto'
-    ? { brutto: berechnet.brutto, ust: position.ust, netto: sumEuro([position.betrag, -position.ust]) }
-    : { netto: berechnet.netto, ust: position.ust, brutto: sumEuro([position.betrag, position.ust]) }
-}
-
-/** Whether the tax typed from the Beleg differs from the calculated one. */
-export function ustWeichtAb(position: PositionWerte, betragsart: Betragsart, schluessel: readonly Steuerschluessel[]): boolean {
-  const berechnet = berechneteBetraege(position, betragsart, schluessel)
-  return Boolean(berechnet && position.ustManuell && position.ust !== null && toCents(position.ust) !== toCents(berechnet.ust))
+/** The server's amounts in the shape the sums show. */
+export function alsBetraege(betraege: Pick<PositionsBetraege, 'netto' | 'umsatzsteuer' | 'brutto'>): Betraege {
+  return { netto: betraege.netto, ust: betraege.umsatzsteuer, brutto: betraege.brutto }
 }
 
 // --- From and to BuchungEingabe ------------------------------------------------------------------
@@ -208,8 +189,12 @@ export function leerePosition(
   }
 }
 
-/** What the form shows for a Buchung: amounts as gross, the tax marked as typed when it differs from the calculated one. */
-export function zuWerte(eingabe: BuchungEingabe, stammdaten: PrototypStammdaten): BuchungWerte {
+/**
+ * What the form shows for a Buchung: amounts as gross. With `ustLautBeleg` (a stored Buchung) the tax
+ * counts as typed from the Beleg and stays when the amount changes; otherwise (a proposal from a
+ * Vorlage) the server calculates it again from every new amount.
+ */
+export function zuWerte(eingabe: BuchungEingabe, stammdaten: PrototypStammdaten, ustLautBeleg = true): BuchungWerte {
   const partner = stammdaten.partner.find((entry) => entry.id === eingabe.partnerId)
   const positionen = eingabe.positionen.map(
     (position, index): PositionWerte => ({
@@ -217,8 +202,8 @@ export function zuWerte(eingabe: BuchungEingabe, stammdaten: PrototypStammdaten)
       kategorieId: position.kategorieId,
       steuerschluessel: position.steuerschluessel,
       betrag: position.brutto,
-      ust: position.ust,
-      ustManuell: toCents(position.ust) !== toCents(ausBrutto(position.brutto, schluesselVon(stammdaten.steuerschluessel, position.steuerschluessel)?.satzProzent ?? 0).ust),
+      ust: ustLautBeleg ? position.ust : null,
+      ustManuell: ustLautBeleg,
       privatanteilProzent: position.privatanteilProzent ?? null,
       ursprung: index,
     }),
@@ -246,11 +231,12 @@ export function kategorieVon(kategorien: readonly Kategorie[], id: string | unde
 }
 
 /**
- * The BuchungEingabe from checked form values. What the form does not show (Herkunft, Beleg,
- * Storno reference) comes from `basis`. An empty Bezeichnung takes the name of the Kategorie, as
- * the field says; a private share only counts for expenses.
+ * The BuchungEingabe from checked form values and the server's amounts for them (`betraege`, asked
+ * with `betragsEingaben` of the same values). What the form does not show (Herkunft, Beleg, Storno
+ * reference) comes from `basis`. An empty Bezeichnung takes the name of the Kategorie, as the field
+ * says; a private share only counts for expenses.
  */
-export function zuEingabe(werte: BuchungWerte, basis: BuchungEingabe, stammdaten: PrototypStammdaten): BuchungEingabe {
+export function zuEingabe(werte: BuchungWerte, basis: BuchungEingabe, stammdaten: PrototypStammdaten, betraege: BetragsAntwort): BuchungEingabe {
   const ohneLeer = (text: string) => (text.trim() === '' ? undefined : text.trim())
   return {
     art: werte.art,
@@ -265,15 +251,16 @@ export function zuEingabe(werte: BuchungWerte, basis: BuchungEingabe, stammdaten
     belegId: basis.belegId,
     stornoVonId: basis.stornoVonId,
     herkunft: basis.herkunft,
-    positionen: werte.positionen.map((position) => {
-      const betraege = betraegeVon(position, werte.betragsart, stammdaten.steuerschluessel) ?? { netto: 0, ust: 0, brutto: 0 }
+    positionen: werte.positionen.map((position, index) => {
+      const vomServer = betraege.positionen[index]
+      const amounts = vomServer ? alsBetraege(vomServer) : { netto: 0, ust: 0, brutto: 0 }
       const privat = werte.art === 'Ausgabe' && position.privatanteilProzent ? position.privatanteilProzent : undefined
       return {
         bezeichnung: position.bezeichnung.trim() || (kategorieVon(stammdaten.kategorien, position.kategorieId)?.name ?? ''),
         kategorieId: position.kategorieId,
         // The schema guarantees a key; '' never reaches here.
         steuerschluessel: (position.steuerschluessel || standardSchluessel(werte.art, stammdaten.steuerschluessel)) as SteuerschluesselKey,
-        ...betraege,
+        ...amounts,
         privatanteilProzent: privat,
       }
     }),

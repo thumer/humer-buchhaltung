@@ -1,28 +1,33 @@
-import { useQueries, useQuery } from '@tanstack/react-query'
-import { FileText, ListChecks } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
+import { Camera, FileText, ListChecks } from 'lucide-react'
 import { useEffect, useRef, useState, type Ref } from 'react'
+import { belegeQuery, useDiscardBeleg, useRestoreBeleg, useUnlinkBeleg, type Beleg } from '../../api/belege.ts'
+import { useCreateBuchung, type BuchungView } from '../../api/buchungen.ts'
 import { errorText } from '../../api/queries.ts'
-import { useMandantId } from '../../app/mandantContext.ts'
-import { Button, TextButton } from '../../ui/Button.tsx'
+import { useJahr, useMandantId } from '../../app/mandantContext.ts'
+import { BelegHochladen } from '../../belege/BelegHochladen.tsx'
+import { belegName } from '../../belege/belegTexte.ts'
+import { Button, buttonLook, TextButton } from '../../ui/Button.tsx'
+import { cx } from '../../ui/cx.ts'
 import { Loading, Notice } from '../../ui/Feedback.tsx'
 import { formatEuro } from '../../ui/format.ts'
 import { Kbd, useHotkey } from '../../ui/Keyboard.tsx'
 import { PageHeader, SplitView, WidePage } from '../../ui/Layout.tsx'
 import { useToast } from '../../ui/Toast.tsx'
 import { BuchungForm } from '../buchung/BuchungForm.tsx'
+import { EchteDatenHinweis } from '../buchung/EchteDatenHinweis.tsx'
+import { heuteEcht, useEchteStammdaten, useGemeldeteZeitraeume, zuApiEingabe, zuBuchung, type EchteStammdaten } from '../buchung/echteDaten.ts'
+import { useBuchungZuruecknehmen } from '../buchung/useBuchungZuruecknehmen.ts'
 import type { BuchungEntwurf } from '../buchung/werte.ts'
 import { jahrVon, summeBuchung } from '../calc.ts'
-import { PrototypeNotice } from '../components/PrototypeNotice.tsx'
-import { SicherheitBadge } from '../components/StatusBadge.tsx'
-import { heute } from '../heute.ts'
-import type { Beleg, BuchungEingabe, Meldezeitraum, PrototypStammdaten, Rueckgaengig } from '../model.ts'
-import { belegpruefungQuery, meldezeitraeumeQuery, prototypStammdatenQuery, useBookBeleg, useDatenstand, useRejectBeleg, useUndo } from '../queries.ts'
+import type { BuchungEingabe, Meldezeitraum } from '../model.ts'
 import { prototypRoutes } from '../routes.ts'
 import { AllesGeprueft } from './belege/AllesGeprueft.tsx'
 import { BelegOriginal } from './belege/BelegOriginal.tsx'
 import { NichtOffen } from './belege/NichtOffen.tsx'
 import { StapelKopf } from './belege/StapelKopf.tsx'
-import { belegName, naechster, startVon, tastenWeiter, tastenZurueck, type Zuletzt } from './belege/stapel.ts'
+import { naechster, startVon, tastenWeiter, tastenZurueck, type Zuletzt } from './belege/stapel.ts'
 import { ZuordnenDialog } from './belege/ZuordnenDialog.tsx'
 
 /** The Beleg being booked, laid to a Buchung or discarded, kept on screen with its place until the next one is chosen. */
@@ -33,28 +38,37 @@ interface Laufend {
 }
 
 /**
- * The Belegprüfung: uploaded or photographed Belege that are not yet a Buchung wait here, oldest
- * first. The original stands large on the left, the Buchung form pre-filled from the recognition
- * on the right; „Buchen und weiter“ (Mod+Enter) books and brings up the next one, J and K move
- * through the pile without booking. On a phone the original comes first and the fields below.
- * The Beleg shown lives in the address (`?beleg=`), so that reload and back work. What was
- * changed in a form is kept per Beleg until it is booked; „Daten zurücksetzen“ drops it all.
+ * The Belegprüfung: stored Belege that prove no Buchung yet and are not discarded wait here, oldest
+ * first. The original stands large on the left, the Buchung form on the right; „Buchen und weiter“
+ * (Mod+Enter) books it with the Beleg and brings up the next one, J and K move through the pile
+ * without booking. On a phone the original comes first and the fields below. The Beleg shown lives
+ * in the address (`?beleg=`), so that reload and back work. What was typed into the form of a Beleg
+ * is kept while moving through the pile, until it is booked. New files are uploaded right here.
  */
 export function BelegpruefungPage() {
-  return <Belegpruefung key={useDatenstand() ?? 0} />
+  return (
+    <>
+      <EchteDatenHinweis />
+      <Belegpruefung />
+    </>
+  )
 }
 
 function Belegpruefung() {
   const mandantId = useMandantId()
+  const jahr = useJahr()
   const { beleg: gewaehltId } = prototypRoutes.belege.useSearch()
   const navigate = prototypRoutes.belege.useNavigate()
   const toast = useToast()
 
-  const pruefung = useQuery(belegpruefungQuery(mandantId))
-  const stammdaten = useQuery(prototypStammdatenQuery(mandantId))
-  const book = useBookBeleg(mandantId)
-  const reject = useRejectBeleg(mandantId)
-  const undo = useUndo(mandantId)
+  const pruefung = useQuery(belegeQuery(mandantId, 'Offen'))
+  const stammdaten = useEchteStammdaten(mandantId, jahr)
+  const meldezeitraeume = useGemeldeteZeitraeume(mandantId, [jahrVon(heuteEcht()), jahr])
+  const create = useCreateBuchung(mandantId)
+  const zuruecknehmenBuchung = useBuchungZuruecknehmen(mandantId)
+  const unlink = useUnlinkBeleg(mandantId)
+  const discard = useDiscardBeleg(mandantId)
+  const restore = useRestoreBeleg(mandantId)
 
   const [laufend, setLaufend] = useState<Laufend>()
   // Done in this visit, so that „2 von 5“ keeps counting while the pile gets smaller.
@@ -75,13 +89,6 @@ function Belegpruefung() {
   const nichtOffen = gewaehltId !== undefined && aktuell === undefined && !laufend
   const beschaeftigt = laufend !== undefined
 
-  // For the form's early warning about reported periods: this year and the year the Beleg falls into.
-  const jahre = [...new Set([jahrVon(heute), ...(aktuell ? [jahrVon(startVon(aktuell).eingabe.belegdatum)] : [])])]
-  const meldezeitraeume = useQueries({
-    queries: jahre.map((jahr) => meldezeitraeumeQuery(mandantId, jahr)),
-    combine: (results) => results.flatMap((result) => result.data ?? []),
-  })
-
   // --- Focus --------------------------------------------------------------------------------------
 
   // Whichever heading leads the page right now: the Beleg, „Alles geprüft“ or the sentence about a Beleg that does not wait.
@@ -91,7 +98,7 @@ function Belegpruefung() {
   // On arrival the heading takes the focus without moving the page; after a change the page also scrolls to it.
   const fokus = useRef<'ankunft' | 'wechsel' | null>('ankunft')
   // What the page shows; when back or forward replaces it, the focus must not be left on nothing.
-  const ansicht = pruefung.data === undefined ? 'laden' : nichtOffen ? `nicht-offen-${gewaehltId}` : aktuell ? 'beleg' : 'fertig'
+  const ansicht = pruefung.data === undefined ? 'laden' : nichtOffen ? `nicht-offen-${gewaehltId}` : aktuell ? `beleg-${aktuell.id}` : 'fertig'
   const vorherigeAnsicht = useRef(ansicht)
   const gemountet = useRef(false)
 
@@ -142,7 +149,7 @@ function Belegpruefung() {
   }
 
   /** After booking, laying to a Buchung or discarding: count it, say so with „Rückgängig“, and bring up the next Beleg. */
-  async function weiter(beleg: Beleg, text: string, rueckgaengig: Rueckgaengig, buchungId?: string) {
+  async function weiter(beleg: Beleg, text: string, rueckgaengig: () => Promise<unknown>, buchungId?: string) {
     const ziel = naechster(order, beleg.id)
     setErledigtIds((alt) => [...alt, beleg.id])
     setEntwuerfe((alt) => Object.fromEntries(Object.entries(alt).filter(([id]) => id !== beleg.id)))
@@ -154,9 +161,9 @@ function Belegpruefung() {
   }
 
   /** Takes back what was done to a Beleg: it waits in the pile again and comes up. */
-  async function zuruecknehmen(beleg: Beleg, rueckgaengig: Rueckgaengig) {
+  async function zuruecknehmen(beleg: Beleg, rueckgaengig: () => Promise<unknown>) {
     try {
-      await undo.mutateAsync(rueckgaengig)
+      await rueckgaengig()
     } catch (error) {
       toast({ text: errorText(error) })
       return
@@ -169,29 +176,32 @@ function Belegpruefung() {
     await navigate({ search: (previous) => ({ ...previous, beleg: beleg.id }) })
   }
 
-  async function buchen(beleg: Beleg, eingabe: BuchungEingabe) {
+  /** Books the Beleg: the Buchung is saved with it in one step; „Rückgängig“ takes the Beleg off and the Buchung back. */
+  async function buchen(beleg: Beleg, eingabe: BuchungEingabe, trotzdemSpeichern: boolean) {
     setLaufend({ beleg, nummer, anzahl })
-    let buchungId: string
+    let gespeichert: BuchungView
     try {
-      buchungId = (await book.mutateAsync({ belegId: beleg.id, eingabe })).id
+      gespeichert = await create.mutateAsync(zuApiEingabe(eingabe, { trotzdemSpeichern, belegIds: [beleg.id] }))
     } catch (error) {
-      // The form shows the refusal at its fields or above its actions.
+      // The form shows the refusal at its fields, at the Belegnummer or above its actions.
       setLaufend(undefined)
       throw error
     }
-    await weiter(beleg, `Gebucht: ${partnerName(eingabe)}, ${formatEuro(summeBuchung(eingabe).brutto)}.`, { aktion: 'Gebucht', buchungId }, buchungId)
+    const summe = summeBuchung(zuBuchung(gespeichert)).brutto
+    await weiter(beleg, `Gebucht: ${partnerName(eingabe)}, ${formatEuro(summe)}.`, () => zuruecknehmenBuchung(gespeichert), gespeichert.id)
   }
 
   async function verwerfen(beleg: Beleg) {
-    if (beschaeftigt || !stammdaten.data) return
-    const name = belegName(beleg, stammdaten.data)
+    if (beschaeftigt) return
     setLaufend({ beleg, nummer, anzahl })
     try {
-      await weiter(beleg, `Verworfen: ${name}. Er wird nicht gebucht.`, await reject.mutateAsync(beleg.id))
+      await discard.mutateAsync(beleg.id)
     } catch (error) {
       setLaufend(undefined)
       toast({ text: errorText(error) })
+      return
     }
+    await weiter(beleg, `Verworfen: „${belegName(beleg)}“. Er wird nicht gebucht.`, () => restore.mutateAsync(beleg.id))
   }
 
   // --- Keys ---------------------------------------------------------------------------------------
@@ -207,13 +217,12 @@ function Belegpruefung() {
 
   return (
     <WidePage>
-      <PrototypeNotice />
       <PageHeader
         title="Belegprüfung"
         lead={
           <>
             {pruefung.data ? (order.length === 1 ? 'Ein Beleg wartet. ' : order.length > 1 ? `${order.length} Belege warten. ` : '') : ''}
-            Vergleichen, was erkannt wurde, mit dem Original, bei Bedarf korrigieren und buchen – der nächste Beleg kommt von selbst.
+            Das Original ansehen, die Angaben eintragen und buchen – der nächste Beleg kommt von selbst.
           </>
         }
       />
@@ -222,17 +231,26 @@ function Belegpruefung() {
         <Notice kind="error" className="mt-8">
           {errorText(fehler, 'Die Belegprüfung lässt sich gerade nicht laden. Bitte die Seite neu laden.')}
         </Notice>
+      ) : stammdaten.ohneRegelwerk ? (
+        <Notice className="mt-8">Für {jahr} gibt es noch kein Regelwerk mit Steuerschlüsseln. Bitte oben ein anderes Jahr wählen.</Notice>
       ) : !geladen || !stammdaten.data ? (
         <Loading className="mt-8" />
       ) : nichtOffen && gewaehltId ? (
-        <NichtOffen belegId={gewaehltId} offen={order.length} headingRef={hauptHeading} onZumStapel={zumStapel} />
+        <NichtOffen
+          belegId={gewaehltId}
+          offen={order.length}
+          headingRef={hauptHeading}
+          onZumStapel={zumStapel}
+          onWiederhergestellt={() => {
+            fokus.current = 'wechsel'
+          }}
+        />
       ) : !aktuell ? (
         <AllesGeprueft erledigt={erledigt} headingRef={hauptHeading} />
       ) : (
         <section aria-label="Beleg prüfen" className="mt-8">
           <StapelKopf
             beleg={aktuell}
-            name={belegName(aktuell, stammdaten.data)}
             nummer={nummer}
             anzahl={anzahl}
             zuletzt={zuletzt}
@@ -268,12 +286,13 @@ function Belegpruefung() {
                     beleg={aktuell}
                     aktiv={!zuordnen}
                     stammdaten={stammdaten.data}
+                    regelwerkJahr={jahr}
                     meldezeitraeume={meldezeitraeume}
                     submitLabel={order.length > 1 ? 'Buchen und weiter' : 'Buchen'}
                     headingRef={angabenHeading}
                     entwurf={entwuerfe[aktuell.id]}
                     onEntwurfChange={(entwurf) => setEntwuerfe((alt) => ({ ...alt, [aktuell.id]: entwurf }))}
-                    onBuchen={(eingabe) => buchen(aktuell, eingabe)}
+                    onBuchen={(eingabe, trotzdemSpeichern) => buchen(aktuell, eingabe, trotzdemSpeichern)}
                   />
 
                   <div className="grid gap-2 border-t border-line pt-5 text-ink-muted">
@@ -316,35 +335,54 @@ function Belegpruefung() {
           {zuordnen ? (
             <ZuordnenDialog
               beleg={aktuell}
-              stammdaten={stammdaten.data}
+              jahr={jahr}
               onClose={() => setZuordnen(false)}
               onZugeordnet={(buchung) => {
                 const beleg = aktuell
                 setLaufend({ beleg, nummer, anzahl })
                 setZuordnen(false)
-                void weiter(
-                  beleg,
-                  `Beleg zur Buchung ${buchung.belegnummer} von ${partnerName(buchung)} gelegt.`,
-                  { aktion: 'Zugeordnet', buchungId: buchung.id, belegId: beleg.id },
-                  buchung.id,
-                )
+                void weiter(beleg, `Beleg zur Buchung ${buchung.belegnummer} von ${buchung.partnerName} gelegt.`, () => unlink.mutateAsync(beleg.id), buchung.id)
               }}
             />
           ) : null}
         </section>
       )}
+
+      {geladen ? <NeueBelege mandantId={mandantId} /> : null}
     </WidePage>
   )
 }
 
+/** Uploading right here: new files join the end of the pile. On a phone the way to „Beleg aufnehmen“ comes first. */
+function NeueBelege({ mandantId }: { mandantId: string }) {
+  return (
+    <section aria-labelledby="neue-belege" className="mt-12 grid gap-4 border-t border-line pt-8">
+      <div className="grid gap-1">
+        <h2 id="neue-belege" className="text-xl">
+          Neue Belege
+        </h2>
+        <p className="text-ink-muted">Was hier hochgeladen wird, kommt hinten in den Stapel.</p>
+      </div>
+      <p className="hidden pointer-coarse:block">
+        <Link to="/m/$mandantId/beleg-aufnehmen" params={{ mandantId }} className={cx(buttonLook(), 'max-sm:w-full')}>
+          <Camera aria-hidden="true" className="size-5" />
+          Beleg aufnehmen
+        </Link>
+      </p>
+      <BelegHochladen mandantId={mandantId} />
+    </section>
+  )
+}
+
 /**
- * The fields of one Beleg: what the marks mean, then the Buchung form pre-filled from the
- * recognition, or as it was left when the Beleg comes up again.
+ * The fields of one Beleg: one calm sentence that nothing is recognised yet, then the Buchung form –
+ * empty apart from sensible defaults, or as it was left when the Beleg comes up again.
  */
 function Angaben({
   beleg,
   aktiv,
   stammdaten,
+  regelwerkJahr,
   meldezeitraeume,
   submitLabel,
   headingRef,
@@ -354,56 +392,38 @@ function Angaben({
 }: {
   beleg: Beleg
   aktiv: boolean
-  stammdaten: PrototypStammdaten
+  stammdaten: NonNullable<EchteStammdaten['data']>
+  regelwerkJahr: number
   meldezeitraeume: readonly Meldezeitraum[]
   submitLabel: string
   headingRef?: Ref<HTMLHeadingElement>
   entwurf?: BuchungEntwurf
   onEntwurfChange: (entwurf: BuchungEntwurf) => void
-  onBuchen: (eingabe: BuchungEingabe) => Promise<void>
+  onBuchen: (eingabe: BuchungEingabe, trotzdemSpeichern: boolean) => Promise<void>
 }) {
-  const { eingabe, sicherheit } = startVon(beleg)
-  const stufen = new Set(Object.values(sicherheit ?? {}))
-
+  const mandantId = useMandantId()
   return (
     <div className="grid gap-6">
       <div className="grid gap-3">
         <h3 ref={headingRef} tabIndex={-1} className="scroll-mt-32 text-lg">
           Angaben
         </h3>
-        <div className="grid gap-2 rounded-card bg-sunken px-4 py-3 text-[0.9375rem]">
-          {beleg.vorschlag ? (
-            <p>Vorgeschlagen aus dem, was auf dem Beleg erkannt wurde. Es zählt erst, was gebucht ist.</p>
-          ) : (
-            <p>Auf diesem Beleg wurde nichts erkannt. Bitte Partner, Belegnummer und Betrag vom Original übernehmen. Es zählt erst, was gebucht ist.</p>
-          )}
-          {stufen.has('Mittel') ? (
-            <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-              <SicherheitBadge sicherheit="Mittel" />
-              <span className="min-w-0 flex-1 basis-48">Wahrscheinlich richtig gelesen – kurz mit dem Original vergleichen.</span>
-            </p>
-          ) : null}
-          {stufen.has('Niedrig') ? (
-            <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-              <SicherheitBadge sicherheit="Niedrig" />
-              <span className="min-w-0 flex-1 basis-48">Schlecht lesbar – genau vergleichen und bei Bedarf ausbessern.</span>
-            </p>
-          ) : null}
-          {stufen.has('Mittel') || stufen.has('Niedrig') ? (
-            <p className="text-ink-muted">Die Markierung verschwindet, sobald das Feld geändert ist. Stimmt der Wert, einfach stehen lassen.</p>
-          ) : null}
-        </div>
+        <p className="rounded-card bg-sunken px-4 py-3 text-[0.9375rem]">
+          Erkannt wird auf dem Beleg noch nichts: Partner, Belegnummer, Datum und Betrag bitte vom Original übernehmen. Es zählt erst, was gebucht ist.
+        </p>
       </div>
       <BuchungForm
-        initial={eingabe}
+        initial={startVon(beleg)}
         stammdaten={stammdaten}
-        sicherheit={sicherheit}
+        regelwerkJahr={regelwerkJahr}
         meldezeitraeume={meldezeitraeume}
+        istbesteuerung
         hotkeys={aktiv}
+        dublettenHinweise={{ mandantId }}
         submitLabel={submitLabel}
         entwurf={entwurf}
         onEntwurfChange={onEntwurfChange}
-        onSubmit={(werte) => onBuchen(werte)}
+        onSubmit={(eingabe, _weise, { trotzdemSpeichern }) => onBuchen(eingabe, trotzdemSpeichern)}
       />
     </div>
   )

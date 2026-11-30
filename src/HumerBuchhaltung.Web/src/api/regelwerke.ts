@@ -48,6 +48,49 @@ export const regelwerkeQuery = queryOptions({
   staleTime: Infinity,
 })
 
+/** Which amount of a position was typed from the Beleg. */
+export type Betragsart = 'Brutto' | 'Netto'
+
+/** One position as it is being typed. `umsatzsteuer` only once the tax printed on the Beleg was typed. */
+export interface BetragsEingabe {
+  steuerschluessel?: string
+  betragsart?: Betragsart
+  betrag?: number
+  umsatzsteuer?: number
+  privatanteilProzent?: number
+}
+
+/**
+ * The amounts of one position as they would be saved; `berechneteUmsatzsteuer` is what the rate gives,
+ * a proposal and check. With a private share, its business part of the net amount and of the Vorsteuer.
+ */
+export interface PositionsBetraege {
+  netto: number
+  umsatzsteuer: number
+  brutto: number
+  berechneteUmsatzsteuer: number
+  betrieblichNetto: number | null
+  abziehbareVorsteuer: number | null
+}
+
+/** Per position the amounts, null while key or amount are missing; and the total of those known. */
+export interface BetragsAntwort {
+  positionen: (PositionsBetraege | null)[]
+  summe: { netto: number; umsatzsteuer: number; brutto: number }
+}
+
+/**
+ * Netto, Umsatzsteuer and Brutto of positions being typed, calculated by the server with the rule set
+ * of `jahr` – the web app does no tax arithmetic. A POST, because amounts of a Beleg never belong in an
+ * address. The same question always gets the same answer, so answers are kept for the session.
+ */
+export const betraegeQuery = (jahr: number, positionen: readonly BetragsEingabe[]) =>
+  queryOptions({
+    queryKey: ['regelwerke', jahr, 'betraege', positionen] as const,
+    queryFn: ({ signal }) => api<BetragsAntwort>(`/regelwerke/${jahr}/betraege`, { body: { positionen }, signal }),
+    staleTime: Infinity,
+  })
+
 /** The rule set of exactly `jahr`, or undefined when that year has none (nothing can be booked into it). */
 export function regelwerkDesJahres(regelwerke: readonly Regelwerk[], jahr: number): Regelwerk | undefined {
   return regelwerke.find((regelwerk) => regelwerk.jahr === jahr)
