@@ -27,7 +27,23 @@ public enum BuchungFailure
 
     /// <summary>A Beleg, a Storno or a Wirtschaftsgut refers to the Buchung, so it cannot be taken back.</summary>
     InUse,
+
+    /// <summary>
+    /// The Buchung carries a yearly transfer (see <see cref="BuchungResult.Jahresuebernahme"/>); it is changed or
+    /// taken back only there, so that it never differs from what the transfer stored.
+    /// </summary>
+    AusJahresuebernahme,
 }
+
+/// <summary>The functions that take a year over into the books as one Buchung of their own.</summary>
+public enum JahresuebernahmeArt
+{
+    Fahrtenliste,
+    Eigenverbrauch,
+}
+
+/// <summary>Where a Buchung comes from when a yearly transfer created it: the Fahrtenliste 2026, the Eigenverbrauch 2026.</summary>
+public sealed record BuchungJahresuebernahme(JahresuebernahmeArt Art, int Jahr);
 
 /// <summary>A rule of the books an input breaks, beyond the shape of the fields.</summary>
 public enum BuchungRule
@@ -87,7 +103,8 @@ public sealed record BuchungResult(
     IReadOnlyList<FieldError> Errors,
     IReadOnlyList<BuchungRuleError> RuleErrors,
     BuchungSperre? Sperre = null,
-    BuchungVerweis? Dublette = null)
+    BuchungVerweis? Dublette = null,
+    BuchungJahresuebernahme? Jahresuebernahme = null)
 {
     public static BuchungResult Ok(BuchungView value) => new(value, null, [], []);
 
@@ -99,4 +116,7 @@ public sealed record BuchungResult(
     public static BuchungResult Locked(BuchungSperre sperre) => new(null, BuchungFailure.Locked, [], [], Sperre: sperre);
 
     public static BuchungResult Duplicate(BuchungVerweis existing) => new(null, BuchungFailure.Duplicate, [], [], Dublette: existing);
+
+    public static BuchungResult AusJahresuebernahme(BuchungJahresuebernahme herkunft) =>
+        new(null, BuchungFailure.AusJahresuebernahme, [], [], Jahresuebernahme: herkunft);
 }

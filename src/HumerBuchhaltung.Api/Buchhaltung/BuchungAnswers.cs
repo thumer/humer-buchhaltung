@@ -36,6 +36,7 @@ internal static class BuchungAnswers
             BuchungFailure.InUse => Conflict(
                 "Nicht mehr zurückzunehmen",
                 "Zu dieser Buchung gehören schon ein Beleg, ein Storno oder ein Wirtschaftsgut. Deshalb lässt sie sich nicht mehr löschen; korrigiert wird mit einem Storno."),
+            BuchungFailure.AusJahresuebernahme => AusJahresuebernahme(result.Jahresuebernahme!),
             _ => throw UnexpectedOutcome.Of(result.Failure),
         };
     }
@@ -118,6 +119,21 @@ internal static class BuchungAnswers
                 ["errors"] = new Dictionary<string, string[]> { ["belegnummer"] = [detail], [TrotzdemField] = [detail] },
                 ["bestehendeBuchung"] = existing,
             });
+    }
+
+    /// <summary>The Buchung belongs to a yearly transfer and is changed or taken back only there.</summary>
+    private static ProblemHttpResult AusJahresuebernahme(BuchungJahresuebernahme herkunft)
+    {
+        var jahr = herkunft.Jahr.ToString(CultureInfo.InvariantCulture);
+        var (woher, seite) = herkunft.Art switch
+        {
+            JahresuebernahmeArt.Fahrtenliste => ($"der Fahrtenliste {jahr}", "„Fahrten“"),
+            JahresuebernahmeArt.Eigenverbrauch => ($"der Berechnung „Eigenverbrauch {jahr}“", "„Eigenverbrauch“"),
+            _ => throw UnexpectedOutcome.Of(herkunft.Art),
+        };
+        return Conflict(
+            "Aus einer Jahresübernahme",
+            $"Diese Buchung stammt aus {woher} und lässt sich hier weder ändern noch löschen, damit sie zur übernommenen Berechnung passt. Zum Korrigieren auf der Seite {seite} die Übernahme zurücknehmen, ändern und neu übernehmen; das geht, solange die Buchung nicht gemeldet ist.");
     }
 
     private static ProblemHttpResult Conflict(string title, string detail) =>

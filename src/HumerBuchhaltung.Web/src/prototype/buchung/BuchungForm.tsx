@@ -582,7 +582,10 @@ function Formular({
                 hint={zahlungswege[field.value].erklaerung}
                 value={field.value}
                 onValueChange={field.onChange}
-                options={(Object.keys(zahlungswege) as Zahlungsweg[]).map((weg) => ({ value: weg, label: zahlungswege[weg].label }))}
+                options={(Object.keys(zahlungswege) as Zahlungsweg[])
+                  // „Entnahme“ only comes from the Eigenverbrauch: shown, never offered.
+                  .filter((weg) => weg !== 'Entnahme' || field.value === 'Entnahme')
+                  .map((weg) => ({ value: weg, label: zahlungswege[weg].label }))}
               />
             )}
           />

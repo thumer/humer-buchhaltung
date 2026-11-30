@@ -159,6 +159,11 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
             return BuchungResult.Locked(new BuchungSperre(null, null, buchung.Status));
         }
 
+        if (await Jahresuebernahmen.FuerBuchungAsync(context, id, cancellationToken) is { } herkunft)
+        {
+            return BuchungResult.AusJahresuebernahme(herkunft);
+        }
+
         if (buchung.IsStorno || buchung.Status != BuchungStatus.Geprueft)
         {
             return BuchungResult.Failed(BuchungFailure.NotPossible);
@@ -295,6 +300,12 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
         if (buchung.IsLocked)
         {
             return BuchungResult.Locked(new BuchungSperre(null, null, buchung.Status));
+        }
+
+        // Its transfer takes it back, after letting go of it; never the Buchungen alone.
+        if (await Jahresuebernahmen.FuerBuchungAsync(context, id, cancellationToken) is { } herkunft)
+        {
+            return BuchungResult.AusJahresuebernahme(herkunft);
         }
 
         // What is not reported itself may go even from a reported period: a Nachtrag waiting for its
@@ -514,6 +525,7 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
         var originale = await buchungenSet.Where(original => originalIds.Contains(original.Id)).ToDictionaryAsync(original => original.Id, cancellationToken);
 
         var stichtage = buchungen.ToDictionary(buchung => buchung.Id, perioden.Stichtag);
+        var jahresuebernahmen = await Jahresuebernahmen.FuerBuchungenAsync(context, ids, cancellationToken);
 
         return
         [
@@ -557,7 +569,8 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
                                 position.Umsatzsteuer,
                                 position.Brutto,
                                 position.PrivatanteilProzent)),
-                        ]);
+                        ],
+                        jahresuebernahmen.GetValueOrDefault(buchung.Id));
                 })
                 .OrderBy(view => view.Stichtag)
                 .ThenBy(view => view.Belegnummer, StringComparer.Create(CultureInfo.GetCultureInfo("de-AT"), CompareOptions.NumericOrdering | CompareOptions.IgnoreCase))

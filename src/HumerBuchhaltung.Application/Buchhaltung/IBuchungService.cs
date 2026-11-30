@@ -23,7 +23,8 @@ public sealed record BuchungVerweis(Guid Id, string Belegnummer, DateOnly Datum)
 /// decides period and year by the rule set; while it belongs to no period yet (unpaid under
 /// Istbesteuerung) it is the Belegdatum and <see cref="StichtagVorlaeufig"/> says so.
 /// <see cref="Gesperrt"/> is true when the Buchung is reported or festgeschrieben, or its period
-/// was reported: then it is no longer changed, only cancelled.
+/// was reported: then it is no longer changed, only cancelled. <see cref="Jahresuebernahme"/> names the
+/// yearly transfer that created the Buchung; such a Buchung is changed or taken back only there.
 /// </summary>
 public sealed record BuchungView(
     Guid Id,
@@ -49,7 +50,8 @@ public sealed record BuchungView(
     BuchungVerweis? StorniertDurch,
     DateTimeOffset? ConfirmedAt,
     int Version,
-    IReadOnlyList<BuchungPositionView> Positionen);
+    IReadOnlyList<BuchungPositionView> Positionen,
+    BuchungJahresuebernahme? Jahresuebernahme = null);
 
 /// <summary>A Meldezeitraum with a UVA report: nothing is booked into it or changed in it any more.</summary>
 public sealed record GemeldeterZeitraum(string Bezeichnung, DateOnly Von, DateOnly Bis, DateOnly GemeldetAm);

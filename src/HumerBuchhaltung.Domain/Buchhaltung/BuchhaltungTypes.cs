@@ -35,6 +35,14 @@ public enum Zahlungsweg
 
     /// <summary>Paid by a partner from private money and owed back by the business.</summary>
     PrivatAusgelegt,
+
+    /// <summary>
+    /// No money flows: the partners take something of the business for private use, such as the PV
+    /// electricity of the Eigenverbrauch, and its value counts as income. The Zahlungsdatum is the day
+    /// the value counts as received – for the yearly Eigenverbrauch the last day of the year – so that it
+    /// counts in that year like a paid Einnahme (Zufluss with the Entnahme).
+    /// </summary>
+    Entnahme,
 }
 
 /// <summary>

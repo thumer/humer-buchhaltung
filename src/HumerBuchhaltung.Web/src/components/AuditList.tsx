@@ -240,6 +240,7 @@ const valueNames: Record<string, string> = {
   Geprueft: 'Geprüft',
   Jaehrlich: 'Jährlich',
   PrivatAusgelegt: 'Privat ausgelegt',
+  Entnahme: 'Entnahme',
   Ueberschuss: 'Überschuss',
   KeineUmsatzsteuer: 'Keine Umsatzsteuer',
   Umsatzsteuerpflichtig: 'Umsatzsteuerpflichtig',

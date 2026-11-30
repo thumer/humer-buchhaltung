@@ -8,7 +8,13 @@ import { stammdatenKey } from './stammdaten.ts'
 
 export type BuchungArt = 'Einnahme' | 'Ausgabe'
 export type BuchungStatus = 'Vorschlag' | 'Geprueft' | 'Gemeldet' | 'Festgeschrieben'
-export type Zahlungsweg = 'Bank' | 'Bar' | 'PrivatAusgelegt'
+export type Zahlungsweg = 'Bank' | 'Bar' | 'PrivatAusgelegt' | 'Entnahme'
+
+/** The yearly transfer a Buchung carries; such a Buchung is changed or taken back only there. */
+export interface BuchungJahresuebernahme {
+  art: 'Fahrtenliste' | 'Eigenverbrauch'
+  jahr: number
+}
 export type Herkunft = 'Manuell' | 'Email' | 'Bank' | 'Upload' | 'Foto'
 
 export interface BuchungPositionView {
@@ -60,6 +66,7 @@ export interface BuchungView {
   confirmedAt: string | null
   version: number
   positionen: BuchungPositionView[]
+  jahresuebernahme: BuchungJahresuebernahme | null
 }
 
 export interface GemeldeterZeitraum {

@@ -25,6 +25,8 @@ export interface EchteBuchung extends Buchung {
   gemeldetIn?: string
   /** All Belege of the Buchung; `belegId` is the first. */
   belegIds: string[]
+  /** The yearly transfer (Fahrtenliste, Eigenverbrauch) that created the Buchung; it is changed only there. */
+  jahresuebernahme: BuchungView['jahresuebernahme']
   /** Kategorie names by ID, as the server sent them with the positions. */
   kategorieNamen: Readonly<Record<string, string>>
 }
@@ -71,6 +73,7 @@ export function zuBuchung(view: BuchungView): EchteBuchung {
     gesperrt: view.gesperrt,
     gemeldetIn: view.gemeldetIn ?? undefined,
     belegIds: view.belegIds,
+    jahresuebernahme: view.jahresuebernahme,
     kategorieNamen: Object.fromEntries(view.positionen.map((position) => [position.kategorieId, position.kategorieName])),
   }
 }

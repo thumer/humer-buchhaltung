@@ -15,8 +15,8 @@ export type BuchungArt = 'Einnahme' | 'Ausgabe'
  */
 export type BuchungStatus = 'Vorschlag' | 'Geprueft' | 'Gemeldet' | 'Festgeschrieben'
 
-/** PrivatAusgelegt: paid by a partner from private money, owed back by the business. */
-export type Zahlungsweg = 'Bank' | 'Bar' | 'PrivatAusgelegt'
+/** PrivatAusgelegt: paid by a partner from private money, owed back by the business. Entnahme: no money flows (the Eigenverbrauch). */
+export type Zahlungsweg = 'Bank' | 'Bar' | 'PrivatAusgelegt' | 'Entnahme'
 
 /** Where a Buchung came from. */
 export type Herkunft = 'Manuell' | 'Email' | 'Bank' | 'Upload' | 'Foto'

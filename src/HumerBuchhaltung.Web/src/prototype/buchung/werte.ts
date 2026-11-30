@@ -69,6 +69,10 @@ export const zahlungswege: Record<Zahlungsweg, { label: string; erklaerung: stri
     label: 'Privat ausgelegt',
     erklaerung: 'Mit privatem Geld bezahlt, etwa mit der eigenen Karte – der Betrieb schuldet den Betrag zurück.',
   },
+  Entnahme: {
+    label: 'Entnahme',
+    erklaerung: 'Es fließt kein Geld: Die Beteiligten haben etwas des Betriebs privat verbraucht, etwa den Photovoltaikstrom.',
+  },
 }
 
 // --- Fields and recognition marks ---------------------------------------------------------------
@@ -325,7 +329,7 @@ export function buchungSchema(partner: readonly Partner[], schluessel: readonly 
     belegdatum: z.string().regex(iso, 'Bitte das Belegdatum eintragen.'),
     leistungsdatum: z.string().refine((datum) => datum === '' || iso.test(datum), 'Bitte ein vollständiges Datum eintragen oder das Feld leeren.'),
     zahlungsdatum: z.string().refine((datum) => datum === '' || iso.test(datum), 'Bitte ein vollständiges Datum eintragen oder das Feld leeren.'),
-    zahlungsweg: z.enum(['Bank', 'Bar', 'PrivatAusgelegt']),
+    zahlungsweg: z.enum(['Bank', 'Bar', 'PrivatAusgelegt', 'Entnahme']),
     anlageId: z.string(),
     begruendung: z.string(),
     betragsart: z.enum(['brutto', 'netto']),

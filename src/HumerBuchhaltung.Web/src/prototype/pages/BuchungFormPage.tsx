@@ -447,8 +447,10 @@ function BestehendeBuchung({ buchungId }: { buchungId: string }) {
 
   const { storniertDurch, original } = buchung
   const gemeldet = meldezeitraeume.find((entry) => entry.bezeichnung === buchung.gemeldetIn)
-  const nurAnsehen = buchung.gesperrt || Boolean(buchung.stornoVonId) || Boolean(storniertDurch)
-  const stornierbar = !buchung.stornoVonId && !storniertDurch && buchung.status !== 'Vorschlag'
+  // A Buchung of a yearly transfer is changed or taken back where it came from; once reported, a Storno corrects it.
+  const uebernahme = buchung.jahresuebernahme
+  const nurAnsehen = buchung.gesperrt || Boolean(buchung.stornoVonId) || Boolean(storniertDurch) || Boolean(uebernahme)
+  const stornierbar = !buchung.stornoVonId && !storniertDurch && buchung.status !== 'Vorschlag' && (!uebernahme || buchung.gesperrt)
   const titel = buchung.stornoVonId ? `Storno ${buchung.belegnummer}` : `${buchung.art} ${buchung.belegnummer}`
   const version = gespeicherteVersion !== null && gespeicherteVersion > buchung.version ? gespeicherteVersion : buchung.version
   const mitBeleg = (belege.data?.length ?? 0) > 0
@@ -495,6 +497,22 @@ function BestehendeBuchung({ buchungId }: { buchungId: string }) {
 
       <div ref={statusHinweis} tabIndex={-1} className="mt-6 grid gap-2 empty:hidden">
         {buchung.gesperrt ? <Notice>{sperrText}</Notice> : null}
+        {uebernahme && !buchung.gesperrt ? (
+          <Notice>
+            Aus {uebernahme.art === 'Fahrtenliste' ? `der Fahrtenliste ${uebernahme.jahr}` : `der Berechnung „Eigenverbrauch ${uebernahme.jahr}“`} übernommen. Deshalb lässt sie sich
+            hier nicht ändern;{' '}
+            {uebernahme.art === 'Fahrtenliste' ? (
+              <Link to="/m/$mandantId/fahrten" params={{ mandantId }} search={{ jahr: uebernahme.jahr }}>
+                auf der Seite „Fahrten“
+              </Link>
+            ) : (
+              <Link to="/m/$mandantId/eigenverbrauch" params={{ mandantId }} search={{ jahr: uebernahme.jahr }}>
+                auf der Seite „Eigenverbrauch“
+              </Link>
+            )}{' '}
+            lässt sich die Übernahme zurücknehmen, solange die Buchung nicht gemeldet ist.
+          </Notice>
+        ) : null}
         {original ? (
           <Notice>
             Storno zu{' '}
