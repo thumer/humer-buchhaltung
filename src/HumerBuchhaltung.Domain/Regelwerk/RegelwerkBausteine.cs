@@ -39,9 +39,6 @@ internal static class RegelwerkBausteine
         "Strom an einen Wiederverkäufer: Die Umsatzsteuer schuldet der Abnehmer, auf der Gutschrift steht keine.",
         [new("000", UvaQuelle.Net), new("021", UvaQuelle.Net)]);
 
-    /// <summary>The code of <see cref="EigenverbrauchOhneUmsatzsteuer"/>.</summary>
-    public const string EigenverbrauchOhneUmsatzsteuerCode = "EVohneUSt";
-
     /// <summary>
     /// The Eigenverbrauch of PV electricity booked as income without Umsatzsteuer, as a stated choice. It feeds no
     /// Kennzahl: the UVA stays untouched. Assumption for the Steuerberater: a business that deducted Vorsteuer on the
@@ -51,7 +48,7 @@ internal static class RegelwerkBausteine
     /// The taxable variant uses <see cref="USt20"/>.
     /// </summary>
     public static Steuerschluessel EigenverbrauchOhneUmsatzsteuer() => new(
-        EigenverbrauchOhneUmsatzsteuerCode,
+        Eigenverbrauch.EigenverbrauchJahr.SteuerschluesselOhneUmsatzsteuer,
         KategorieKind.Einnahme,
         0m,
         "Eigenverbrauch ohne USt (gewählte Behandlung)",

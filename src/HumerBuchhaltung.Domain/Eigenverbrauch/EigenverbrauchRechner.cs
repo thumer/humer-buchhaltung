@@ -244,7 +244,8 @@ public static class EigenverbrauchRechner
 
     private static EigenverbrauchMengeStand Stand(EigenverbrauchMenge menge, IReadOnlyList<EigenverbrauchQuelleSnapshot> quellen)
     {
-        var eigene = quellen.Where(quelle => quelle.Menge == menge).ToList();
+        // In the order entered (the IDs grow with time), whatever order they were read in.
+        var eigene = quellen.Where(quelle => quelle.Menge == menge).OrderBy(quelle => quelle.Id).ToList();
         var gewaehlt = eigene.FirstOrDefault(quelle => quelle.Gewaehlt);
         return new EigenverbrauchMengeStand(
             menge,

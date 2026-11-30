@@ -46,6 +46,15 @@ public sealed class EigenverbrauchJahr : IBuchhaltungsdaten
     public const string StandardBegruendungUmsatzsteuer =
         "Bisher ohne Umsatzsteuer erklärt. Ob auf den Eigenverbrauch Umsatzsteuer anfällt, ist eine offene Frage an den Steuerberater.";
 
+    /// <summary>The line of the Einnahmen-Ausgaben-Rechnung the Eigenverbrauch goes into.</summary>
+    public const string Auswertungszeile = "Eigenverbrauch";
+
+    /// <summary>
+    /// The Steuerschlüssel of the rule sets for the stated choice „no Umsatzsteuer“: an Einnahme without rate
+    /// that feeds no Kennzahl, so the UVA stays untouched. The taxable choice names its key in <see cref="Steuerschluessel"/>.
+    /// </summary>
+    public const string SteuerschluesselOhneUmsatzsteuer = "EVohneUSt";
+
     private readonly List<EigenverbrauchQuelle> _quellen = [];
     private readonly List<EigenverbrauchRechnungszeile> _rechnungszeilen = [];
 
@@ -137,6 +146,17 @@ public sealed class EigenverbrauchJahr : IBuchhaltungsdaten
 
     public EigenverbrauchQuelle? GewaehlteQuelle(EigenverbrauchMenge menge) =>
         _quellen.FirstOrDefault(quelle => quelle.Menge == menge && quelle.Gewaehlt);
+
+    /// <summary>
+    /// Whether <paramref name="kategorie"/> can take the Eigenverbrauch of <paramref name="jahr"/>: an Einnahme
+    /// in use, entered in the books, that feeds the line <see cref="Auswertungszeile"/> in that year.
+    /// </summary>
+    public static bool IstEigenverbrauchKategorie(Kategorie kategorie, int jahr)
+    {
+        ArgumentNullException.ThrowIfNull(kategorie);
+        return kategorie is { Kind: KategorieKind.Einnahme, IsActive: true, NichtAnsetzbar: false }
+            && kategorie.AuswertungszeileFor(jahr) == Auswertungszeile;
+    }
 
     public static IReadOnlyList<FieldError> Validate(EigenverbrauchJahrData data)
     {
