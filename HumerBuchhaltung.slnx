@@ -12,9 +12,11 @@
     <Project Path="tests/HumerBuchhaltung.Domain.Tests/HumerBuchhaltung.Domain.Tests.csproj" />
     <Project Path="tests/HumerBuchhaltung.Infrastructure.Tests/HumerBuchhaltung.Infrastructure.Tests.csproj" />
     <Project Path="tests/HumerBuchhaltung.Testing/HumerBuchhaltung.Testing.csproj" />
+    <Project Path="tests/HumerBuchhaltung.Uebernahme.Tests/HumerBuchhaltung.Uebernahme.Tests.csproj" />
   </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/HumerBuchhaltung.BackupTool/HumerBuchhaltung.BackupTool.csproj" />
+    <Project Path="tools/HumerBuchhaltung.Uebernahme/HumerBuchhaltung.Uebernahme.csproj" />
   </Folder>
   <Folder Name="/Solution Items/">
     <File Path=".editorconfig" />

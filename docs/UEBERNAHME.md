@@ -1,0 +1,213 @@
+# Übernahme aus den Quartalsmappen
+
+Bis zum Start der Anwendung wurde die Umsatzsteuervoranmeldung in Excel geführt: eine Mappe je Quartal mit den Einnahmen (Gutschriften des Stromabnehmers je Anlage und Monat, ohne Umsatzsteuer), den Ausgaben mit Vorsteuer und ein paar Summen. Arbeitspaket S1-11 übernimmt die schon gemeldeten Quartale 2026 aus diesen Mappen und zeigt, dass das Ergebnis mit ihnen übereinstimmt.
+
+Das geschieht in zwei Teilen:
+
+1. **Das Werkzeug `hb-uebernahme`** (`tools/HumerBuchhaltung.Uebernahme`) läuft einmal lokal, liest die Mappen eines Jahres und schreibt **eine Übergabedatei** (JSON). Es prüft dabei jede Zeile und vergleicht die Summen der Mappe mit seinen eigenen.
+2. **Die Anwendung** nimmt die Übergabedatei später per Hochladen entgegen (Teil 2, noch nicht gebaut, siehe unten).
+
+Die Mappen und die Übergabedatei enthalten echte Namen und Beträge. Sie liegen **außerhalb des Repositorys**, zum Beispiel in `D:\Src\eingabe_ausgaben_software\privat\`, und kommen nie hinein.
+
+## Aufruf
+
+```powershell
+dotnet run --project tools/HumerBuchhaltung.Uebernahme -- read --year 2026 --folder "<Ordner mit den Mappen>"
+dotnet run --project tools/HumerBuchhaltung.Uebernahme -- read --year 2026 --folder "<Ordner mit den Mappen>" --target D:\Src\eingabe_ausgaben_software\privat\uebernahme-2026.privat.json
+```
+
+| Option | Bedeutung |
+|---|---|
+| `--year` | Das Jahr. Gelesen werden alle Mappen (`.xls`, `.xlsx`) im Ordner, deren Name ein Quartal dieses Jahres nennt, etwa „… 2.Quartal 26.xls“. Andere Dateien werden mit Grund als übersprungen gemeldet. |
+| `--folder` | Der Ordner mit den Mappen. Sie werden nur gelesen, nie verändert. |
+| `--target` | Wohin die Übergabedatei geschrieben wird. Ohne diese Option schreibt das Werkzeug nichts und zeigt nur den Bericht – so lässt es sich gefahrlos ausprobieren. |
+| `--overwrite` | Eine bestehende Übergabedatei ersetzen. Ohne diese Option wird nichts überschrieben. |
+| `--details` | Zeigt zusätzlich jede Buchung und den Inhalt jeder nicht zugeordneten Zeile. |
+
+Regeln:
+
+- Das Werkzeug schreibt ausschließlich die Zieldatei, legt keine Ordner an und lässt die Mappen unverändert.
+- Es **weigert sich, in ein Repository zu schreiben**: Liegt das Ziel in einem Ordner, der selbst oder dessen übergeordneter Ordner einen `.git`-Ordner, eine `.git`-Datei (Arbeitskopie) oder `HumerBuchhaltung.slnx` enthält, bricht es ab.
+- Der Name der Übergabedatei sollte `.privat.` enthalten; solche Dateien lehnt der PR-Build ab, falls eine je in die Nähe des Repositorys gerät.
+- Der Bericht auf der Konsole zeigt ohne `--details` **nur Anzahlen, Summen und Zeilenverweise** (`Tabelle1!14`), keine Namen und Texte. Die Konsole kann bei einer Bildschirmfreigabe sichtbar sein.
+
+Rückgabewerte:
+
+| Wert | Bedeutung |
+|---|---|
+| 0 | Gelesen (und geschrieben); alle Zeilen zugeordnet, alle vergleichbaren Summen stimmen. |
+| 1 | Fehlgeschlagen, nichts geschrieben – etwa wenn Dateiname und Daten einer Mappe verschiedene Quartale nennen oder zwei Mappen dasselbe Quartal. |
+| 2 | Falsch aufgerufen oder abgelehnt (Ziel im Repository, Ziel existiert schon). |
+| 3 | Gelesen (und geschrieben), aber es gibt nicht zugeordnete Zeilen oder Summen der Mappe, die von denen des Werkzeugs abweichen. Das ist ein Befund zum Ansehen, kein Grund, die Datei zurückzuhalten. |
+
+## Was das Werkzeug liest
+
+Die Mappen sind nicht einheitlich: Überschriften und Blöcke stehen in jedem Quartal in anderen Zeilen, Summenformeln erfassen mal mehr und mal weniger Zeilen, eine Mappe trägt die Überschrift eines anderen Quartals. Das Werkzeug erkennt den Aufbau deshalb am Inhalt, nicht an festen Zeilen. Jede Zeile jedes Blatts endet genau an einer von drei Stellen: als **Buchung**, als **erkannte Zeile** (Überschrift, Abschnitt, Kopfzeile, Summe, Hilfsformel) oder in der Liste **„nicht zugeordnet“** mit Grund. Leere Zeilen werden gezählt. Nichts fällt stillschweigend weg.
+
+- **Quartal:** Es entscheiden der Dateiname und die Daten in der Mappe. Nennen sie verschiedene Quartale, bricht das Werkzeug ab. Die Überschrift wird nur geprüft; passt sie nicht, steht das als Hinweis `UeberschriftFalsch` beim Quartal.
+- **Abschnitte:** Eine Zeile, die nur „PV-Anlage …“ (oder „Anlage …“, „Einnahmen“) enthält, beginnt einen Block Einnahmen; ihr Text wird als `anlage` mitgegeben. „Ausgaben“ beginnt die Ausgaben, „Eigenleistung“ die Eigenleistungen der Beteiligten.
+- **Spalten:** Steht eine Kopfzeile da (Datum, Name, Art, netto, MWSt-Satz, MWSt, auch Brutto), gilt sie für den Block, in beliebiger Reihenfolge und Lage. Ohne Kopfzeile gilt die Reihenfolge der Mappen, gezählt ab der Datumsspalte: Datum, Partner, Text, Netto, bei Ausgaben Satz und Umsatzsteuer.
+- **Buchungen:** Eine Zeile mit Datum und Betrag in einem Abschnitt. Datum und Betrag dürfen auch als Text in der Zelle stehen („17.03.2026“, „1.234,56 €“); das wird vermerkt.
+- **Datum:** Die Mappen haben je Zeile ein Datum. Es ist das **Zahlungsdatum** – gebucht wird nach dem Zufluss und Abfluss, und die Daten sind die der Bank (Gutschriften am Monatsende, Netzkosten am Abbuchungstag). Es steht in `zahlungsdatum` und vertritt zugleich das Belegdatum; `belegdatumAusZahlungsdatum: true` sagt das jeder Buchung dazu.
+- **Leistungszeitraum:** Bei Einnahmen aus dem Text: „Dez 23“, „MAI 24“, „LieferungApril 24“, „Okto-Dez23“, „Jän - März 2024“, „Qu324“ (drittes Quartal 2024). Ein Monat ohne Jahr bekommt das Jahr des folgenden Monats im Text, sonst das letzte passende vor der Zahlung. Nennt der Text daneben weitere Jahreszahlen, steht `unklar: true` und der Hinweis `LeistungszeitraumUnklar`.
+- **Steuerschlüssel:** Einnahmen ohne Umsatzsteuer bekommen `RC` (Übergang der Steuerschuld, Kennzahlen 000 und 021). Bei Ausgaben entscheidet, welcher Satz des Regelwerks des Jahres zu den Beträgen passt: Netto mal Satz ergibt die Umsatzsteuer der Mappe auf einen Cent genau. Ohne Umsatzsteuer gilt `VSt0`. Der Satz in der Mappe entscheidet nur bei Gleichstand und wird sonst geprüft. Maßgeblich bleibt die Umsatzsteuer der Mappe; die gerechnete steht als `umsatzsteuerGerechnet` daneben.
+- **Brutto:** Die Mappen haben keine Bruttospalte; Brutto ist Netto plus Umsatzsteuer. Gibt es doch eine, wird sie geprüft.
+- **Rundung:** Jeder Betrag wird auf Cent gerundet (kaufmännisch). Hatte er echte weitere Nachkommastellen, steht `BetragGerundet` dabei; die Ungenauigkeit von Gleitkommazahlen (0,1 + 0,2) zählt nicht.
+- **Formeln:** Übernommen wird der in der Mappe gespeicherte Wert – das, was die Familie gesehen und gemeldet hat. Das Werkzeug rechnet jede Formel zusätzlich neu; weicht das Ergebnis ab, steht `FormelNeuberechnungWeichtAb` dabei.
+- **Summen der Mappe:** Was eine Summe bedeutet, ergibt sich aus dem, was sie zusammenzählt: eine Summenformel über die Nettospalte der Einnahmen ist „Einnahmen netto“, über die Steuerspalte der Ausgaben die Vorsteuer – auch wenn daneben „FA Zahllast“ steht. Eine Summe, nach der noch Zeilen derselben Art folgen, ist eine Zwischensumme und wird mit ihren Zeilen verglichen, jede andere mit dem ganzen Quartal. Erfasst eine Formel nicht alle Zeilen ihrer Art oder auch eine andere Summe, steht das dabei. Eine Formel ohne eigenen Wert (etwa die Summe zweier leerer Zellen) gilt als Hilfsformel.
+- **Storno:** Eine negative Zeile ist das Storno genau einer früheren Zeile, wenn Art, Block, Partner und Leistungszeitraum gleich sind und der Betrag genau umgekehrt ist – auch über Quartalsgrenzen. Dann zeigen `stornoVon` und `storniertDurch` aufeinander; die danach neu ausgestellte Gutschrift für denselben Zeitraum bekommt `ersetzt`. Gibt es kein oder mehr als ein mögliches Original, wird nichts verknüpft; die Zeile bleibt eine eigene Buchung mit Hinweis.
+- **Doppelte Zeilen:** Zeilen mit gleichem Datum, Partner, Text und Betrag – auch in verschiedenen Quartalen – bekommen `MoeglichesDuplikat`. Ausgaben mit gleichem Tag und Partner bekommen `GleicherTagUndPartner`: vielleicht ein Beleg mit mehreren Positionen.
+
+## Aufbau der Übergabedatei
+
+JSON in UTF-8. Ein gekürztes Beispiel mit erfundenen Daten:
+
+```json
+{
+  "format": "humer-buchhaltung/uebernahme",
+  "formatVersion": 1,
+  "jahr": 2026,
+  "erstelltAm": "2026-11-30T08:00:00+00:00",
+  "werkzeug": "hb-uebernahme 0.1.0",
+  "datumsrolle": "Zahlungsdatum",
+  "quartale": [
+    {
+      "quartal": 3,
+      "zeitraum": "2026-Q3",
+      "von": "2026-07-01",
+      "bis": "2026-09-30",
+      "quelle": { "datei": "USTVoranmeldung 3.Quartal 26.xls", "sha256": "9f2c…", "blaetter": ["Tabelle1"] },
+      "ueberschrift": { "quelle": { "blatt": "Tabelle1", "zeile": 1 }, "text": "Umsatzsteuervoranmeldung 2.Quartal 2026", "quartal": 2, "jahr": 2026, "passtZurDatei": false },
+      "buchungen": [
+        {
+          "key": "2026-Q3/Tabelle1/10",
+          "quelle": { "blatt": "Tabelle1", "zeile": 10 },
+          "abschnitt": "Einnahmen",
+          "anlage": "PV-Anlage Musterwiese",
+          "art": "Einnahme",
+          "partner": { "name": "Strom Muster AG", "normalisiert": "strom muster ag" },
+          "belegnummerVorschlag": "Übernahme 3/2026 Z10",
+          "belegdatum": "2026-08-05",
+          "belegdatumAusZahlungsdatum": true,
+          "leistungsdatum": "2026-05-31",
+          "leistungszeitraum": { "von": "2026-05-01", "bis": "2026-05-31", "unklar": false, "mehrereMonate": false },
+          "zahlungsdatum": "2026-08-05",
+          "positionen": [
+            { "bezeichnung": "Stromerzeugung Mai 26 Storno", "steuerschluessel": "RC", "netto": -310.05, "umsatzsteuer": 0, "brutto": -310.05, "umsatzsteuerGerechnet": 0 }
+          ],
+          "storno": { "stornoVon": "2026-Q2/Tabelle1/9" },
+          "hinweise": [
+            { "code": "StornoErkannt", "stufe": "Info", "text": "Storno einer früheren Zeile: …", "bezug": ["2026-Q2/Tabelle1/9"] }
+          ]
+        },
+        {
+          "key": "2026-Q3/Tabelle1/24",
+          "quelle": { "blatt": "Tabelle1", "zeile": 24 },
+          "abschnitt": "Ausgaben",
+          "art": "Ausgabe",
+          "partner": { "name": "Baumarkt Beispiel KG", "normalisiert": "baumarkt beispiel kg" },
+          "belegnummerVorschlag": "Übernahme 3/2026 Z24",
+          "belegdatum": "2026-08-09",
+          "belegdatumAusZahlungsdatum": true,
+          "zahlungsdatum": "2026-08-09",
+          "positionen": [
+            { "bezeichnung": "Befestigungsmaterial", "steuerschluessel": "VSt20", "netto": 45.50, "umsatzsteuer": 9.10, "brutto": 54.60, "satzLautMappe": 20, "umsatzsteuerGerechnet": 9.10 }
+          ],
+          "hinweise": []
+        }
+      ],
+      "kontrollsummen": [
+        {
+          "quelle": { "blatt": "Tabelle1", "zeile": 31 },
+          "zelle": "B31",
+          "bezeichnung": "FA Zahllast:",
+          "formel": "SUM(F23:F29)",
+          "bedeutung": "Vorsteuer",
+          "art": "Quartalssumme",
+          "wert": 14.50,
+          "berechnet": 14.50,
+          "differenz": 0,
+          "stimmt": true,
+          "hinweise": []
+        }
+      ],
+      "berechnet": { "buchungen": 11, "einnahmen": 7, "ausgaben": 4, "eigenleistungen": 0, "einnahmenNetto": 690.55, "ausgabenNetto": 167.50, "vorsteuer": 14.50, "eigenleistungNetto": 0 },
+      "erkannteZeilen": [
+        { "quelle": { "blatt": "Tabelle1", "zeile": 1 }, "art": "Ueberschrift", "text": "Umsatzsteuervoranmeldung 2.Quartal 2026" }
+      ],
+      "nichtZugeordnet": [
+        { "quelle": { "blatt": "Tabelle1", "zeile": 14 }, "grund": "OhneDatumUndBetrag", "text": "In der Zeile steht Text, aber weder Datum noch Betrag.", "zellen": { "B14": "Strom Muster AG", "C14": "Stromerzeugung Februar 26" } }
+      ],
+      "leereZeilen": 20,
+      "hinweise": [
+        { "code": "UeberschriftFalsch", "stufe": "Pruefen", "text": "Die Überschrift der Mappe nennt ein anderes Quartal oder Jahr; …", "bezug": ["Tabelle1!1"] }
+      ]
+    }
+  ]
+}
+```
+
+### Felder einer Buchung
+
+Eine Buchung entspricht `BuchungData` ohne Kennungen; Partner, Kategorie und Anlage stehen mit Namen da, weil die Mappen keine anderen kennen.
+
+| Feld | Bedeutung |
+|---|---|
+| `key` | Eindeutig in der Datei (`Zeitraum/Blatt/Zeile`); Storno und Duplikate verweisen darüber. |
+| `quelle` | Blatt und Zeile der Mappe, wie Excel sie zeigt. |
+| `abschnitt` | `Einnahmen`, `Ausgaben` oder `Eigenleistung`. |
+| `anlage` | Die Abschnittsüberschrift des Einnahmenblocks, sonst leer. |
+| `art` | `Einnahme` oder `Ausgabe` (Eigenleistung: `Ausgabe`). |
+| `partner` | Name wie in der Mappe und eine Form zum Abgleich (Kleinbuchstaben, Umlaute ausgeschrieben, ohne Satzzeichen). Fehlt bei Eigenleistung. |
+| `belegnummer` | Nur wenn die Mappe eine hat (die heutigen haben keine). |
+| `belegnummerVorschlag` | Ersatz, wenn es keine gibt: „Übernahme 3/2026 Z10“ (bei mehreren Blättern mit Blattname). |
+| `belegdatum`, `belegdatumAusZahlungsdatum` | Siehe „Datum“ oben. |
+| `leistungsdatum`, `leistungszeitraum` | Letzter Tag und ganzer Zeitraum, den der Text nennt; nur bei Einnahmen. |
+| `zahlungsdatum` | Das Datum der Zeile. |
+| `notiz` | Weiterer Text der Zeile, bei Eigenleistung die Berechnung. |
+| `positionen` | Je Zeile eine Position: `bezeichnung`, `steuerschluessel` (leer, wenn keiner passt), `netto`, `umsatzsteuer`, `brutto`, `satzLautMappe`, `umsatzsteuerGerechnet`, `bruttoLautMappe`. |
+| `storno` | `stornoVon`, `storniertDurch`, `ersetzt`, `ersetztDurch` – jeweils ein `key`. |
+| `hinweise` | Was beim Lesen aufgefallen ist (Tabelle unten). |
+
+`zahlungsweg` und Kategorie stehen nicht in den Mappen und fehlen deshalb.
+
+### Hinweise
+
+`stufe` ist `Pruefen` (vor dem Bestätigen ansehen) oder `Info`. `text` ist der Satz, den die Anwendung zeigt.
+
+| Code | Stufe | Wann |
+|---|---|---|
+| `DatumAusserhalbQuartal` | Prüfen | Das Datum liegt nicht im Quartal der Mappe. |
+| `MoeglichesDuplikat` | Prüfen | Gleiche Zeile an anderer Stelle, auch in einem anderen Quartal. |
+| `StornoOhneOriginal`, `NegativerBetrag` | Prüfen | Negativer Betrag ohne eindeutiges Original. |
+| `UStPasstZuKeinemSatz`, `SatzspalteWeichtAb`, `SatzOhneUmsatzsteuer`, `UmsatzsteuerFehlt`, `UStBeiEinnahme`, `BruttoWeichtAb` | Prüfen | Beträge und Steuersatz passen nicht zusammen. |
+| `LeistungszeitraumUnklar` | Prüfen | Der Text nennt neben dem Zeitraum weitere Jahreszahlen. |
+| `Eigenleistung` | Prüfen | Arbeit der Beteiligten; gehört zu einer nicht ansetzbaren Kategorie. |
+| `PartnerFehlt`, `VerbundeneZelle`, `ZeileAusgeblendet`, `BetragGerundet`, `FormelNeuberechnungWeichtAb` | Prüfen | Wie benannt. |
+| `StornoErkannt`, `Neuausstellung` | Info | Verknüpfung siehe `storno`. |
+| `UStCentDifferenz` | Info | Umsatzsteuer um einen Cent anders als gerechnet; maßgeblich ist der Beleg. |
+| `GleicherTagUndPartner` | Info | Vielleicht ein Beleg mit mehreren Positionen. |
+| `DatumAusText`, `BetragAusText`, `BetragAusFormel`, `FormelNichtPruefbar`, `TextFehlt`, `LeistungszeitraumFehlt` | Info | Wie benannt. |
+| `UeberschriftFalsch` | Prüfen | Beim Quartal: Überschrift nennt ein anderes Quartal. |
+| `UeberschriftFehlt` | Info | Beim Quartal: keine Überschrift gefunden. |
+| `BereichUnvollstaendig`, `BereichEnthaeltSumme`, `SummeWeichtAb` | Prüfen | Bei einer Kontrollsumme. |
+
+### Kontrollsummen und nicht zugeordnete Zeilen
+
+`kontrollsummen` sind die Summen, die die Mappe selbst ausweist, mit `bedeutung` (`EinnahmenNetto`, `AusgabenNetto`, `Vorsteuer`, `Eigenleistung`, `Unbekannt`), `art` (`Quartalssumme`, `Zwischensumme`), dem Wert der Mappe, dem Wert des Werkzeugs (`berechnet`), `differenz` und `stimmt`. Bei `Unbekannt` wird nicht verglichen. `berechnet` beim Quartal sind die Summen des Werkzeugs aus seinen Buchungen – nur Summen, keine Kennzahlen: die UVA rechnet der Fachkern der Anwendung.
+
+`nichtZugeordnet` nennt je Zeile `grund` (`AusserhalbAbschnitt`, `OhneDatum`, `OhneBetrag`, `OhneDatumUndBetrag`, `BetragNichtLesbar`, `DatumNichtLesbar`, `UnbekannteZeile`), einen Satz dazu und den Inhalt der Zellen, damit in der Anwendung jemand entscheiden kann.
+
+## Bibliothek
+
+Das Werkzeug liest die Mappen mit **NPOI 2.7.5** (Apache 2.0). NPOI liest das alte Binärformat `.xls` und `.xlsx`, rechnet Formeln zur Prüfung neu und kann `.xls` auch schreiben – damit erzeugen die Tests ihre Mappen selbst, mit erfundenen Werten. NPOI steckt nur im Werkzeug und seinen Tests, nie in der Anwendung.
+
+- Ab Version 2.8 werden die fertigen NPOI-Pakete mit einer zusätzlichen Vereinbarung über eine Wartungsgebühr ausgeliefert, die man ausdrücklich annehmen muss (gebührenpflichtig erst ab 10.000 US-Dollar Jahresumsatz). Darum bleibt das Werkzeug bei 2.7.5. Ein Umstieg ist eine bewusste Entscheidung des Eigentümers.
+- NPOI 2.7.5 bringt SixLabors.ImageSharp 2.1 mit, zu dem es Sicherheitshinweise über das Entschlüsseln präparierter Bilder gibt. Das Werkzeug liest keine Bilder, nur Zellwerte der eigenen Mappen, einmal und lokal. Genau diese Hinweise sind deshalb für Werkzeug und Tests in `tools/HumerBuchhaltung.Uebernahme/NpoiAudit.props` ausgenommen; jeder neue wird weiter gemeldet.
+
+## Wie es weitergeht (Teil 2 in der Anwendung)
+
+1. **Hochladen mit Probelauf:** Die Übergabedatei wird in der Anwendung beim Mandanten hochgeladen und zuerst nur geprüft; angezeigt wird je Quartal, was entstünde, und jede Zeile mit Hinweis oder ohne Zuordnung.
+2. **Vorschläge:** Jede Buchung wird ein Vorschlag (`Buchung.Propose`, Herkunft Übernahme). Partner, Kategorie und Anlage werden über Namen gefunden oder erfragt; nichts zählt, bevor eine Person es bestätigt.
+3. **Vergleich je Quartal:** Die Anwendung rechnet die UVA jedes Quartals aus den bestätigten Buchungen und stellt sie den Kontrollsummen der Mappe gegenüber; jede Abweichung wird einzeln erklärt.
+4. **Als gemeldet kennzeichnen:** Stimmt ein Quartal, wird es als gemeldet eingetragen; danach wird darin nichts mehr geändert.
