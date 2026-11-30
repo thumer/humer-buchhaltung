@@ -76,11 +76,8 @@ public static class DependencyInjection
         services.AddScoped<IAnlagenverzeichnisService, AnlagenverzeichnisService>();
         services.AddScoped<IVorlagenService, VorlagenService>();
         services.AddScoped<IBuchungService, BuchungService>();
-<<<<<<< HEAD
         services.AddScoped<IEinnahmenAusgabenService, EinnahmenAusgabenService>();
-=======
         services.AddScoped<IUvaService, UvaService>();
->>>>>>> worktree-agent-a811d694d71758e2f
 
         // Files live in the storage account when one is configured (Azure), otherwise in a folder.
         var storageSection = configuration.GetSection(StorageOptions.SectionName);
