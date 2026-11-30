@@ -1,0 +1,352 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using HumerBuchhaltung.Application.Auswertung;
+using HumerBuchhaltung.Domain.Anlagen;
+using HumerBuchhaltung.Domain.Anlagenverzeichnis;
+using HumerBuchhaltung.Domain.Auswertung;
+using HumerBuchhaltung.Domain.Buchhaltung;
+using HumerBuchhaltung.Domain.Stammdaten;
+using HumerBuchhaltung.Infrastructure.Identity;
+using HumerBuchhaltung.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Mvc;
+
+namespace HumerBuchhaltung.Api.Tests;
+
+/// <summary>
+/// The Einnahmen-Ausgaben-Rechnung through the API (S1-6). The books are the fictitious worked year of
+/// the domain tests (Domain.Tests/Auswertung/Musterjahr.cs), stored as Buchungen, Kategorien,
+/// Wirtschaftsgüter and Beteiligungen, so that every amount here is the one the domain asserts, to the cent.
+/// </summary>
+[TestClass]
+public sealed class EinnahmenAusgabenTests
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+
+    private static ApiFactory s_factory = null!;
+
+    private sealed record MandantRow(Guid Id, string Name);
+
+    /// <summary>A Mandant with the books of the worked year, and a client of a person who may work in it.</summary>
+    private sealed record Books(HttpClient Client, AppUser User, Guid MandantId, string Path, Dictionary<string, Guid> Ids) : IDisposable
+    {
+        public string Rechnung(int jahr) => $"{Path}/einnahmen-ausgaben?jahr={jahr}";
+
+        public void Dispose() => Client.Dispose();
+    }
+
+    [ClassInitialize]
+    public static async Task StartAsync(TestContext context)
+    {
+        s_factory = new ApiFactory();
+        await s_factory.InitializeAsync();
+    }
+
+    [ClassCleanup]
+    public static async Task StopAsync() => await s_factory.DisposeAsync();
+
+    private static async Task<(HttpClient Client, AppUser User, Guid MandantId)> NewMandantAsync(string name, AppUser? alsoFor = null)
+    {
+        var (admin, _) = await s_factory.SignInNewUserAsync(isAdmin: true);
+        using (admin)
+        {
+            var (client, user) = await s_factory.SignInNewUserAsync();
+            using var create = await admin.PostAsJsonAsync("/api/admin/mandanten", new { name, type = "Personengemeinschaft" });
+            var mandant = (await create.Content.ReadFromJsonAsync<MandantRow>())!;
+            var userIds = alsoFor is null ? new[] { user.Id } : [user.Id, alsoFor.Id];
+            using var assign = await admin.PutAsJsonAsync($"/api/admin/mandanten/{mandant.Id}/users", new { userIds });
+            Assert.AreEqual(HttpStatusCode.OK, assign.StatusCode);
+            return (client, user, mandant.Id);
+        }
+    }
+
+    /// <summary>The worked year of the domain tests, entered as the application stores it.</summary>
+    private static async Task<Books> NewBooksAsync(string name = "Sonnenstrom Muster", AppUser? alsoFor = null)
+    {
+        var (client, user, mandantId) = await NewMandantAsync(name, alsoFor);
+        var ids = new Dictionary<string, Guid>();
+        var confirmation = new Confirmation(user.Id, new DateTimeOffset(2026, 11, 30, 8, 0, 0, TimeSpan.Zero));
+        await using var context = StandaloneAppDbContext.Create(s_factory.ConnectionString);
+
+        T Add<T>(string key, T entity, Guid id)
+            where T : class
+        {
+            ids[key] = id;
+            context.Add(entity);
+            return entity;
+        }
+
+        Kategorie Kategorie(string key, KategorieKind kind, bool wiederkehrend, params (int Jahr, string Zeile)[] zeilen)
+        {
+            var id = Guid.CreateVersion7();
+            return Add(key, Domain.Stammdaten.Kategorie.Create(id, mandantId, new KategorieData(key, kind, true, 10, [], null, Auswertungszeilen: [.. zeilen.Select(zeile => new AuswertungszeileZuordnung(zeile.Jahr, zeile.Zeile))], RegelmaessigWiederkehrend: wiederkehrend)), id);
+        }
+
+        var wiese = Add("Musterwiese", Standort.Create(Guid.CreateVersion7(), mandantId, new StandortData("Musterwiese", null, null, null, null)), Guid.Empty);
+        var haus = Add("Wohnhaus", Standort.Create(Guid.CreateVersion7(), mandantId, new StandortData("Wohnhaus", null, null, null, null)), Guid.Empty);
+        var tracker = TechnischeAnlage.Create(Guid.CreateVersion7(), mandantId, new TechnischeAnlageData(wiese.Id, "PV Tracker", AnlageKind.Photovoltaik, 18.4m, null, Einspeisung.Volleinspeisung, new DateOnly(2013, 5, 14), null));
+        var dach = TechnischeAnlage.Create(Guid.CreateVersion7(), mandantId, new TechnischeAnlageData(haus.Id, "PV Dach", AnlageKind.Photovoltaik, 6.6m, null, Einspeisung.Ueberschuss, new DateOnly(2024, 9, 16), null));
+        Add("Tracker", tracker, tracker.Id);
+        Add("Dach", dach, dach.Id);
+        var partner = Add("Partner", Geschaeftspartner.Create(Guid.CreateVersion7(), mandantId, new GeschaeftspartnerData("Elektro Probe", null, null, null, "Wels", "AT", true, true, null, [], [], null, null)), Guid.Empty);
+
+        var einspeisung = Kategorie("Einspeisung", KategorieKind.Einnahme, true, (2025, "Erloese"), (2026, "Erloese"));
+        var verkauf = Kategorie("Verkauf", KategorieKind.Einnahme, false, (2026, "UebrigeErtraege"));
+        var netzkosten = Kategorie("Netzkosten", KategorieKind.Ausgabe, false, (2026, "UebrigeAufwendungen"));
+        var versicherung = Kategorie("Versicherung", KategorieKind.Ausgabe, false, (2026, "VersicherungenGebuehrenZinsen"));
+        var telefon = Kategorie("Telefon", KategorieKind.Ausgabe, false, (2026, "UebrigeAufwendungen"));
+        var instandhaltung = Kategorie("Instandhaltung", KategorieKind.Ausgabe, false, (2025, "Instandhaltung"), (2026, "Instandhaltung"));
+        var kleinmaterial = Kategorie("Kleinmaterial", KategorieKind.Ausgabe, false, (2026, "Material"));
+        var fachliteratur = Kategorie("Fachliteratur", KategorieKind.Ausgabe, false, (2025, "UebrigeAufwendungen"));
+        var anlagenzugang = Kategorie("Anlagenzugang", KategorieKind.Ausgabe, false);
+
+        Buchung Record(string key, BuchungArt art, Kategorie kategorie, string steuerschluessel, decimal netto, decimal ust, DateOnly beleg, DateOnly? leistung, DateOnly? zahlung, TechnischeAnlage? anlage = null, decimal? privatanteil = null, bool vorschlag = false)
+        {
+            var data = new BuchungData(art, partner.Id, key, beleg, leistung, zahlung, Zahlungsweg.Bank, anlage?.Id, null, [new BuchungPositionData(key, kategorie.Id, steuerschluessel, netto, ust, netto + ust, privatanteil)]);
+            var id = Guid.CreateVersion7();
+            var buchung = vorschlag
+                ? Buchung.Propose(id, mandantId, data, Herkunft.Email, "Postfach-Import", confirmation.At)
+                : Buchung.Record(id, mandantId, data, Herkunft.Manuell, confirmation);
+            return Add(key, buchung, id);
+        }
+
+        static DateOnly D(int year, int month, int day) => new(year, month, day);
+
+        Record("GS-WIESE-H1", BuchungArt.Einnahme, einspeisung, "RC", 2_184.37m, 0m, D(2026, 7, 5), D(2026, 6, 30), D(2026, 7, 10), tracker);
+        Record("GS-WIESE-H2", BuchungArt.Einnahme, einspeisung, "RC", 1_912.64m, 0m, D(2026, 12, 5), D(2026, 11, 30), D(2026, 12, 10), tracker);
+        Record("GS-WIESE-DEZ26", BuchungArt.Einnahme, einspeisung, "RC", 98.15m, 0m, D(2027, 1, 3), D(2026, 12, 31), D(2027, 1, 5), tracker);
+        Record("GS-WIESE-DEZ25", BuchungArt.Einnahme, einspeisung, "RC", 87.40m, 0m, D(2026, 1, 3), D(2025, 12, 31), D(2026, 1, 5), tracker);
+        Record("GS-DACH", BuchungArt.Einnahme, einspeisung, "RC", 641.33m, 0m, D(2026, 12, 5), D(2026, 11, 30), D(2026, 12, 12), dach);
+        Record("AR-ALTMODULE", BuchungArt.Einnahme, verkauf, "USt20", 150.00m, 30.00m, D(2026, 9, 2), null, D(2026, 9, 9), tracker);
+        Record("NB-DEZ25", BuchungArt.Ausgabe, netzkosten, "VSt20", 41.20m, 8.24m, D(2025, 12, 31), D(2025, 12, 31), D(2026, 1, 5), tracker);
+        Record("NB-JAN-NOV", BuchungArt.Ausgabe, netzkosten, "VSt20", 312.87m, 62.57m, D(2026, 12, 3), D(2026, 11, 30), D(2026, 12, 15), tracker);
+        Record("NB-DEZ26", BuchungArt.Ausgabe, netzkosten, "VSt20", 38.90m, 7.78m, D(2026, 12, 31), D(2026, 12, 31), D(2027, 1, 5), tracker);
+        Record("POLIZZE", BuchungArt.Ausgabe, versicherung, "VSt0", 486.20m, 0m, D(2026, 1, 15), null, D(2026, 2, 1));
+        Record("KONTO", BuchungArt.Ausgabe, versicherung, "VSt0", 74.40m, 0m, D(2026, 12, 31), null, D(2026, 12, 31));
+        Record("HANDY", BuchungArt.Ausgabe, telefon, "VSt20", 179.55m, 35.91m, D(2026, 12, 31), null, D(2026, 12, 31), privatanteil: 40m);
+        Record("REPARATUR", BuchungArt.Ausgabe, instandhaltung, "VSt20", 346.50m, 69.30m, D(2026, 6, 18), D(2026, 6, 12), D(2026, 6, 30), tracker);
+        var fehlersuche = Record("FEHLERSUCHE", BuchungArt.Ausgabe, instandhaltung, "VSt20", 308.00m, 61.60m, D(2025, 12, 5), D(2025, 12, 3), D(2025, 12, 10), tracker);
+        Record("DACHINSPEKTION", BuchungArt.Ausgabe, instandhaltung, "VSt20", 180.00m, 36.00m, D(2026, 12, 18), D(2026, 12, 16), null, dach);
+        Record("BUECHER", BuchungArt.Ausgabe, fachliteratur, "VSt10", 45.00m, 4.50m, D(2026, 3, 3), null, D(2026, 3, 3));
+        var kauf = Record("WECHSELRICHTER", BuchungArt.Ausgabe, anlagenzugang, "VSt20", 2_890.00m, 578.00m, D(2026, 8, 18), null, D(2026, 8, 28), tracker);
+        Record("KABELBINDER", BuchungArt.Ausgabe, kleinmaterial, "VSt20", 24.90m, 4.98m, D(2026, 11, 6), null, D(2026, 11, 6));
+        Record("SPEICHER", BuchungArt.Ausgabe, kleinmaterial, "VSt20", 1_450.00m, 290.00m, D(2026, 10, 2), null, D(2026, 10, 9));
+        Record("VORSCHLAG", BuchungArt.Ausgabe, kleinmaterial, "VSt20", 99.00m, 19.80m, D(2026, 5, 5), null, D(2026, 5, 5), vorschlag: true);
+        await context.SaveChangesAsync();
+        var storno = Buchung.Storno(Guid.CreateVersion7(), fehlersuche, D(2026, 1, 14), D(2026, 1, 20), "Doppelt verrechnet", confirmation);
+        Add("FEHLERSUCHE-STORNO", storno, storno.Id);
+
+        // The register: two plants taken over with the book value of their plan, the inverter bought in these books.
+        WirtschaftsgutData Gut(string bezeichnung, TechnischeAnlage anlage, decimal kosten, DateOnly inbetriebnahme, int jahre, Guid? buchung = null) =>
+            new(
+                bezeichnung,
+                anlage.Id,
+                null,
+                null,
+                inbetriebnahme,
+                kosten,
+                jahre,
+                buchung,
+                buchung is null ? UebernahmeData.MitBuchwert(D(2025, 12, 31), Abschreibungsplan.Berechnen(new AbschreibungInput(kosten, inbetriebnahme, jahre)).ZeileIm(2025).BuchwertEnde, kosten) : null,
+                null);
+        foreach (var (key, data) in new[]
+        {
+            ("Tracker-Gut", Gut("PV-Tracker Musterwiese", tracker, 64_800.00m, D(2013, 5, 14), 20)),
+            ("Dach-Gut", Gut("PV-Anlage Dach", dach, 12_390.00m, D(2024, 9, 16), 20)),
+            ("Wechselrichter-Gut", Gut("Wechselrichter 15 kW", tracker, 2_890.00m, D(2026, 8, 18), 10, kauf.Id)),
+        })
+        {
+            var gut = Wirtschaftsgut.Create(Guid.CreateVersion7(), mandantId, data);
+            Add(key, gut, gut.Id);
+        }
+
+        // Named in the opposite order on purpose: the service names the Beteiligte by share, then by name.
+        var bernd = Person.Create(Guid.CreateVersion7(), mandantId, new PersonData("Bernd", "Beispiel", null, null, null, null, null, null, null, null));
+        var anna = Person.Create(Guid.CreateVersion7(), mandantId, new PersonData("Anna", "Muster", null, null, null, null, null, null, null, null));
+        Add("Bernd", bernd, bernd.Id);
+        Add("Anna", anna, anna.Id);
+        context.Add(Beteiligung.Create(Guid.CreateVersion7(), mandantId, bernd.Id, D(2012, 4, 1), 50m));
+        context.Add(Beteiligung.Create(Guid.CreateVersion7(), mandantId, anna.Id, D(2012, 4, 1), 50m));
+        await context.SaveChangesAsync();
+
+        return new Books(client, user, mandantId, $"/api/mandanten/{mandantId}", ids);
+    }
+
+    private static async Task<EinnahmenAusgabenView> RechnungAsync(Books books, int jahr = 2026)
+    {
+        using var response = await books.Client.GetAsync(books.Rechnung(jahr));
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<EinnahmenAusgabenView>(Json))!;
+    }
+
+    private static EinnahmenAusgabenZeileView Zeile(EinnahmenAusgabenView rechnung, string code) => rechnung.Zeilen.Single(zeile => zeile.Code == code);
+
+    private static string?[] Belegnummern(IEnumerable<EinnahmenAusgabenPostenView> posten) => [.. posten.Select(entry => entry.Belegnummer)];
+
+    [TestMethod]
+    public async Task Musterjahr_EveryLineAndTheResult_AreTheDomainsToTheCent()
+    {
+        using var books = await NewBooksAsync();
+
+        var rechnung = await RechnungAsync(books);
+
+        CollectionAssert.AreEqual(
+            new[] { 4_836.49m, 0m, 150.00m, 1_474.90m, 38.50m, 0m, 560.60m, 4_004.00m, 461.80m },
+            rechnung.Zeilen.Select(zeile => zeile.Summe).ToArray());
+        CollectionAssert.AreEqual(
+            new[] { "Erlöse", "Eigenverbrauch", "Übrige Erträge", "Wareneinsatz und Material", "Instandhaltung", "Reise- und Fahrtspesen", "Versicherungen, Gebühren und Zinsen", "Abschreibung", "Übrige Aufwendungen" },
+            rechnung.Zeilen.Select(zeile => zeile.Bezeichnung).ToArray());
+        Assert.AreEqual(4_986.49m, rechnung.SummeEinnahmen);
+        Assert.AreEqual(2_535.80m, rechnung.SummeAusgaben);
+        Assert.AreEqual(4_004.00m, rechnung.SummeAbschreibung);
+        Assert.AreEqual(-1_553.31m, rechnung.Ergebnis);
+        Assert.IsFalse(rechnung.Vollstaendig, "The books on Fachliteratur have no line for 2026.");
+    }
+
+    [TestMethod]
+    public async Task Musterjahr_ItemsNameTheirBuchungAndWirtschaftsgut_AndAddUpToTheirLine()
+    {
+        using var books = await NewBooksAsync();
+
+        var rechnung = await RechnungAsync(books);
+
+        foreach (var zeile in rechnung.Zeilen)
+        {
+            Assert.AreEqual(zeile.Summe, zeile.Posten.Sum(posten => posten.Betrag), zeile.Code);
+        }
+
+        CollectionAssert.AreEqual(new[] { "NB-DEZ25", "NB-JAN-NOV", "HANDY" }, Belegnummern(Zeile(rechnung, "UebrigeAufwendungen").Posten));
+        var handy = Zeile(rechnung, "UebrigeAufwendungen").Posten[2];
+        Assert.AreEqual(books.Ids["HANDY"], handy.BuchungId);
+        Assert.AreEqual((179.55m, 40m, 107.73m), (handy.Netto, handy.PrivatanteilProzent!.Value, handy.Betrag));
+        Assert.AreEqual("Elektro Probe", handy.Partner);
+        Assert.AreEqual("Telefon", handy.Kategorie);
+
+        var storno = Zeile(rechnung, "Instandhaltung").Posten.Single(posten => posten.Storno);
+        Assert.AreEqual((books.Ids["FEHLERSUCHE-STORNO"], -308.00m, new DateOnly(2026, 1, 20)), (storno.BuchungId!.Value, storno.Betrag, storno.Datum!.Value));
+
+        var afa = Zeile(rechnung, "Abschreibung").Posten;
+        CollectionAssert.AreEquivalent(
+            new[] { (books.Ids["Tracker-Gut"], 3_240.00m), (books.Ids["Dach-Gut"], 619.50m), (books.Ids["Wechselrichter-Gut"], 144.50m) },
+            afa.Select(posten => (posten.WirtschaftsgutId!.Value, posten.Betrag)).ToArray());
+        Assert.IsTrue(afa.All(posten => posten.Quelle == PostenQuelle.Abschreibung && posten.BuchungId is null));
+
+        var dezember = Zeile(rechnung, "Erloese").Posten.Single(posten => posten.Belegnummer == "GS-WIESE-DEZ26");
+        CollectionAssert.AreEqual(new[] { PostenHinweis.FuenfzehnTageRegel }, dezember.Hinweise.ToArray());
+        Assert.AreEqual("PV Tracker, Musterwiese", dezember.Anlage);
+    }
+
+    [TestMethod]
+    public async Task Musterjahr_LeftOut_IsNamedWithItsReason()
+    {
+        using var books = await NewBooksAsync();
+
+        var rechnung = await RechnungAsync(books);
+
+        var buecher = rechnung.NichtZugeordnet.Single();
+        Assert.AreEqual(("BUECHER", NichtZugeordnetGrund.KeineZeile, 45.00m), (buecher.Posten.Belegnummer, buecher.Grund, buecher.Posten.Betrag));
+        var kauf = rechnung.Anlagenzugaenge.Single();
+        Assert.AreEqual((books.Ids["WECHSELRICHTER"], books.Ids["Wechselrichter-Gut"], 2_890.00m), (kauf.BuchungId!.Value, kauf.WirtschaftsgutId!.Value, kauf.Betrag));
+        CollectionAssert.AreEqual(new[] { "DACHINSPEKTION", "NB-DEZ26" }, Belegnummern(rechnung.NichtBezahlt));
+        CollectionAssert.AreEqual(new[] { "VORSCHLAG" }, Belegnummern(rechnung.Vorschlaege));
+    }
+
+    [TestMethod]
+    public async Task Musterjahr_ResultPerPlant_AndTheSharesOfTheBeteiligten()
+    {
+        using var books = await NewBooksAsync();
+
+        var rechnung = await RechnungAsync(books);
+
+        CollectionAssert.AreEqual(
+            new[] { new AnlagenErgebnisView(books.Ids["Tracker"], "PV Tracker, Musterwiese", 4_345.16m, 392.57m, 3_384.50m, 568.09m), new AnlagenErgebnisView(books.Ids["Dach"], "PV Dach, Wohnhaus", 641.33m, 0m, 619.50m, 21.83m), new AnlagenErgebnisView(null, null, 0m, 2_143.23m, 0m, -2_143.23m) },
+            rechnung.NachAnlage.ToArray());
+        CollectionAssert.AreEqual(
+            new[] { new GewinnanteilView(books.Ids["Anna"], "Anna Muster", -776.66m, 0m), new GewinnanteilView(books.Ids["Bernd"], "Bernd Beispiel", -776.65m, 0m) },
+            rechnung.Verteilung.Anteile.ToArray(),
+            "50 : 50 of a loss; by name on the tie, so Anna gets the odd cent.");
+        Assert.AreEqual(new GrundfreibetragRegel(15m, 33_000m), rechnung.Verteilung.Grundfreibetrag);
+        Assert.AreEqual((365, 365, false), (rechnung.Verteilung.TageImJahr, rechnung.Verteilung.TageVerteilt, rechnung.Verteilung.Unterjaehrig));
+    }
+
+    [TestMethod]
+    public async Task StornoOfTheYearBefore_CountsThere_AndAYearWithoutRuleSetOrWithoutYear_IsAClearError()
+    {
+        using var books = await NewBooksAsync();
+
+        var rechnung2025 = await RechnungAsync(books, 2025);
+        using var ohneRegelwerk = await books.Client.GetAsync(books.Rechnung(2027));
+        using var ohneJahr = await books.Client.GetAsync($"{books.Path}/einnahmen-ausgaben");
+        using var unsinnig = await books.Client.GetAsync(books.Rechnung(1999));
+
+        Assert.AreEqual(308.00m, Zeile(rechnung2025, "Instandhaltung").Summe);
+        Assert.AreEqual(87.40m, Zeile(rechnung2025, "Erloese").Summe);
+        Assert.AreEqual(HttpStatusCode.UnprocessableEntity, ohneRegelwerk.StatusCode);
+        Assert.Contains("2027", (await ohneRegelwerk.Content.ReadFromJsonAsync<ProblemDetails>())!.Detail!);
+        Assert.AreEqual(HttpStatusCode.BadRequest, ohneJahr.StatusCode);
+        Assert.AreEqual(HttpStatusCode.BadRequest, unsinnig.StatusCode);
+    }
+
+    [TestMethod]
+    public async Task Rechnung_OfAnotherMandant_IsNotFound_EvenForAUserOfBoth()
+    {
+        using var first = await NewBooksAsync("Mandant mit Buchungen");
+        var (second, _, secondId) = await NewMandantAsync("Mandant ohne Buchungen", alsoFor: first.User);
+        using var _ = second;
+        var (stranger, _, _) = await NewMandantAsync("Fremder Mandant");
+        using var __ = stranger;
+
+        using var foreign = await stranger.GetAsync(first.Rechnung(2026));
+        var inSecond = await first.Client.GetFromJsonAsync<EinnahmenAusgabenView>($"/api/mandanten/{secondId}/einnahmen-ausgaben?jahr=2026", Json);
+
+        Assert.AreEqual(HttpStatusCode.NotFound, foreign.StatusCode);
+        Assert.AreEqual(0m, inSecond!.Ergebnis, "The other Mandant of the same user shows only its own, empty books.");
+        Assert.IsTrue(inSecond.Zeilen.All(zeile => zeile.Posten.Count == 0));
+        Assert.IsEmpty(inSecond.NichtBezahlt);
+        Assert.IsEmpty(inSecond.Verteilung.Anteile);
+    }
+
+    [TestMethod]
+    public async Task Rechnung_IsClosedToAdministratorsWithoutAccess_ToPasswordOnlySessions_AndWithoutSession()
+    {
+        using var books = await NewBooksAsync();
+        var (adminClient, _) = await s_factory.SignInNewUserAsync(isAdmin: true);
+        using var admin = adminClient;
+        using var anonymous = s_factory.CreateWebClient();
+        var email = ApiFactory.NewEmail();
+        await s_factory.CreateUserAsync(email, ApiFactory.GoodPassword);
+        using var passwordOnly = s_factory.CreateWebClient();
+        using var login = await ApiFactory.LoginAsync(passwordOnly, email, ApiFactory.GoodPassword);
+
+        using var asAdmin = await admin.GetAsync(books.Rechnung(2026));
+        using var withoutSecondFactor = await passwordOnly.GetAsync(books.Rechnung(2026));
+        using var withoutSession = await anonymous.GetAsync(books.Rechnung(2026));
+
+        Assert.AreEqual(HttpStatusCode.NotFound, asAdmin.StatusCode);
+        Assert.AreEqual(HttpStatusCode.Forbidden, withoutSecondFactor.StatusCode);
+        Assert.AreEqual(HttpStatusCode.Unauthorized, withoutSession.StatusCode);
+    }
+
+    [TestMethod]
+    public async Task DemoMode_TheStatement2026OfSonnenstrom_IsCompleteAndMatchesTheAssetRegister()
+    {
+        await using var factory = ApiFactory.Demo();
+        await factory.InitializeAsync();
+        using var demo = factory.CreateWebClient();
+        var own = await demo.GetFromJsonAsync<MandantRow[]>("/api/mandanten");
+        var sonnenstrom = own!.Single(mandant => mandant.Name == "Sonnenstrom Muster GesbR");
+
+        var rechnung = (await demo.GetFromJsonAsync<EinnahmenAusgabenView>($"/api/mandanten/{sonnenstrom.Id}/einnahmen-ausgaben?jahr=2026", Json))!;
+        var register = await demo.GetFromJsonAsync<JsonElement>($"/api/mandanten/{sonnenstrom.Id}/wirtschaftsgueter?jahr=2026");
+
+        Assert.IsTrue(rechnung.Vollstaendig, string.Join(", ", rechnung.NichtZugeordnet.Select(posten => posten.Posten.Text)));
+        Assert.AreEqual(register.GetProperty("summen").GetProperty("abschreibung").GetDecimal(), rechnung.SummeAbschreibung);
+        Assert.AreEqual("SM-2026-1088", rechnung.Anlagenzugaenge.Single().Belegnummer, "The new inverter is depreciated, not an expense.");
+        Assert.HasCount(1, rechnung.NichtBezahlt, "The last phone bill is still open.");
+        Assert.AreEqual(rechnung.SummeEinnahmen - rechnung.SummeAusgaben - rechnung.SummeAbschreibung, rechnung.Ergebnis);
+        Assert.AreEqual(rechnung.Ergebnis, rechnung.Verteilung.Anteile.Sum(anteil => anteil.Betrag));
+        CollectionAssert.AreEqual(new[] { "Anna Muster", "Bernd Beispiel" }, rechnung.Verteilung.Anteile.Select(anteil => anteil.Name).ToArray());
+        Assert.HasCount(4, rechnung.NachAnlage, "Tracker, roof, battery and what names no plant.");
+    }
+}
