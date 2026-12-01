@@ -422,9 +422,14 @@ internal sealed partial class ContentUnderstandingBelegErkennung : IBelegErkennu
             }
             else if (!get.IsSuccessStatusCode && get.StatusCode != HttpStatusCode.NotFound)
             {
+                // Seen at the real service: while nothing is set yet, reading the defaults itself answers
+                // 400 „DefaultsNotSet“. That is „nothing set“, not a failure – go on and set them.
                 var (code, message) = await ErrorAsync(get, cancellationToken);
-                LogDefaultsFailed(_logger, "read", (int)get.StatusCode, code ?? "-", message ?? "-");
-                return (int)get.StatusCode >= 500 || get.StatusCode == HttpStatusCode.TooManyRequests ? BelegErkennungProblem.NichtErreichbar : BelegErkennungProblem.StandardwerteNichtGesetzt;
+                if (!IstDefaultsNotSet(code))
+                {
+                    LogDefaultsFailed(_logger, "read", (int)get.StatusCode, code ?? "-", message ?? "-");
+                    return (int)get.StatusCode >= 500 || get.StatusCode == HttpStatusCode.TooManyRequests ? BelegErkennungProblem.NichtErreichbar : BelegErkennungProblem.StandardwerteNichtGesetzt;
+                }
             }
         }
 
