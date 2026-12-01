@@ -36,7 +36,8 @@ internal static class BuchungViews
                 .ToListAsync(cancellationToken))
             .ToLookup(beleg => beleg.BuchungId);
 
-        var buchungenSet = context.Set<Buchung>().IgnoreAutoIncludes().AsNoTracking();
+        // With the Positionen: their keys decide the Stichtag the references show (BuchungPerioden.Stichtag).
+        var buchungenSet = context.Set<Buchung>().AsNoTracking();
         var stornos = (await buchungenSet.Where(storno => storno.StornoVonId != null && ids.Contains(storno.StornoVonId.Value)).ToListAsync(cancellationToken))
             .ToDictionary(storno => storno.StornoVonId!.Value);
         var originalIds = buchungen.Where(buchung => buchung.StornoVonId is not null).Select(buchung => buchung.StornoVonId!.Value).Distinct().ToList();

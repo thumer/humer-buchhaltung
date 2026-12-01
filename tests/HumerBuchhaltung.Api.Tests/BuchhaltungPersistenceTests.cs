@@ -380,7 +380,8 @@ public sealed class BuchhaltungPersistenceTests
             new[] { ("Beleg", "Rechnung Wartung.pdf"), ("Wirtschaftsgut", "Wechselrichter Musterwiese"), ("UvaMeldung", "UVA 3. Quartal 2026"), ("UvaMeldung", "Berichtigung UVA 3. Quartal 2026"), ("Vorlage", "Gutschrift Einspeisung") },
             entries.Select(entry => (entry.EntityType, entry.EntityLabel)).ToList());
         var reported = await AuditOfAsync(First, nameof(Buchung), s_first.Reported.Id.ToString());
-        var gemeldet = reported.Single(entry => entry.Action == AuditAction.Changed).Changes.ToDictionary(change => change.Field);
+        // Another test of the class may assign the reported Buchung to another year (its own change): the report is the one with the Status.
+        var gemeldet = reported.Single(entry => entry.Action == AuditAction.Changed && entry.Changes.Any(change => change.Field == "Status")).Changes.ToDictionary(change => change.Field);
         Assert.AreEqual(("Geprueft", "Gemeldet"), (gemeldet["Status"].Before, gemeldet["Status"].After));
         Assert.AreEqual("UVA 3. Quartal 2026", gemeldet["Meldung"].After);
     }

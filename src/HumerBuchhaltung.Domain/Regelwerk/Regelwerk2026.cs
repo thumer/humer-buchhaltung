@@ -14,8 +14,9 @@ namespace HumerBuchhaltung.Domain.Regelwerk;
 /// to be confirmed for 2026.</item>
 /// <item>Abschreibung unchanged (<see cref="Abschreibungsregeln.Standard"/>).</item>
 /// <item>Geringwertige Wirtschaftsgüter unchanged at 1.000 € as far as known; to be confirmed for 2026.</item>
-/// <item>Innergemeinschaftlicher Erwerb at 20 % ( 15 % of a profit up to 33.000 €, at most 4.950 € (§ 10 Abs. 1 Z 2 EStG as far as known;
-/// the changes announced for the investment-based part from 2027 do not touch 2026).</item>
+/// <item>Innergemeinschaftlicher Erwerb at 20 % as in 2025 („IGE20“, Kennzahlen 070, 072 and 065).</item>
+/// <item>Grundfreibetrag: 15 % of a profit up to 33.000 €, at most 4.950 € (§ 10 Abs. 1 Z 2 EStG as far as known; the
+/// changes announced for the investment-based part from 2027 do not touch 2026).</item>
 /// </list>
 /// </summary>
 internal static class Regelwerk2026

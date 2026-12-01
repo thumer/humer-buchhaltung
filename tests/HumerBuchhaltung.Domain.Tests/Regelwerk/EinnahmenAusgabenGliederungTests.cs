@@ -74,9 +74,9 @@ public sealed class EinnahmenAusgabenGliederungTests
             new[] { "EigeneArbeitsleistung", "Grundstueckskosten" },
             regelwerk.NichtAnsetzbareKostenarten.Select(kostenart => kostenart.Code).ToArray());
         Assert.IsTrue(regelwerk.TryGetNichtAnsetzbareKostenart("EigeneArbeitsleistung", out var eigeneArbeit));
-        Assert.Contains("nicht erfasst", eigeneArbeit.Hint);
+        Assert.Contains("nicht angesetzt", eigeneArbeit.Hint);
         Assert.IsTrue(regelwerk.TryGetNichtAnsetzbareKostenart("Grundstueckskosten", out var grundstueck));
-        Assert.Contains("nicht erfasst", grundstueck.Hint);
+        Assert.Contains("nicht angesetzt", grundstueck.Hint);
         Assert.IsFalse(regelwerk.TryGetNichtAnsetzbareKostenart("Material", out _));
     }
 

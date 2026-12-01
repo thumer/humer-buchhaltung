@@ -128,7 +128,9 @@ internal sealed class BuchungChecks(AppDbContext context)
     {
         var partnerId = data.GeschaeftspartnerId!.Value;
         var nummer = Checker.Clean(data.Belegnummer)!;
-        var buchungen = context.Set<Buchung>().IgnoreAutoIncludes();
+        // The reference shows the Stichtag, which depends on the keys: read the one found with its Positionen. (No
+        // IgnoreAutoIncludes anywhere in the query, also not in the subquery: it would apply to the whole query.)
+        var buchungen = context.Set<Buchung>();
         var existing = await buchungen.AsNoTracking()
             .Where(buchung => buchung.GeschaeftspartnerId == partnerId && buchung.Belegnummer == nummer)
             .Where(buchung => buchung.StornoVonId == null && buchung.Status != BuchungStatus.Vorschlag)
@@ -183,11 +185,7 @@ internal sealed class BuchungChecks(AppDbContext context)
             string Field(string name) => string.Create(CultureInfo.InvariantCulture, $"positionen.{index}.{name}");
 
             var kategorie = kategorien[position.KategorieId!.Value];
-            if (kategorie.NichtAnsetzbar)
-            {
-                errors.Add(new BuchungRuleError(Field("kategorieId"), BuchungRule.KategorieNichtAnsetzbar, kategorie.Name, kategorie.Hinweis));
-            }
-            else if (kategorie.Kind != kind)
+            if (kategorie.Kind != kind)
             {
                 errors.Add(new BuchungRuleError(Field("kategorieId"), BuchungRule.KategoriePasstNicht, kategorie.Name, Art: art));
             }
@@ -200,6 +198,12 @@ internal sealed class BuchungChecks(AppDbContext context)
             else if (key.Kind != kind)
             {
                 errors.Add(new BuchungRuleError(Field("steuerschluessel"), BuchungRule.SteuerschluesselPasstNicht, key.Label, Art: art));
+            }
+            else if (kategorie.NichtAnsetzbar && key.UvaZuordnungen.Count > 0)
+            {
+                // Kept for information only (own work of the partners, costs of the land): no cost of the business, so no
+                // Vorsteuer either (§ 12 Abs. 1 UStG needs a service to the business). Only a key that feeds no Kennzahl.
+                errors.Add(new BuchungRuleError(Field("steuerschluessel"), BuchungRule.KategorieNichtAnsetzbar, kategorie.Name, kategorie.Hinweis));
             }
             else if (key.NurFuerZeile is { } zeile && kategorie.AuswertungszeileFor(jahr) != zeile)
             {
@@ -217,6 +221,14 @@ internal sealed class BuchungChecks(AppDbContext context)
             }
         }
 
+        // An innergemeinschaftlicher Erwerb counts by its invoice (Art. 19 Abs. 2 BMR); a position feeding other Kennzahlen
+        // would count by payment or Leistung. One Buchung counts in one period, so they cannot share one. Without Kennzahl
+        // (VSt0) a position may stay with the Erwerb.
+        if (ErwerbGemischt(positionen.Select(position => Checker.Clean(position!.Steuerschluessel)), regelwerk) is { } erwerb)
+        {
+            errors.Add(new BuchungRuleError(string.Create(CultureInfo.InvariantCulture, $"positionen.{erwerb.Index}.steuerschluessel"), BuchungRule.ErwerbGemischt, erwerb.Label));
+        }
+
         // No money flows only where the partners take something privately: the Eigenverbrauch, an Einnahme of its line.
         var eigenverbrauch = Domain.Eigenverbrauch.EigenverbrauchJahr.Auswertungszeile;
         if (data.Zahlungsweg == Zahlungsweg.Entnahme
@@ -226,6 +238,23 @@ internal sealed class BuchungChecks(AppDbContext context)
         }
 
         return errors;
+    }
+
+    /// <summary>
+    /// When an innergemeinschaftlicher Erwerb shares the positions with a key that feeds other Kennzahlen: the first such
+    /// other position and the label of the Erwerb's key; else null. Unknown keys are left to their own check.
+    /// </summary>
+    public static (int Index, string Label)? ErwerbGemischt(IEnumerable<string?> steuerschluessel, Jahresregelwerk regelwerk)
+    {
+        ArgumentNullException.ThrowIfNull(regelwerk);
+        var keys = steuerschluessel.Select(code => code is not null && regelwerk.TryGetSteuerschluessel(code, out var key) ? key : null).ToList();
+        if (keys.FirstOrDefault(key => key is { IsInnergemeinschaftlicherErwerb: true }) is not { } erwerb)
+        {
+            return null;
+        }
+
+        var andere = keys.FindIndex(key => key is { IsInnergemeinschaftlicherErwerb: false, UvaZuordnungen.Count: > 0 });
+        return andere < 0 ? null : (andere, erwerb.Label);
     }
 
     private static string ZeilenLabel(Jahresregelwerk regelwerk, string zeile) =>

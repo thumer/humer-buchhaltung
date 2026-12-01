@@ -104,7 +104,10 @@ public enum BuchungRule
     /// <summary>The Kategorie is for the other Art (an Einnahme with a Kategorie for Ausgaben).</summary>
     KategoriePasstNicht,
 
-    /// <summary>Such costs are not entered at all; <see cref="BuchungRuleError.Hinweis"/> says why.</summary>
+    /// <summary>
+    /// The Kategorie is not entered in the books (<see cref="BuchungRuleError.Hinweis"/> says why): a position on it is kept for
+    /// information only and may not feed a Kennzahl – its Steuerschlüssel has to be one without Vorsteuer.
+    /// </summary>
     KategorieNichtAnsetzbar,
 
     /// <summary>The rule set of the year has no such Steuerschlüssel.</summary>
@@ -157,6 +160,13 @@ public enum BuchungRule
 
     /// <summary>Belege are taken along only when entering; a change lays them one by one.</summary>
     BelegeNurBeimErfassen,
+
+    /// <summary>
+    /// An innergemeinschaftlicher Erwerb (<see cref="BuchungRuleError.Name"/> its key) shares a Buchung with a position whose
+    /// key feeds other Kennzahlen: the Erwerb counts by its invoice, domestic Vorsteuer by the payment, so the Buchung would
+    /// count as a whole in the wrong period. Two Buchungen are needed.
+    /// </summary>
+    ErwerbGemischt,
 }
 
 /// <summary>

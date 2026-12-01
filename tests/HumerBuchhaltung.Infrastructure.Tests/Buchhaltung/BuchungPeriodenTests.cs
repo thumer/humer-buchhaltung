@@ -96,4 +96,36 @@ public sealed class BuchungPeriodenTests
         Assert.IsNull(unbezahlt, "Unpaid: in no period yet, so nothing locks it.");
         Assert.IsNull(danach);
     }
+
+    [TestMethod]
+    public void Einordnen_WhileNoPositionHasAKey_DecidesNothing_ThenSaysWhereItGoes()
+    {
+        // Arrange: Q3 reported; an Ausgabe of September is being typed.
+        var perioden = new BuchungPerioden([Profil(new DateOnly(2012, 1, 1), UvaZeitraum.Quartal, Versteuerungsart.Istbesteuerung)], [Meldung(MeldezeitraumArt.Quartal, 3, new DateOnly(2026, 11, 10))]);
+        var stichtag = perioden.Stichtag(BuchungArt.Ausgabe, new DateOnly(2026, 9, 10), null, new DateOnly(2026, 9, 12));
+
+        // Act
+        var ohneSchluessel = perioden.Einordnen(stichtag, [new BuchungPositionData(null, null, null, 100.00m, 20.00m, null, null)]);
+        var mitVorsteuer = perioden.Einordnen(stichtag, [new BuchungPositionData(null, null, "VSt20", 100.00m, 20.00m, null, null)]);
+        var gutschrift = perioden.Einordnen(stichtag, [new BuchungPositionData(null, null, "VSt20", -100.00m, -20.00m, null, null)]);
+
+        // Assert
+        Assert.IsTrue(ohneSchluessel.Offen);
+        Assert.IsFalse(ohneSchluessel.NurNachtrag, "Not „only as a Nachtrag“ before anything says what the position feeds.");
+        Assert.AreEqual("2026-Q4", mitVorsteuer.NachholenIn?.Kennung);
+        Assert.IsTrue(gutschrift.NurNachtrag);
+    }
+
+    [TestMethod]
+    public void Stichtag_OfAnErwerb_IsItsInvoice_WhateverThePayment_AndWithAKeyWithoutKennzahlBeside()
+    {
+        var perioden = new BuchungPerioden([Profil(new DateOnly(2012, 1, 1), UvaZeitraum.Quartal, Versteuerungsart.Istbesteuerung)], []);
+
+        // Delivered 10 August, invoiced 2 October, paid 20 October: the 15th of the month after the delivery decides.
+        var erwerb = perioden.Stichtag(BuchungArt.Ausgabe, new DateOnly(2026, 10, 2), new DateOnly(2026, 8, 10), new DateOnly(2026, 10, 20), ["IGE20", "VSt0"]);
+        var ohneSchluessel = perioden.Stichtag(BuchungArt.Ausgabe, new DateOnly(2026, 10, 2), new DateOnly(2026, 8, 10), new DateOnly(2026, 10, 20));
+
+        Assert.AreEqual((new DateOnly(2026, 9, 15), false), (erwerb.Tag, erwerb.Vorlaeufig));
+        Assert.AreEqual(new DateOnly(2026, 10, 20), ohneSchluessel.Tag, "Without the keys the ordinary rule: the payment.");
+    }
 }

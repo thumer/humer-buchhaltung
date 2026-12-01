@@ -68,7 +68,7 @@ internal static class BuchungAnswers
         BuchungRule.KategoriePasstNicht =>
             $"„{error.Name}“ passt nicht zur Art der Buchung. Bitte eine Kategorie für {ArtWord(error)} wählen.",
         BuchungRule.KategorieNichtAnsetzbar =>
-            $"„{error.Name}“ wird in diesen Büchern nicht erfasst.{(error.Hinweis is { } hinweis ? $" {hinweis}" : string.Empty)} Bitte die Position entfernen oder eine andere Kategorie wählen.",
+            $"„{error.Name}“ wird nicht angesetzt, nur zur Information erfasst: Vorsteuer gibt es daraus keine. Bitte den Steuerschlüssel „Ohne Vorsteuer“ wählen.",
         BuchungRule.SteuerschluesselUnbekannt =>
             $"Den Steuerschlüssel „{error.Name}“ gibt es im Regelwerk {error.Jahr} nicht. Bitte einen aus der Liste wählen.",
         BuchungRule.SteuerschluesselPasstNicht =>
@@ -88,6 +88,8 @@ internal static class BuchungAnswers
             $"„Entnahme“ heißt: Es fließt kein Geld, weil die Beteiligten etwas privat verbraucht haben. Das gibt es nur bei Einnahmen auf Kategorien der Zeile „{error.Hinweis}“; bitte einen anderen Zahlungsweg wählen.",
         BuchungRule.JahrAbgeschlossen =>
             $"Das Jahr {error.Jahr} ist abgeschlossen: Buchungen dieses Jahres sind mit der Jahreserklärung festgeschrieben. Die Zuordnung zu einem Jahr der Einnahmen-Ausgaben-Rechnung lässt sich dort nicht mehr ändern.",
+        BuchungRule.ErwerbGemischt =>
+            $"Ein innergemeinschaftlicher Erwerb („{error.Name}“) zählt mit der Rechnung, andere Vorsteuer je nach Besteuerung erst mit Zahlung oder Leistung – eine Buchung zählt aber nur in einem Zeitraum. Bitte die Positionen mit Vorsteuer als eigene Buchung erfassen; „Ohne Vorsteuer“ darf beim Erwerb bleiben.",
         BuchungRule.BelegUnbekannt =>
             "Einen der Belege gibt es in diesem Mandanten nicht (mehr). Bitte ihn aus der Buchung nehmen und die Datei noch einmal hochladen.",
         BuchungRule.BelegVerworfen =>

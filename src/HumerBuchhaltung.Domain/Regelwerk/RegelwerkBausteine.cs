@@ -202,8 +202,8 @@ internal static class RegelwerkBausteine
     public static IReadOnlyList<NichtAnsetzbareKostenart> NichtAnsetzbareKostenarten() =>
     [
         new("EigeneArbeitsleistung", "Eigene Arbeitsleistung der Beteiligten",
-            "Die eigene Arbeit der Beteiligten ist keine Ausgabe des Betriebs und wird nicht erfasst. Angesetzt werden nur tatsächlich bezahlte Kosten, etwa Material oder die Arbeit eines fremden Betriebs."),
+            "Die eigene Arbeit der Beteiligten ist keine Ausgabe des Betriebs: Sie wird nicht angesetzt und gibt keine Vorsteuer, erfasst wird sie nur zur Information. Angesetzt werden nur tatsächlich bezahlte Kosten, etwa Material oder die Arbeit eines fremden Betriebs."),
         new("Grundstueckskosten", "Kosten des Grundstücks oder Gebäudes",
-            "Kosten des Grundstücks oder Gebäudes, auf dem die Anlage steht, etwa Grundsteuer oder Gebäudeversicherung, werden in diesen Büchern nicht erfasst. Kosten, die unmittelbar die Anlage betreffen, werden normal gebucht."),
+            "Kosten des Grundstücks oder Gebäudes, auf dem die Anlage steht, etwa Grundsteuer oder Gebäudeversicherung, werden nicht angesetzt und geben keine Vorsteuer; erfasst werden sie nur zur Information. Kosten, die unmittelbar die Anlage betreffen, werden normal gebucht."),
     ];
 }
