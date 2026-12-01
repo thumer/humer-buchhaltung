@@ -29,6 +29,8 @@ jobs:
       DEPLOYER_PRINCIPAL_ID: ${{ vars.DEPLOYER_PRINCIPAL_ID }}
       DEPLOYER_NAME: ${{ vars.DEPLOYER_NAME }}
       INITIAL_ADMIN_EMAIL: ${{ vars.INITIAL_ADMIN_EMAIL }}
+      # Optional: Entra object ID of a developer who may try the Belegerkennung from a development machine.
+      BELEGERKENNUNG_DEVELOPER_PRINCIPAL_ID: ${{ vars.BELEGERKENNUNG_DEVELOPER_PRINCIPAL_ID }}
     steps:
       - uses: actions/checkout@v5
 
