@@ -35,7 +35,7 @@ Gelesen am 30.11.2026 in der offiziellen Dokumentation. „Gesehen“ heißt: so
 - **REST statt SDK:** ein Aufruf, ein Abfragen, ein Löschen. So bleibt die Abhängigkeit klein, die Anmeldung läuft wie bei E-Mail und Speicher über `DefaultAzureCredential`, und Tests spielen den Dienst nach. Das SDK ist eine spätere Option.
 - **Dokument inline mit `:analyze`** (Base64) statt `:analyzeBinary`, weil nur dort `modelDeployments` mitgeht; die Ressource braucht dann keine Standardwerte. PDF-Seiten werden vor dem Senden gezählt (höchstens 10, einstellbar) und zusätzlich mit `range` begrenzt; bezahlt wird nie mehr.
 - **Modelle:** gpt-6.1-sol und text-embedding-3-large, beide „Data Zone Standard“ in Sweden Central (entschieden am 30.11.2026; für gpt-5.4-mini hat das Abonnement in der EU-Datenzone kein Kontingent, der erste Stand war kurz gpt-6-luna). Die Preisangabe oben ist für gpt-5.4-mini gerechnet und für gpt-6.1-sol noch nachzurechnen. Embeddings kosten nur beim Training mit beschrifteten Daten, sind aber vorgeschrieben.
-- **Ergebnis wird gelöscht**, sobald es gelesen ist (statt 24 Stunden beim Dienst). In der Anwendung bleibt das aufbereitete Ergebnis je Beleg (Tabelle `BelegErkennungen`), damit ein bezahltes Ergebnis nicht zweimal gelesen wird und der Eingang die Hinweise zeigen kann.
+- **Ein bezahltes Ergebnis geht nicht verloren:** Hat der Dienst den Beleg angenommen (202), läuft der Vorgang unabhängig von der Anfrage mit eigener Zeitgrenze zu Ende, auch wenn die Person die Seite verlassen hat; das Ergebnis steht beim nächsten Öffnen da. Beim Dienst wird es in jedem Fall gelöscht, sobald ein Vorgang bekannt ist (statt 24 Stunden). In der Anwendung bleibt das aufbereitete Ergebnis je Beleg (Tabelle `BelegErkennungen`), damit ein bezahltes Ergebnis nicht zweimal gelesen wird und der Eingang die Hinweise zeigen kann.
 - **Kein `AuthRateLimit`:** Die Erkennung prüft kein Passwort, keinen Code und kein Token, und jene Grenze zählt je Adresse gemeinsam mit der Anmeldung. Kosten begrenzen stattdessen: nur Zugeordnete mit zweitem Faktor, eine Erkennung je Mandant gleichzeitig, Seitenobergrenze, und nichts geht ohne den Klick „Erkennen“ an den Dienst.
 
 ## 3. Was aus dem Erkannten wird
@@ -44,22 +44,26 @@ Die Regeln stehen in `BelegerkennungRegeln` (Application), rein und getestet. Gr
 
 | Angabe | Regel |
 |---|---|
-| Art | Gutschrift des Abnehmers → Einnahme vom Aussteller. Stellt der Mandant selbst aus (UID oder Name) → Einnahme vom Empfänger. Sonst Ausgabe an den Aussteller |
+| Art | Gutschrift des Abnehmers → Einnahme vom Aussteller, aber nur mit Hinweis auf den Übergang der Steuerschuld oder wenn die übliche Kategorie des Partners eine Einnahme ist; sonst Art „bitte prüfen“ und kein Vorschlag. Gutschrift eines Lieferanten (Rechnungskorrektur, Guthaben aus einer Jahresabrechnung) → Ausgabe mit Minusbeträgen. Stellt der Mandant selbst aus (UID oder Name) → Einnahme vom Empfänger. „Sonstiges“ (Mahnung, Lieferschein, Angebot, Kontoauszug) → kein Beleg für eine Buchung, kein Vorschlag. Sonst Ausgabe an den Aussteller |
 | Mandant | Steht beim Mandanten eine andere UID als hinterlegt, gibt es einen Hinweis („gehört der Beleg hierher?“) |
 | Geschäftspartner | Nur innerhalb des geöffneten Mandanten: zuerst UID (ohne Leerzeichen und Punkte), dann Name ohne Groß-/Kleinschreibung, Satzzeichen, Umlaute und Rechtsform; nur wenn genau einer passt. Nie angelegt. Widerspricht die gelesene UID dem gefundenen Partner: Hinweis |
 | Belegnummer, Belegdatum | wie gelesen; fehlt eines, gibt es keinen Vorschlag |
 | Leistungsdatum | Ende des Leistungszeitraums, sonst sein Beginn |
-| Zahlungsweg | Kassenbon oder Foto → bar am Belegdatum, sonst Bank ohne Zahlungsdatum (bezahlt ist, was die Bank sagt) |
+| Zahlungsweg | wird nie gelesen, nur angenommen und immer „bitte prüfen“: bar am Belegdatum nur bei einem erkannten Kassenbon (dann zählt das Zahlungsdatum und bringt einen Hinweis, weil es bei Istbesteuerung den Zeitraum bestimmt), sonst Bank ohne Zahlungsdatum. Ein Foto allein sagt nichts über die Zahlung |
 | Kategorie | die übliche des Partners, wenn sie zur Art passt, aktiv und ansetzbar ist |
 | Positionen | eine je Steuersatz: aus der Steueraufstellung, sonst aus den Zeilen je Satz, sonst aus den Summen |
-| Beträge | Fehlt einer, ergibt er sich aus den beiden anderen. Ergeben netto + Umsatzsteuer nicht brutto, gelten **Umsatzsteuer und Bruttobetrag laut Beleg**, netto folgt, und ein Hinweis nennt die Abweichung. Fehlt die Umsatzsteuer, rechnet sie der Fachkern aus dem Satz – als Hinweis „gerechnet, bitte vergleichen“. Positionen gegen den Gesamtbetrag geprüft |
-| Steuerschlüssel | mit Umsatzsteuer: `SteuerschluesselWahl` des Fachkerns (dieselbe Regel wie die Übernahme), Satz und Beträge auf den Cent, Cent-Abweichung als Hinweis. Ohne Umsatzsteuer: Einnahme mit Hinweis auf Übergang der Steuerschuld → `RC`; Einnahme ohne Hinweis → leer; Ausgabe mit Übergang der Steuerschuld → leer (das Regelwerk hat dafür keinen Schlüssel); Lieferant mit ausländischer UID ohne Steuer → leer mit Hinweis Reverse Charge; sonst der Schlüssel ohne Vorsteuer. Weicht er vom üblichen des Partners ab: Hinweis |
+| Beträge | Fehlt einer, ergibt er sich aus den beiden anderen. Ergeben netto + Umsatzsteuer nicht brutto, gelten **Umsatzsteuer und Bruttobetrag laut Beleg**, netto folgt, und ein Hinweis nennt die Abweichung. Fehlt die Umsatzsteuer, rechnet sie der Fachkern aus dem Satz – als Hinweis „gerechnet, bitte vergleichen“. Ergeben die Positionen den Gesamtbetrag nicht, gibt es keinen Vorschlag; das Formular sagt, was nicht passt |
+| Steuerschlüssel | mit Umsatzsteuer: `SteuerschluesselWahl` des Fachkerns (dieselbe Regel wie die Übernahme; nie ein Schlüssel, der nur für eine Zeile gilt wie `EVUSt20`, nie der Erwerb `IGE20`), Satz und Beträge auf den Cent, Cent-Abweichung als Hinweis. Ohne Umsatzsteuer: Einnahme mit Hinweis auf Übergang der Steuerschuld → `RC`; sonst der übliche Nullschlüssel des Partners (bitte prüfen); Ausgabe mit Übergang der Steuerschuld → leer (das Regelwerk hat dafür keinen Schlüssel); Lieferant mit UID eines anderen EU-Landes → leer mit Hinweis „Innergemeinschaftlicher Erwerb 20 %“, außer `IGE20` ist bei ihm üblich (dann vorgeschlagen, bitte prüfen); UID außerhalb der EU → leer mit eigenem Satz; sonst der übliche Nullschlüssel des Partners, ohne einen solchen der Schlüssel ohne Vorsteuer. Ist beim Partner ein Schlüssel mit Steuer üblich und der Beleg zeigt keine: leer, kein Vorschlag. Weicht ein Schlüssel mit Steuer vom üblichen ab: Hinweis |
 | Anlage | nur über eine Zählpunktnummer oder einen genannten Standort, der genau eine Anlage hat |
 | Währung | nicht Euro → Hinweis, kein Vorschlag |
 
 Zu jedem gelesenen Feld bleiben Text, Sicherheit (ab 0,9 „sicher erkannt“, ab 0,7 „bitte prüfen“, darunter „unsicher“; ohne Angabe „bitte prüfen“) und Seite. Dazu die Liste „nicht gefunden“ (mit dem Gelesenen, wenn es nicht zugeordnet werden konnte) und „für einen Vorschlag fehlt“.
 
-**Vorschlag:** Partner, Belegnummer, Belegdatum, Kategorie, Steuerschlüssel und Beträge vorhanden → ein Vorschlag über `IVorschlagService.ProposeAsync` mit dem Beleg (Herkunft `Erkennung`, Bezeichnung „Belegerkennung“). Der Eingang zeigt die Hinweise und „Von der Belegerkennung nicht gefunden: …“. Noch einmal erkennen ersetzt einen wartenden Vorschlag der Erkennung nur auf Wunsch; einen bestätigten oder einen aus der Übernahme nie.
+**Sicherheit hält zurück:** Ein Feld der Buchung mit gelieferter Sicherheit unter 0,7 („unsicher“) verhindert den Vorschlag; das Formular in der Belegprüfung ist trotzdem vorbefüllt und das Feld markiert. „Bitte prüfen“ (0,7 bis 0,9, aber auch **keine gelieferte Sicherheit** und alles nur Angenommene) hält nichts zurück, nennt das Feld aber in einem Hinweis: Der Vorschlag steht dann im Eingang unter „Bitte ansehen“ und wird nie mit anderen gemeinsam bestätigt. Fehlende Sicherheit wird also nicht wie geringe behandelt – liefert der Dienst für ein Feld keine, ist das kein Zeichen, dass es falsch gelesen ist.
+
+Hinweise gibt es außerdem, wenn die Datei mehrere Dokumente enthält (gelesen wird nur das erste) oder mehr Seiten hat, als gelesen wurden.
+
+**Vorschlag:** Partner, Belegnummer, Belegdatum, Kategorie, Steuerschlüssel und Beträge vorhanden → ein Vorschlag über `IVorschlagService.ProposeAsync` mit dem Beleg (Herkunft `Erkennung`, Bezeichnung „Belegerkennung“). Der Eingang zeigt die Hinweise und „Von der Belegerkennung nicht gefunden: …“. Noch einmal lesen gibt es nur auf Wunsch, sobald ein Ergebnis gespeichert ist (es kostet wieder); es ersetzt einen wartenden Vorschlag der Erkennung, einen bestätigten oder einen aus der Übernahme nie. Ablehnen des früheren Vorschlags, neuer Vorschlag und Ergebnis sind ein Schritt. Wurde der frühere Vorschlag während des Lesens bestätigt, bleibt das neue Ergebnis zur Information, mit diesem Hinweis und ohne zweiten Vorschlag.
 
 ## 4. Oberfläche
 
@@ -81,12 +85,27 @@ Im Demo-Modus liest ein Stand-in ohne Verbindung nach außen die erfundenen Demo
 | `Belegerkennung__ProcessingLocation` | Vorgabe `dataZone` |
 | `Belegerkennung__CompletionModel` / `…Deployment` | Vorgabe `gpt-6.1-sol` |
 | `Belegerkennung__EmbeddingModel` / `…Deployment` | Vorgabe `text-embedding-3-large` |
-| `Belegerkennung__MaxSeiten`, `__Timeout` | 10 Seiten, 120 Sekunden |
+| `Belegerkennung__MaxSeiten`, `__Timeout` | 10 Seiten, 120 Sekunden (bis zur Annahme und noch einmal für das Abholen) |
 
-- Das Protokoll trägt Beleg-Kennung, Vorgangskennung des Dienstes, Status und Dauer – nie Inhalte, Namen oder Beträge.
+Gelesen werden PDF, JPEG und PNG bis 15 MB (die Datei geht als Base64 mit, ein Drittel größer, und wird nur einmal im Speicher gehalten). WebP wird vor dem Senden mit einem Satz abgelehnt, was zu tun ist. Weiterleitungen folgt die Anbindung nicht; das Token geht nur an den eingestellten Endpunkt. Den Analyzer legt die Anwendung 15 Sekunden nach dem Start im Hintergrund an (ohne Beleg), damit niemand beim ersten Klick darauf wartet; verschwindet er beim Dienst, wird er beim nächsten Erkennen einmal neu angelegt.
+
+- Das Protokoll trägt Beleg-Kennung, Vorgangskennung des Dienstes, Status, Fehlercode des Dienstes (etwa `InvalidRequest/UnsupportedContent`) und Dauer – nie Inhalte, Namen oder Beträge.
 - Antworten bei Störungen des Dienstes kommen mit 424 (nicht 5xx), damit der Satz für die Person ankommt; 5xx-Antworten sind bewusst neutral.
 - Audit-Protokoll und Metriken der Ressource gehen in den Log-Analytics-Arbeitsbereich; Anfrage- und Antwortprotokolle sind aus.
 
+## 5a. Beim ersten echten Aufruf beobachten
+
+Alles Folgende ist nach der Dokumentation gebaut und nur gegen einen nachgespielten Dienst getestet. Beim ersten Klick auf „Erkennen“ in Azure im Protokoll der Anwendung (Fehlercode und Vorgangskennung stehen dort) und in Application Insights nachsehen:
+
+1. **Anlegen des Analyzers** (`PUT …/analyzers/humerBeleg?allowReplace=true`, kurz nach dem Start oder beim ersten Klick): Nimmt der Dienst `enumDescriptions` als Objekt je Wert, `tags`, `processingLocation` im Analyzer und `models` mit `gpt-6.1-sol` an? Lehnt er ab, steht im Protokoll „analyzer could not be checked or created: status …, code …“; die Person sieht „Belegerkennung abgelehnt“. Ist `gpt-6.1-sol` für `prebuilt-document` nicht zugelassen, kommt der Fehler hier.
+2. **Rolle:** Reicht „Cognitive Services User“ für das Anlegen (`analyzers/write`) und für `:analyze`? Sonst 403 mit Code im Protokoll.
+3. **Dauer:** Das Anlegen hat ein eigenes Zeitbudget (90 Sekunden), getrennt vom Lesen. Dauert es länger, läuft der erste Klick einmal in „nicht erreichbar“; der zweite findet den fertigen Analyzer.
+4. **Analyse-Anfrage:** `POST …:analyze?processingLocation=dataZone` mit `inputs[0].data` (Base64), `mimeType`, `range` (nur PDF) und `modelDeployments`. Werden `data` und `modelDeployments` angenommen, kommt 202 mit `Operation-Location`; sonst 400 mit Code im Protokoll. `processingLocation` steht sowohl am Analyzer als auch in der Abfrage – ob der Dienst beide verlangt oder eines bemängelt, zeigt der erste Aufruf.
+5. **Sicherheitswerte:** Liefert der Dienst für `classify` (`DocumentType`) und `generate` (`ReverseCharge`) eine Sicherheit? Fehlt sie, steht das Feld auf „bitte prüfen“ – das hält keinen Vorschlag zurück, legt ihn aber unter „Bitte ansehen“. Sollte das bei jedem Beleg so sein, ist zu überlegen, ob für diese zwei Felder „ohne Angabe“ als sicher gelten soll.
+6. **Belegarten:** Eine Gutschrift eines Lieferanten soll als `Lieferantengutschrift` zurückkommen, eine Mahnung oder ein Lieferschein als `Sonstiges`. Kommt eine Lieferantengutschrift als `Gutschrift`, greift die Absicherung (Einnahme nur mit Übergang der Steuerschuld oder Einnahme-Partner).
+7. **Nicht lesbare Datei:** Welcher Code kommt für eine beschädigte oder leere Datei zurück (erwartet: `…Unsupported…` oder `InvalidContent` → „Nicht lesbar“)? Ein anderer Code erscheint der Person als „abgelehnt“ und gehört dann in `Problem(…)` nachgetragen.
+8. **Mehrere Dokumente, Seiten:** Teilt der Dienst eine Datei in mehrere `contents`, nennt das Ergebnis das; gelesen wird nur das erste.
+9. **Löschen:** `DELETE` auf die Adresse des Vorgangs nach dem Abholen; misslingt es, steht „could not be deleted“ im Protokoll (der Dienst löscht dann nach 24 Stunden).
 ## 6. Infrastruktur (Zweig `infra/belegerkennung`)
 
 Ändert nur `infra/` und die zwei Workflows (eine optionale Variable). Das Ausrollen legt an:
@@ -118,7 +137,7 @@ Grundkosten: keine. Ressource S0 und Bereitstellungen „Data Zone Standard“ w
 
 ## 8. Offen und Risiken
 
-- **Nicht gegen Azure erprobt.** Gebaut nach Dokumentation; ungeprüft sind insbesondere: `:analyze` mit Base64-`data` und `modelDeployments`, das Anlegen des eigenen Analyzers mit diesem Schema (Form von `enumDescriptions`, `processingLocation` am Analyzer), Sicherheitswerte bei `generate`/`classify`, ob `gpt-5.4-mini` für `prebuilt-document` zugelassen ist, ob „Cognitive Services User“ das Anlegen des Analyzers erlaubt. Die Tests spielen den Dienst so nach, wie die Dokumentation ihn beschreibt.
+- **Nicht gegen Azure erprobt.** Gebaut nach Dokumentation; ungeprüft sind insbesondere: `:analyze` mit Base64-`data` und `modelDeployments`, das Anlegen des eigenen Analyzers mit diesem Schema (Form von `enumDescriptions`, `processingLocation` am Analyzer), Sicherheitswerte bei `generate`/`classify`, ob `gpt-6.1-sol` für `prebuilt-document` zugelassen ist, ob „Cognitive Services User“ das Anlegen des Analyzers erlaubt. Die Tests spielen den Dienst so nach, wie die Dokumentation ihn beschreibt; was beim ersten Aufruf zu beobachten ist, steht in Abschnitt 5a.
 - **Ausrollen:** Kontingent für Data Zone Standard in Sweden Central kann im Abonnement 0 sein; der Ressourcenanbieter `Microsoft.CognitiveServices` muss registriert sein; die Subdomain `ai-humer-buchhaltung` muss weltweit frei sein; die Modellversionen müssen in der Region angeboten werden.
 - **Qualität:** wie gut deutsche Gutschriften, Fotos von Kassenbons und österreichische Datumsformate gelesen werden, zeigt erst der Versuch (Plan: 10–20 echte Belege messen).
-- **Entscheidungen:** Region (Sweden Central oder West Europe), Modell (gpt-5.4-mini; billiger gpt-4.1-mini ist abgekündigt), ob der Versuch in der ausgerollten Anwendung (A) oder am Entwicklungsrechner (B) läuft, und ob Ausgaben mit Übergang der Steuerschuld einen eigenen Steuerschlüssel bekommen (Steuerberatung).
+- **Entscheidungen:** Region (Sweden Central oder West Europe), Preis je Seite mit gpt-6.1-sol nachrechnen, ob der Versuch in der ausgerollten Anwendung (A) oder am Entwicklungsrechner (B) läuft, und ob Ausgaben mit Übergang der Steuerschuld einen eigenen Steuerschlüssel bekommen (Steuerberatung).
