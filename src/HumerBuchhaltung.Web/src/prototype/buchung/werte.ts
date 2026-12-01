@@ -63,8 +63,8 @@ export interface BuchungEntwurf {
 
 /** How a Zahlungsweg is named and, in one sentence, what it means. */
 export const zahlungswege: Record<Zahlungsweg, { label: string; erklaerung: string }> = {
-  Bank: { label: 'Bank', erklaerung: 'Vom Betriebskonto überwiesen oder abgebucht.' },
-  Bar: { label: 'Bar', erklaerung: 'Bar aus der Kassa des Betriebs bezahlt.' },
+  Bank: { label: 'Bank', erklaerung: 'Über ein Bankkonto überwiesen oder abgebucht.' },
+  Bar: { label: 'Bar', erklaerung: 'In bar bezahlt oder erhalten.' },
   PrivatAusgelegt: {
     label: 'Privat ausgelegt',
     erklaerung: 'Mit privatem Geld bezahlt, etwa mit der eigenen Karte – der Betrieb schuldet den Betrag zurück.',
