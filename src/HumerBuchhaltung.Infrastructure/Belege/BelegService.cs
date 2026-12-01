@@ -178,14 +178,48 @@ internal sealed partial class BelegService(
         var rechnungFuer = rechnungen.ToDictionary(entry => entry.BelegId, entry => new BuchungRechnung(entry.Id, entry.Nummer, entry.Art == Domain.Rechnungen.RechnungArt.Stornorechnung));
         var erzeugt = belege.Where(beleg => beleg is { Herkunft: Herkunft.Erzeugt, BuchungId: not null }).Select(beleg => beleg.BuchungId!.Value).ToList();
         var uebernahmen = await Buchhaltung.Jahresuebernahmen.FuerBuchungenAsync(context, erzeugt, cancellationToken);
+        var aufbewahren = await AufbewahrenBisAsync([.. belege.Select(beleg => beleg.BuchungId).OfType<Guid>().Distinct()], cancellationToken);
         return
         [
             .. belege.Select(beleg => BelegInfo.From(beleg) with
             {
                 Rechnung = rechnungFuer.GetValueOrDefault(beleg.Id),
                 Jahresuebernahme = beleg is { Herkunft: Herkunft.Erzeugt, BuchungId: { } buchungId } ? uebernahmen.GetValueOrDefault(buchungId) : null,
+                AufbewahrenBis = beleg.BuchungId is { } id && aufbewahren.TryGetValue(id, out var bis) ? bis : null,
             }),
         ];
+    }
+
+    /// <summary>
+    /// For the festgeschriebene Buchungen among <paramref name="buchungIds"/>: the last day their Belege are kept at least,
+    /// seven years from the end of the latest year any of their dates lies in (§ 132 BAO; on the safe side, whichever year
+    /// the Einnahmen-Ausgaben-Rechnung or the UVA counted them in).
+    /// </summary>
+    private async Task<Dictionary<Guid, DateOnly>> AufbewahrenBisAsync(IReadOnlyList<Guid> buchungIds, CancellationToken cancellationToken)
+    {
+        if (buchungIds.Count == 0)
+        {
+            return [];
+        }
+
+        var fest = await context.Set<Buchung>().IgnoreAutoIncludes().AsNoTracking()
+            .Where(buchung => buchungIds.Contains(buchung.Id) && buchung.Status == BuchungStatus.Festgeschrieben)
+            .Select(buchung => new { buchung.Id, buchung.Belegdatum, buchung.Leistungsdatum, buchung.Zahlungsdatum, buchung.EaJahr })
+            .ToListAsync(cancellationToken);
+        return fest.ToDictionary(
+            buchung => buchung.Id,
+            buchung => Domain.Jahresabschluss.AbgeschlossenesJahr.AufbewahrenBis(new[] { buchung.Belegdatum.Year, buchung.Leistungsdatum?.Year ?? 0, buchung.Zahlungsdatum?.Year ?? 0, buchung.EaJahr ?? 0 }.Max()));
+    }
+
+    /// <summary>The refusal for the Beleg of a festgeschriebene Buchung: it stays with it and is kept (S1-14, J-04).</summary>
+    private async Task<BelegResult?> FestgeschriebenAsync(Guid id, CancellationToken cancellationToken)
+    {
+        _ = MandantId;
+        var buchungId = await context.Set<Beleg>().AsNoTracking().Where(beleg => beleg.Id == id).Select(beleg => beleg.BuchungId).SingleOrDefaultAsync(cancellationToken);
+        return buchungId is { } buchung
+            && await context.Set<Buchung>().IgnoreAutoIncludes().AsNoTracking().AnyAsync(candidate => candidate.Id == buchung && candidate.Status == BuchungStatus.Festgeschrieben, cancellationToken)
+            ? BelegResult.Failed(BelegFailure.Festgeschrieben)
+            : null;
     }
 
     public async Task<BelegFile?> OpenFileAsync(Guid id, CancellationToken cancellationToken)
@@ -226,10 +260,10 @@ internal sealed partial class BelegService(
             cancellationToken);
 
     public async Task<BelegResult> UnlinkAsync(Guid id, CancellationToken cancellationToken) =>
-        await AnhangEinerUebernahmeAsync(id, cancellationToken) ?? await ChangeAsync(id, beleg => Done(beleg.Unlink), cancellationToken);
+        await AnhangEinerUebernahmeAsync(id, cancellationToken) ?? await FestgeschriebenAsync(id, cancellationToken) ?? await ChangeAsync(id, beleg => Done(beleg.Unlink), cancellationToken);
 
     public async Task<BelegResult> DiscardAsync(Guid id, CancellationToken cancellationToken) =>
-        await AnhangEinerUebernahmeAsync(id, cancellationToken) ?? await ChangeAsync(id, beleg => Done(() => beleg.Discard(time.GetUtcNow())), cancellationToken);
+        await AnhangEinerUebernahmeAsync(id, cancellationToken) ?? await FestgeschriebenAsync(id, cancellationToken) ?? await ChangeAsync(id, beleg => Done(() => beleg.Discard(time.GetUtcNow())), cancellationToken);
 
     /// <summary>
     /// The refusal for the annex a yearly transfer wrote for its Buchung while the transfer stands: it proves the Buchung and

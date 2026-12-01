@@ -73,6 +73,10 @@ internal static class UebernahmeAnswers
                 statusCode: StatusCodes.Status409Conflict,
                 title: "Inzwischen übernommen",
                 detail: "Dieselben Zeilen wurden eben an anderer Stelle übernommen. Bitte die Datei noch einmal prüfen lassen."),
+            UebernahmeFailure.JahrAbgeschlossen => TypedResults.Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Jahr abgeschlossen",
+                detail: "Das Jahr dieser Datei ist abgeschlossen. In ein abgeschlossenes Jahr wird nichts mehr übernommen."),
             UebernahmeFailure.Vorschlaege => TypedResults.ValidationProblem(
                 new Dictionary<string, string[]>
                 {

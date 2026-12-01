@@ -499,7 +499,10 @@ public sealed class AnlagenverzeichnisTests
         Assert.Contains("2025", (await ProblemAsync(nutzungsdauer, HttpStatusCode.Conflict)).Detail!);
     }
 
-    /// <summary>A Buchung paid on <paramref name="zahlungsdatum"/> that is part of a filed annual declaration.</summary>
+    /// <summary>
+    /// The year of <paramref name="zahlungsdatum"/> closed (S1-14), with a Buchung paid that day festgeschrieben in it. A
+    /// festgeschriebene Buchung alone closes nothing any more; the record of the closing does.
+    /// </summary>
     private static async Task FestschreibenAsync(Guid mandantId, DateOnly zahlungsdatum)
     {
         var stammdaten = await InMandantAsync(mandantId, context => BuchhaltungSamples.AddStammdatenAsync(context, mandantId));
@@ -512,6 +515,7 @@ public sealed class AnlagenverzeichnisTests
             await context.SaveChangesAsync();
             return true;
         });
+        await JahresabschlussSamples.SchliessenAsync(s_factory.ConnectionString, mandantId, zahlungsdatum.Year);
     }
 
     // --- Who may ---------------------------------------------------------------------------------

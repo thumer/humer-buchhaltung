@@ -503,16 +503,11 @@ public sealed class EinnahmenAusgabenTests
     }
 
     [TestMethod]
-    public async Task ClosedYear_IsTheYearAFestgeschriebeneBuchungCountsIn_AndAChangeMayNotDropAnAssignmentIntoIt()
+    public async Task ClosedYear_ABuchungAssignedToIt_DoesNotChange_SoItsAssignmentIsNotDropped()
     {
-        // Arrange: the December credit of 2025 (paid 5.1.2026) is assigned to 2025; 2025 is closed by a Buchung of 2025.
+        // Arrange: the December credit of 2025 (paid 5.1.2026) is assigned to 2025; 2025 is closed.
         using var books = await NewBooksAsync();
-        await using (var context = StandaloneAppDbContext.Create(s_factory.ConnectionString))
-        {
-            var fest = await context.Set<Buchung>().IgnoreQueryFilters().SingleAsync(buchung => buchung.Id == books.Ids["FEHLERSUCHE"] && buchung.MandantId == books.MandantId);
-            fest.Festschreiben();
-            await context.SaveChangesAsync();
-        }
+        await JahresabschlussSamples.SchliessenAsync(s_factory.ConnectionString, books.MandantId, 2025);
 
         // Act: paid later than 15 January it could no longer count in 2025 – the change would silently drop the assignment.
         var buchung = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/buchungen/{books.Ids["GS-WIESE-DEZ25"]}");
@@ -532,23 +527,18 @@ public sealed class EinnahmenAusgabenTests
         using var geaendert = await books.Client.PutAsJsonAsync($"{books.Path}/buchungen/{books.Ids["GS-WIESE-DEZ25"]}", spaeter);
         var danach = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/buchungen/{books.Ids["GS-WIESE-DEZ25"]}");
 
-        // Assert
-        Assert.AreEqual(HttpStatusCode.BadRequest, geaendert.StatusCode, await geaendert.Content.ReadAsStringAsync());
-        Assert.Contains("Das Jahr 2025 ist abgeschlossen", (await geaendert.Content.ReadFromJsonAsync<ValidationProblemDetails>())!.Errors["zahlungsdatum"][0]);
+        // Assert: it counts in the closed year, so nothing of it changes – the assignment included.
+        Assert.AreEqual(HttpStatusCode.Conflict, geaendert.StatusCode, await geaendert.Content.ReadAsStringAsync());
+        Assert.Contains("Das Jahr 2025 ist abgeschlossen", (await geaendert.Content.ReadFromJsonAsync<ProblemDetails>())!.Detail!);
         Assert.AreEqual((2025, "2026-01-05"), (danach.GetProperty("eaJahr").GetInt32(), danach.GetProperty("zahlungsdatum").GetString()), "Nothing changed.");
     }
 
     [TestMethod]
-    public async Task ClosedYear_AJanuaryPaymentAssignedToTheOldYear_ClosesTheOldYear_NotTheNewOne()
+    public async Task ClosedYear_APaymentMayNotBeTakenOutOfIt()
     {
-        // Arrange: the December credit of 2026, paid 5.1.2027 and assigned to 2026, is festgeschrieben with the declaration of 2026.
+        // Arrange: 2026 is closed.
         using var books = await NewBooksAsync();
-        await using (var context = StandaloneAppDbContext.Create(s_factory.ConnectionString))
-        {
-            var fest = await context.Set<Buchung>().IgnoreQueryFilters().SingleAsync(buchung => buchung.Id == books.Ids["GS-WIESE-DEZ26"] && buchung.MandantId == books.MandantId);
-            fest.Festschreiben();
-            await context.SaveChangesAsync();
-        }
+        await JahresabschlussSamples.SchliessenAsync(s_factory.ConnectionString, books.MandantId, 2026);
 
         // Act: the December credit of 2025 is paid in 2026; moving it changes 2026.
         using var zurueck = await SetEaJahrAsync(books, "GS-WIESE-DEZ25", null, await VersionAsync(books, "GS-WIESE-DEZ25"));
@@ -585,14 +575,9 @@ public sealed class EinnahmenAusgabenTests
     [TestMethod]
     public async Task Jahreswechsel_IntoOrOutOfAClosedYear_IsRefused()
     {
-        // Arrange: 2025 is closed – a Buchung paid in 2025 is festgeschrieben.
+        // Arrange: 2025 is closed.
         using var books = await NewBooksAsync();
-        await using (var context = StandaloneAppDbContext.Create(s_factory.ConnectionString))
-        {
-            var fest = await context.Set<Buchung>().IgnoreQueryFilters().SingleAsync(buchung => buchung.Id == books.Ids["FEHLERSUCHE"] && buchung.MandantId == books.MandantId);
-            fest.Festschreiben();
-            await context.SaveChangesAsync();
-        }
+        await JahresabschlussSamples.SchliessenAsync(s_factory.ConnectionString, books.MandantId, 2025);
 
         // Act: the credit of December 2025 is assigned to 2025; taking it back would change the closed year.
         using var zurueck = await SetEaJahrAsync(books, "GS-WIESE-DEZ25", null, await VersionAsync(books, "GS-WIESE-DEZ25"));

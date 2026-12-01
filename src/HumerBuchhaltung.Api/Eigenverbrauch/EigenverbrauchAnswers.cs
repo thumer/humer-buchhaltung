@@ -53,6 +53,9 @@ internal static class EigenverbrauchAnswers
                 "Anhang nicht abgelegt",
                 "Die Berechnung ließ sich nicht als PDF bei der Buchung ablegen oder von ihr lösen; es wurde nichts geändert. Bitte noch einmal versuchen."),
             EigenverbrauchFailure.Buchung => Buchung(result),
+            EigenverbrauchFailure.JahrAbgeschlossen => Conflict(
+                "Jahr abgeschlossen",
+                $"Das Jahr {jahr} ist abgeschlossen. Der Eigenverbrauch {jahr} und seine Übernahme in die Buchhaltung bleiben, wie sie sind."),
             _ => throw UnexpectedOutcome.Of(result.Failure),
         };
     }

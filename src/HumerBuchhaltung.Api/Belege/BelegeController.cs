@@ -198,6 +198,7 @@ public sealed class BelegeController(IBelegService belege) : MandantScopedContro
         BelegFailure.NotDiscarded => Refusal("Der Beleg ist nicht verworfen; es gibt nichts zurückzunehmen."),
         BelegFailure.Conflict => Refusal("Der Beleg wurde gerade anderswo geändert. Bitte die Seite neu laden und es noch einmal versuchen."),
         BelegFailure.BelegEinerRechnung => Refusal("Dieser Beleg ist das PDF einer ausgestellten Rechnung und bleibt bei ihrer Buchung. Korrigiert wird eine Rechnung mit einer Stornorechnung auf der Seite „Rechnungen“."),
+        BelegFailure.Festgeschrieben => Refusal("Dieser Beleg gehört zu einer Buchung eines abgeschlossenen Jahres. Er bleibt bei ihr und wird aufbewahrt; lösen, verwerfen oder löschen lässt er sich nicht mehr. Ist die Buchung falsch, wird sie mit einem Storno im offenen Jahr korrigiert."),
         _ => throw UnexpectedOutcome.Of(failure),
     };
 

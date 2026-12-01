@@ -231,6 +231,13 @@ internal sealed class VorschlagService(AppDbContext context, MandantScope scope,
                 continue;
             }
 
+            // Nothing is confirmed into a closed year (S1-14).
+            if (await _checks.AbgeschlossenAsync(stichtag!, perioden, null, data.Zahlungsdatum, stichtag!.Field, cancellationToken) is { } jahrSperre)
+            {
+                problems.Add(new VorschlagProblem(bestaetigung.Id, BuchungResult.Locked(jahrSperre)));
+                continue;
+            }
+
             // As when entered by hand: an Ausgabe of a reported period catches its Vorsteuer up in the open period.
             var (sperre, eingeordnet) = BuchungChecks.Einordnen(data, stichtag!, stichtag!.Field, perioden);
             if (sperre is not null)
@@ -370,6 +377,12 @@ internal sealed class VorschlagService(AppDbContext context, MandantScope scope,
                 { } buchung when BuchungChecks.Sperre(perioden.Stichtag(buchung), null, perioden) is { } sperre => BuchungResult.Locked(sperre),
                 _ => null,
             };
+            if (refusal is null && await _checks.AbgeschlossenAsync(geladen[entry.Id], perioden, cancellationToken) is { } jahrSperre)
+            {
+                // Confirmed into a year closed since: it stays as it is (S1-14).
+                refusal = BuchungResult.Locked(jahrSperre);
+            }
+
             if (refusal is not null)
             {
                 problems.Add(new VorschlagProblem(entry.Id, refusal));

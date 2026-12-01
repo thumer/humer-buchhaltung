@@ -17,7 +17,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261201193151_AddGsvgAusnahmenUndZahlungUebertragen";
+    public override string LastMigrationId => "20261201224854_AddJahresabschluss";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -976,6 +976,38 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("Strecken", "core");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Jahresabschluss.AbgeschlossenesJahr", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("AbgeschlossenAm")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("AbgeschlossenVon")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Festgeschrieben")
+                    .HasColumnType("int");
+
+                b.Property<int>("Jahr")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Notiz")
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId", "Jahr")
+                    .IsUnique();
+
+                b.ToTable("AbgeschlosseneJahre", "core");
             });
 
         modelBuilder.Entity("HumerBuchhaltung.Domain.Mandanten.Mandant", b =>
@@ -2575,6 +2607,15 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
             });
 
         modelBuilder.Entity("HumerBuchhaltung.Domain.Fahrten.Strecke", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Jahresabschluss.AbgeschlossenesJahr", b =>
             {
                 b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
                     .WithMany()

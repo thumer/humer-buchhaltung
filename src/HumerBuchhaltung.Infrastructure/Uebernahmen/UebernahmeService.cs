@@ -121,6 +121,10 @@ internal sealed class UebernahmeService(
 
         var datei = eingabe.Datei!;
         var jahr = datei.Jahr!.Value;
+        if (await Jahresabschluss.Jahresabschluesse.IstAbgeschlossenAsync(context, jahr, cancellationToken))
+        {
+            return UebernahmeResult.Failed(UebernahmeFailure.JahrAbgeschlossen);
+        }
 
         // Read before the comparison: whatever is handed in after this point makes the comparison stale.
         var stand = await StandAsync(jahr, cancellationToken);
