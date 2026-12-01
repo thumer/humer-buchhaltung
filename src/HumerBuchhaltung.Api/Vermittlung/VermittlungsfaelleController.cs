@@ -48,6 +48,18 @@ public sealed class VermittlungsfaelleController(IVermittlungsfallService faelle
     public Results<Ok<ProvisionErgebnis>, ValidationProblem, ProblemHttpResult> Provision([FromBody] ProvisionFrage frage) =>
         From(faelle.Provision(frage));
 
+    [HttpGet("gutschriften", Name = "ListVermittlungsGutschriften")]
+    [EndpointSummary("Lists the confirmed Einnahmen of an Auftraggeber that can settle its cases as its credit note, newest first.")]
+    public async Task<Results<Ok<IReadOnlyList<GutschriftKandidat>>, ValidationProblem>> GutschriftenAsync([FromQuery] Guid? auftraggeberId, CancellationToken cancellationToken)
+    {
+        if (auftraggeberId is not { } partnerId)
+        {
+            return InvalidInput.Field("auftraggeberId", "Bitte den Auftraggeber angeben, dessen Gutschriften gezeigt werden sollen.");
+        }
+
+        return TypedResults.Ok(await faelle.GutschriftenAsync(partnerId, cancellationToken));
+    }
+
     [HttpPut("gutschrift", Name = "AssignVermittlungsGutschrift")]
     [EndpointSummary("Settles one or several cases with the installer's credit note, a confirmed Einnahme-Buchung, instead of an own invoice.")]
     public async Task<Results<Ok<IReadOnlyList<VermittlungsfallView>>, ValidationProblem, ProblemHttpResult>> GutschriftZuordnenAsync([FromBody] GutschriftZuordnung zuordnung, CancellationToken cancellationToken) =>

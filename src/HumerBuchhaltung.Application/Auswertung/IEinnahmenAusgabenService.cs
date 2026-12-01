@@ -98,6 +98,7 @@ public sealed record JahreswechselView(
 /// The Einnahmen-Ausgaben-Rechnung of a year as the screen shows it; every amount is the domain's
 /// (<see cref="EinnahmenAusgabenRechnung"/>). <see cref="Vollstaendig"/> is false while a Position of
 /// the year counts in no line by mistake; what is deliberately not entered is listed in <see cref="NichtAngesetzt"/>.
+/// <see cref="Vorsteuerabzug"/> says how the Ausgaben count: net, or gross for a Kleinunternehmer.
 /// </summary>
 public sealed record EinnahmenAusgabenView(
     int Jahr,
@@ -116,7 +117,8 @@ public sealed record EinnahmenAusgabenView(
     GrundfreibetragView Grundfreibetrag,
     decimal ErgebnisNachGrundfreibetrag,
     IReadOnlyList<JahreswechselView> Jahreswechsel,
-    IReadOnlyList<NichtAngesetztView> NichtAngesetzt);
+    IReadOnlyList<NichtAngesetztView> NichtAngesetzt,
+    Vorsteuerabzug Vorsteuerabzug);
 
 /// <summary>
 /// The Einnahmen-Ausgaben-Rechnung of the Mandant that is open in the current request. Read only:

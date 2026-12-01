@@ -31,4 +31,16 @@ public sealed class NaechsterSchrittRegelTests
         Assert.AreEqual(NaechsterSchritt.Erledigt, NaechsterSchrittRegel.Bestimme(0, 0, UvaFrist(77), 0, 0));
         Assert.AreEqual(NaechsterSchritt.Erledigt, NaechsterSchrittRegel.Bestimme(0, 0, null, 0, 0), "A Mandant without UVA has no deadline.");
     }
+
+    [TestMethod]
+    public void Bestimme_ForInvoices_TheExceededLimitThenOverdueThenOrdersThenDrafts_AfterEingangBelegeAndACloseDeadline()
+    {
+        Assert.AreEqual(NaechsterSchritt.Belege, NaechsterSchrittRegel.Bestimme(0, 1, null, 0, 0, ueberfaellig: 1, abrechnen: 2, entwuerfe: 1, grenzeUeberschritten: true));
+        Assert.AreEqual(NaechsterSchritt.Frist, NaechsterSchrittRegel.Bestimme(0, 0, UvaFrist(3), 0, 0, ueberfaellig: 1, abrechnen: 2, entwuerfe: 1, grenzeUeberschritten: true));
+        Assert.AreEqual(NaechsterSchritt.Kleinunternehmer, NaechsterSchrittRegel.Bestimme(0, 0, null, 1, 1, ueberfaellig: 1, abrechnen: 2, entwuerfe: 1, grenzeUeberschritten: true));
+        Assert.AreEqual(NaechsterSchritt.Ueberfaellig, NaechsterSchrittRegel.Bestimme(0, 0, UvaFrist(40), 1, 1, ueberfaellig: 1, abrechnen: 2, entwuerfe: 1));
+        Assert.AreEqual(NaechsterSchritt.Abrechnen, NaechsterSchrittRegel.Bestimme(0, 0, null, 1, 1, abrechnen: 2, entwuerfe: 1));
+        Assert.AreEqual(NaechsterSchritt.Entwurf, NaechsterSchrittRegel.Bestimme(0, 0, null, 1, 1, entwuerfe: 1));
+        Assert.AreEqual(NaechsterSchritt.Fehlend, NaechsterSchrittRegel.Bestimme(0, 0, null, 1, 1), "Without invoices the order stays as it was.");
+    }
 }

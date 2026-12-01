@@ -43,6 +43,12 @@ internal static class PdfAuswertungen
                 ("Ergebnis nach Grundfreibetrag", Euro(rechnung.ErgebnisNachGrundfreibetrag)),
             ]);
             PdfBericht.Info(column, $"Abgezogen ist nur der Grundfreibetrag, kein investitionsbedingter Gewinnfreibetrag: {Prozent(rechnung.Grundfreibetrag.Prozent)} des Gewinns, bemessen höchstens von {Euro(rechnung.Grundfreibetrag.HoechstBemessungsgrundlage)} für den ganzen Betrieb; bei einem Verlust keiner.");
+            if (ExportText.AusgabenBasis(rechnung.Vorsteuerabzug) is { } basis)
+            {
+                PdfBericht.Info(column, basis);
+            }
+
+            var spalte = ExportText.BetragSpalte(rechnung.Vorsteuerabzug);
 
             Verteilung(column, rechnung.Verteilung);
             NachAnlage(column, rechnung.NachAnlage);
@@ -50,7 +56,7 @@ internal static class PdfAuswertungen
             PdfBericht.Abschnitt(column, "Einnahmen");
             foreach (var zeile in rechnung.Zeilen.Where(zeile => zeile.Art == KategorieKind.Einnahme))
             {
-                Zeile(column, zeile, begruendung: null);
+                Zeile(column, zeile, begruendung: null, spalte);
             }
 
             PdfBericht.Tabelle(column, [new("Summe Einnahmen", 5), new(string.Empty, 1, Rechts: true)], [new([string.Empty, Euro(rechnung.SummeEinnahmen)], Summe: true)]);
@@ -58,7 +64,7 @@ internal static class PdfAuswertungen
             PdfBericht.Abschnitt(column, "Ausgaben");
             foreach (var zeile in rechnung.Zeilen.Where(zeile => zeile.Art == KategorieKind.Ausgabe && zeile.Code != AbschreibungZeile))
             {
-                Zeile(column, zeile, mitBegruendungen ? begruendung : null);
+                Zeile(column, zeile, mitBegruendungen ? begruendung : null, spalte);
             }
 
             PdfBericht.Tabelle(column, [new("Summe Ausgaben", 5), new(string.Empty, 1, Rechts: true)], [new([string.Empty, Euro(rechnung.SummeAusgaben)], Summe: true)]);
@@ -66,14 +72,14 @@ internal static class PdfAuswertungen
             PdfBericht.Abschnitt(column, "Abschreibung (AfA)");
             if (rechnung.Zeilen.FirstOrDefault(zeile => zeile.Code == AbschreibungZeile) is { } afa)
             {
-                Zeile(column, afa, mitBegruendungen ? begruendung : null, ueberschrift: false);
+                Zeile(column, afa, mitBegruendungen ? begruendung : null, spalte, ueberschrift: false);
             }
 
             NichtEnthalten(column, rechnung);
         });
     }
 
-    private static void Zeile(ColumnDescriptor column, EinnahmenAusgabenZeileView zeile, Func<EinnahmenAusgabenPostenView, string>? begruendung, bool ueberschrift = true)
+    private static void Zeile(ColumnDescriptor column, EinnahmenAusgabenZeileView zeile, Func<EinnahmenAusgabenPostenView, string>? begruendung, string spalte, bool ueberschrift = true)
     {
         if (ueberschrift)
         {
@@ -87,8 +93,8 @@ internal static class PdfAuswertungen
         }
 
         List<PdfSpalte> spalten = begruendung is null
-            ? [new("Datum", 1.15f), new("Name", 2.4f), new("Art", 3.2f), new("Beleg-Nr.", 1.5f), new("Netto", 1.4f, Rechts: true)]
-            : [new("Datum", 1.15f), new("Name", 2f), new("Art", 2.3f), new("Netto", 1.3f, Rechts: true), new("Begründung", 3.6f)];
+            ? [new("Datum", 1.15f), new("Name", 2.4f), new("Art", 3.2f), new("Beleg-Nr.", 1.5f), new(spalte, 1.4f, Rechts: true)]
+            : [new("Datum", 1.15f), new("Name", 2f), new("Art", 2.3f), new(spalte, 1.3f, Rechts: true), new("Begründung", 3.6f)];
         var zeilen = zeile.Posten.Select(posten =>
         {
             var art = posten.Text + Anmerkung(posten);
@@ -173,7 +179,7 @@ internal static class PdfAuswertungen
             PdfBericht.Ueberschrift(column, titel);
             PdfBericht.Tabelle(
                 column,
-                [new("Datum", 1.15f), new("Name", 2.4f), new("Art", 3.2f), new("Beleg-Nr.", 1.5f), new("Netto", 1.4f, Rechts: true)],
+                [new("Datum", 1.15f), new("Name", 2.4f), new("Art", 3.2f), new("Beleg-Nr.", 1.5f), new(ExportText.BetragSpalte(rechnung.Vorsteuerabzug), 1.4f, Rechts: true)],
                 posten.Select(entry => new PdfZeile(
                     [Datum(entry.Posten.Datum ?? entry.Posten.Belegdatum), entry.Posten.Partner ?? string.Empty, entry.Posten.Text + (entry.Hinweis.Length > 0 ? $" ({entry.Hinweis})" : string.Empty), entry.Posten.Belegnummer ?? string.Empty, Betrag(entry.Posten.Betrag)],
                     Leise: true)));
