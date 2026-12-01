@@ -206,7 +206,10 @@ function KennzahlZeile({
             </span>
             <span className="sr-only">, Einzelposten anzeigen</span>
           </button>
-          {nummer === '095' && betrag < 0 ? <span className="text-sm font-semibold">Mit Minuszeichen eintragen</span> : null}
+          {(nummer === '095' || kennzahl.rolle === 'UmsatzsteuerBerichtigung' || kennzahl.rolle === 'VorsteuerBerichtigung') && betrag < 0 ? (
+            <span className="text-sm font-semibold">Mit Minuszeichen eintragen</span>
+          ) : null}
+          {kennzahl.rechnerischBetrag != null ? <span className="text-sm text-ink-muted">rechnerisch {formatEuro(kennzahl.rechnerischBetrag)}</span> : null}
           {mitSteuer ? (
             <button type="button" onClick={onSteuerOpen} className="group -mx-2 flex items-center gap-1 rounded-control px-2 py-1 text-sm text-ink-muted hover:bg-sunken">
               Steuer daneben <Amount value={steuer ?? 0} className="text-base font-semibold text-ink" />

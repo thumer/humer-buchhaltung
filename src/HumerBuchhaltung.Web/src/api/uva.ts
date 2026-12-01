@@ -12,7 +12,7 @@ export type Versteuerungsart = 'Istbesteuerung' | 'Sollbesteuerung'
 export type UvaLage = 'Kommend' | 'Laufend' | 'Abgeschlossen'
 /** Not reported, reported once, or reported and corrected at least once. */
 export type UvaZeitraumStatus = 'Offen' | 'Gemeldet' | 'Berichtigt'
-export type UvaKennzahlRolle = 'Bemessungsgrundlage' | 'BemessungsgrundlageMitSteuer' | 'Umsatzsteuer' | 'Vorsteuer' | 'Ergebnis' | 'Berichtigung'
+export type UvaKennzahlRolle = 'Bemessungsgrundlage' | 'BemessungsgrundlageMitSteuer' | 'Umsatzsteuer' | 'Vorsteuer' | 'Ergebnis' | 'UmsatzsteuerBerichtigung' | 'VorsteuerBerichtigung'
 
 /** Kennzahl 095 without a sign: the direction is in `art`, `betrag` is never negative. */
 export interface UvaErgebnis {
@@ -88,7 +88,7 @@ export interface UvaKennzahl {
   steuer: number | null
   posten: UvaPosten[]
   steuerPosten: UvaPosten[]
-  /** A Bemessungsgrundlage negative in the period, reported as zero: what it is by its items (its tax went into 090). */
+  /** Reported other than its items add up to (a negative total, see the hints): what the items add up to. */
   rechnerischBetrag?: number | null
   rechnerischSteuer?: number | null
 }
