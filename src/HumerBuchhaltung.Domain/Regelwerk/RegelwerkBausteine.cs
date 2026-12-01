@@ -81,7 +81,8 @@ internal static class RegelwerkBausteine
         0m,
         "Kleinunternehmer, ohne USt",
         "Einnahme eines Kleinunternehmers: umsatzsteuerfrei nach § 6 Abs. 1 Z 27 UStG, auf der Rechnung steht keine Umsatzsteuer, sondern der Hinweis auf die Befreiung. Geht in keine Kennzahl der UVA.",
-        []);
+        [],
+        nurFuerUmsatzsteuer: UmsatzsteuerStatus.Kleinunternehmer);
 
     /// <summary>The code of <see cref="KU"/>.</summary>
     public const string Kleinunternehmer = "KU";

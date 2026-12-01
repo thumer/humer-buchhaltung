@@ -13,7 +13,11 @@ namespace HumerBuchhaltung.Application.Regelwerk;
 /// <param name="Vorsteuerabzug">Whether the Umsatzsteuer of such a position is claimed back as Vorsteuer.</param>
 /// <param name="NurFuerZeile">The line of the Einnahmen-Ausgaben-Rechnung the key is reserved for; the general pickers leave such a key out.</param>
 /// <param name="ErwerbsteuerProzent">For an innergemeinschaftlicher Erwerb the rate of the Erwerbsteuer the Fachkern calculates; else 0.</param>
-public sealed record SteuerschluesselInfo(string Code, BuchungArt Art, decimal SatzProzent, string Label, string Erklaerung, bool Vorsteuerabzug, string? NurFuerZeile = null, decimal ErwerbsteuerProzent = 0m);
+/// <param name="NurFuerUmsatzsteuer">
+/// The Umsatzsteuer status the Steuerprofil must have on the day of the service („Kleinunternehmer“ for „KU“); the pickers
+/// offer such a key only to such a Mandant. Null: any.
+/// </param>
+public sealed record SteuerschluesselInfo(string Code, BuchungArt Art, decimal SatzProzent, string Label, string Erklaerung, bool Vorsteuerabzug, string? NurFuerZeile = null, decimal ErwerbsteuerProzent = 0m, UmsatzsteuerStatus? NurFuerUmsatzsteuer = null);
 
 /// <summary>A line of the Einnahmen-Ausgaben-Rechnung as the pickers of a Kategorie show it.</summary>
 /// <param name="Code">Stable code stored with a Kategorie, for example "Erloese".</param>
@@ -54,7 +58,8 @@ public static class RegelwerkAuskunft
                     key.Explanation,
                     key.AllowsVorsteuerabzug,
                     key.NurFuerZeile,
-                    key.ErwerbsteuerProzent)),
+                    key.ErwerbsteuerProzent,
+                    key.NurFuerUmsatzsteuer)),
             ],
             [.. regelwerk.Gliederung.Zeilen.Select(zeile => new AuswertungszeileInfo(zeile.Code, Art(zeile.Kind), zeile.Label, zeile.Explanation))],
             [.. regelwerk.NichtAnsetzbareKostenarten.Select(kostenart => new KostenartInfo(kostenart.Code, kostenart.Label, kostenart.Hint))]);

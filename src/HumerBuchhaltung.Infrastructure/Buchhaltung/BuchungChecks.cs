@@ -78,6 +78,7 @@ internal sealed class BuchungChecks(AppDbContext context)
         var art = data.Art!.Value;
         var stichtag = perioden.Stichtag(art, data.Belegdatum!.Value, data.Leistungsdatum, data.Zahlungsdatum, data.Positionen!.Select(position => Checker.Clean(position?.Steuerschluessel)));
         var ruleErrors = Rules(data, art, stichtag, await KategorienAsync(cancellationToken));
+        ruleErrors.AddRange(StatusRules(data, stichtag, perioden));
         if (ruleErrors.Count > 0)
         {
             return (BuchungResult.Invalid([], ruleErrors), null);
@@ -86,6 +87,36 @@ internal sealed class BuchungChecks(AppDbContext context)
         // Whether a report can contain it at all decides whether a reported period locks it (BuchungPerioden).
         var ohneUva = BuchungPerioden.BeruehrtKeineKennzahl(data.Positionen!.Select(position => Checker.Clean(position!.Steuerschluessel)!), stichtag.Tag.Year);
         return (null, stichtag with { OhneUva = ohneUva });
+    }
+
+    /// <summary>
+    /// A key reserved for one Umsatzsteuer status (<see cref="Steuerschluessel.NurFuerUmsatzsteuer"/>, „KU“ for a
+    /// Kleinunternehmer) only where the Steuerprofil on the day of the service (else the Belegdatum) has that status, so that
+    /// an ordinary sale of a business taxed regularly never drops out of the UVA with it.
+    /// </summary>
+    private static List<BuchungRuleError> StatusRules(BuchungData data, BuchungStichtag stichtag, BuchungPerioden perioden)
+    {
+        var jahr = stichtag.Tag.Year;
+        if (!Regelwerke.Exists(jahr))
+        {
+            return [];
+        }
+
+        var regelwerk = Regelwerke.ForJahr(jahr);
+        var status = perioden.UmsatzsteuerStatusOn(data.Leistungsdatum ?? data.Belegdatum!.Value);
+        var errors = new List<BuchungRuleError>();
+        var positionen = data.Positionen!;
+        for (var index = 0; index < positionen.Count; index++)
+        {
+            if (Checker.Clean(positionen[index]?.Steuerschluessel) is { } code
+                && regelwerk.TryGetSteuerschluessel(code, out var key)
+                && !key.PasstZu(status))
+            {
+                errors.Add(new BuchungRuleError(string.Create(CultureInfo.InvariantCulture, $"positionen.{index}.steuerschluessel"), BuchungRule.SteuerschluesselNurFuerStatus, code, key.NurFuerUmsatzsteuer?.ToString()));
+            }
+        }
+
+        return errors;
     }
 
     /// <summary>The report that locks the day that decides, or null while its period is open (or it belongs to none yet).</summary>

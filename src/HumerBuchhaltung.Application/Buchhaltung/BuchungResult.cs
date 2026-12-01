@@ -155,6 +155,12 @@ public enum BuchungRule
     /// </summary>
     SteuerschluesselNurFuerZeile,
 
+    /// <summary>
+    /// The Steuerschlüssel (<see cref="BuchungRuleError.Name"/>) is only for a Mandant whose Steuerprofil on the day of the
+    /// service has the status in <see cref="BuchungRuleError.Hinweis"/> („KU“: Kleinunternehmer).
+    /// </summary>
+    SteuerschluesselNurFuerStatus,
+
     /// <summary>The Zahlungsweg „Entnahme“ is only for an Einnahme whose positions all feed the line of the Eigenverbrauch.</summary>
     EntnahmeNurEigenverbrauch,
 

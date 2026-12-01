@@ -50,7 +50,8 @@ public sealed record Steuerschluessel
         string explanation,
         IReadOnlyList<UvaZuordnung> uvaZuordnungen,
         string? nurFuerZeile = null,
-        decimal erwerbsteuerProzent = 0m)
+        decimal erwerbsteuerProzent = 0m,
+        UmsatzsteuerStatus? nurFuerUmsatzsteuer = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(code);
         ArgumentException.ThrowIfNullOrWhiteSpace(label);
@@ -77,7 +78,18 @@ public sealed record Steuerschluessel
         UvaZuordnungen = [.. uvaZuordnungen];
         NurFuerZeile = string.IsNullOrWhiteSpace(nurFuerZeile) ? null : nurFuerZeile;
         ErwerbsteuerProzent = erwerbsteuerProzent;
+        NurFuerUmsatzsteuer = nurFuerUmsatzsteuer;
     }
+
+    /// <summary>
+    /// The Umsatzsteuer status the Steuerprofil must have on the day of a Buchung with this key, or null for any. „KU“ is for a
+    /// Kleinunternehmer only: under Regelbesteuerung it would silently take an ordinary sale out of the UVA. The general
+    /// pickers and the choice by amounts leave such a key out unless the status fits.
+    /// </summary>
+    public UmsatzsteuerStatus? NurFuerUmsatzsteuer { get; }
+
+    /// <summary>Whether a Buchung of a Mandant with <paramref name="status"/> on its day may carry this key.</summary>
+    public bool PasstZu(UmsatzsteuerStatus? status) => NurFuerUmsatzsteuer is not { } nur || nur == status;
 
     /// <summary>Stable code stored with a position: USt20, USt10, RC, VSt20 …</summary>
     public string Code { get; }

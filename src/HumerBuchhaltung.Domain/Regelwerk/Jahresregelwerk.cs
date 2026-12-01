@@ -28,7 +28,7 @@ public sealed class Jahresregelwerk
         Abschreibungsregeln abschreibung,
         GeringwertigeWirtschaftsgueter geringwertigeWirtschaftsgueter,
         GrundfreibetragRegel grundfreibetrag,
-        Rechnungsregeln? rechnungen = null)
+        Rechnungsregeln rechnungen)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(jahr, 2000);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(jahr, 2100);
@@ -40,6 +40,7 @@ public sealed class Jahresregelwerk
         ArgumentNullException.ThrowIfNull(abschreibung);
         ArgumentNullException.ThrowIfNull(geringwertigeWirtschaftsgueter);
         ArgumentNullException.ThrowIfNull(grundfreibetrag);
+        ArgumentNullException.ThrowIfNull(rechnungen);
 
         Jahr = jahr;
         Steuerschluessel = [.. steuerschluessel];
@@ -92,10 +93,10 @@ public sealed class Jahresregelwerk
     public GrundfreibetragRegel Grundfreibetrag { get; }
 
     /// <summary>
-    /// The rules for outgoing invoices and the Kleinunternehmerregelung of the year; null for a rule set built without them
-    /// (tests of other parts). Invoices are issued only in a year that has them.
+    /// The rules for outgoing invoices and the Kleinunternehmerregelung of the year. Required for every year: a rule set without
+    /// them would refuse every invoice of its year as „kein Regelwerk“.
     /// </summary>
-    public Rechnungsregeln? Rechnungen { get; }
+    public Rechnungsregeln Rechnungen { get; }
 
     public bool TryGetSteuerschluessel(string code, out Steuerschluessel steuerschluessel)
     {
