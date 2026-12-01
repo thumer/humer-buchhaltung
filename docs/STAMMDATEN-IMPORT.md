@@ -68,7 +68,7 @@ Alle Felder dieses Abschnitts sind freiwillig. Eine Datei ohne sie wird genau so
 | `steuerprofile[]` | `versteuerungsart` | Wann die Umsatzsteuer entsteht: mit der Zahlung (`Istbesteuerung`) oder mit der Leistung (`Sollbesteuerung`). | `Istbesteuerung` |
 | `kategorien[].data` | `auswertungszeilen` | Je Jahr die Zeile der Einnahmen-Ausgaben-Rechnung, höchstens eine je Jahr: `[ { "jahr": 2026, "zeile": "Erloese" } ]`. Die Zeile muss es im Regelwerk des Jahres geben und zur Art passen. | keine (in der Auswertung „nicht zugeordnet“) |
 | `kategorien[].data` | `regelmaessigWiederkehrend` | Zahlungen bis 15 Tage um den Jahreswechsel zählen im Jahr, zu dem sie gehören. | `false` (jede Zahlung zählt im Jahr der Zahlung) |
-| `kategorien[].data` | `nichtAnsetzbar`, `hinweis` | Kosten, die hier gar nicht erfasst werden, mit dem Grund. Nur für Ausgaben. | `false` |
+| `kategorien[].data` | `nichtAnsetzbar`, `hinweis` | Kosten, die nicht angesetzt werden (nur zur Information, ohne Vorsteuer), mit dem Grund. Nur für Ausgaben. | `false` |
 | `kategorien[].data` | `nichtAnsetzbareKostenart` | Die allgemeine Kostenart aus dem Regelwerk, für die die Kategorie steht; ihr Hinweis gilt, wenn `hinweis` leer ist. Ohne sie braucht eine nicht ansetzbare Kategorie einen eigenen `hinweis`. | keine |
 | `geschaeftspartner[]` | `key` | Schlüssel, über den eine Vorlage auf den Partner verweist. | keiner |
 | `geschaeftspartner[].data` | `defaultSteuerschluessel` | Steuerschlüssel, der bei neuen Buchungen vorgeschlagen wird. | keiner |
