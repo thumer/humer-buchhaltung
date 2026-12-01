@@ -38,6 +38,7 @@ internal sealed partial class BelegService(
 {
     private const int UniqueIndexViolation = 2601;
     private const int UniqueConstraintViolation = 2627;
+    private const int ReferenceViolation = 547;
 
     private Guid MandantId =>
         scope.CurrentMandantId ?? throw new InvalidOperationException("No Mandant is open; the access check must run first.");
@@ -290,6 +291,12 @@ internal sealed partial class BelegService(
             return BelegResult.Failed(BelegFailure.NotFound);
         }
 
+        // What else points to the Beleg keeps it, each with its own reason; the database refuses the rest anyway (below).
+        if (await VerwendetAsync(beleg.Id, cancellationToken) is { } verwendet)
+        {
+            return BelegResult.Failed(verwendet);
+        }
+
         if (beleg.Herkunft == Herkunft.Erzeugt)
         {
             return BelegResult.Failed(BelegFailure.Erzeugt);
@@ -332,9 +339,12 @@ internal sealed partial class BelegService(
         {
             context.ChangeTracker.Clear();
             await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-            if (vorschlag is not null && !(await vorschlaege.RejectAsync([vorschlag], cancellationToken)).Succeeded)
+            if (vorschlag is not null && await vorschlaege.RejectAsync([vorschlag], cancellationToken) is { Succeeded: false } abgelehnt)
             {
-                return BelegFailure.Conflict;
+                // A Storno or Wirtschaftsgut on the Vorschlag keeps it; anything else changed it meanwhile.
+                return abgelehnt.Problems.Any(problem => problem.Result.Failure == BuchungFailure.InUse)
+                    ? BelegFailure.VorschlagInVerwendung
+                    : BelegFailure.Conflict;
             }
 
             var row = await context.Set<Beleg>().SingleOrDefaultAsync(candidate => candidate.Id == beleg.Id, cancellationToken);
@@ -354,6 +364,12 @@ internal sealed partial class BelegService(
             {
                 context.ChangeTracker.Clear();
                 return BelegFailure.Conflict;
+            }
+            catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: ReferenceViolation })
+            {
+                // Something came to point to the Beleg after the checks above: name it if it is one we know.
+                context.ChangeTracker.Clear();
+                return await VerwendetAsync(beleg.Id, cancellationToken) ?? BelegFailure.Conflict;
             }
 
             await transaction.CommitAsync(cancellationToken);
@@ -378,6 +394,23 @@ internal sealed partial class BelegService(
 
         LogDeleted(logger, beleg.Id);
         return new BelegResult(BelegInfo.From(beleg), null);
+    }
+
+    /// <summary>
+    /// The refusal for a Beleg another record points to, besides its Buchung and its kept recognition (both handled by the
+    /// rules of <see cref="DeleteAsync"/>): the PDF of an invoice, and the proof of an electricity bill in an Eigenverbrauch
+    /// year. A new reference to <see cref="Beleg"/> in the model belongs here with its own refusal.
+    /// </summary>
+    private async Task<BelegFailure?> VerwendetAsync(Guid belegId, CancellationToken cancellationToken)
+    {
+        if (await context.Set<Domain.Rechnungen.Rechnung>().IgnoreAutoIncludes().AnyAsync(rechnung => rechnung.BelegId == belegId, cancellationToken))
+        {
+            return BelegFailure.BelegEinerRechnung;
+        }
+
+        return await context.Set<Domain.Eigenverbrauch.EigenverbrauchRechnungszeile>().AnyAsync(zeile => zeile.BelegId == belegId, cancellationToken)
+            ? BelegFailure.BeimEigenverbrauch
+            : null;
     }
 
     /// <summary>
@@ -407,7 +440,7 @@ internal sealed partial class BelegService(
             .Where(buchung => buchung.Status == BuchungStatus.Gemeldet || buchung.Status == BuchungStatus.Festgeschrieben)
             .Select(buchung => new { buchung.Belegnummer, buchung.Belegdatum })
             .ToListAsync(cancellationToken);
-        return reported.Any(buchung => labels.Contains(string.Create(CultureInfo.InvariantCulture, $"{buchung.Belegnummer} vom {buchung.Belegdatum:dd.MM.yyyy}")));
+        return reported.Any(buchung => labels.Contains(Buchung.LabelOf(buchung.Belegnummer, buchung.Belegdatum)));
     }
 
     public async Task<IReadOnlyList<DuplicateHint>> FindDuplicateHintsAsync(DuplicateHintQuery query, CancellationToken cancellationToken)

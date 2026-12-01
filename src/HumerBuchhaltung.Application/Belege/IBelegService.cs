@@ -121,6 +121,13 @@ public enum BelegFailure
 
     /// <summary>A recognition of this Mandant runs right now; the Beleg is deleted afterwards.</summary>
     ErkennungLaeuft,
+
+    /// <summary>The Beleg proves an electricity bill of an Eigenverbrauch year; it stays until it is taken out of that line.</summary>
+    BeimEigenverbrauch,
+
+    /// <summary>The Vorschlag that would go with the Beleg is referred to (a Storno or a Wirtschaftsgut), so it cannot be rejected.</summary>
+    VorschlagInVerwendung,
+
     /// <summary>The Beleg is the PDF of an issued invoice or Stornorechnung: it proves the invoice and stays with its Buchung.</summary>
     BelegEinerRechnung,
 }
@@ -236,8 +243,9 @@ public interface IBelegService
     /// Deletes a Beleg for good: its row, its stored file, its kept recognition result. Only a Beleg that
     /// never documented the books – it waits in the Belegprüfung, is discarded, or goes only with the
     /// Vorschlag the recognition made of it (then <paramref name="mitVorschlag"/> rejects that Vorschlag in
-    /// the same step). Never a Beleg the application wrote, one of a confirmed Buchung, or one that once
-    /// proved a Buchung reported or festgeschrieben since. The change log keeps that it was deleted, with
+    /// the same step). Never the PDF of an invoice, a Beleg the application wrote, one an Eigenverbrauch year
+    /// names for an electricity bill, one of a confirmed Buchung, or one that once proved a Buchung reported
+    /// or festgeschrieben since. The change log keeps that it was deleted, with
     /// its technical name and checksum. Answers with the Beleg as it was.
     /// </summary>
     Task<BelegResult> DeleteAsync(Guid id, bool mitVorschlag, CancellationToken cancellationToken);

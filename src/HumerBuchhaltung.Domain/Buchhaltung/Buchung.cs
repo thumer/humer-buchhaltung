@@ -119,7 +119,14 @@ public sealed class Buchung : IBuchhaltungsdaten
     /// <summary>Reported or festgeschrieben: never changed or deleted again.</summary>
     public bool IsLocked => Status is BuchungStatus.Gemeldet or BuchungStatus.Festgeschrieben;
 
-    public string DisplayLabel => string.Create(CultureInfo.InvariantCulture, $"{Belegnummer} vom {Belegdatum:dd.MM.yyyy}");
+    public string DisplayLabel => LabelOf(Belegnummer, Belegdatum);
+
+    /// <summary>
+    /// The label of a Buchung with this number and date, as the change log names it („RE-2026-0219 vom 14.08.2026“).
+    /// The one place it is formed: whoever reads the log back by label (deleting a Beleg) compares with exactly this.
+    /// </summary>
+    public static string LabelOf(string belegnummer, DateOnly belegdatum) =>
+        string.Create(CultureInfo.InvariantCulture, $"{belegnummer} vom {belegdatum:dd.MM.yyyy}");
 
     public static IReadOnlyList<FieldError> Validate(BuchungData data)
     {
