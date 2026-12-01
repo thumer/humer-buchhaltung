@@ -22,6 +22,35 @@ Neue oder geänderte Formen (alle neuen Felder sind optional; was bisher ging, g
 | Zahlungserinnerung | ohne `rechnungIds` nur die **überfälligen** Rechnungen des Kunden | einzelne noch nicht fällige nur ausdrücklich gewählt |
 | Steuerstatus | zählt jetzt der Tag der Leistung (`leistungBis`, sonst Rechnungsdatum), nicht das Rechnungsdatum | – |
 
+**Namen zum Verdrahten** – was eine Seite für die Durchsicht senden oder lesen muss (Pfade unter `/api/mandanten/{mandantId}`):
+
+| Feld | Wo | Bedeutung | Beispiel |
+|---|---|---|---|
+| `nachtragIn` | liest: `RechnungView` (jede Antwort mit einer Rechnung) | Zeitraum, dessen Berichtigung die Buchung der Rechnung noch braucht; sonst `null` | `"nachtragIn": "3. Quartal 2026"` |
+| `zahlungUebertragbar` | liest: `RechnungView` eines Korrekturentwurfs | die stornierte Rechnung war bezahlt, ihr Geld kann auf diese übergehen | `"zahlungUebertragbar": true` |
+| `zahlungUebertragen` | sendet: `POST …/rechnungen/{id}/ausstellen` | Zahlung der stornierten Rechnung übernehmen (nur gleicher Bruttobetrag; sonst 400 im Feld `zahlungUebertragen`) | `{ "zahlungUebertragen": true, "version": 3 }` |
+| `rueckzahlungOffen` | liest: Antwort von `POST …/rechnungen/{id}/storno` (`StornoErgebnis`) | die stornierte Rechnung war bezahlt: zurückzahlen oder übertragen | `{ "stornorechnung": {…}, "original": {…}, "korrektur": {…}, "rueckzahlungOffen": true }` |
+| `rueckzahlungMoeglich` | liest: `RechnungView` einer Stornorechnung | „bezahlt am“ bestätigt hier die Rückzahlung; `false`, wenn nichts zurückzuzahlen ist oder es schon bestätigt/übertragen ist | `"rueckzahlungMoeglich": true` |
+| `grenzeBestaetigt` | sendet: `POST …/rechnungen/{id}/ausstellen` | trotz überschrittener Kleinunternehmergrenze ohne Umsatzsteuer ausstellen; ohne kommt 400 mit `pflichtangaben` (Feld `grenzeBestaetigt`, `blockiert: true`) | `{ "grenzeBestaetigt": true, "version": 3 }` |
+| `pflichtangaben[].code` der Grenze | liest: Entwurf, `POST …/rechnungen/vorschau`, 400 beim Ausstellen | `KleinunternehmerNaehertSich`, `KleinunternehmerGrenzeUeberschritten` (Hinweise), `KleinunternehmerToleranzUeberschritten`, `KleinunternehmerVorjahr` (blockierend, mit `grenzeBestaetigt` bestätigbar); Feld jeweils `grenzeBestaetigt` | `{ "code": "KleinunternehmerToleranzUeberschritten", "field": "grenzeBestaetigt", "blockiert": true, "text": "…" }` |
+| `nummerBestaetigt` | sendet: `POST …/rechnungen/uebernahme` | Nummer stimmt, obwohl sie nicht die nächste des Jahres ist | `{ "nummer": "2026-071", …, "nummerBestaetigt": true }` |
+| `erwarteteNummer` | liest: 400 von `POST …/rechnungen/uebernahme` (Erweiterung neben `errors.nummer`) | die Nummer, die als nächste zu erwarten wäre; einmal fragen, dann mit `nummerBestaetigt` wiederholen | `{ "errors": { "nummer": ["…"] }, "erwarteteNummer": "2026-001" }` |
+| `buchungId` | sendet: `POST …/rechnungen/uebernahme` | schon gebuchte Einnahme übernehmen statt neu buchen. Auswahl: aus `GET …/buchungen?jahr=` (Jahr des Rechnungsdatums) die Einnahmen dieses Kunden, bestätigt (`Geprueft`/`Gemeldet`), kein Storno, nicht storniert, ohne `rechnung` und `jahresuebernahme`, gleicher Bruttobetrag (einen eigenen Endpunkt dafür gibt es nicht); der Server prüft beim Übernehmen dasselbe (400 im Feld `buchungId`) | `{ …, "buchungId": "0193…" }` |
+| Rücknahme der Übernahme | sendet: `DELETE …/rechnungen/{id}/uebernahme?version=` | irrtümlich übernommene Rechnung zurücknehmen; 409 „Nicht mehr zurückzunehmen“, wenn danach schon ausgestellt wurde oder die Buchung gemeldet/festgeschrieben ist | `DELETE …/rechnungen/0193…/uebernahme?version=2` |
+| `SteuerschluesselNurFuerStatus` | liest: 400 von `POST`/`PUT …/buchungen` (Feld `positionen.{i}.steuerschluessel`); auf Rechnungen als `PositionSteuerschluessel` in `pflichtangaben` | „KU“ bei einem Mandanten, der am Tag der Leistung kein Kleinunternehmer ist; die Auswahl filtert vorher über `nurFuerUmsatzsteuer` in `GET /api/regelwerke` | `{ "errors": { "positionen.0.steuerschluessel": ["…"] } }` |
+
+**Für die Bildschirme ergänzt** (nach der Zusammenführung mit den Seiten):
+
+| Feld oder Pfad | Wo | Bedeutung | Beispiel |
+|---|---|---|---|
+| `rechnungsdatum`, `faelligAm` | sendet: `POST`/`PUT …/rechnungen` und `POST …/rechnungen/vorschau` (`RechnungEingabe`); liest: Entwurf | am Entwurf gespeichert; Entwurf und Vorschau gelten für diesen Tag (`?datum=` geht vor), Ausstellen nimmt sie, wenn es keine anderen bekommt; `faelligAm` vor `rechnungsdatum` → 400 | `{ …, "rechnungsdatum": "2026-12-10", "faelligAm": "2026-12-31" }` |
+| `hatPdf` | liest: `RechnungView` | es gibt ein PDF zu zeigen (eigenes, oder bei einer übernommenen Rechnung eines, das später zu ihrer Buchung gelegt wurde) | `"hatPdf": true` |
+| `rechnung`, `jahresuebernahme` | liest: `GET …/belege/{id}` und `GET …/belege?buchungId=` | der Beleg ist das PDF dieser Rechnung (oder der Anhang dieser Jahresübernahme) und bleibt bei der Buchung: kein „Lösen“, kein „Verwerfen“ | `"rechnung": { "id": "0193…", "nummer": "2026-001", "stornorechnung": false }` |
+| `ohneEntwurf` | sendet: `GET …/vermittlungsfaelle?ohneEntwurf=true` | nur Fälle, die kein Entwurf nennt (welcher, sagt sonst `entwuerfe` am Fall) | `…/vermittlungsfaelle?status=AuftragErteilt&ohneEntwurf=true` |
+| `GET …/vermittlungsfaelle/summen` | liest | Anzahl und Provision je Stand für die Zahlen über der Liste | `{ "beraten": { "anzahl": 1, "provision": 0 }, "auftragErteilt": { "anzahl": 2, "provision": 700 }, "abgerechnet": {…}, "bezahlt": {…} }` |
+
+Im PDF stehen Satz und „%“ mit geschütztem Leerzeichen („Provision 2,5 %“ bricht nicht vor „%“).
+
 Außerdem: Die Buchung einer Provisionszeile heißt in den Büchern „Vermittlungsprovision <Projekt>, Auftrag <Nummer>“ – Name und Ort des Endkunden stehen nur auf der Rechnung und ihrem PDF. Stornorechnung-PDF und Zahlungserinnerung drucken die Angaben des Ausstellers so, wie sie **heute** in den Stammdaten stehen (das Rechnungs-PDF selbst bleibt, wie es ausgestellt wurde).
 
 Gebaut für zwei Mandanten:
@@ -37,7 +66,7 @@ Alles unter `/api/mandanten/{mandantId}/…`; jede Anfrage braucht wie überall 
 
 1. **Vermittlungsfall anlegen** (`beraten`): Projekt, Endkunde (Name, Ort), Notiz.
 2. **Auftrag erteilt:** Auftraggeber (der Anlagenbauer als Geschäftspartner), Auftragsnummer, Auftragsdatum, Auftragssumme netto, Provisionssatz in %. Die Provision rechnet der Server (Auftragssumme × Satz, einmal auf den Cent gerundet). Ein anderer Betrag kann festgesetzt werden; er ist dann als „von Hand“ markiert.
-3. **Rechnungsentwurf:** Kunde, Leistungszeitraum, Betreff, Positionen. Eine Position mit Vermittlungsfall übernimmt Provision, Auftragsnummer, Auftragssumme und Satz aus dem Fall; mehrere Fälle desselben Auftraggebers kommen auf eine Rechnung, je Fall eine Position. Freie Positionen haben Menge, Einheit und Einzelpreis. Der Entwurf hat keine Nummer und lässt sich ändern und löschen. Zum Entwurf liefert der Server, was vor dem Ausstellen noch fehlt (`pflichtangaben`), die Nummer, die er heute bekäme (`naechsteNummer`), und die Beträge, wie sie heute wären.
+3. **Rechnungsentwurf:** Kunde, Leistungszeitraum, Betreff, Positionen. Eine Position mit Vermittlungsfall übernimmt Provision, Auftragsnummer, Auftragssumme und Satz aus dem Fall; mehrere Fälle desselben Auftraggebers kommen auf eine Rechnung, je Fall eine Position. Freie Positionen haben Menge, Einheit und Einzelpreis. Der Entwurf hat keine Nummer und lässt sich ändern und löschen; Rechnungsdatum und Fälligkeit können schon mit ihm gespeichert werden. Zum Entwurf liefert der Server, was vor dem Ausstellen noch fehlt (`pflichtangaben`), die Nummer, die er an seinem Rechnungsdatum (ohne: heute) bekäme (`naechsteNummer`), und die Beträge, wie sie an diesem Tag wären.
 4. **Ausstellen:** Eine Person bestätigt. In einem Schritt: nächste Nummer des Jahres, Rechnungsdatum (Vorgabe heute), Fälligkeit (Vorgabe Rechnungsdatum + Zahlungsziel), Einnahme-Buchung (unbezahlt), PDF als Beleg dieser Buchung, die Fälle werden „abgerechnet“. Danach ändert sich an der Rechnung nichts mehr.
 5. **Bezahlt:** „Bezahlt am“ und Zahlungsweg (Bank oder bar) werden bestätigt; der Tag kommt in die Buchung, damit die Einnahmen-Ausgaben-Rechnung ihn nach dem Zufluss zählt und die UVA (Mandant 1) nach der Versteuerungsart. Die Fälle werden „bezahlt“. „Bezahlt am“ darf vor dem Rechnungsdatum liegen (Zahlung auf den Auftrag). Liegt der Tag in einem schon gemeldeten Zeitraum (Istbesteuerung), wird die Zahlung als **Nachtrag dieses Zeitraums an der Buchung der Rechnung selbst** erfasst: Die UVA-Seite zeigt den Unterschied, die Berichtigung meldet ihn. Zurücknehmen geht, solange die Buchung nicht gemeldet (Nachtrag: bis zur Berichtigung) und nichts festgeschrieben ist; bei Sollbesteuerung auch an einer gemeldeten Buchung, weil der Zahlungstag dort keine Kennzahl berührt.
 6. **Korrigieren:** Stornorechnung mit eigener Nummer aus demselben Nummernkreis, mit den negierten Beträgen und Verweis auf die Rechnung; die Rechnung bleibt und heißt „storniert“, ihre Fälle sind wieder frei. Mit „Korrektur“ entsteht zugleich ein neuer Entwurf mit den Angaben der Rechnung.
@@ -118,12 +147,12 @@ Rechnungen (`…/rechnungen`):
 | Methode und Pfad | Zweck |
 |---|---|
 | `GET ?jahr=2026` | Rechnungen des Jahres (nach Nummer oder Datum), neueste zuerst, und alle Entwürfe |
-| `GET /{id}?datum=` | eine Rechnung; Entwurf mit Beträgen, `naechsteNummer`, `pflichtangaben` und `befreiungshinweis`, wie sie am Rechnungsdatum `datum` wären (ohne: heute) |
+| `GET /{id}?datum=` | eine Rechnung; Entwurf mit Beträgen, `naechsteNummer`, `pflichtangaben` und `befreiungshinweis`, wie sie am Rechnungsdatum `datum` wären (ohne: am gespeicherten Rechnungsdatum des Entwurfs, sonst heute) |
 | `POST` | Entwurf anlegen (`RechnungEingabe`) |
 | `POST /vorschau?datum=` | Entwurf, wie er mit dieser Eingabe am Rechnungsdatum `datum` (ohne: heute) wäre (`RechnungEingabe`): Positionen, Beträge, `pflichtangaben`, `naechsteNummer`; speichert nichts. Für das Formular beim Tippen |
 | `PUT /{id}` | Entwurf ändern (mit `version`) |
 | `DELETE /{id}?version=` | Entwurf löschen |
-| `POST /{id}/ausstellen` | ausstellen: `{ rechnungsdatum?, faelligAm?, version }` |
+| `POST /{id}/ausstellen` | ausstellen: `{ rechnungsdatum?, faelligAm?, grenzeBestaetigt?, zahlungUebertragen?, version }`; ohne Daten die am Entwurf gespeicherten, sonst heute und Zahlungsziel |
 | `PUT /{id}/zahlung` | bezahlt: `{ bezahltAm, zahlungsweg?, version }` |
 | `DELETE /{id}/zahlung?version=` | Zahlung zurücknehmen |
 | `POST /{id}/storno` | Stornorechnung: `{ datum?, text?, korrektur, version }` → `{ stornorechnung, original, korrektur? }` |
@@ -139,7 +168,8 @@ Vermittlungsfälle (`…/vermittlungsfaelle`):
 
 | Methode und Pfad | Zweck |
 |---|---|
-| `GET ?status=&auftraggeberId=` | Fälle, neueste zuerst |
+| `GET ?status=&auftraggeberId=&ohneEntwurf=` | Fälle, neueste zuerst; mit `ohneEntwurf=true` nur die, die kein Entwurf nennt |
+| `GET /summen` | Anzahl und Provision je Stand (`beraten`, `auftragErteilt`, `abgerechnet`, `bezahlt`) |
 | `GET /{id}` | ein Fall mit Provision, Rechnung oder Gutschrift und den Entwürfen, die ihn nennen |
 | `POST` | Fall anlegen (`VermittlungsfallEingabe`) |
 | `PUT /{id}` | ändern (mit `version`; abgerechnet nur die Notiz) |
