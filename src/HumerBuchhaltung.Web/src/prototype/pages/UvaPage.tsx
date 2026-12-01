@@ -19,6 +19,7 @@ import { KennzahlListe, type Abhaken, type KennzahlTeil } from './uva/KennzahlLi
 import { Melden } from './uva/Melden.tsx'
 import { Nachtrag } from './uva/Nachtrag.tsx'
 import { NochOffen } from './uva/NochOffen.tsx'
+import { usePruefungZeile } from '../../pruefung/PruefungStand.tsx'
 import { alsEinzelposten, ergebnisText, faelligkeit, kurzLabel, langLabel, standardZeitraum, zeitraumWort } from './uva/uva.ts'
 
 /**
@@ -243,11 +244,13 @@ function Buchungsliste({ zeitraum }: { zeitraum: UvaZeitraum }) {
 
 function NochOffenFuer({ auswertung, gemeldet, onPosten }: { auswertung: UvaAuswertung; gemeldet: boolean; onPosten: (ansicht: PostenAnsicht) => void }) {
   const { zeitraum, nochOffen } = auswertung
+  const pruefung = usePruefungZeile(Number(zeitraum.kennung.slice(0, 4)), zeitraum.kennung, !gemeldet)
   return (
     <NochOffen
       gemeldet={gemeldet}
       wort={zeitraumWort(zeitraum)}
       offen={nochOffen}
+      pruefung={pruefung}
       onOhneBeleg={() =>
         onPosten({
           title: `Buchungen ohne Beleg, ${zeitraum.bezeichnung}`,

@@ -47,6 +47,22 @@ public sealed class SteuerUndEinheitRegelnTests
     }
 
     [TestMethod]
+    public void SteuerschluesselPartner_IsQuietForARestaurantBillWithBothRates()
+    {
+        // Food at 10 % before; now food at 10 % and drinks at 20 % on one bill. The usual key of the partner is 10 %.
+        var gasthaus = new PruefPartner(Guid.NewGuid(), "Gasthaus Muster", DefaultSteuerschluessel: "VSt10");
+        var bisher = Enumerable.Range(1, 3).Select(monat => Ausgabe(gasthaus, $"Bon-{monat}", Tag(monat, 8), 30m, "VSt10", Instandhaltung)).ToList();
+        var beides = Ausgabe(gasthaus, "Bon-9", Tag(9, 8), 38.18m, "VSt10", Instandhaltung) with
+        {
+            Positionen = [Position(38.18m, "VSt10", Instandhaltung, nr: 1), Position(10.25m, "VSt20", Instandhaltung, nr: 2)],
+        };
+        var nurGetraenke = Ausgabe(gasthaus, "Bon-10", Tag(10, 8), 10.25m, "VSt20", Kleinmaterial);
+        var grundlagen = Grundlagen([beides, nurGetraenke], bisher);
+
+        Assert.IsEmpty(Finde(new SteuerschluesselPartnerRegel(), grundlagen with { Partner = [.. grundlagen.Partner, gasthaus] }));
+    }
+
+    [TestMethod]
     public void SteuerschluesselAusland_FindsAustrianVorsteuerOnAGermanInvoice_AndAnErwerbFromAustria()
     {
         var deutsch = Ausgabe(Solarteile, "SM-DE-1", Tag(10, 19), 640m, "VSt20", Kleinmaterial);

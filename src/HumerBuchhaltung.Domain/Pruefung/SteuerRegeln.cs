@@ -6,8 +6,9 @@ namespace HumerBuchhaltung.Domain.Pruefung;
 
 /// <summary>
 /// A Steuerschlüssel that does not fit what is usual with the partner: in the same Kategorie at least
-/// <see cref="MindestBuchungen"/> other Buchungen of the partner all have one other key (bitte ansehen); with fewer, the
-/// partner's usual key in the master data is another one and none of the others has this key (only a hint). Catches the
+/// <see cref="MindestBuchungen"/> other Buchungen of the partner all have one other key, and the Buchung has no other Position
+/// with that key (bitte ansehen); with fewer, the partner's usual key in the master data treats the tax otherwise (with or
+/// without Umsatzsteuer, Erwerb, Übergang der Steuerschuld) and none of the others has this key (only a hint). Catches the
 /// Übergang der Steuerschuld at a partner where it never occurs, or 10 % where it is always 20 %.
 /// </summary>
 public sealed class SteuerschluesselPartnerRegel() : Pruefregel("SteuerschluesselPartner", "Steuerschlüssel ungewohnt beim Partner")
@@ -31,7 +32,9 @@ public sealed class SteuerschluesselPartnerRegel() : Pruefregel("Steuerschluesse
                 var kategorie = grundlagen.KategorieVon(position.KategorieId)?.Name ?? "dieser Kategorie";
                 var gebucht = SchluesselLabel(position.Steuerschluessel, buchung.Stichtag);
 
-                if (anzahl >= MindestBuchungen && schluessel.Count == 1 && schluessel[0] != position.Steuerschluessel)
+                // A receipt with two rates (food and drinks) carries the usual key in another Position: nothing unusual.
+                var gemischt = buchung.Positionen.Any(other => other.Nr != position.Nr && other.KategorieId == position.KategorieId && schluessel.Contains(other.Steuerschluessel));
+                if (anzahl >= MindestBuchungen && schluessel.Count == 1 && schluessel[0] != position.Steuerschluessel && !gemischt)
                 {
                     yield return Hinweis(
                         PruefSchwere.BitteAnsehen,
@@ -43,7 +46,7 @@ public sealed class SteuerschluesselPartnerRegel() : Pruefregel("Steuerschluesse
                     && grundlagen.PartnerVon(buchung.GeschaeftspartnerId) is { DefaultSteuerschluessel: { } ueblich } partner
                     && ueblich != position.Steuerschluessel
                     && !schluessel.Contains(position.Steuerschluessel)
-                    && GleicheSeite(ueblich, position.Steuerschluessel, buchung.Stichtag))
+                    && AndereBehandlung(ueblich, position.Steuerschluessel, buchung.Stichtag))
                 {
                     yield return Hinweis(
                         PruefSchwere.Hinweis,
@@ -55,12 +58,17 @@ public sealed class SteuerschluesselPartnerRegel() : Pruefregel("Steuerschluesse
         }
     }
 
-    /// <summary>Both keys are for Einnahmen or both for Ausgaben: a partner's usual key for its invoices says nothing about its credit notes.</summary>
-    private static bool GleicheSeite(string links, string rechts, DateOnly tag) =>
+    /// <summary>
+    /// Both keys are for the same side (a partner's usual key for its invoices says nothing about its credit notes) and treat the
+    /// tax differently: with or without Umsatzsteuer, an innergemeinschaftlicher Erwerb, in the UVA or not. Another rate alone
+    /// (10 % for 20 %) is no finding against the usual key: a restaurant bill has both.
+    /// </summary>
+    private static bool AndereBehandlung(string links, string rechts, DateOnly tag) =>
         RegelwerkVon(tag) is { } regelwerk
         && regelwerk.TryGetSteuerschluessel(links, out var a)
         && regelwerk.TryGetSteuerschluessel(rechts, out var b)
-        && a.Kind == b.Kind;
+        && a.Kind == b.Kind
+        && (a.RatePercent > 0m, a.IsInnergemeinschaftlicherErwerb, a.UvaZuordnungen.Count > 0) != (b.RatePercent > 0m, b.IsInnergemeinschaftlicherErwerb, b.UvaZuordnungen.Count > 0);
 }
 
 /// <summary>
