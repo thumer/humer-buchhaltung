@@ -50,6 +50,37 @@ public sealed class SteuerschluesselWahlTests
     }
 
     [TestMethod]
+    public void NachBetraegen_TwentyPercentEinnahme_NeverLandsOnAKeyReservedForTheEigenverbrauch()
+    {
+        var treffer = SteuerschluesselWahl.NachBetraegen(Jahr2026, KategorieKind.Einnahme, 250.00m, 50.00m, 20m);
+        var ohneSatz = SteuerschluesselWahl.NachBetraegen(Jahr2026, KategorieKind.Einnahme, 250.00m, 50.00m, null);
+
+        Assert.AreEqual("USt20", treffer.Schluessel!.Code);
+        Assert.AreEqual("USt20", ohneSatz.Schluessel!.Code);
+    }
+
+    [TestMethod]
+    public void Waehlbar_LeavesOutRestrictedKeysAndTheErwerb()
+    {
+        var einnahmen = SteuerschluesselWahl.Waehlbar(Jahr2026, KategorieKind.Einnahme).Select(key => key.Code).ToArray();
+        var ausgaben = SteuerschluesselWahl.Waehlbar(Jahr2026, KategorieKind.Ausgabe).Select(key => key.Code).ToArray();
+
+        CollectionAssert.DoesNotContain(einnahmen, "EVUSt20");
+        CollectionAssert.DoesNotContain(einnahmen, "EVohneUSt");
+        CollectionAssert.DoesNotContain(ausgaben, "IGE20");
+        CollectionAssert.Contains(einnahmen, "USt20");
+        CollectionAssert.Contains(ausgaben, "VSt20");
+    }
+
+    [TestMethod]
+    public void NachBetraegen_NoFittingRate_NeverFallsBackToARestrictedKey()
+    {
+        var treffer = SteuerschluesselWahl.NachBetraegen(Jahr2026, KategorieKind.Einnahme, 100m, 15m, 20m);
+
+        Assert.AreEqual("USt20", treffer.Schluessel!.Code);
+    }
+
+    [TestMethod]
     public void NachBetraegen_WithoutUmsatzsteuer_IsNotDecidedHere()
     {
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => SteuerschluesselWahl.NachBetraegen(Jahr2026, KategorieKind.Ausgabe, 100m, 0m, null));
