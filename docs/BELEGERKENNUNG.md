@@ -109,6 +109,8 @@ Alles Folgende ist nach der Dokumentation gebaut und nur gegen einen nachgespiel
 9. **Löschen:** `DELETE` auf die Adresse des Vorgangs nach dem Abholen; misslingt es, steht „could not be deleted“ im Protokoll (der Dienst löscht dann nach 24 Stunden).
 ### Standardwerte der Ressource (Durchsicht 01.12.2026)
 
+**Am echten Dienst gesehen (01.12.2026):** Solange noch nichts gesetzt ist, beantwortet schon das Lesen (`GET …/contentunderstanding/defaults`) mit `400 InvalidRequest/DefaultsNotSet`, ebenso das Anlegen eines Analyzers. Die Anwendung wertet das beim Lesen als „nichts gesetzt“ und setzt die Zuordnung.
+
 Gelesen am 01.12.2026 in der offiziellen Dokumentation; „gesehen“ heißt wörtlich dort, „abgeleitet“ heißt geschlossen.
 
 - **gesehen** ([Modelle und Bereitstellungen](https://learn.microsoft.com/azure/ai-services/content-understanding/concepts/models-deployments)): „The service requires a `chat completion` model and an `embeddings` model“; zwei Wege: „Set default model deployments at the resource level“ oder „Pass model deployment pointers in every analyze request“. Beispiel für die Standardwerte: `PATCH /contentunderstanding/defaults?api-version=2025-11-01` mit `{"modelDeployments": {"gpt-5.2": "myGpt52Deployment", "text-embedding-3-large": "…", "prebuilt-analyzer-completion": "…", "prebuilt-analyzer-completion-mini": "…", "prebuilt-analyzer-embedding": "…"}}` – „The request body maps model names and model aliases to deployment names“. Die Schlüssel sind also **Modellnamen und Aliasse** der vorgefertigten Analyzer.

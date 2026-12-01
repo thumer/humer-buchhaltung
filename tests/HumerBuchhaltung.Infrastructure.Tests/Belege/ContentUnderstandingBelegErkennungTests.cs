@@ -446,6 +446,11 @@ public sealed class ContentUnderstandingBelegErkennungTests
                         Defaults[entry.Name] = entry.Value.GetString()!;
                     }
                 }
+                else if (Defaults.IsEmpty)
+                {
+                    // As the real service answers while nothing is set yet (seen on the first rollout).
+                    return Json("""{ "error": { "code": "InvalidRequest", "message": "Invalid request.", "innererror": { "code": "DefaultsNotSet" } } }""", HttpStatusCode.BadRequest);
+                }
 
                 return Json(JsonSerializer.Serialize(new { modelDeployments = Defaults }));
             }
