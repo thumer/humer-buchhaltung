@@ -98,6 +98,23 @@ internal sealed partial class BelegerkennungService(
             return BelegErkennungResult.Failed(BelegErkennungProblem.NichtEingerichtet);
         }
 
+        // Refused before anything is read or sent: kinds the service does not read, files too large for one request.
+        if (!BelegerkennungRegeln.UnterstuetzteDateiarten.Contains(beleg.MediaType))
+        {
+            return BelegErkennungResult.Failed(BelegErkennungProblem.DateiartNichtUnterstuetzt);
+        }
+
+        if (beleg.Size > BelegerkennungRegeln.MaxBytes)
+        {
+            return BelegErkennungResult.Failed(BelegErkennungProblem.ZuGross);
+        }
+
+        // Reading again is charged again: only when asked for.
+        if (!ersetzen && await context.Set<BelegErkennung>().AnyAsync(entry => entry.BelegId == belegId, cancellationToken))
+        {
+            return BelegErkennungResult.Failed(BelegErkennungFehler.SchonGelesen);
+        }
+
         if (!sperre.TryEnter(mandantId))
         {
             return BelegErkennungResult.Failed(BelegErkennungFehler.Laeuft);
@@ -134,47 +151,64 @@ internal sealed partial class BelegerkennungService(
             return BelegErkennungResult.Failed(antwort.Problem!.Value);
         }
 
-        var vorbereitung = BelegerkennungRegeln.Vorbereiten(erkannt, await KontextAsync(beleg, cancellationToken));
-
-        // Asked for: the earlier Vorschlag goes, its Beleg returns to the Belegprüfung, and what was read now counts.
-        if (frueher is not null)
+        // From here the result is paid for: it is kept even when the person left the page meanwhile,
+        // and shown when the Beleg is opened again. So the request's token no longer counts.
+        var ct = CancellationToken.None;
+        var vorbereitung = BelegerkennungRegeln.Vorbereiten(erkannt, await KontextAsync(beleg, ct));
+        var gespeichert = await context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
-            var abgelehnt = await vorschlaege.RejectAsync([frueher], cancellationToken);
-            if (!abgelehnt.Succeeded)
-            {
-                return BelegErkennungResult.Failed(BelegErkennungFehler.Gebucht);
-            }
-        }
+            context.ChangeTracker.Clear();
+            await using var transaction = await context.Database.BeginTransactionAsync(ct);
+            var ergebnis = vorbereitung;
+            Guid? vorschlagId = null;
 
-        Guid? vorschlagId = null;
-        if (vorbereitung.Vollstaendig)
-        {
-            var eingereicht = await vorschlaege.ProposeAsync(
-                new VorschlaegeEinreichen(Herkunft.Erkennung, BelegerkennungRegeln.Urheber, [new VorschlagEingabe(vorbereitung.Buchung, [beleg.Id])]),
-                cancellationToken);
-            if (eingereicht.Succeeded)
+            // Asked for: the earlier Vorschlag goes, its Beleg returns to the Belegprüfung, and what was read now counts.
+            var vorschlagMoeglich = true;
+            if (frueher is not null && !(await vorschlaege.RejectAsync([frueher], ct)).Succeeded)
             {
-                vorschlagId = eingereicht.Ids[0];
+                // Confirmed or changed while the service read: that stays; this result is information only.
+                vorschlagMoeglich = false;
+                ergebnis = ergebnis with
+                {
+                    Hinweise = ["Der frühere Vorschlag zu diesem Beleg wurde inzwischen bestätigt oder geändert. Dieses Ergebnis bleibt nur zur Information; ein neuer Vorschlag entsteht nicht.", .. ergebnis.Hinweise],
+                    FehltFuerVorschlag = [.. ergebnis.FehltFuerVorschlag, "kein Vorschlag: der frühere ist inzwischen bearbeitet"],
+                };
+                LogEarlierVorschlagChanged(logger, beleg.Id);
             }
-            else
+
+            if (vorschlagMoeglich && ergebnis.Vollstaendig)
             {
-                // Checked like any hand-in: what it refused is named, and the values stay to be booked by hand.
-                vorbereitung = vorbereitung with { FehltFuerVorschlag = ["Prüfung der Angaben (siehe Formular)"] };
-                LogProposalRefused(logger, beleg.Id);
+                var eingereicht = await vorschlaege.ProposeAsync(
+                    new VorschlaegeEinreichen(Herkunft.Erkennung, BelegerkennungRegeln.Urheber, [new VorschlagEingabe(ergebnis.Buchung, [beleg.Id])]),
+                    ct);
+                if (eingereicht.Succeeded)
+                {
+                    vorschlagId = eingereicht.Ids[0];
+                }
+                else
+                {
+                    // Checked like any hand-in: what it refused is named, and the values stay to be booked by hand.
+                    ergebnis = ergebnis with { FehltFuerVorschlag = ["Prüfung der Angaben (siehe Formular)"] };
+                    LogProposalRefused(logger, beleg.Id);
+                }
             }
-        }
 
-        var gespeichert = await context.Set<BelegErkennung>().SingleOrDefaultAsync(entry => entry.BelegId == beleg.Id, cancellationToken);
-        if (gespeichert is null)
-        {
-            gespeichert = BelegErkennung.Create(Guid.CreateVersion7(), beleg.MandantId, beleg.Id);
-            context.Add(gespeichert);
-        }
+            var zeile = await context.Set<BelegErkennung>().SingleOrDefaultAsync(entry => entry.BelegId == beleg.Id, ct);
+            if (zeile is null)
+            {
+                zeile = BelegErkennung.Create(Guid.CreateVersion7(), beleg.MandantId, beleg.Id);
+                context.Add(zeile);
+            }
 
-        gespeichert.Record(time.GetUtcNow(), erkannt.Quelle, erkannt.Seiten, vorschlagId, JsonSerializer.Serialize(vorbereitung, Json));
-        await context.SaveChangesAsync(cancellationToken);
-        LogRecognised(logger, beleg.Id, vorbereitung.Felder.Count, vorbereitung.NichtGefunden.Count, vorschlagId is not null, watch.ElapsedMilliseconds);
-        return BelegErkennungResult.Ok(await ToViewAsync(gespeichert, cancellationToken));
+            zeile.Record(time.GetUtcNow(), erkannt.Quelle, erkannt.Seiten, vorschlagId, JsonSerializer.Serialize(ergebnis, Json));
+            await context.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return zeile;
+        });
+
+        var view = await ToViewAsync(gespeichert, ct);
+        LogRecognised(logger, beleg.Id, view.Felder.Count, view.NichtGefunden.Count, view.VorschlagId is not null, watch.ElapsedMilliseconds);
+        return BelegErkennungResult.Ok(view);
     }
 
     private async Task<ErkennungsKontext> KontextAsync(Beleg beleg, CancellationToken cancellationToken)
@@ -238,6 +272,9 @@ internal sealed partial class BelegerkennungService(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Recognition of Beleg {BelegId} delivered nothing: {Problem} after {ElapsedMs} ms.")]
     private static partial void LogFailed(ILogger logger, Guid belegId, string problem, long elapsedMs);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The earlier Vorschlag of Beleg {BelegId} was confirmed or changed during the recognition; the result is kept without a new Vorschlag.")]
+    private static partial void LogEarlierVorschlagChanged(ILogger logger, Guid belegId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The Vorschlag prepared from Beleg {BelegId} was refused by the checks of the Eingang.")]
     private static partial void LogProposalRefused(ILogger logger, Guid belegId);

@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
@@ -6,7 +7,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using Azure.Core;
 using Azure.Identity;
 using HumerBuchhaltung.Application.Belege;
@@ -40,6 +40,7 @@ internal sealed partial class ContentUnderstandingBelegErkennung : IBelegErkennu
     private const string Scope = "https://cognitiveservices.azure.com/.default";
     private const string SchemaTag = "humerSchema";
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan AnalyzerTimeout = TimeSpan.FromSeconds(90);
     private static readonly SemaphoreSlim AnalyzerGate = new(1, 1);
     private static string? s_analyzerReady;
 
@@ -73,34 +74,75 @@ internal sealed partial class ContentUnderstandingBelegErkennung : IBelegErkennu
     public async Task<BelegErkennungAntwort> ErkennenAsync(BelegErkennungEingabe eingabe, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(eingabe);
-        using var content = new MemoryStream();
-        await eingabe.Content.CopyToAsync(content, cancellationToken);
-        var bytes = content.ToArray();
-        if (eingabe.MediaType == "application/pdf" && PdfSeiten.Schaetzen(bytes) > _options.MaxSeiten)
+        if (!BelegerkennungRegeln.UnterstuetzteDateiarten.Contains(eingabe.MediaType))
         {
-            LogTooManyPages(_logger, eingabe.BelegId, _options.MaxSeiten);
-            return BelegErkennungAntwort.Failed(BelegErkennungProblem.ZuVieleSeiten);
+            return BelegErkennungAntwort.Failed(BelegErkennungProblem.DateiartNichtUnterstuetzt);
         }
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(_options.Timeout);
+        if (eingabe.Size > BelegerkennungRegeln.MaxBytes)
+        {
+            return BelegErkennungAntwort.Failed(BelegErkennungProblem.ZuGross);
+        }
+
+        // One copy of the file and one of the request body, nothing more: the body is written straight as UTF-8 with the file as Base64.
+        var datei = await ReadAsync(eingabe, cancellationToken);
+        if (datei is null)
+        {
+            return BelegErkennungAntwort.Failed(BelegErkennungProblem.ZuGross);
+        }
+
+        int? seitenDerDatei = null;
+        if (eingabe.MediaType == "application/pdf")
+        {
+            var seiten = PdfSeiten.Schaetzen(datei.Value.Span);
+            if (seiten > _options.MaxSeiten)
+            {
+                LogTooManyPages(_logger, eingabe.BelegId, _options.MaxSeiten);
+                return BelegErkennungAntwort.Failed(BelegErkennungProblem.ZuVieleSeiten);
+            }
+
+            seitenDerDatei = seiten > 0 ? seiten : null;
+        }
+
+        var body = Body(datei.Value.Span, eingabe.MediaType);
+        datei = null;
+
         var watch = Stopwatch.StartNew();
+        Uri? operation = null;
         try
         {
-            if (await EnsureAnalyzerAsync(timeout.Token) is { } analyzerProblem)
+            // Until the service accepts, the request may end the run: nothing is charged yet.
+            using (var vorAnnahme = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
             {
-                return BelegErkennungAntwort.Failed(analyzerProblem);
+                vorAnnahme.CancelAfter(_options.Timeout);
+                for (var versuch = 1; operation is null; versuch++)
+                {
+                    if (await EnsureAnalyzerAsync(cancellationToken) is { } analyzerProblem)
+                    {
+                        return BelegErkennungAntwort.Failed(analyzerProblem);
+                    }
+
+                    var (accepted, problem, analyzerFehlt) = await StartAsync(eingabe.BelegId, body, vorAnnahme.Token);
+                    if (accepted is not null)
+                    {
+                        operation = accepted;
+                    }
+                    else if (analyzerFehlt && versuch == 1)
+                    {
+                        // Deleted at the service since it was checked: create it once more and try again.
+                        s_analyzerReady = null;
+                    }
+                    else
+                    {
+                        return BelegErkennungAntwort.Failed(problem!.Value);
+                    }
+                }
             }
 
-            var (operation, problem) = await StartAsync(eingabe, bytes, timeout.Token);
-            if (operation is null)
-            {
-                return BelegErkennungAntwort.Failed(problem!.Value);
-            }
-
-            var (result, pollProblem) = await PollAsync(operation, timeout.Token);
-            _ = DeleteResultAsync(operation);
-            LogFinished(_logger, eingabe.BelegId, result is not null ? "Succeeded" : pollProblem.ToString()!, watch.ElapsedMilliseconds);
+            // Accepted and charged: the result is fetched to the end, whatever happens to the request.
+            using var nachAnnahme = new CancellationTokenSource(_options.Timeout);
+            var (result, pollProblem) = await PollAsync(operation, nachAnnahme.Token);
+            LogFinished(_logger, eingabe.BelegId, OperationId(operation), result is not null ? "Succeeded" : pollProblem.ToString()!, watch.ElapsedMilliseconds);
             if (result is not { } document)
             {
                 return BelegErkennungAntwort.Failed(pollProblem!.Value);
@@ -108,12 +150,12 @@ internal sealed partial class ContentUnderstandingBelegErkennung : IBelegErkennu
 
             using (document)
             {
-                return BelegErkennungAntwort.Ok(ContentUnderstandingErgebnis.Lesen(document.RootElement, Quelle));
+                return BelegErkennungAntwort.Ok(ContentUnderstandingErgebnis.Lesen(document.RootElement, Quelle) with { SeitenDerDatei = seitenDerDatei });
             }
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (operation is not null || !cancellationToken.IsCancellationRequested)
         {
-            LogTimedOut(_logger, eingabe.BelegId, watch.ElapsedMilliseconds);
+            LogTimedOut(_logger, eingabe.BelegId, operation is null ? "-" : OperationId(operation), watch.ElapsedMilliseconds);
             return BelegErkennungAntwort.Failed(BelegErkennungProblem.NichtErreichbar);
         }
         catch (HttpRequestException exception)
@@ -121,11 +163,89 @@ internal sealed partial class ContentUnderstandingBelegErkennung : IBelegErkennu
             LogUnreachable(_logger, eingabe.BelegId, exception.HttpRequestError.ToString());
             return BelegErkennungAntwort.Failed(BelegErkennungProblem.NichtErreichbar);
         }
+        catch (JsonException)
+        {
+            LogMalformed(_logger, eingabe.BelegId, operation is null ? "-" : OperationId(operation));
+            return BelegErkennungAntwort.Failed(BelegErkennungProblem.NichtErreichbar);
+        }
         catch (AuthenticationFailedException)
         {
             LogSignInFailed(_logger, eingabe.BelegId);
             return BelegErkennungAntwort.Failed(BelegErkennungProblem.Abgelehnt);
         }
+        finally
+        {
+            // Whatever became of the run: what the service keeps of this document goes now, not in 24 hours.
+            if (operation is not null)
+            {
+                await DeleteResultAsync(operation);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Creates the analyzer if it is missing or outdated, outside anyone's wait: the hosted
+    /// <see cref="BelegerkennungVorbereitung"/> calls this after the start.
+    /// </summary>
+    internal async Task<BelegErkennungProblem?> VorbereitenAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await EnsureAnalyzerAsync(cancellationToken);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or JsonException or AuthenticationFailedException or OperationCanceledException)
+        {
+            LogAnalyzerFailed(_logger, 0, exception.GetType().Name);
+            return BelegErkennungProblem.NichtErreichbar;
+        }
+    }
+
+    /// <summary>The file, read once into a buffer of its stored size; null when it is larger than recognition takes.</summary>
+    private static async Task<ReadOnlyMemory<byte>?> ReadAsync(BelegErkennungEingabe eingabe, CancellationToken cancellationToken)
+    {
+        using var buffer = new MemoryStream((int)Math.Min(eingabe.Size, BelegerkennungRegeln.MaxBytes));
+        var chunk = new byte[81920];
+        int read;
+        while ((read = await eingabe.Content.ReadAsync(chunk, cancellationToken)) > 0)
+        {
+            if (buffer.Length + read > BelegerkennungRegeln.MaxBytes)
+            {
+                return null;
+            }
+
+            buffer.Write(chunk, 0, read);
+        }
+
+        return buffer.TryGetBuffer(out var segment) ? segment.AsMemory() : buffer.ToArray();
+    }
+
+    /// <summary>The request body: the file inline as Base64, the model deployments of this resource.</summary>
+    private ReadOnlyMemory<byte> Body(ReadOnlySpan<byte> datei, string mediaType)
+    {
+        var body = new ArrayBufferWriter<byte>((datei.Length * 4 / 3) + 1024);
+        using (var writer = new Utf8JsonWriter(body))
+        {
+            writer.WriteStartObject();
+            writer.WriteStartArray("inputs");
+            writer.WriteStartObject();
+            writer.WriteBase64String("data", datei);
+            writer.WriteString("mimeType", mediaType);
+            if (mediaType == "application/pdf")
+            {
+                // Only these pages are read and charged, whatever the estimate of the page count missed.
+                writer.WriteString("range", $"1-{_options.MaxSeiten}");
+            }
+
+            writer.WriteEndObject();
+            writer.WriteEndArray();
+            writer.WriteStartObject("modelDeployments");
+            writer.WriteString(_options.CompletionModel, _options.CompletionDeployment);
+            writer.WriteString(_options.EmbeddingModel, _options.EmbeddingDeployment);
+            writer.WriteEndObject();
+            writer.WriteEndObject();
+        }
+
+        return body.WrittenMemory;
     }
 
     // --- Analyzer -----------------------------------------------------------------------------------
@@ -158,6 +278,10 @@ internal sealed partial class ContentUnderstandingBelegErkennung : IBelegErkennu
             return null;
         }
 
+        // Creating the analyzer has its own time budget, apart from the time the analysis may take.
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        budget.CancelAfter(AnalyzerTimeout);
+        cancellationToken = budget.Token;
         await AnalyzerGate.WaitAsync(cancellationToken);
         try
         {
@@ -180,16 +304,19 @@ internal sealed partial class ContentUnderstandingBelegErkennung : IBelegErkennu
                 }
                 else if (get.StatusCode != HttpStatusCode.NotFound)
                 {
-                    LogAnalyzerFailed(_logger, (int)get.StatusCode);
-                    return Problem(get.StatusCode, null);
+                    var getCode = await ErrorCodeAsync(get, cancellationToken);
+                    LogAnalyzerFailed(_logger, (int)get.StatusCode, getCode ?? "-");
+                    return Problem(get.StatusCode, getCode) == BelegErkennungProblem.NichtErreichbar ? BelegErkennungProblem.NichtErreichbar : BelegErkennungProblem.Abgelehnt;
                 }
             }
 
             using var put = await SendAsync(HttpMethod.Put, Address($"contentunderstanding/analyzers/{Uri.EscapeDataString(_options.AnalyzerId)}", "&allowReplace=true"), JsonContent(definition), cancellationToken);
             if (!put.IsSuccessStatusCode)
             {
-                LogAnalyzerFailed(_logger, (int)put.StatusCode);
-                return Problem(put.StatusCode, null);
+                // A refused schema must not read as a refused file: it is a matter for the administrator.
+                var putCode = await ErrorCodeAsync(put, cancellationToken);
+                LogAnalyzerFailed(_logger, (int)put.StatusCode, putCode ?? "-");
+                return Problem(put.StatusCode, putCode) == BelegErkennungProblem.NichtErreichbar ? BelegErkennungProblem.NichtErreichbar : BelegErkennungProblem.Abgelehnt;
             }
 
             if (OperationAddress(put) is { } operation)
@@ -214,32 +341,18 @@ internal sealed partial class ContentUnderstandingBelegErkennung : IBelegErkennu
 
     // --- Analysis ------------------------------------------------------------------------------------
 
-    private async Task<(Uri? Operation, BelegErkennungProblem? Problem)> StartAsync(BelegErkennungEingabe eingabe, byte[] bytes, CancellationToken cancellationToken)
+    private async Task<(Uri? Operation, BelegErkennungProblem? Problem, bool AnalyzerFehlt)> StartAsync(Guid belegId, ReadOnlyMemory<byte> body, CancellationToken cancellationToken)
     {
-        var input = new JsonObject { ["data"] = Convert.ToBase64String(bytes), ["mimeType"] = eingabe.MediaType };
-        if (eingabe.MediaType == "application/pdf")
-        {
-            // Only these pages are read and charged, whatever the estimate of the page count missed.
-            input["range"] = $"1-{_options.MaxSeiten}";
-        }
-
-        var body = new JsonObject
-        {
-            ["inputs"] = new JsonArray(input),
-            ["modelDeployments"] = new JsonObject
-            {
-                [_options.CompletionModel] = _options.CompletionDeployment,
-                [_options.EmbeddingModel] = _options.EmbeddingDeployment,
-            },
-        };
         var address = Address($"contentunderstanding/analyzers/{Uri.EscapeDataString(_options.AnalyzerId)}:analyze", $"&processingLocation={Uri.EscapeDataString(_options.ProcessingLocation)}");
         for (var attempt = 1; ; attempt++)
         {
-            using var response = await SendAsync(HttpMethod.Post, address, JsonContent(body), cancellationToken);
+            var content = new ReadOnlyMemoryContent(body);
+            content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+            using var response = await SendAsync(HttpMethod.Post, address, content, cancellationToken);
             if (response.StatusCode == HttpStatusCode.Accepted && OperationAddress(response) is { } operation)
             {
-                LogAccepted(_logger, eingabe.BelegId, OperationId(operation));
-                return (operation, null);
+                LogAccepted(_logger, belegId, OperationId(operation));
+                return (operation, null, false);
             }
 
             // Not accepted: nothing runs and nothing is charged, so one more try is safe.
@@ -250,8 +363,8 @@ internal sealed partial class ContentUnderstandingBelegErkennung : IBelegErkennu
             }
 
             var code = await ErrorCodeAsync(response, cancellationToken);
-            LogRefused(_logger, eingabe.BelegId, (int)response.StatusCode, code ?? "-");
-            return (null, Problem(response.StatusCode, code));
+            LogRefused(_logger, belegId, (int)response.StatusCode, code ?? "-");
+            return (null, Problem(response.StatusCode, code), response.StatusCode == HttpStatusCode.NotFound);
         }
     }
 
@@ -380,8 +493,8 @@ internal sealed partial class ContentUnderstandingBelegErkennung : IBelegErkennu
     [LoggerMessage(Level = LogLevel.Information, Message = "Recognition of Beleg {BelegId} accepted as operation {OperationId}.")]
     private static partial void LogAccepted(ILogger logger, Guid belegId, string operationId);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Recognition of Beleg {BelegId} ended with {Outcome} after {ElapsedMs} ms.")]
-    private static partial void LogFinished(ILogger logger, Guid belegId, string outcome, long elapsedMs);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Recognition of Beleg {BelegId}, operation {OperationId}, ended with {Outcome} after {ElapsedMs} ms.")]
+    private static partial void LogFinished(ILogger logger, Guid belegId, string operationId, string outcome, long elapsedMs);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Recognition of Beleg {BelegId} refused by the service with status {Status}, code {Code}.")]
     private static partial void LogRefused(ILogger logger, Guid belegId, int status, string code);
@@ -389,8 +502,11 @@ internal sealed partial class ContentUnderstandingBelegErkennung : IBelegErkennu
     [LoggerMessage(Level = LogLevel.Warning, Message = "Recognition operation {OperationId} failed with code {Code}.")]
     private static partial void LogOperationFailed(ILogger logger, string operationId, string code);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Recognition of Beleg {BelegId} timed out after {ElapsedMs} ms.")]
-    private static partial void LogTimedOut(ILogger logger, Guid belegId, long elapsedMs);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Recognition of Beleg {BelegId}, operation {OperationId}, timed out after {ElapsedMs} ms.")]
+    private static partial void LogTimedOut(ILogger logger, Guid belegId, string operationId, long elapsedMs);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Recognition of Beleg {BelegId}, operation {OperationId}: the service answered with malformed JSON.")]
+    private static partial void LogMalformed(ILogger logger, Guid belegId, string operationId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Recognition service not reachable for Beleg {BelegId} ({Error}).")]
     private static partial void LogUnreachable(ILogger logger, Guid belegId, string error);
@@ -401,8 +517,8 @@ internal sealed partial class ContentUnderstandingBelegErkennung : IBelegErkennu
     [LoggerMessage(Level = LogLevel.Information, Message = "Beleg {BelegId} has more than {MaxSeiten} pages and was not sent for recognition.")]
     private static partial void LogTooManyPages(ILogger logger, Guid belegId, int maxSeiten);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "The recognition analyzer could not be checked or created: status {Status}.")]
-    private static partial void LogAnalyzerFailed(ILogger logger, int status);
+    [LoggerMessage(Level = LogLevel.Error, Message = "The recognition analyzer could not be checked or created: status {Status}, code {Code}.")]
+    private static partial void LogAnalyzerFailed(ILogger logger, int status, string code);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Recognition analyzer {AnalyzerId} created or updated.")]
     private static partial void LogAnalyzerCreated(ILogger logger, string analyzerId);
@@ -412,18 +528,36 @@ internal sealed partial class ContentUnderstandingBelegErkennung : IBelegErkennu
 }
 
 /// <summary>
-/// The number of pages of a PDF, estimated from its page objects without reading it as a PDF. Good
-/// enough to refuse a long document before it is sent; a PDF that hides its page objects in
-/// compressed streams counts as 0 and is limited by the page range sent instead.
+/// The number of pages of a PDF, estimated from its page objects („/Type /Page“, not „/Pages“) without
+/// reading it as a PDF and without copying it. Good enough to refuse a long document before it is sent;
+/// a PDF that hides its page objects in compressed streams counts as 0 and is limited by the page
+/// range sent instead.
 /// </summary>
-internal static partial class PdfSeiten
+internal static class PdfSeiten
 {
-    public static int Schaetzen(byte[] pdf)
+    public static int Schaetzen(ReadOnlySpan<byte> pdf)
     {
-        ArgumentNullException.ThrowIfNull(pdf);
-        return PageObject().Count(Encoding.Latin1.GetString(pdf));
-    }
+        ReadOnlySpan<byte> type = "/Type"u8;
+        ReadOnlySpan<byte> page = "/Page"u8;
+        var count = 0;
+        var rest = pdf;
+        int index;
+        while ((index = rest.IndexOf(type)) >= 0)
+        {
+            rest = rest[(index + type.Length)..];
+            var skip = 0;
+            while (skip < rest.Length && rest[skip] is (byte)' ' or (byte)'\r' or (byte)'\n' or (byte)'\t')
+            {
+                skip++;
+            }
 
-    [GeneratedRegex(@"/Type\s*/Page(?![a-zA-Z])")]
-    private static partial Regex PageObject();
+            var candidate = rest[skip..];
+            if (candidate.StartsWith(page) && (candidate.Length == page.Length || !char.IsAsciiLetter((char)candidate[page.Length])))
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
 }
