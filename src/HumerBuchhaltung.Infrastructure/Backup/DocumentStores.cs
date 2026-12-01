@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using Azure;
 using Azure.Identity;
 using Azure.Storage.Blobs;
+using Azure.Storage.Blobs.Models;
 using HumerBuchhaltung.Application.Backup;
 using Microsoft.Extensions.Options;
 
@@ -73,6 +74,13 @@ internal sealed class FileSystemDocumentStore : IDocumentStore
         File.Move(temporary, path, overwrite: false);
     }
 
+    public Task DeleteAsync(string name, CancellationToken cancellationToken)
+    {
+        var path = PathOf(name) ?? throw new ArgumentException("Not a valid name for a stored file.", nameof(name));
+        File.Delete(path);
+        return Task.CompletedTask;
+    }
+
     private string? PathOf(string name) => DocumentNames.IsValid(name) ? Path.Combine(_root, name) : null;
 }
 
@@ -121,5 +129,16 @@ internal sealed class BlobDocumentStore(IOptions<StorageOptions> options) : IDoc
 
         // "overwrite: false": a stored file is never replaced.
         await _container.GetBlobClient(name).UploadAsync(content, overwrite: false, cancellationToken);
+    }
+
+    /// <remarks>The account keeps deleted blobs and versions for its restore period (soft delete, see <c>infra/modules/storage.bicep</c>).</remarks>
+    public async Task DeleteAsync(string name, CancellationToken cancellationToken)
+    {
+        if (!DocumentNames.IsValid(name))
+        {
+            throw new ArgumentException("Not a valid name for a stored file.", nameof(name));
+        }
+
+        await _container.GetBlobClient(name).DeleteIfExistsAsync(DeleteSnapshotsOption.IncludeSnapshots, cancellationToken: cancellationToken);
     }
 }

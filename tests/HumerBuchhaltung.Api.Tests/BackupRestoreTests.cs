@@ -310,14 +310,14 @@ public sealed class BackupRestoreTests
 
         var second = await new BackupClient(device, copy.Store, new AdjustableTime(s_time.GetUtcNow().AddDays(1))).RunAsync(CancellationToken.None);
 
-        // Other tests of this class add files of their own at the same time; what counts is which ones travelled.
+        // Other tests of this class add (and delete) files of their own at the same time; what counts is which ones travelled.
         Assert.Contains($"/api/backup/files/{added}", requests.Paths);
         foreach (var known in s_files.Keys)
         {
             Assert.DoesNotContain($"/api/backup/files/{known}", requests.Paths, "A file that is already there must not travel again.");
         }
 
-        Assert.AreEqual(requests.Paths.Count(path => path.StartsWith("/api/backup/files/", StringComparison.Ordinal)), second.NewFiles);
+        Assert.AreEqual(requests.Fetched.Count(path => path.StartsWith("/api/backup/files/", StringComparison.Ordinal)), second.NewFiles);
         Assert.IsGreaterThanOrEqualTo(s_files.Count + 1, second.FileCount);
         Assert.HasCount(2, copy.Store.ListSets());
         Assert.IsEmpty(await BackupRestore.VerifyAsync(copy.Store, s_run.SetName, CancellationToken.None));
@@ -357,6 +357,34 @@ public sealed class BackupRestoreTests
         using var retryDevice = BackupTests.DeviceClient(s_factory, s_token);
         var retry = await new BackupClient(retryDevice, copy.Store, new AdjustableTime(s_time.GetUtcNow().AddDays(2))).RunAsync(CancellationToken.None);
         Assert.IsEmpty(await BackupRestore.VerifyAsync(copy.Store, retry.SetName, CancellationToken.None));
+    }
+
+    [TestMethod]
+    public async Task FileDeletedBetweenPlanAndFetch_StartsAgainOnceWithAFreshPlan_AndTheSetIsWhole()
+    {
+        using var copy = CopyOfTheNas();
+        var documents = s_factory.Services.GetRequiredService<IDocumentStore>();
+        var gone = $"beleg-{Guid.NewGuid():N}.pdf";
+        var stays = $"beleg-{Guid.NewGuid():N}.pdf";
+        await documents.WriteAsync(gone, new MemoryStream(RandomNumberGenerator.GetBytes(2000)), CancellationToken.None);
+        await documents.WriteAsync(stays, new MemoryStream(RandomNumberGenerator.GetBytes(2000)), CancellationToken.None);
+
+        // The file goes while the first database is fetched, after the plan named it: like a Beleg deleted for good just then.
+        var requests = new RecordingHandler(new DeleteDuringDatabaseHandler(s_factory.Server.CreateHandler(), documents, gone));
+        using var device = new HttpClient(requests) { BaseAddress = s_factory.Server.BaseAddress };
+        device.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", s_token);
+        var messages = new List<string>();
+
+        var run = await new BackupClient(device, copy.Store, new AdjustableTime(s_time.GetUtcNow().AddDays(1)), messages.Add).RunAsync(CancellationToken.None);
+
+        Assert.AreEqual(2, requests.Paths.Count(path => path == "/api/backup/plan"), "Started again once with a fresh plan.");
+        Assert.AreEqual(1, requests.Paths.Count(path => path == $"/api/backup/files/{stays}"), "What the first attempt fetched is not fetched again.");
+        Assert.IsTrue(messages.Any(message => message.Contains(gone, StringComparison.Ordinal)), "The log says what happened.");
+        var manifest = await BackupStore.ReadManifestAsync(copy.Store.SetPath(run.SetName), CancellationToken.None);
+        Assert.IsFalse(manifest.Files.Any(file => file.Name == gone), "The deleted file is not part of the set.");
+        Assert.IsTrue(manifest.Files.Any(file => file.Name == stays));
+        Assert.IsEmpty(await BackupRestore.VerifyAsync(copy.Store, run.SetName, CancellationToken.None));
+        Assert.IsFalse(Directory.Exists(copy.Store.Incoming));
     }
 
     [TestMethod]
@@ -622,10 +650,35 @@ public sealed class BackupRestoreTests
     {
         public System.Collections.Concurrent.ConcurrentQueue<string> Paths { get; } = new();
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        /// <summary>The paths that were answered with success.</summary>
+        public System.Collections.Concurrent.ConcurrentQueue<string> Fetched { get; } = new();
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Paths.Enqueue(request.RequestUri!.AbsolutePath);
-            return base.SendAsync(request, cancellationToken);
+            var response = await base.SendAsync(request, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                Fetched.Enqueue(request.RequestUri!.AbsolutePath);
+            }
+
+            return response;
+        }
+    }
+
+    /// <summary>Deletes one stored file in the application the first time the database is fetched.</summary>
+    private sealed class DeleteDuringDatabaseHandler(HttpMessageHandler inner, IDocumentStore documents, string name) : DelegatingHandler(inner)
+    {
+        private int _done;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri!.AbsolutePath == "/api/backup/database" && Interlocked.Exchange(ref _done, 1) == 0)
+            {
+                await documents.DeleteAsync(name, cancellationToken);
+            }
+
+            return await base.SendAsync(request, cancellationToken);
         }
     }
 

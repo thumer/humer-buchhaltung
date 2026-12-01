@@ -328,6 +328,25 @@ public sealed class EigenverbrauchTests
     }
 
     [TestMethod]
+    public async Task DeleteBeleg_ThatProvesAnElectricityBill_IsRefused_UntilItIsTakenOutOfTheLine()
+    {
+        using var books = await NewBooksAsync();
+        using var upload = await BelegeTests.UploadAsync(books.Client, books.Path, TestFiles.Pdf("Stromrechnung Jänner bis April"), "strom.pdf");
+        var belegId = (await OkAsync(upload)).GetProperty("beleg").GetProperty("id").GetGuid();
+        var jahr = await JahrAsync(books);
+        jahr = await PostOkAsync(books.Client, $"{books.Eigenverbrauch()}/rechnungen", new { von = "2026-01-01", bis = "2026-04-30", lieferantId = books.StromAlt, kwh = 1_120m, energiekostenNetto = 66.08m, belegId, version = Version(jahr) });
+        var zeile = jahr.GetProperty("berechnung").GetProperty("rechnungen")[0].GetProperty("id").GetGuid();
+
+        using var refused = await books.Client.DeleteAsync($"{books.Path}/belege/{belegId}");
+        StringAssert.Contains((await ProblemAsync(refused)).Detail, "beim Eigenverbrauch als Nachweis einer Stromrechnung");
+        Assert.AreEqual(HttpStatusCode.OK, (await books.Client.GetAsync($"{books.Path}/belege/{belegId}")).StatusCode, "The Beleg stays.");
+
+        await OkAsync(await books.Client.PutAsJsonAsync($"{books.Eigenverbrauch()}/rechnungen/{zeile}", Rechnung(books.StromAlt, "2026-01-01", "2026-04-30", 1_120m, 66.08m, Version(jahr))));
+        using var deleted = await books.Client.DeleteAsync($"{books.Path}/belege/{belegId}");
+        Assert.AreEqual(HttpStatusCode.OK, deleted.StatusCode, await deleted.Content.ReadAsStringAsync());
+    }
+
+    [TestMethod]
     public async Task Settings_StateTheTreatment_AndATaxableOneNeedsAnIncomeKeyWithARate()
     {
         using var books = await NewBooksAsync();

@@ -104,6 +104,30 @@ public enum BelegFailure
     /// </summary>
     AnhangEinerUebernahme,
 
+    /// <summary>The application wrote the Beleg itself (Fahrtenliste, Eigenverbrauch, invoices); it is never deleted.</summary>
+    Erzeugt,
+
+    /// <summary>The Beleg proves a confirmed Buchung; it documents the books and is kept.</summary>
+    BelegtBuchung,
+
+    /// <summary>The Beleg once proved a Buchung that is reported or festgeschrieben now; it is kept, though laid off since.</summary>
+    BelegteGemeldeteBuchung,
+
+    /// <summary>The Beleg goes with a Vorschlag that is not one of the recognition; that Vorschlag has to be rejected first.</summary>
+    GehoertZuVorschlag,
+
+    /// <summary>The Beleg goes with the Vorschlag the recognition made of it alone; deleting it rejects that Vorschlag too, only on request.</summary>
+    VorschlagDerErkennung,
+
+    /// <summary>A recognition of this Mandant runs right now; the Beleg is deleted afterwards.</summary>
+    ErkennungLaeuft,
+
+    /// <summary>The Beleg proves an electricity bill of an Eigenverbrauch year; it stays until it is taken out of that line.</summary>
+    BeimEigenverbrauch,
+
+    /// <summary>The Vorschlag that would go with the Beleg is referred to (a Storno or a Wirtschaftsgut), so it cannot be rejected.</summary>
+    VorschlagInVerwendung,
+
     /// <summary>The Beleg is the PDF of an issued invoice or Stornorechnung: it proves the invoice and stays with its Buchung.</summary>
     BelegEinerRechnung,
 }
@@ -214,6 +238,17 @@ public interface IBelegService
 
     /// <summary>Takes a discard back; the Beleg waits for the Belegprüfung again.</summary>
     Task<BelegResult> RestoreAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Deletes a Beleg for good: its row, its stored file, its kept recognition result. Only a Beleg that
+    /// never documented the books – it waits in the Belegprüfung, is discarded, or goes only with the
+    /// Vorschlag the recognition made of it (then <paramref name="mitVorschlag"/> rejects that Vorschlag in
+    /// the same step). Never the PDF of an invoice, a Beleg the application wrote, one an Eigenverbrauch year
+    /// names for an electricity bill, one of a confirmed Buchung, or one that once proved a Buchung reported
+    /// or festgeschrieben since. The change log keeps that it was deleted, with
+    /// its technical name and checksum. Answers with the Beleg as it was.
+    /// </summary>
+    Task<BelegResult> DeleteAsync(Guid id, bool mitVorschlag, CancellationToken cancellationToken);
 
     /// <summary>
     /// Existing Buchungen that may stand for the same document (requirement C-06): same partner and
