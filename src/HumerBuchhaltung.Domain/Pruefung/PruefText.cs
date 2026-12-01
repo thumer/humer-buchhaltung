@@ -3,7 +3,7 @@ using System.Globalization;
 namespace HumerBuchhaltung.Domain.Pruefung;
 
 /// <summary>Amounts and days in the sentences of the hints, as the screens show them: „1.234,56 €“ and „29.11.2026“.</summary>
-internal static class PruefText
+public static class PruefText
 {
     private static readonly CultureInfo Deutsch = CreateDeutsch();
 

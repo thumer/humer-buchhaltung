@@ -8,15 +8,15 @@ namespace HumerBuchhaltung.Domain.Pruefung;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Compared with the Positionen of at least <see cref="MindestVergleich"/> other Buchungen of the partner, the same Art and
-/// Kategorie, neither Storno nor cancelled nor Vorschlag, of the scope and the year before; the usual amount is their median.
+/// Compared with the Positionen of the same Kategorie in at least <see cref="MindestVergleich"/> other Buchungen of the partner,
+/// the same Art, neither Storno nor cancelled nor Vorschlag, of the scope and the year before; the usual amount is their median.
 /// </para>
 /// <para>
 /// Factor 100: at least <see cref="Faktor100"/> times the median (or at most its fiftieth) and ten times beyond the largest
 /// (smallest) amount compared, so that the seasons of feed-in credits – a summer month ten times a winter one – are no finding.
 /// Factor 10: between <see cref="Faktor10Von"/> and <see cref="Faktor10Bis"/> times the median, three times beyond the range,
-/// and only where the partner's amounts are steady (largest at most three times the smallest); an annual bill is twelve
-/// monthly ones and stays out.
+/// and only where the partner's amounts are fixed (largest at most <see cref="Stetig"/> times the smallest, a fee or an
+/// instalment); an annual bill is twelve monthly ones and stays out.
 /// </para>
 /// </remarks>
 public sealed class BetragFaktorRegel() : Pruefregel("BetragFaktor", "Betrag ungewöhnlich hoch oder niedrig")
@@ -29,43 +29,39 @@ public sealed class BetragFaktorRegel() : Pruefregel("BetragFaktor", "Betrag ung
 
     public const decimal Faktor10Bis = 11.5m;
 
+    public const decimal Stetig = 1.5m;
+
     protected override IEnumerable<Pruefhinweis> Finde(PruefGrundlagen grundlagen)
     {
         var vergleich = grundlagen.AlleBuchungen.Where(buchung => buchung.Zaehlt && !buchung.IstVorschlag).ToList();
         foreach (var buchung in grundlagen.Buchungen.Where(buchung => buchung.Zaehlt))
         {
-            // Like with like: what a Buchung has in one Kategorie, against what the other Buchungen of the partner have in it.
-            foreach (var kategorieId in buchung.Positionen.Select(position => position.KategorieId).Distinct())
+            // Like with like: a Position against the Positionen of the same Kategorie in the other Buchungen of the partner.
+            foreach (var position in buchung.Positionen.Where(position => position.Netto != 0m))
             {
-                var netto = Netto(buchung, kategorieId);
-                if (netto == 0m)
-                {
-                    continue;
-                }
-
-                var betraege = vergleich
-                    .Where(andere => andere.Id != buchung.Id && andere.GeschaeftspartnerId == buchung.GeschaeftspartnerId && andere.Art == buchung.Art)
-                    .Select(andere => Math.Abs(Netto(andere, kategorieId)))
-                    .Where(betrag => betrag > 0m)
+                var andere = vergleich
+                    .Where(other => other.Id != buchung.Id && other.GeschaeftspartnerId == buchung.GeschaeftspartnerId && other.Art == buchung.Art)
+                    .ToList();
+                var betraege = andere
+                    .SelectMany(other => other.Positionen.Where(entry => entry.KategorieId == position.KategorieId && entry.Netto != 0m))
+                    .Select(entry => Math.Abs(entry.Netto))
                     .Order()
                     .ToList();
-                if (betraege.Count < MindestVergleich || Befund(Math.Abs(netto), betraege) is not { } befund)
+                var buchungen = andere.Count(other => other.Positionen.Any(entry => entry.KategorieId == position.KategorieId && entry.Netto != 0m));
+                if (buchungen < MindestVergleich || Befund(Math.Abs(position.Netto), betraege) is not { } befund)
                 {
                     continue;
                 }
 
-                var kategorie = grundlagen.KategorieVon(kategorieId)?.Name ?? "dieser Kategorie";
+                var kategorie = grundlagen.KategorieVon(position.KategorieId)?.Name ?? "dieser Kategorie";
                 yield return Hinweis(
                     befund.Schwere,
-                    $"{grundlagen.Bezeichnung(buchung)}: {PruefText.Euro(netto)} netto in „{kategorie}“, bei {grundlagen.PartnerName(buchung.GeschaeftspartnerId)} sonst meist um {PruefText.Euro(Median(betraege))} ({PruefText.Anzahl(betraege.Count, "Buchung", "Buchungen")}) – {befund.Satz}",
+                    $"{grundlagen.Bezeichnung(buchung)}{PositionText(buchung, position)}: {PruefText.Euro(position.Netto)} netto in „{kategorie}“, bei {grundlagen.PartnerName(buchung.GeschaeftspartnerId)} sonst meist um {PruefText.Euro(Median(betraege))} ({PruefText.Anzahl(buchungen, "Buchung", "Buchungen")}) – {befund.Satz}",
                     [grundlagen.Verweis(buchung)],
-                    Inv($"K:{kategorieId}"));
+                    PositionZusatz(position));
             }
         }
     }
-
-    private static decimal Netto(PruefBuchung buchung, Guid kategorieId) =>
-        buchung.Positionen.Where(position => position.KategorieId == kategorieId).Sum(position => position.Netto);
 
     private static (PruefSchwere Schwere, string Satz)? Befund(decimal betrag, IReadOnlyList<decimal> betraege)
     {
@@ -83,7 +79,7 @@ public sealed class BetragFaktorRegel() : Pruefregel("BetragFaktor", "Betrag ung
             return (PruefSchwere.BitteAnsehen, $"nur rund 1/{PruefText.Zahl(Math.Round(1m / faktor))} davon. Wurde ein Betrag in Euro als Cent eingetragen? Bitte mit dem Beleg vergleichen.");
         }
 
-        var stetig = groesster <= kleinster * 3m;
+        var stetig = groesster <= kleinster * Stetig;
         if (stetig && faktor >= Faktor10Von && faktor <= Faktor10Bis && betrag >= groesster * 3m)
         {
             return (PruefSchwere.Hinweis, "rund das Zehnfache. Ist das Komma an der richtigen Stelle? Bitte mit dem Beleg vergleichen.");

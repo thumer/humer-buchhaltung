@@ -104,6 +104,21 @@ public sealed class SteuerUndEinheitRegelnTests
     }
 
     [TestMethod]
+    public void T4c_BetragFaktor_FindsTheOnePositionOfABillThatIsAHundredTimesOff()
+    {
+        // Monthly bills of a fixed fee and a small fee per kWh; in November the fee per kWh „4,16“ became „415,80“.
+        var bisher = Enumerable.Range(1, 9)
+            .Select(monat => Ausgabe(Netzbetreiber, $"NB-{monat}", Tag(monat, 3), 4.80m) with { Positionen = [Position(4.80m, nr: 1), Position(1.20m + (monat * 0.8m), nr: 2)] })
+            .ToList();
+        var november = Ausgabe(Netzbetreiber, "NB-11", Tag(12, 1), 4.80m) with { Positionen = [Position(4.80m, nr: 1), Position(415.80m, nr: 2)] };
+
+        var hinweis = Finde(new BetragFaktorRegel(), Grundlagen([november], bisher)).Single();
+
+        StringAssert.Contains(hinweis.Text, "Position 2: 415,80 € netto");
+        StringAssert.EndsWith(hinweis.Schluessel, "|P2");
+    }
+
+    [TestMethod]
     public void T4c_BetragFaktor_FindsAnAmountAHundredthOfTheUsual_EuroTypedAsCent()
     {
         var falsch = Ausgabe(Netzbetreiber, "NB-9", Tag(9, 3), 0.18m);

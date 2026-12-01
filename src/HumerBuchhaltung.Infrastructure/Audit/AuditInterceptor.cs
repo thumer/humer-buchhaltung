@@ -46,6 +46,10 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
 
         // A completed backup is itself a line of a log.
         typeof(BackupRun),
+
+        // The last Prüflauf of a scope is a log line too (when, by whom, what it found), overwritten by every run; recording it
+        // would add an entry each time someone opens the Prüfung. What a person decides there is recorded (Pruefentscheidung).
+        typeof(Domain.Pruefung.Prueflauf),
     ];
 
     public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result) =>
@@ -273,6 +277,9 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
 
             // The end customer is recorded like every field of the books: the change log is the history of the case.
             Vermittlungsfall fall => Of(fall, fall.Id.ToString(), fall.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version], cancellationToken)),
+
+            // A decision „bewusst so“ on a Prüfhinweis: its key, rule, reason, who and when; taking it back deletes it.
+            Domain.Pruefung.Pruefentscheidung entscheidung => Of(entscheidung, entscheidung.Id.ToString(), entscheidung.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version], cancellationToken)),
             _ => null,
         };
 
