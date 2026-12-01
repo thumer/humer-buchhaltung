@@ -78,7 +78,7 @@ internal static class BuchungAnswers
             $"Bei „{error.Name}“ steht keine Umsatzsteuer auf dem Beleg. Bitte 0 eintragen oder einen anderen Steuerschlüssel wählen.",
         BuchungRule.PrivatanteilNurBeiAusgabe => "Einen Privatanteil gibt es nur bei Ausgaben.",
         BuchungRule.KeinRegelwerk =>
-            $"Für das Jahr {error.Jahr} gibt es kein Regelwerk; gebucht werden kann für {string.Join(" und ", RegelwerkAuskunft.Jahre)}. Bitte das Datum prüfen.",
+            $"Für das Jahr {error.Jahr} gibt es kein Regelwerk; gebucht werden kann für {Stammdaten.FieldErrorMessages.JahreMitRegelwerk()}. Bitte das Datum prüfen.",
         BuchungRule.NachtragNichtImZeitraum =>
             $"Mit diesen Daten gehört die Buchung nicht in den gemeldeten Zeitraum „{error.Name}“. Als Nachtrag kommt nur, was bezahlt ist und in diesen Zeitraum fällt; alles andere wird wie gewohnt gebucht.",
         BuchungRule.JahreswechselNichtMoeglich =>

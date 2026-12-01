@@ -297,6 +297,13 @@ public sealed class BuchungenTests
         Assert.AreEqual("2025-06-03", created.GetProperty("stichtag").GetString());
     }
 
+    /// <summary>The years with a rule set as the messages list them: „2025, 2026 und 2027“.</summary>
+    internal static string JahreMitRegelwerk()
+    {
+        var jahre = HumerBuchhaltung.Domain.Regelwerk.Regelwerke.Jahre.Select(jahr => jahr.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToList();
+        return jahre.Count == 1 ? jahre[0] : $"{string.Join(", ", jahre.Take(jahre.Count - 1))} und {jahre[^1]}";
+    }
+
     [TestMethod]
     public async Task PrivatanteilOnAnEinnahme_AndAYearWithoutRules_AreRefused()
     {
@@ -310,7 +317,7 @@ public sealed class BuchungenTests
 
         Assert.AreEqual("Einen Privatanteil gibt es nur bei Ausgaben.", (await ErrorsAsync(privatResponse))["positionen.0.privatanteilProzent"][0]);
         Assert.AreEqual(
-            "Für das Jahr 2024 gibt es kein Regelwerk; gebucht werden kann für 2025 und 2026. Bitte das Datum prüfen.",
+            $"Für das Jahr 2024 gibt es kein Regelwerk; gebucht werden kann für {JahreMitRegelwerk()}. Bitte das Datum prüfen.",
             (await ErrorsAsync(altResponse))["zahlungsdatum"][0]);
     }
 
