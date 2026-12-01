@@ -390,9 +390,10 @@ public sealed class StammdatenTests
         Assert.AreEqual(("Einnahme", "Erlöse"), (erloese.GetProperty("art").GetString(), erloese.GetProperty("label").GetString()));
         Assert.AreEqual(2, jahr2026.GetProperty("nichtAnsetzbareKostenarten").GetArrayLength());
         Assert.AreEqual(0, jahr2026.GetProperty("vorlaeufig").GetArrayLength(), "Everything of 2026 is enacted and checked.");
-        var vorlaeufig = jahr2027.GetProperty("vorlaeufig").EnumerateArray().Single();
-        Assert.AreEqual("Uva", vorlaeufig.GetProperty("bereich").GetString());
-        Assert.Contains("U 30 für 2027", vorlaeufig.GetProperty("text").GetString()!);
+        var vorlaeufig = jahr2027.GetProperty("vorlaeufig").EnumerateArray().ToList();
+        CollectionAssert.AreEqual(new[] { "Uva", "Sozialversicherung" }, vorlaeufig.Select(punkt => punkt.GetProperty("bereich").GetString()).ToArray());
+        Assert.Contains("U 30 für 2027", vorlaeufig[0].GetProperty("text").GetString()!);
+        Assert.Contains("Geringfügigkeitsgrenze 2027", vorlaeufig[1].GetProperty("text").GetString()!);
         Assert.AreEqual(HttpStatusCode.Unauthorized, withoutSession.StatusCode);
     }
 

@@ -14,6 +14,7 @@ export interface StoredRecord {
 export type StammdatenPath =
   | 'personen'
   | 'steuerprofile'
+  | 'gsvg-ausnahmen'
   | 'bankkonten'
   | 'kategorien'
   | 'geschaeftspartner'

@@ -134,7 +134,8 @@ public sealed class ExportLayoutTests
             new GrundfreibetragView(15m, 33000m, 0m, 0m),
             -summe,
             [],
-            []);
+            [],
+            Vorsteuerabzug.Ja);
     }
 
     private static UvaZeitraumView Zeitraum(UvaZeitraum art, int nummer)

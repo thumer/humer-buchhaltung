@@ -11,7 +11,9 @@ import {
   FileDown,
   FileInput,
   FileSearch,
+  FileText,
   FolderCog,
+  Handshake,
   History,
   Home,
   HousePlug,
@@ -195,11 +197,25 @@ function MandantNavItems({ mandantId, onNavigate }: { mandantId: string; onNavig
             Buchungen
           </Link>
         </NavItem>
+        {bereiche.rechnungen ? (
+          <NavItem icon={<FileText />} onNavigate={onNavigate}>
+            <Link to="/m/$mandantId/rechnungen" params={{ mandantId }}>
+              Rechnungen
+            </Link>
+          </NavItem>
+        ) : null}
         <NavItem icon={<FileSearch />} onNavigate={onNavigate}>
           <Link to="/m/$mandantId/belege" params={{ mandantId }}>
             Belege
           </Link>
         </NavItem>
+        {bereiche.vermittlung ? (
+          <NavItem icon={<Handshake />} onNavigate={onNavigate}>
+            <Link to="/m/$mandantId/vermittlungsfaelle" params={{ mandantId }}>
+              Vermittlungsfälle
+            </Link>
+          </NavItem>
+        ) : null}
       </ul>
 
       {auswertungen ? (

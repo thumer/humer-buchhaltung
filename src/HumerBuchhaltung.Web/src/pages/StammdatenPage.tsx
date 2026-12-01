@@ -16,6 +16,7 @@ import {
   type Verteilung,
 } from '../api/stammdaten.ts'
 import { useJahr, useMandantId } from '../app/mandantContext.ts'
+import { RechnungseinstellungenSection } from '../rechnungen/Einstellungen.tsx'
 import { RecordForm } from '../stammdaten/RecordForm.tsx'
 import { RecordSection } from '../stammdaten/RecordSection.tsx'
 import * as resources from '../stammdaten/resources.ts'
@@ -36,6 +37,7 @@ export const stammdatenSections = [
   { key: 'standorte', label: 'Standorte und Anlagen' },
   { key: 'kategorien', label: 'Kategorien' },
   { key: 'vorlagen', label: 'Vorlagen' },
+  { key: 'rechnungen', label: 'Rechnungen' },
 ] as const
 
 export type StammdatenSectionKey = (typeof stammdatenSections)[number]['key']
@@ -72,7 +74,12 @@ export function StammdatenPage() {
       </nav>
 
       {section === 'allgemein' ? <GeneralSection mandantId={mandantId} /> : null}
-      {section === 'steuer' ? <RecordSection mandantId={mandantId} resource={resources.steuerprofile} /> : null}
+      {section === 'steuer' ? (
+        <>
+          <RecordSection mandantId={mandantId} resource={resources.steuerprofile} />
+          <RecordSection mandantId={mandantId} resource={resources.gsvgAusnahmen} />
+        </>
+      ) : null}
       {section === 'personen' ? (
         <>
           <RecordSection mandantId={mandantId} resource={resources.personen} />
@@ -89,6 +96,7 @@ export function StammdatenPage() {
         </>
       ) : null}
       {section === 'kategorien' ? <RecordSection mandantId={mandantId} resource={resources.kategorien} /> : null}
+      {section === 'rechnungen' ? <RechnungseinstellungenSection mandantId={mandantId} /> : null}
       {section === 'vorlagen' ? (
         <>
           <RecordSection mandantId={mandantId} resource={resources.vorlagen} />

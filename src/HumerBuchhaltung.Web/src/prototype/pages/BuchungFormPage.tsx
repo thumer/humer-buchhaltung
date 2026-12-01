@@ -433,8 +433,10 @@ function BestehendeBuchung({ buchungId }: { buchungId: string }) {
   const gemeldet = meldezeitraeume.find((entry) => entry.bezeichnung === buchung.gemeldetIn)
   // A Buchung of a yearly transfer is changed or taken back where it came from; once reported, a Storno corrects it.
   const uebernahme = buchung.jahresuebernahme
-  const nurAnsehen = buchung.gesperrt || Boolean(buchung.stornoVonId) || Boolean(storniertDurch) || Boolean(uebernahme)
-  const stornierbar = !buchung.stornoVonId && !storniertDurch && buchung.status !== 'Vorschlag' && (!uebernahme || buchung.gesperrt)
+  // A Buchung of an invoice follows the invoice: it is corrected there, with a Stornorechnung.
+  const rechnung = buchung.rechnung ?? null
+  const nurAnsehen = buchung.gesperrt || Boolean(buchung.stornoVonId) || Boolean(storniertDurch) || Boolean(uebernahme) || rechnung !== null
+  const stornierbar = !buchung.stornoVonId && !storniertDurch && buchung.status !== 'Vorschlag' && (!uebernahme || buchung.gesperrt) && rechnung === null
   const titel = buchung.stornoVonId ? `Storno ${buchung.belegnummer}` : `${buchung.art} ${buchung.belegnummer}`
   const version = gespeicherteVersion !== null && gespeicherteVersion > buchung.version ? gespeicherteVersion : buchung.version
   const mitBeleg = (belege.data?.length ?? 0) > 0
@@ -495,6 +497,15 @@ function BestehendeBuchung({ buchungId }: { buchungId: string }) {
               </Link>
             )}{' '}
             lässt sich die Übernahme zurücknehmen, solange die Buchung nicht gemeldet ist.
+          </Notice>
+        ) : null}
+        {rechnung ? (
+          <Notice>
+            Gebucht aus der{' '}
+            <Link to="/m/$mandantId/rechnungen/$rechnungId" params={{ mandantId, rechnungId: rechnung.id }}>
+              {rechnung.stornorechnung ? 'Stornorechnung' : 'Rechnung'} {rechnung.nummer}
+            </Link>
+            . Sie folgt der Rechnung: Bezahlt wird dort bestätigt, korrigiert mit einer Stornorechnung.
           </Notice>
         ) : null}
         {original ? (

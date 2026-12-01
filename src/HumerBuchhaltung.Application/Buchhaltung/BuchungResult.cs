@@ -33,7 +33,16 @@ public enum BuchungFailure
     /// taken back only there, so that it never differs from what the transfer stored.
     /// </summary>
     AusJahresuebernahme,
+
+    /// <summary>
+    /// The Buchung is the Einnahme of an issued invoice (see <see cref="BuchungResult.Rechnung"/>); it is paid, and cancelled
+    /// with a Stornorechnung, only on the invoice, so that it never differs from what the invoice says.
+    /// </summary>
+    AusRechnung,
 }
+
+/// <summary>The invoice a Buchung belongs to: an issued invoice or a Stornorechnung, by its number.</summary>
+public sealed record BuchungRechnung(Guid Id, string? Nummer, bool Stornorechnung);
 
 /// <summary>The functions that take a year over into the books as one Buchung of their own.</summary>
 public enum JahresuebernahmeArt
@@ -146,6 +155,12 @@ public enum BuchungRule
     /// </summary>
     SteuerschluesselNurFuerZeile,
 
+    /// <summary>
+    /// The Steuerschlüssel (<see cref="BuchungRuleError.Name"/>) is only for a Mandant whose Steuerprofil on the day of the
+    /// service has the status in <see cref="BuchungRuleError.Hinweis"/> („KU“: Kleinunternehmer).
+    /// </summary>
+    SteuerschluesselNurFuerStatus,
+
     /// <summary>The Zahlungsweg „Entnahme“ is only for an Einnahme whose positions all feed the line of the Eigenverbrauch.</summary>
     EntnahmeNurEigenverbrauch,
 
@@ -186,7 +201,8 @@ public sealed record BuchungResult(
     IReadOnlyList<BuchungRuleError> RuleErrors,
     BuchungSperre? Sperre = null,
     BuchungVerweis? Dublette = null,
-    BuchungJahresuebernahme? Jahresuebernahme = null)
+    BuchungJahresuebernahme? Jahresuebernahme = null,
+    BuchungRechnung? Rechnung = null)
 {
     public static BuchungResult Ok(BuchungView value) => new(value, null, [], []);
 
@@ -201,4 +217,7 @@ public sealed record BuchungResult(
 
     public static BuchungResult AusJahresuebernahme(BuchungJahresuebernahme herkunft) =>
         new(null, BuchungFailure.AusJahresuebernahme, [], [], Jahresuebernahme: herkunft);
+
+    public static BuchungResult AusRechnung(BuchungRechnung rechnung) =>
+        new(null, BuchungFailure.AusRechnung, [], [], Rechnung: rechnung);
 }

@@ -39,9 +39,10 @@ internal sealed class EinnahmenAusgabenService(AppDbContext context, MandantScop
         var gueter = await context.Set<Wirtschaftsgut>().AsNoTracking().ToDictionaryAsync(gut => gut.Id, cancellationToken);
         var beteiligungen = await context.Set<Beteiligung>().AsNoTracking().ToListAsync(cancellationToken);
         var personen = await context.Set<Person>().AsNoTracking().ToDictionaryAsync(person => person.Id, person => person.DisplayLabel, cancellationToken);
+        var profile = await context.Set<Steuerprofil>().AsNoTracking().ToListAsync(cancellationToken);
 
         var grundlagen = new EinnahmenAusgabenGrundlagen(
-            [.. buchungen.SelectMany(EinnahmenAusgabenPosition.From)],
+            [.. buchungen.SelectMany(buchung => EinnahmenAusgabenPosition.From(buchung, profile))],
             [.. kategorien.Values.Select(EinnahmenAusgabenKategorie.From)],
             [.. verzeichnis.Zeilen.Where(eintrag => gueter.ContainsKey(eintrag.Id)).Select(eintrag => AbschreibungImJahr.From(gueter[eintrag.Id], eintrag.Zeile))],
             [.. gueter.Values.Where(gut => gut.BuchungId is not null).Select(gut => new Anschaffung(gut.Id, gut.BuchungId!.Value, gut.Anschaffungskosten))],
@@ -54,7 +55,7 @@ internal sealed class EinnahmenAusgabenService(AppDbContext context, MandantScop
             kategorien,
             gueter,
             await AnlagenAsync(cancellationToken));
-        return View(rechnung, namen, personen, await BuchungenQuery.AbgeschlosseneJahreAsync(context, cancellationToken));
+        return View(rechnung, namen, personen, await BuchungenQuery.AbgeschlosseneJahreAsync(context, cancellationToken), VorsteuerabzugRegel.ImJahr(profile, jahr));
     }
 
     /// <summary>
@@ -121,7 +122,7 @@ internal sealed class EinnahmenAusgabenService(AppDbContext context, MandantScop
         public string? Anlage(Guid? id) => id is { } anlageId ? Anlagen.GetValueOrDefault(anlageId) : null;
     }
 
-    private static EinnahmenAusgabenView View(EinnahmenAusgabenRechnung rechnung, Namen namen, Dictionary<Guid, string> personen, IReadOnlySet<int> abgeschlossen)
+    private static EinnahmenAusgabenView View(EinnahmenAusgabenRechnung rechnung, Namen namen, Dictionary<Guid, string> personen, IReadOnlySet<int> abgeschlossen, Vorsteuerabzug vorsteuerabzug)
     {
         var verteilung = rechnung.Verteilung;
         string Person(Guid id) => personen.GetValueOrDefault(id) ?? "Unbekannte Person";
@@ -168,7 +169,8 @@ internal sealed class EinnahmenAusgabenService(AppDbContext context, MandantScop
                 rechnung.Grundfreibetrag.Betrag),
             rechnung.ErgebnisNachGrundfreibetrag,
             [.. rechnung.Jahreswechsel.Select(posten => Jahreswechsel(posten, namen, abgeschlossen))],
-            [.. rechnung.NichtAngesetzt.Select(posten => new NichtAngesetztView(Posten(posten, namen), Kostenart(posten, namen, rechnung.Jahr)))]);
+            [.. rechnung.NichtAngesetzt.Select(posten => new NichtAngesetztView(Posten(posten, namen), Kostenart(posten, namen, rechnung.Jahr)))],
+            vorsteuerabzug);
     }
 
     /// <summary>The kind of cost of a Position not entered: the general one of the rule set its Kategorie names, else the Kategorie.</summary>

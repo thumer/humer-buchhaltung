@@ -4,6 +4,7 @@ import { useState, type ComponentProps, type ReactNode } from 'react'
 import { ApiError } from '../api/client.ts'
 import { einnahmenAusgabenQuery, type AnlagenErgebnis, type EaPosten, type EaZeile, type EinnahmenAusgabenRechnung } from '../api/einnahmenAusgaben.ts'
 import { errorText } from '../api/queries.ts'
+import { useBereiche } from '../app/bereiche.ts'
 import { useJahr, useMandantId } from '../app/mandantContext.ts'
 import { Button, TextButton } from '../ui/Button.tsx'
 import { Disclosure } from '../ui/Disclosure.tsx'
@@ -14,7 +15,7 @@ import { Amount, PageHeader, Row, RowButton, RowList, RowTitle, Section } from '
 import { DataTable } from '../ui/Table.tsx'
 import { PostenDialog, PostenText } from './PostenDialog.tsx'
 import { Jahreswechsel } from './Jahreswechsel.tsx'
-import { grundText, postenAnzahl } from './texte.ts'
+import { ausgabenBasis, grundText, postenAnzahl } from './texte.ts'
 import { Anteile, VerteilungDialog } from './Verteilung.tsx'
 
 // The Einnahmen-Ausgaben-Rechnung of the chosen year, read only. From top to bottom: the result and
@@ -34,7 +35,7 @@ export function EinnahmenAusgabenPage() {
   const kopf = (
     <PageHeader
       title="Einnahmen-Ausgaben-Rechnung"
-      lead={`Was ${jahr} an Geld hereingekommen und hinausgegangen ist, ohne Umsatzsteuer, dazu die Abschreibung der Anlagen: daraus ergibt sich der Gewinn oder Verlust, und wer welchen Anteil daran hat. Hier wird nur ausgewertet; geändert wird in den Buchungen.`}
+      lead={`Was ${jahr} an Geld hereingekommen und hinausgegangen ist, dazu die Abschreibung: daraus ergibt sich der Gewinn oder Verlust, und wer welchen Anteil daran hat. Hier wird nur ausgewertet; geändert wird in den Buchungen.`}
     />
   )
 
@@ -79,6 +80,7 @@ function Rechnung({ rechnung }: { rechnung: EinnahmenAusgabenRechnung }) {
   const { jahr } = rechnung
   const alle = rechnung.zeilen.flatMap((zeile) => zeile.posten)
   const leer = alle.length === 0 && rechnung.nichtZugeordnet.length === 0
+  const basis = ausgabenBasis(rechnung.vorsteuerabzug)
 
   function zeigeErgebnis() {
     setAnsicht({
@@ -125,7 +127,7 @@ function Rechnung({ rechnung }: { rechnung: EinnahmenAusgabenRechnung }) {
 
       <Section
         title={`Einnahmen-Ausgaben-Rechnung ${jahr}`}
-        lead="Netto, also ohne Umsatzsteuer, und nach dem Tag der Zahlung (Zufluss-Abfluss). Jede Summe zeigt die Posten dahinter."
+        lead={basis.lead}
       >
         <Gliederung rechnung={rechnung} onOpen={setAnsicht} onErgebnis={zeigeErgebnis} />
         <NachAnlage rechnung={rechnung} onOpen={setAnsicht} />
@@ -149,7 +151,7 @@ function Rechnung({ rechnung }: { rechnung: EinnahmenAusgabenRechnung }) {
             columns={[
               { key: 'datum', header: 'Bezahlt', hideOnPhone: true, cell: (posten) => (posten.datum ? formatDate(posten.datum) : '–') },
               { key: 'posten', header: 'Posten', cell: (posten) => <PostenText posten={posten} jahr={jahr} /> },
-              { key: 'betrag', header: 'Netto', align: 'right', cell: (posten) => <Amount value={posten.betrag} /> },
+              { key: 'betrag', header: basis.spalte, align: 'right', cell: (posten) => <Amount value={posten.betrag} /> },
             ]}
           />
         </Section>
@@ -187,7 +189,7 @@ function Rechnung({ rechnung }: { rechnung: EinnahmenAusgabenRechnung }) {
       ) : null}
 
       <Section title="Begriffe">
-        <Begriffe />
+        <Begriffe basis={basis.begriff} />
       </Section>
 
       {ansicht ? <PostenDialog {...ansicht} jahr={jahr} onClose={() => setAnsicht(null)} /> : null}
@@ -305,7 +307,12 @@ function Offen({ rechnung, onOpen }: { rechnung: EinnahmenAusgabenRechnung; onOp
 /** The statement as on the sheet: Einnahmen, Ausgaben by line, Abschreibung, Ergebnis. */
 function Gliederung({ rechnung, onOpen, onErgebnis }: { rechnung: EinnahmenAusgabenRechnung; onOpen: (ansicht: Ansicht) => void; onErgebnis: () => void }) {
   const { jahr } = rechnung
-  const einnahmen = rechnung.zeilen.filter((zeile) => zeile.art === 'Einnahme')
+  // The line „Eigenverbrauch“ is about the household meter of a Standort: without one (a Vermittlung) it cannot apply,
+  // so an empty one is not named. With items it always shows.
+  const eigenverbrauchMoeglich = useBereiche(useMandantId(), jahr).eigenverbrauch
+  const einnahmen = rechnung.zeilen.filter(
+    (zeile) => zeile.art === 'Einnahme' && (eigenverbrauchMoeglich || zeile.code !== 'Eigenverbrauch' || zeile.posten.length > 0),
+  )
   const ausgaben = rechnung.zeilen.filter((zeile) => zeile.art === 'Ausgabe' && zeile.code !== 'Abschreibung')
   const abschreibung = rechnung.zeilen.find((zeile) => zeile.code === 'Abschreibung')
 
@@ -476,7 +483,7 @@ function NachAnlage({ rechnung, onOpen }: { rechnung: EinnahmenAusgabenRechnung;
 }
 
 /** The few words of the statement that need one sentence each. */
-function Begriffe() {
+function Begriffe({ basis }: { basis: { term: string; text: string } }) {
   return (
     <dl className="grid max-w-4xl gap-x-8 gap-y-4 text-sm sm:grid-cols-2">
       <Begriff term="Zufluss-Abfluss">
@@ -486,9 +493,7 @@ function Begriffe() {
         Regelmäßig wiederkehrende Zahlungen (so markierte Kategorien), die innerhalb von 15 Tagen um den Jahreswechsel fließen, dürfen im Jahr zählen, zu dem sie gehören. Die
         Anwendung verschiebt nichts von selbst: Jede solche Zahlung wird oben bewusst zugeordnet.
       </Begriff>
-      <Begriff term="Netto">
-        Ohne Umsatzsteuer. Die Umsatzsteuer geht über die UVA an das Finanzamt oder kommt von dort zurück; sie ist weder Einnahme noch Ausgabe.
-      </Begriff>
+      <Begriff term={basis.term}>{basis.text}</Begriff>
       <Begriff term="Privatanteil">Wird etwas auch privat genutzt, etwa das Handy, zählt nur der betriebliche Teil als Ausgabe.</Begriff>
       <Begriff term="Abschreibung">
         Was eine Anlage kostet, zählt nicht im Jahr des Kaufs, sondern verteilt über die Jahre der Nutzung; der Anteil eines Jahres kommt aus dem Anlagenverzeichnis.
@@ -502,7 +507,7 @@ function Begriffe() {
         Anteilen am Gewinn aufgeteilt; bei einem Verlust gibt es keinen.
       </Begriff>
       <Begriff term="Geringwertige Wirtschaftsgüter">
-        Was netto höchstens 1.000 € kostet, zählt im Jahr der Zahlung ganz als Ausgabe. Teureres, das länger genutzt wird, kommt ins Anlagenverzeichnis und wird abgeschrieben.
+        Was höchstens 1.000 € kostet (netto; wer keine Vorsteuer abzieht, mit Umsatzsteuer), zählt im Jahr der Zahlung ganz als Ausgabe. Teureres, das länger genutzt wird, kommt ins Anlagenverzeichnis und wird abgeschrieben.
       </Begriff>
     </dl>
   )

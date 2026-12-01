@@ -197,6 +197,7 @@ function Formular({
   const belegnummer = useWatch({ control, name: 'belegnummer' })
   const alleWerte = useWatch({ control, name: 'positionen' })
 
+
   // The amounts from the server, asked once typing pauses; meanwhile the last answer stays.
   const anfrage = useVerzoegert(betragsEingaben(alleWerte, betragsart), 200)
   const betraege = useQuery({ ...betraegeQuery(regelwerkJahr, anfrage), placeholderData: keepPreviousData })
@@ -246,6 +247,10 @@ function Formular({
   )
   const einordnung = useQuery({ ...einordnungQuery(dublettenHinweise?.mandantId ?? '', einordnungFrage), placeholderData: keepPreviousData })
   const hinweis = dublettenHinweise ? einordnung.data : undefined
+
+  // A Kleinunternehmer deducts no Vorsteuer: the positions say that the tax is part of the expense. The server decides it
+  // by its one rule (the Steuerprofil of the day of payment, else performance, else the Beleg) and says it in the Einordnung.
+  const ohneVorsteuerabzug = art === 'Ausgabe' && einordnung.data?.ohneVorsteuerabzug === true
 
   // The page keeps the draft, so that the form comes back as it was left.
   const alles = useWatch({ control })
@@ -623,16 +628,19 @@ function Formular({
             )}
           />
 
-          <div className="grid items-start gap-5 sm:grid-cols-2">
-            <SelectField label="Technische Anlage" hint="Optional, für die Auswertung je Anlage." {...register('anlageId')}>
-              <option value="">Keine bestimmte Anlage</option>
-              {stammdaten.anlagen.map((anlage) => (
-                <option key={anlage.id} value={anlage.id}>
-                  {anlage.name} ({anlage.standort})
-                </option>
-              ))}
-            </SelectField>
-          </div>
+          {/* Only where the Mandant has technische Anlagen (a PV business); a Vermittlung has none to choose. */}
+          {stammdaten.anlagen.length > 0 || startwerte.anlageId ? (
+            <div className="grid items-start gap-5 sm:grid-cols-2">
+              <SelectField label="Technische Anlage" hint="Optional, für die Auswertung je Anlage." {...register('anlageId')}>
+                <option value="">Keine bestimmte Anlage</option>
+                {stammdaten.anlagen.map((anlage) => (
+                  <option key={anlage.id} value={anlage.id}>
+                    {anlage.name} ({anlage.standort})
+                  </option>
+                ))}
+              </SelectField>
+            </div>
+          ) : null}
         </div>
 
         <section aria-labelledby={`${id}-positionen`} className="grid gap-5">
@@ -669,6 +677,7 @@ function Formular({
                 anzahl={positionen.fields.length}
                 stammdaten={stammdaten}
                 betraege={jePosition?.[index]}
+                ohneVorsteuerabzug={ohneVorsteuerabzug}
                 sicherheit={sicherheit}
                 bearbeitet={bearbeitet}
                 onBearbeitet={bearbeite}

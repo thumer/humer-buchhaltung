@@ -202,6 +202,21 @@ export const steuerprofile: ResourceDef = {
   badges: (data) => (data['verzichtAufKleinunternehmerbefreiung'] ? ['Verzicht auf Kleinunternehmerbefreiung'] : []),
 }
 
+export const gsvgAusnahmen: ResourceDef = {
+  path: 'gsvg-ausnahmen',
+  title: 'Ausnahme von der Pflichtversicherung',
+  singular: 'Ausnahme',
+  newLabel: 'Neue Ausnahme',
+  lead: 'Ausnahme von der Kranken- und Pensionsversicherung nach § 4 Abs. 1 Z 7 GSVG (bei der SVS beantragt). Sie gilt nur, solange Einkünfte und Umsatz im Jahr unter den Grenzen bleiben; die Rechnungsseite zeigt den Stand.',
+  emptyText: 'Keine Ausnahme erfasst.',
+  fields: [
+    { name: 'von', label: 'Ausgenommen ab', kind: 'date', required: true },
+    { name: 'bis', label: 'Ausgenommen bis', kind: 'date', hint: 'Leer, solange die Ausnahme gilt.' },
+    note,
+  ],
+  label: (data) => (data['bis'] ? `${formatDate(text(data['von']))} bis ${formatDate(text(data['bis']))}` : `Ab ${formatDate(text(data['von']))}`),
+}
+
 export const bankkonten: ResourceDef = {
   path: 'bankkonten',
   title: 'Bankkonten',
@@ -298,14 +313,22 @@ export const geschaeftspartner: ResourceDef = {
   title: 'Geschäftspartner',
   singular: 'Geschäftspartner',
   newLabel: 'Neuer Geschäftspartner',
-  lead: 'Kunden und Lieferanten. IBANs und Absenderadressen dienen später dazu, Bankzeilen und E-Mails zuzuordnen.',
+  lead: 'Kunden und Lieferanten. Name und Anschrift stehen so auf Rechnungen. IBANs und Absenderadressen dienen dazu, Bankzeilen und E-Mails zuzuordnen.',
   emptyText: 'Noch kein Geschäftspartner erfasst.',
   fields: [
-    { name: 'name', label: 'Name', kind: 'text', required: true, maxLength: 200, wide: true },
+    { name: 'name', label: 'Name', kind: 'text', required: true, maxLength: 200, wide: true, hint: 'Wie auf der Rechnung, etwa mit Rechtsform: „Anlagenbau Muster GmbH“.' },
     { name: 'isCustomer', label: 'Kunde', kind: 'checkbox' },
     { name: 'isSupplier', label: 'Lieferant', kind: 'checkbox' },
-    { name: 'uid', label: 'UID-Nummer', kind: 'text', placeholder: 'ATU12345678', maxLength: 20 },
+    {
+      name: 'uid',
+      label: 'UID-Nummer',
+      kind: 'text',
+      placeholder: 'ATU12345678',
+      maxLength: 20,
+      hint: 'Bei Unternehmen; auf Rechnungen über 10.000 € brutto vorgeschrieben.',
+    },
     { name: 'country', label: 'Land', kind: 'text', hint: 'Zwei Buchstaben, z. B. AT oder DE.', maxLength: 2, initial: 'AT' },
+    { name: 'addressAddition', label: 'Adresszusatz', kind: 'text', placeholder: 'z. Hd. Buchhaltung', maxLength: 200, wide: true, hint: 'Optional; steht auf Rechnungen zwischen Name und Straße.' },
     ...address,
     { name: 'email', label: 'E-Mail-Adresse', kind: 'email', maxLength: 256 },
     { name: 'defaultKategorieId', label: 'Übliche Kategorie', kind: 'reference', reference: 'kategorien', hint: 'Wird bei neuen Buchungen vorgeschlagen.' },

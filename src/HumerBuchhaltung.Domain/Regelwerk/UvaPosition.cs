@@ -14,10 +14,15 @@ namespace HumerBuchhaltung.Domain.Regelwerk;
 /// what it meant there, even when the year of the Storno no longer has it (USt0 of 2025 cancelled in 2026). Its amounts
 /// go into the same Kennzahlen as the original's, negated, in the period of the Storno. Null: the year being calculated.
 /// </param>
+/// <param name="OhneVorsteuerabzug">
+/// The Mandant may not deduct Vorsteuer for this position (a Kleinunternehmer on its day): it feeds no Vorsteuer Kennzahl
+/// (060, 065), whatever its key says; the rest of its key counts as usual.
+/// </param>
 public sealed record UvaPosition(
     Guid PositionId,
     string Steuerschluessel,
     decimal Net,
     decimal Umsatzsteuer,
     decimal PrivatanteilPercent = 0m,
-    int? SchluesselJahr = null);
+    int? SchluesselJahr = null,
+    bool OhneVorsteuerabzug = false);

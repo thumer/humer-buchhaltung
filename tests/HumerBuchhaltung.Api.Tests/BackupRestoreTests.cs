@@ -169,6 +169,9 @@ public sealed class BackupRestoreTests
                          "Buchungen", "BuchungPositionen", "Belege", "BelegErkennungen", "Wirtschaftsgueter", "UvaMeldungen", "Vorlagen",
                          "Strecken", "Fahrten", "FahrtenJahresuebernahmen", "EigenverbrauchJahre", "EigenverbrauchQuellen", "EigenverbrauchRechnungszeilen",
                          "Uebernahmen", "UebernahmeKontrollsummen", "UebernahmeZeilen",
+
+                         // The invoices and cases of the demo mode: taken over, issued, paid, a draft, every state of a case.
+                         "Rechnungen", "RechnungPositionen", "Vermittlungsfaelle", "Rechnungseinstellungen",
                      })
             {
                 Assert.IsNotEmpty(before[$"[core].[{table}]"], $"The rehearsal must cover the table {table}.");

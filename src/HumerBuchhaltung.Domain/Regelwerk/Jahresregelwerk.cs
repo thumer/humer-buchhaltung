@@ -27,7 +27,8 @@ public sealed class Jahresregelwerk
         Kilometergeld kilometergeld,
         Abschreibungsregeln abschreibung,
         GeringwertigeWirtschaftsgueter geringwertigeWirtschaftsgueter,
-        GrundfreibetragRegel grundfreibetrag)
+        GrundfreibetragRegel grundfreibetrag,
+        Rechnungsregeln rechnungen)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(jahr, 2000);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(jahr, 2100);
@@ -39,6 +40,7 @@ public sealed class Jahresregelwerk
         ArgumentNullException.ThrowIfNull(abschreibung);
         ArgumentNullException.ThrowIfNull(geringwertigeWirtschaftsgueter);
         ArgumentNullException.ThrowIfNull(grundfreibetrag);
+        ArgumentNullException.ThrowIfNull(rechnungen);
 
         Jahr = jahr;
         Steuerschluessel = [.. steuerschluessel];
@@ -49,6 +51,7 @@ public sealed class Jahresregelwerk
         Abschreibung = abschreibung;
         GeringwertigeWirtschaftsgueter = geringwertigeWirtschaftsgueter;
         Grundfreibetrag = grundfreibetrag;
+        Rechnungen = rechnungen;
 
         _steuerschluessel = UniqueByCode(Steuerschluessel, key => key.Code, "Steuerschluessel", nameof(steuerschluessel));
         _nichtAnsetzbar = UniqueByCode(NichtAnsetzbareKostenarten, kostenart => kostenart.Code, "NichtAnsetzbareKostenart", nameof(nichtAnsetzbareKostenarten));
@@ -88,6 +91,19 @@ public sealed class Jahresregelwerk
 
     /// <summary>The Grundfreibetrag of the Gewinnfreibetrag that the Einnahmen-Ausgaben-Rechnung of the year deducts.</summary>
     public GrundfreibetragRegel Grundfreibetrag { get; }
+
+    /// <summary>
+    /// The rules for outgoing invoices and the Kleinunternehmerregelung of the year. Required for every year: a rule set without
+    /// them would refuse every invoice of its year as „kein Regelwerk“.
+    /// </summary>
+    public Rechnungsregeln Rechnungen { get; }
+
+    /// <summary>
+    /// The limits of the exemption of small self-employed persons from the GSVG pension and health insurance
+    /// (§ 4 Abs. 1 Z 7 GSVG). Not a tax rule, but yearly like one; every year carries it (a test checks that), else the
+    /// application cannot watch the exemption in that year.
+    /// </summary>
+    public Sozialversicherung.GsvgAusnahmegrenzen? GsvgAusnahme { get; init; }
 
     /// <summary>
     /// The values of this rule set that are carried forward unverified, because what applies to the year was not yet

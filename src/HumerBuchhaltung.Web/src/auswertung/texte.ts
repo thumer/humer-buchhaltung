@@ -1,4 +1,4 @@
-import type { EaPosten, NichtZugeordnetGrund, PostenHinweis } from '../api/einnahmenAusgaben.ts'
+import type { EaPosten, NichtZugeordnetGrund, PostenHinweis, Vorsteuerabzug } from '../api/einnahmenAusgaben.ts'
 import { formatDate } from '../ui/format.ts'
 
 // The sentences of the Einnahmen-Ausgaben-Rechnung for what the server reports as codes: why an
@@ -34,6 +34,44 @@ export function hinweisText(hinweis: PostenHinweis, posten: EaPosten, jahr: numb
       return 'Die Anschaffungskosten im Anlagenverzeichnis weichen vom gebuchten Betrag ab. Bitte beide vergleichen.'
     case 'ErloesNichtGebucht':
       return 'Mit einem Erlös ausgeschieden, aber keine Buchung des Erlöses ist verknüpft. Steht der Erlös bei den Einnahmen?'
+    case 'OhneVorsteuerabzug':
+      return 'Mit Umsatzsteuer (brutto) angesetzt: Als Kleinunternehmer wird keine Vorsteuer abgezogen, die Umsatzsteuer ist Teil der Ausgabe.'
+  }
+}
+
+/**
+ * How the amounts of the statement are meant, by what the server says about the Vorsteuer of the year: net for a business
+ * that deducts it, gross Ausgaben for a Kleinunternehmer, or each by the day of payment when the profile changed.
+ */
+export function ausgabenBasis(vorsteuerabzug: Vorsteuerabzug): { lead: string; spalte: string; begriff: { term: string; text: string } } {
+  switch (vorsteuerabzug) {
+    case 'Nein':
+      return {
+        lead: 'Nach dem Tag der Zahlung (Zufluss-Abfluss). Als Kleinunternehmer zählen Ausgaben mit der Umsatzsteuer (brutto), weil keine Vorsteuer abgezogen wird. Jede Summe zeigt die Posten dahinter.',
+        spalte: 'Betrag',
+        begriff: {
+          term: 'Brutto',
+          text: 'Mit Umsatzsteuer. Ein Kleinunternehmer verrechnet keine Umsatzsteuer und zieht keine Vorsteuer ab; deshalb zählt bei Ausgaben der ganze bezahlte Betrag.',
+        },
+      }
+    case 'Teilweise':
+      return {
+        lead: 'Nach dem Tag der Zahlung (Zufluss-Abfluss). Ausgaben, die als Kleinunternehmer bezahlt wurden, zählen mit der Umsatzsteuer (brutto), weil dafür keine Vorsteuer abgezogen wird; die übrigen ohne Umsatzsteuer (netto). Jede Summe zeigt die Posten dahinter.',
+        spalte: 'Betrag',
+        begriff: {
+          term: 'Netto und brutto',
+          text: 'Netto heißt ohne Umsatzsteuer, brutto mit. Wer Vorsteuer abzieht, rechnet netto; als Kleinunternehmer zählt bei Ausgaben der ganze bezahlte Betrag, weil keine Vorsteuer abgezogen wird.',
+        },
+      }
+    case 'Ja':
+      return {
+        lead: 'Netto, also ohne Umsatzsteuer, und nach dem Tag der Zahlung (Zufluss-Abfluss). Jede Summe zeigt die Posten dahinter.',
+        spalte: 'Netto',
+        begriff: {
+          term: 'Netto',
+          text: 'Ohne Umsatzsteuer. Die Umsatzsteuer geht über die UVA an das Finanzamt oder kommt von dort zurück; sie ist weder Einnahme noch Ausgabe.',
+        },
+      }
   }
 }
 

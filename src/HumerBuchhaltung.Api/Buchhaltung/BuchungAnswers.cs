@@ -52,6 +52,7 @@ internal static class BuchungAnswers
                 "Nicht mehr zurückzunehmen",
                 texts.InUse ?? "Zu dieser Buchung gehören schon ein Beleg, ein Storno oder ein Wirtschaftsgut. Deshalb lässt sie sich nicht mehr löschen; korrigiert wird mit einem Storno."),
             BuchungFailure.AusJahresuebernahme => AusJahresuebernahme(result.Jahresuebernahme!),
+            BuchungFailure.AusRechnung => AusRechnung(result.Rechnung!),
             _ => throw UnexpectedOutcome.Of(result.Failure),
         };
     }
@@ -86,6 +87,8 @@ internal static class BuchungAnswers
             $"„{error.Name}“ gilt nur für Kategorien der Zeile „{error.Hinweis}“ ({error.Jahr}). Bitte einen anderen Steuerschlüssel wählen – sonst fiele die Einnahme aus der UVA – oder eine Kategorie dieser Zeile.",
         BuchungRule.EntnahmeNurEigenverbrauch =>
             $"„Entnahme“ heißt: Es fließt kein Geld, weil die Beteiligten etwas privat verbraucht haben. Das gibt es nur bei Einnahmen auf Kategorien der Zeile „{error.Hinweis}“; bitte einen anderen Zahlungsweg wählen.",
+        BuchungRule.SteuerschluesselNurFuerStatus =>
+            $"„{error.Name}“ gilt nur, solange der Mandant laut Steuerprofil am Tag der Leistung Kleinunternehmer ist. Wer Umsatzsteuer verrechnet, bucht eine Einnahme mit 20 % oder 10 % – sonst fiele sie aus der UVA.",
         BuchungRule.JahrAbgeschlossen =>
             $"Das Jahr {error.Jahr} ist abgeschlossen: Buchungen dieses Jahres sind mit der Jahreserklärung festgeschrieben. Die Zuordnung zu einem Jahr der Einnahmen-Ausgaben-Rechnung lässt sich dort nicht mehr ändern.",
         BuchungRule.ErwerbGemischt =>
@@ -157,6 +160,15 @@ internal static class BuchungAnswers
         return Conflict(
             "Aus einer Jahresübernahme",
             $"Diese Buchung stammt aus {woher} und lässt sich hier weder ändern, löschen noch stornieren, damit sie zur übernommenen Berechnung passt. Zum Korrigieren auf der Seite {seite} die Übernahme zurücknehmen, ändern und neu übernehmen. Erst wenn die Buchung gemeldet ist, wird sie hier storniert; danach lässt sich die Übernahme auf der Seite {seite} freigeben und neu machen.");
+    }
+
+    /// <summary>The Buchung belongs to an issued invoice and changes only there.</summary>
+    private static Refusal AusRechnung(BuchungRechnung rechnung)
+    {
+        var was = rechnung.Stornorechnung ? "Stornorechnung" : "Rechnung";
+        return Conflict(
+            "Aus einer Rechnung",
+            $"Diese Buchung gehört zur {was} {rechnung.Nummer} und lässt sich hier weder ändern, löschen noch stornieren, damit Buchung und Rechnung übereinstimmen. Die Zahlung wird auf der Seite „Rechnungen“ bei der {was} bestätigt; korrigiert wird eine Rechnung dort mit einer Stornorechnung.");
     }
 
     private static Refusal Conflict(string title, string detail) => new(StatusCodes.Status409Conflict, title, detail, []);
