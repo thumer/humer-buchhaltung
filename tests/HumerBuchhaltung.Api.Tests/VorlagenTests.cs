@@ -4,6 +4,8 @@ using System.Text.Json;
 using HumerBuchhaltung.Domain.Buchhaltung;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace HumerBuchhaltung.Api.Tests;
 
@@ -35,10 +37,20 @@ public sealed class VorlagenTests
         public void Dispose() => Client.Dispose();
     }
 
+    /// <summary>A Buchung from a Vorlage is dated today, and its amounts follow the rule set of that year: today is fixed in 2026.</summary>
+    private static readonly DateTimeOffset Today = new(2026, 11, 30, 9, 0, 0, TimeSpan.Zero);
+
     [ClassInitialize]
     public static async Task StartAsync(TestContext context)
     {
-        s_factory = new ApiFactory();
+        s_factory = new ApiFactory
+        {
+            ConfigureTestServices = services =>
+            {
+                services.RemoveAll<TimeProvider>();
+                services.AddSingleton<TimeProvider>(new OffenePunkteTests.FixedTime(Today));
+            },
+        };
         await s_factory.InitializeAsync();
     }
 
