@@ -474,6 +474,130 @@ public sealed class BelegeTests
         Assert.IsTrue(entries.Any(entry => entry.Changes.Any(change => change.Field == "VerworfenAm" && change.After is not null)));
     }
 
+    // --- Deleting for good -----------------------------------------------------------------------------
+
+    private static Task<HttpResponseMessage> DeleteAsync(Workspace work, Guid belegId, string query = "") =>
+        work.Client.DeleteAsync($"{work.Path}/belege/{belegId}{query}");
+
+    [TestMethod]
+    public async Task Delete_WaitingBeleg_RemovesRowAndFile_KeepsTheLog_AndTheSameFileCanComeAgain()
+    {
+        using var work = await NewWorkspaceAsync();
+        var content = TestFiles.Pdf($"Testscan {Guid.NewGuid():N}");
+        var beleg = (await UploadOkAsync(work, content, "testscan.pdf")).Beleg;
+
+        using var delete = await DeleteAsync(work, beleg.Id);
+
+        Assert.AreEqual(HttpStatusCode.OK, delete.StatusCode, await delete.Content.ReadAsStringAsync());
+        using var gone = await work.Client.GetAsync($"{work.Path}/belege/{beleg.Id}");
+        Assert.AreEqual(HttpStatusCode.NotFound, gone.StatusCode);
+        Assert.AreEqual(0, StoredCopiesOf(content), "The file goes with the row.");
+        var log = await work.Client.GetFromJsonAsync<AuditPageBody>($"{work.Path}/audit?take=50");
+        var deleted = log!.Entries.Single(entry => entry.EntityType == "Beleg" && entry.Action == "Deleted");
+        Assert.AreEqual("testscan.pdf", deleted.EntityLabel);
+        Assert.AreEqual(beleg.Sha256, deleted.Changes.Single(change => change.Field == "Sha256").Before, "The log explains a missing Beleg by its checksum.");
+
+        // Deleted means gone: the same file again is a new Beleg, not a duplicate of the deleted one.
+        var again = await UploadOkAsync(work, content, "testscan.pdf");
+        Assert.IsFalse(again.Duplicate);
+        Assert.AreNotEqual(beleg.Id, again.Beleg.Id);
+        Assert.AreEqual(1, StoredCopiesOf(content));
+    }
+
+    [TestMethod]
+    public async Task Delete_DiscardedBeleg_IsAllowed()
+    {
+        using var work = await NewWorkspaceAsync();
+        var beleg = (await UploadOkAsync(work, TestFiles.Png($"Privat {Guid.NewGuid():N}"), "privat.png")).Beleg;
+        using (await work.Client.PostAsync($"{work.Path}/belege/{beleg.Id}/discard", null))
+        {
+        }
+
+        using var delete = await DeleteAsync(work, beleg.Id);
+
+        Assert.AreEqual(HttpStatusCode.OK, delete.StatusCode);
+        Assert.AreEqual(0, await CountBelegeAsync(work.MandantId));
+    }
+
+    [TestMethod]
+    public async Task Delete_BelegOfAConfirmedBuchung_IsRefused_UntilItIsLaidOff()
+    {
+        using var work = await NewWorkspaceAsync();
+        var (open, _) = await AddBuchungenAsync(work.MandantId);
+        var content = TestFiles.Pdf($"Rechnung {Guid.NewGuid():N}");
+        var beleg = (await UploadOkAsync(work, content, "rechnung.pdf", $"?buchungId={open.Id}")).Beleg;
+
+        using var refused = await DeleteAsync(work, beleg.Id);
+        Assert.AreEqual(HttpStatusCode.Conflict, refused.StatusCode);
+        StringAssert.Contains(await DetailAsync(refused), "bestätigte Buchung");
+        Assert.AreEqual(1, StoredCopiesOf(content));
+
+        // Laid off a Buchung that is not reported: it never documented anything reported, so it may go.
+        using (await work.Client.DeleteAsync($"{work.Path}/belege/{beleg.Id}/buchung"))
+        {
+        }
+
+        using var delete = await DeleteAsync(work, beleg.Id);
+        Assert.AreEqual(HttpStatusCode.OK, delete.StatusCode, await delete.Content.ReadAsStringAsync());
+    }
+
+    [TestMethod]
+    public async Task Delete_BelegThatOnceProvedAReportedBuchung_StaysRefused_AlsoAfterItWasLaidOff()
+    {
+        using var work = await NewWorkspaceAsync();
+        var (_, reported) = await AddBuchungenAsync(work.MandantId);
+        var beleg = (await UploadOkAsync(work, TestFiles.Pdf($"Gemeldet {Guid.NewGuid():N}"), "gemeldet.pdf", $"?buchungId={reported.Id}")).Beleg;
+        using (var unlink = await work.Client.DeleteAsync($"{work.Path}/belege/{beleg.Id}/buchung"))
+        {
+            Assert.AreEqual(HttpStatusCode.OK, unlink.StatusCode, "Laying off is allowed; deleting is not.");
+        }
+
+        using var refused = await DeleteAsync(work, beleg.Id);
+
+        Assert.AreEqual(HttpStatusCode.Conflict, refused.StatusCode);
+        StringAssert.Contains(await DetailAsync(refused), "gemeldet");
+        Assert.AreEqual(1, await CountBelegeAsync(work.MandantId));
+    }
+
+    [TestMethod]
+    public async Task Delete_GeneratedBeleg_IsRefused()
+    {
+        using var work = await NewWorkspaceAsync();
+        await using (var books = StandaloneAppDbContext.Create(s_factory.ConnectionString))
+        {
+            books.Add(Beleg.Create(Guid.CreateVersion7(), work.MandantId, $"beleg-{Guid.NewGuid():N}.pdf", "Fahrtenliste 2026.pdf", "application/pdf", 100, new string('a', 64), Herkunft.Erzeugt, urheber: null, DateTimeOffset.UtcNow));
+            await books.SaveChangesAsync();
+        }
+
+        var erzeugt = (await work.Client.GetFromJsonAsync<BelegBody[]>($"{work.Path}/belege?filter=Alle"))!.Single();
+        using var refused = await DeleteAsync(work, erzeugt.Id);
+
+        Assert.AreEqual(HttpStatusCode.Conflict, refused.StatusCode);
+        StringAssert.Contains(await DetailAsync(refused), "selbst erzeugt");
+    }
+
+    [TestMethod]
+    public async Task Delete_BelegOfAVorschlagNotMadeByTheRecognition_IsRefused_UntilTheVorschlagIsRejected()
+    {
+        using var work = await NewWorkspaceAsync();
+        Guid vorschlagId;
+        await using (var books = StandaloneAppDbContext.Create(s_factory.ConnectionString))
+        {
+            var stammdaten = await BuchhaltungSamples.AddStammdatenAsync(books, work.MandantId);
+            var vorschlag = Buchung.Propose(Guid.CreateVersion7(), work.MandantId, BuchhaltungSamples.Wartung(stammdaten, "WR-2026-777"), Herkunft.Email, "Postfach-Import", DateTimeOffset.UtcNow);
+            books.Add(vorschlag);
+            await books.SaveChangesAsync();
+            vorschlagId = vorschlag.Id;
+        }
+
+        var beleg = (await UploadOkAsync(work, TestFiles.Pdf($"Mail {Guid.NewGuid():N}"), "mail.pdf", $"?buchungId={vorschlagId}")).Beleg;
+
+        using var refused = await DeleteAsync(work, beleg.Id, "?mitVorschlag=true");
+
+        Assert.AreEqual(HttpStatusCode.Conflict, refused.StatusCode);
+        StringAssert.Contains(await DetailAsync(refused), "zuerst ablehnen");
+    }
+
     /// <summary>Every route with the ways in that must fail: another Mandant, administrator without assignment, half a session, none, a backup token.</summary>
     [TestMethod]
     public async Task EveryRoute_RefusesEveryoneWithoutAccess_IncludingTheFile()
@@ -512,6 +636,8 @@ public sealed class BelegeTests
             (HttpMethod.Delete, $"belege/{beleg.Id}/buchung", () => null),
             (HttpMethod.Post, $"belege/{beleg.Id}/discard", () => null),
             (HttpMethod.Post, $"belege/{beleg.Id}/restore", () => null),
+            (HttpMethod.Delete, $"belege/{beleg.Id}", () => null),
+            (HttpMethod.Delete, $"belege/{beleg.Id}?mitVorschlag=true", () => null),
             (HttpMethod.Post, "belege/duplicate-hints", () => JsonContent.Create(new { belegdatum = "2026-08-14", brutto = 344.00m })),
         };
 
@@ -536,10 +662,12 @@ public sealed class BelegeTests
         using var viaOwnMandant = await stranger.Client.GetAsync($"{stranger.Path}/belege/{beleg.Id}/file");
         using var linkForeignBuchung = await stranger.Client.PutAsJsonAsync($"{stranger.Path}/belege/{strangersOwn.Id}/buchung", new { buchungId = open.Id });
         using var discardForeign = await stranger.Client.PostAsync($"{stranger.Path}/belege/{beleg.Id}/discard", null);
+        using var deleteForeign = await stranger.Client.DeleteAsync($"{stranger.Path}/belege/{beleg.Id}");
         var strangersList = await stranger.Client.GetFromJsonAsync<BelegBody[]>($"{stranger.Path}/belege?filter=Alle");
         Assert.AreEqual(HttpStatusCode.NotFound, viaOwnMandant.StatusCode);
         Assert.AreEqual(HttpStatusCode.NotFound, linkForeignBuchung.StatusCode);
         Assert.AreEqual(HttpStatusCode.NotFound, discardForeign.StatusCode);
+        Assert.AreEqual(HttpStatusCode.NotFound, deleteForeign.StatusCode);
         CollectionAssert.AreEqual(new[] { strangersOwn.Id }, strangersList!.Select(entry => entry.Id).ToArray());
 
         // Nothing of all that changed the Beleg.
@@ -559,6 +687,8 @@ public sealed class BelegeTests
         public IAsyncEnumerable<StoredDocument> ListAsync(CancellationToken cancellationToken) => inner.ListAsync(cancellationToken);
 
         public Task<Stream?> OpenReadAsync(string name, CancellationToken cancellationToken) => inner.OpenReadAsync(name, cancellationToken);
+
+        public Task DeleteAsync(string name, CancellationToken cancellationToken) => inner.DeleteAsync(name, cancellationToken);
 
         public async Task WriteAsync(string name, Stream content, CancellationToken cancellationToken)
         {

@@ -524,6 +524,50 @@ public sealed class BelegerkennungTests
         Assert.IsTrue(vorschlag.GetProperty("hinweise").EnumerateArray().Any(hinweis => hinweis.GetString()!.Contains("Zahlungsdatum", StringComparison.Ordinal)), "The assumed day of payment decides the period: a look before confirming.");
     }
 
+    [TestMethod]
+    public async Task Delete_BelegWithItsRecognitionVorschlag_AsksFirst_ThenTakesBothAndTheKeptResult()
+    {
+        using var work = await NewWorkspaceAsync();
+        var belegId = await BelegAsync(work);
+        var erkannt = await ErkennenOkAsync(work, belegId);
+
+        using var asked = await work.Client.DeleteAsync($"{work.Path}/belege/{belegId}");
+        Assert.AreEqual(HttpStatusCode.Conflict, asked.StatusCode);
+        Assert.IsTrue((await asked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("vorschlag").GetBoolean());
+
+        using var delete = await work.Client.DeleteAsync($"{work.Path}/belege/{belegId}?mitVorschlag=true");
+
+        Assert.AreEqual(HttpStatusCode.OK, delete.StatusCode, await delete.Content.ReadAsStringAsync());
+        Assert.IsEmpty(await VorschlaegeAsync(work), "The Vorschlag made of this Beleg alone is rejected with it.");
+        await using var books = StandaloneAppDbContext.Create(s_factory.ConnectionString);
+        Assert.IsFalse(await books.Set<BelegErkennung>().IgnoreQueryFilters().AnyAsync(entry => entry.BelegId == belegId));
+        Assert.IsFalse(await books.Set<Buchung>().IgnoreQueryFilters().AnyAsync(entry => entry.Id == erkannt.VorschlagId));
+    }
+
+    [TestMethod]
+    public async Task Delete_WhileARecognitionOfTheMandantRuns_IsRefused_AndBothEndCleanly()
+    {
+        using var work = await NewWorkspaceAsync();
+        var (belegId, sha) = await BelegMitPruefsummeAsync(work);
+        var reading = new TaskCompletionSource();
+        var release = new TaskCompletionSource();
+        s_erkennung.Meanwhile[sha] = async () =>
+        {
+            reading.SetResult();
+            await release.Task;
+        };
+
+        var erkennen = ErkennenAsync(work, belegId);
+        await reading.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        using var refused = await work.Client.DeleteAsync($"{work.Path}/belege/{belegId}");
+        release.SetResult();
+        using var erkannt = await erkennen;
+
+        Assert.AreEqual(HttpStatusCode.Conflict, refused.StatusCode);
+        StringAssert.Contains((await refused.Content.ReadFromJsonAsync<ProblemDetails>())!.Detail, "gelesen");
+        Assert.AreEqual(HttpStatusCode.OK, erkannt.StatusCode, "The recognition ends and keeps its result.");
+    }
+
     /// <summary>The service outside, answering per file (by checksum); counts the calls.</summary>
     private sealed class FakeErkennung : IBelegErkennung
     {

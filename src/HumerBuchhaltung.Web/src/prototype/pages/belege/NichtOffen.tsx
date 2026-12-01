@@ -5,13 +5,16 @@ import { belegQuery, useRestoreBeleg } from '../../../api/belege.ts'
 import { ApiError } from '../../../api/client.ts'
 import { errorText } from '../../../api/queries.ts'
 import { useMandantId } from '../../../app/mandantContext.ts'
-import { zustandSatz } from '../../../belege/belegTexte.ts'
+import { BelegLoeschen } from '../../../belege/BelegLoeschen.tsx'
+import { belegName, zustandSatz } from '../../../belege/belegTexte.ts'
 import { Button } from '../../../ui/Button.tsx'
 import { Loading, Notice } from '../../../ui/Feedback.tsx'
+import { useToast } from '../../../ui/Toast.tsx'
 
 /**
  * The address names a Beleg that does not wait in the pile (any more): booked, discarded, or
- * unknown. Says which, and offers the way to it, back into the pile, or back to the pile.
+ * unknown. Says which, and offers the way to it, back into the pile (or, for a discarded one,
+ * deleting it for good after a confirmation), or back to the pile.
  */
 export function NichtOffen({
   belegId,
@@ -31,6 +34,7 @@ export function NichtOffen({
   const mandantId = useMandantId()
   const beleg = useQuery({ ...belegQuery(mandantId, belegId), retry: false })
   const restore = useRestoreBeleg(mandantId)
+  const toast = useToast()
   const [fehler, setFehler] = useState<string | null>(null)
 
   if (beleg.isPending) return <Loading className="mt-8">Beleg wird gesucht …</Loading>
@@ -53,16 +57,28 @@ export function NichtOffen({
   } else if (beleg.data?.zustand === 'Verworfen') {
     titel = 'Verworfen'
     satz = `Dieser Beleg ${zustandSatz(beleg.data)} und wird nicht gebucht. Soll er doch gebucht werden, lässt er sich wiederherstellen.`
+    const verworfen = beleg.data
     weg = (
-      <Button
-        disabled={restore.isPending}
-        onClick={() => {
-          setFehler(null)
-          restore.mutateAsync(belegId).then(onWiederhergestellt, (error: unknown) => setFehler(errorText(error)))
-        }}
-      >
-        {restore.isPending ? 'Wird wiederhergestellt …' : 'Wiederherstellen'}
-      </Button>
+      <>
+        <Button
+          disabled={restore.isPending}
+          onClick={() => {
+            setFehler(null)
+            restore.mutateAsync(belegId).then(onWiederhergestellt, (error: unknown) => setFehler(errorText(error)))
+          }}
+        >
+          {restore.isPending ? 'Wird wiederhergestellt …' : 'Wiederherstellen'}
+        </Button>
+        <BelegLoeschen
+          mandantId={mandantId}
+          beleg={verworfen}
+          disabled={restore.isPending}
+          onGeloescht={(geloescht) => {
+            toast({ text: `„${belegName(geloescht)}“ ist endgültig gelöscht.` })
+            onZumStapel()
+          }}
+        />
+      </>
     )
   }
 

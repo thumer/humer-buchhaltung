@@ -127,8 +127,8 @@ export function ErkennungLeiste({
         <Notice kind="warning">
           <span className="grid gap-2">
             <span>
-              Der Beleg wurde am {formatDateTime(ergebnis.erkanntAm)} schon gelesen; das Ergebnis steht unten. Noch einmal lesen kostet wieder (rund einen Cent je
-              Seite) und ersetzt es{ergebnis.vorschlagOffen ? ' samt dem Vorschlag im Eingang' : ''}.
+              Der Beleg wurde am {formatDateTime(ergebnis.erkanntAm)} schon gelesen; das Ergebnis steht unten. Noch einmal lesen kostet wieder (Azure rechnet
+              je Seite ab) und ersetzt es{ergebnis.vorschlagOffen ? ' samt dem Vorschlag im Eingang' : ''}.
             </span>
             <span className="flex flex-wrap gap-x-5 gap-y-2">
               <TextButton onClick={() => nochEinmal(true)}>Noch einmal lesen</TextButton>

@@ -50,6 +50,44 @@ resource blobService 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01'
   }
 }
 
+// With versioning, deleting a blob keeps its data as a previous version, and soft delete does not limit that
+// (https://learn.microsoft.com/azure/storage/blobs/versioning-overview, "Deleting a blob or version").
+// Belege are written once and never overwritten, so a previous version exists only for a deleted Beleg.
+// This rule deletes previous versions once they are restoreDays old (counted from the upload); soft delete then
+// keeps them restoreDays more. It never touches a current version.
+resource lifecyclePolicy 'Microsoft.Storage/storageAccounts/managementPolicies@2023-05-01' = {
+  parent: account
+  name: 'default'
+  properties: {
+    policy: {
+      rules: [
+        {
+          name: 'belege-previous-versions'
+          enabled: true
+          type: 'Lifecycle'
+          definition: {
+            filters: {
+              blobTypes: [
+                'blockBlob'
+              ]
+              prefixMatch: [
+                'belege/'
+              ]
+            }
+            actions: {
+              version: {
+                delete: {
+                  daysAfterCreationGreaterThan: restoreDays
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
+
 resource belegeContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = {
   parent: blobService
   name: 'belege'
