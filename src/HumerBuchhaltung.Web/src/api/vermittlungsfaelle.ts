@@ -95,6 +95,21 @@ export interface GutschriftKandidat {
 export interface VermittlungsfaelleFilter {
   status?: VermittlungsfallStatus
   auftraggeberId?: string
+  /** Only the cases no draft names. */
+  ohneEntwurf?: boolean
+}
+
+export interface VermittlungsfallSumme {
+  anzahl: number
+  provision: number
+}
+
+/** The figures above the list, per status as the server computes it. */
+export interface VermittlungsfaelleSummen {
+  beraten: VermittlungsfallSumme
+  auftragErteilt: VermittlungsfallSumme
+  abgerechnet: VermittlungsfallSumme
+  bezahlt: VermittlungsfallSumme
 }
 
 const base = (mandantId: string) => `/mandanten/${mandantId}/vermittlungsfaelle`
@@ -104,6 +119,7 @@ export const vermittlungsfaelleKeys = {
   list: (mandantId: string, filter: VermittlungsfaelleFilter = {}) => [...vermittlungsfaelleKeys.all(mandantId), 'liste', filter] as const,
   detail: (mandantId: string, id: string) => [...vermittlungsfaelleKeys.all(mandantId), 'fall', id] as const,
   gutschriften: (mandantId: string, auftraggeberId: string) => [...vermittlungsfaelleKeys.all(mandantId), 'gutschriften', auftraggeberId] as const,
+  summen: (mandantId: string) => [...vermittlungsfaelleKeys.all(mandantId), 'summen'] as const,
 }
 
 /** The cases, newest first; optionally of one status or one Auftraggeber. Not bound to a year. */
@@ -114,6 +130,7 @@ export const vermittlungsfaelleQuery = (mandantId: string, filter: Vermittlungsf
       const query = new URLSearchParams()
       if (filter.status) query.set('status', filter.status)
       if (filter.auftraggeberId) query.set('auftraggeberId', filter.auftraggeberId)
+      if (filter.ohneEntwurf) query.set('ohneEntwurf', 'true')
       const suffix = query.size > 0 ? `?${query.toString()}` : ''
       return api<VermittlungsfallView[]>(`${base(mandantId)}${suffix}`, {
         signal,
@@ -125,6 +142,13 @@ export const vermittlungsfallQuery = (mandantId: string, id: string) =>
   queryOptions({
     queryKey: vermittlungsfaelleKeys.detail(mandantId, id),
     queryFn: ({ signal }) => api<VermittlungsfallView>(`${base(mandantId)}/${id}`, { signal }),
+  })
+
+/** Count and commission per status for the figures above the list; the page adds nothing itself. */
+export const vermittlungsfaelleSummenQuery = (mandantId: string) =>
+  queryOptions({
+    queryKey: vermittlungsfaelleKeys.summen(mandantId),
+    queryFn: ({ signal }) => api<VermittlungsfaelleSummen>(`${base(mandantId)}/summen`, { signal }),
   })
 
 /** The confirmed Einnahmen of an Auftraggeber that can settle its cases as its credit note; the server decides which. */

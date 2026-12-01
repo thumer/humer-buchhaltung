@@ -394,9 +394,9 @@ public sealed class RechnungenDurchsichtTests
             (HttpMethod.Get, f), (HttpMethod.Get, $"{f}/{fall}"), (HttpMethod.Post, f), (HttpMethod.Put, $"{f}/{fall}"),
             (HttpMethod.Delete, $"{f}/{fall}?version=1"), (HttpMethod.Post, $"{f}/provision"), (HttpMethod.Put, $"{f}/gutschrift"),
             (HttpMethod.Delete, $"{f}/{fall}/gutschrift?version=1"), (HttpMethod.Get, $"{books.Path}/stammdaten/rechnungen"), (HttpMethod.Put, $"{books.Path}/stammdaten/rechnungen"),
-            (HttpMethod.Post, $"{r}/vorschau"), (HttpMethod.Get, $"{f}/gutschriften?auftraggeberId={books.Kunde}"),
+            (HttpMethod.Post, $"{r}/vorschau"), (HttpMethod.Get, $"{f}/gutschriften?auftraggeberId={books.Kunde}"), (HttpMethod.Get, $"{f}/summen"),
         ];
-        Assert.HasCount(28, routen, "Every route of invoices, cases and their settings.");
+        Assert.HasCount(29, routen, "Every route of invoices, cases and their settings.");
 
         var (admin, _) = await s_factory.SignInNewUserAsync(isAdmin: true);
         using var fremd = await RechnungsBooks.NewAsync(s_factory, Profil.Ku(), "Fremde Vermittlung");

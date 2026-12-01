@@ -30,7 +30,7 @@ internal sealed class VermittlungsfallService(AppDbContext context, MandantScope
     private Guid MandantId =>
         scope.CurrentMandantId ?? throw new InvalidOperationException("No Mandant is open; the access check must run first.");
 
-    public async Task<IReadOnlyList<VermittlungsfallView>> ListAsync(VermittlungsfallStatus? status, Guid? auftraggeberId, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<VermittlungsfallView>> ListAsync(VermittlungsfallStatus? status, Guid? auftraggeberId, bool ohneEntwurf, CancellationToken cancellationToken)
     {
         _ = MandantId;
         var query = context.Set<Vermittlungsfall>().AsNoTracking();
@@ -41,7 +41,23 @@ internal sealed class VermittlungsfallService(AppDbContext context, MandantScope
 
         var faelle = await query.OrderByDescending(fall => fall.CreatedAt).ThenByDescending(fall => fall.Id).ToListAsync(cancellationToken);
         var views = await ViewsAsync(faelle, cancellationToken);
-        return status is { } wanted ? [.. views.Where(view => view.Status == wanted)] : views;
+        return [.. views.Where(view => (status is not { } wanted || view.Status == wanted) && (!ohneEntwurf || view.Entwuerfe.Count == 0))];
+    }
+
+    public async Task<VermittlungsfaelleSummen> SummenAsync(CancellationToken cancellationToken)
+    {
+        var views = await ListAsync(null, null, ohneEntwurf: false, cancellationToken);
+        VermittlungsfallSumme Summe(VermittlungsfallStatus status)
+        {
+            var faelle = views.Where(view => view.Status == status).ToList();
+            return new VermittlungsfallSumme(faelle.Count, faelle.Sum(view => view.Provision ?? 0m));
+        }
+
+        return new VermittlungsfaelleSummen(
+            Summe(VermittlungsfallStatus.Beraten),
+            Summe(VermittlungsfallStatus.AuftragErteilt),
+            Summe(VermittlungsfallStatus.Abgerechnet),
+            Summe(VermittlungsfallStatus.Bezahlt));
     }
 
     public async Task<VermittlungsfallView?> GetAsync(Guid id, CancellationToken cancellationToken)

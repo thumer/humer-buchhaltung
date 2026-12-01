@@ -229,7 +229,7 @@ internal sealed class RechnungService(
     {
         ArgumentNullException.ThrowIfNull(eingabe);
         var mandantId = MandantId;
-        var (data, errors) = await EingabeAsync(eingabe.GeschaeftspartnerId, eingabe.LeistungVon, eingabe.LeistungBis, eingabe.Betreff, eingabe.Text, eingabe.Positionen, cancellationToken);
+        var (data, errors) = await EingabeAsync(eingabe.GeschaeftspartnerId, eingabe.LeistungVon, eingabe.LeistungBis, eingabe.Betreff, eingabe.Text, eingabe.Positionen, eingabe.Rechnungsdatum, eingabe.FaelligAm, cancellationToken);
         if (errors.Count > 0)
         {
             return RechnungResult<RechnungView>.Invalid(errors);
@@ -245,7 +245,7 @@ internal sealed class RechnungService(
     {
         ArgumentNullException.ThrowIfNull(eingabe);
         var mandantId = MandantId;
-        var (data, errors) = await EingabeAsync(eingabe.GeschaeftspartnerId, eingabe.LeistungVon, eingabe.LeistungBis, eingabe.Betreff, eingabe.Text, eingabe.Positionen, cancellationToken);
+        var (data, errors) = await EingabeAsync(eingabe.GeschaeftspartnerId, eingabe.LeistungVon, eingabe.LeistungBis, eingabe.Betreff, eingabe.Text, eingabe.Positionen, eingabe.Rechnungsdatum, eingabe.FaelligAm, cancellationToken);
         if (errors.Count > 0)
         {
             return RechnungResult<RechnungView>.Invalid(errors);
@@ -281,7 +281,7 @@ internal sealed class RechnungService(
             return RechnungResult<RechnungView>.Failed(RechnungFailure.Stale);
         }
 
-        var (data, errors) = await EingabeAsync(eingabe.GeschaeftspartnerId, eingabe.LeistungVon, eingabe.LeistungBis, eingabe.Betreff, eingabe.Text, eingabe.Positionen, cancellationToken);
+        var (data, errors) = await EingabeAsync(eingabe.GeschaeftspartnerId, eingabe.LeistungVon, eingabe.LeistungBis, eingabe.Betreff, eingabe.Text, eingabe.Positionen, eingabe.Rechnungsdatum, eingabe.FaelligAm, cancellationToken);
         if (errors.Count > 0)
         {
             return RechnungResult<RechnungView>.Invalid(errors);
@@ -351,15 +351,22 @@ internal sealed class RechnungService(
             return RechnungResult<RechnungView>.Invalid([new FieldError("version", FieldErrorCode.Required)]);
         }
 
-        var datum = eingabe.Rechnungsdatum ?? Heute;
-        var datumFehler = Datumsfehler(datum, eingabe.FaelligAm);
+        // The dates given win; else those stored with the draft (the version check below makes sure they are still its own).
+        var gespeichert = await context.Set<Rechnung>().IgnoreAutoIncludes().AsNoTracking()
+            .Where(candidate => candidate.Id == id && candidate.Status == RechnungStatus.Entwurf)
+            .Select(candidate => new { candidate.Rechnungsdatum, candidate.FaelligAm })
+            .SingleOrDefaultAsync(cancellationToken);
+        var datum = eingabe.Rechnungsdatum ?? gespeichert?.Rechnungsdatum ?? Heute;
+        var faelligAm = eingabe.FaelligAm ?? gespeichert?.FaelligAm;
+        var datumFehler = Datumsfehler(datum, faelligAm);
         if (datumFehler.Count > 0)
         {
             return RechnungResult<RechnungView>.Invalid(datumFehler);
         }
 
         var confirmation = Confirm();
-        var result = await context.Database.CreateExecutionStrategy().ExecuteAsync(() => AusstellenInTransaktionAsync(id, version, datum, eingabe, confirmation, cancellationToken));
+        var mitTagen = eingabe with { Rechnungsdatum = datum, FaelligAm = faelligAm };
+        var result = await context.Database.CreateExecutionStrategy().ExecuteAsync(() => AusstellenInTransaktionAsync(id, version, datum, mitTagen, confirmation, cancellationToken));
         context.ChangeTracker.Clear();
         return result ?? RechnungResult<RechnungView>.Ok((await GetAsync(id, cancellationToken))!);
     }
@@ -781,7 +788,7 @@ internal sealed class RechnungService(
             check.Add("zahlungsweg", FieldErrorCode.InvalidValue);
         }
 
-        var (data, errors) = await EingabeAsync(eingabe.GeschaeftspartnerId, eingabe.LeistungVon, eingabe.LeistungBis ?? eingabe.Rechnungsdatum, eingabe.Betreff, eingabe.Text, eingabe.Positionen, cancellationToken);
+        var (data, errors) = await EingabeAsync(eingabe.GeschaeftspartnerId, eingabe.LeistungVon, eingabe.LeistungBis ?? eingabe.Rechnungsdatum, eingabe.Betreff, eingabe.Text, eingabe.Positionen, null, null, cancellationToken);
         errors.InsertRange(0, check.Errors);
         if (eingabe.BelegId is { } wanted && await belege.GetAsync(wanted, cancellationToken) is not { Zustand: BelegZustand.Offen })
         {
@@ -1257,6 +1264,8 @@ internal sealed class RechnungService(
         string? betreff,
         string? text,
         IReadOnlyList<RechnungPositionEingabe>? positionen,
+        DateOnly? rechnungsdatum,
+        DateOnly? faelligAm,
         CancellationToken cancellationToken)
     {
         var faelleIds = (positionen ?? []).OfType<RechnungPositionEingabe>().Select(position => position.VermittlungsfallId).OfType<Guid>().Distinct().ToList();
@@ -1275,7 +1284,9 @@ internal sealed class RechnungService(
                         : position.VermittlungsfallId is { } fallId && faelle.TryGetValue(fallId, out var fall)
                             ? Provisionszeile(new RechnungPositionData(position.Bezeichnung, null, null, null, position.Steuerschluessel, position.KategorieId, fallId), fall)
                             : new RechnungPositionData(position.Bezeichnung, position.Menge, position.Einheit, position.Einzelpreis, position.Steuerschluessel, position.KategorieId, position.VermittlungsfallId)),
-                ]);
+                ],
+            rechnungsdatum,
+            faelligAm);
         var errors = Rechnung.Validate(data).ToList();
         if (errors.Count > 0)
         {
@@ -1486,7 +1497,7 @@ internal sealed class RechnungService(
         var verweisIds = rechnungen.SelectMany(rechnung => new[] { rechnung.StornoVonId, rechnung.KorrekturVonId }).OfType<Guid>().ToList();
         var andere = await context.Set<Rechnung>().IgnoreAutoIncludes().AsNoTracking()
             .Where(rechnung => verweisIds.Contains(rechnung.Id) || (rechnung.StornoVonId != null && ids.Contains(rechnung.StornoVonId.Value)))
-            .Select(rechnung => new { rechnung.Id, rechnung.Art, rechnung.Nummer, rechnung.Rechnungsdatum, rechnung.StornoVonId })
+            .Select(rechnung => new { rechnung.Id, rechnung.Art, rechnung.Nummer, rechnung.Rechnungsdatum, rechnung.StornoVonId, rechnung.BezahltAm })
             .ToListAsync(cancellationToken);
         var verweise = andere.ToDictionary(rechnung => rechnung.Id, rechnung => new RechnungVerweis(rechnung.Id, rechnung.Art, rechnung.Nummer, rechnung.Rechnungsdatum));
         var storniertDurch = andere.Where(rechnung => rechnung.StornoVonId is not null).ToDictionary(rechnung => rechnung.StornoVonId!.Value, rechnung => verweise[rechnung.Id]);
@@ -1531,28 +1542,53 @@ internal sealed class RechnungService(
             zusatz.Uebertragbar.UnionWith(offen);
         }
 
+        // A draft is shown for its day: the date asked for, else the one stored with it, else today.
+        DateOnly Stichtag(Rechnung rechnung) => datum ?? rechnung.Rechnungsdatum ?? heute;
+        var entwuerfe = rechnungen.Where(rechnung => rechnung.IsEntwurf).ToList();
+
         // The Kleinunternehmer counter of each year a draft's service falls into, for its hints.
-        var stichtag = datum ?? heute;
-        foreach (var jahr in rechnungen.Where(rechnung => rechnung.IsEntwurf).Select(rechnung => (rechnung.LeistungBis ?? stichtag).Year).Distinct().Where(jahr => jahr is >= 2000 and <= 2100))
+        foreach (var jahr in entwuerfe.Select(rechnung => (rechnung.LeistungBis ?? Stichtag(rechnung)).Year).Distinct().Where(jahr => jahr is >= 2000 and <= 2100))
         {
             zusatz.Staende[jahr] = await StandAsync(jahr, cancellationToken);
         }
 
-        string? vorschau = null;
-        if (rechnungen.Any(rechnung => rechnung.IsEntwurf) && stichtag.Year is >= 2000 and <= 2100)
+        foreach (var jahr in entwuerfe.Select(rechnung => Stichtag(rechnung).Year).Distinct().Where(jahr => jahr is >= 2000 and <= 2100))
         {
-            vorschau = (await NaechsteAsync(grundlagen.Nummernkreis, stichtag.Year, cancellationToken)).Text;
+            zusatz.Nummern[jahr] = (await NaechsteAsync(grundlagen.Nummernkreis, jahr, cancellationToken)).Text;
         }
 
-        return [.. rechnungen.Select(rechnung => View(rechnung, grundlagen, heute, stichtag, verweise, storniertDurch, namen, zusatz, vorschau))];
+        // A PDF laid later to the Buchung of a taken-over invoice.
+        var ohneEigenesPdf = rechnungen.Where(rechnung => rechnung.BelegId is null && rechnung.BuchungId is not null).Select(rechnung => rechnung.BuchungId!.Value).ToList();
+        if (ohneEigenesPdf.Count > 0)
+        {
+            zusatz.MitPdf.UnionWith(await context.Set<Beleg>().AsNoTracking()
+                .Where(beleg => beleg.BuchungId != null && ohneEigenesPdf.Contains(beleg.BuchungId.Value))
+                .Select(beleg => beleg.BuchungId!.Value)
+                .ToListAsync(cancellationToken));
+        }
+
+        // A Stornorechnung whose paid original's money is neither paid back nor carried over.
+        zusatz.OriginalBezahlt.UnionWith(andere.Where(rechnung => rechnung.BezahltAm is not null).Select(rechnung => rechnung.Id));
+
+        return [.. rechnungen.Select(rechnung => View(rechnung, grundlagen, heute, Stichtag(rechnung), verweise, storniertDurch, namen, zusatz))];
     }
 
-    /// <summary>What a view needs besides the invoice: Nachträge and changeable payments by Buchung, correctable originals, counters by year.</summary>
+    /// <summary>
+    /// What a view needs besides the invoice: Nachträge and changeable payments by Buchung, correctable originals, counters and
+    /// next numbers by year, Buchungen with a PDF laid later, paid originals.
+    /// </summary>
     private sealed record Zusatz(
         Dictionary<Guid, string> Nachtrag,
         HashSet<Guid> ZahlungAenderbar,
         HashSet<Guid> Uebertragbar,
-        Dictionary<int, KleinunternehmerStand?> Staende);
+        Dictionary<int, KleinunternehmerStand?> Staende)
+    {
+        public Dictionary<int, string> Nummern { get; } = [];
+
+        public HashSet<Guid> MitPdf { get; } = [];
+
+        public HashSet<Guid> OriginalBezahlt { get; } = [];
+    }
 
     private static RechnungView View(
         Rechnung rechnung,
@@ -1562,8 +1598,7 @@ internal sealed class RechnungService(
         Dictionary<Guid, RechnungVerweis> verweise,
         Dictionary<Guid, RechnungVerweis> storniertDurch,
         Dictionary<Guid, string> namen,
-        Zusatz zusatz,
-        string? vorschau)
+        Zusatz zusatz)
     {
         var partner = rechnung.GeschaeftspartnerId is { } partnerId ? grundlagen.Partner.GetValueOrDefault(partnerId) : null;
         RechnungEmpfaengerView empfaenger;
@@ -1647,12 +1682,14 @@ internal sealed class RechnungService(
             storniertDurch.GetValueOrDefault(rechnung.Id),
             rechnung.KorrekturVonId is { } korrekturVon ? verweise.GetValueOrDefault(korrekturVon) : null,
             befunde,
-            rechnung.IsEntwurf ? vorschau : null,
+            rechnung.IsEntwurf ? zusatz.Nummern.GetValueOrDefault(stichtag.Year) : null,
             rechnung.AusgestelltAm,
             rechnung.AusgestelltVon is { } von ? namen.GetValueOrDefault(von) : null,
             rechnung.Status == RechnungStatus.Bezahlt && rechnung.BuchungId is { } buchungId && zusatz.ZahlungAenderbar.Contains(buchungId),
             rechnung.Version,
             rechnung.BuchungId is { } nachtragId ? zusatz.Nachtrag.GetValueOrDefault(nachtragId) : null,
-            rechnung.KorrekturVonId is { } originalId && zusatz.Uebertragbar.Contains(originalId));
+            rechnung.KorrekturVonId is { } originalId && zusatz.Uebertragbar.Contains(originalId),
+            !rechnung.IsEntwurf && (rechnung.BelegId is not null || (rechnung.BuchungId is { } pdfBuchung && zusatz.MitPdf.Contains(pdfBuchung))),
+            rechnung is { Art: RechnungArt.Stornorechnung, Status: RechnungStatus.Ausgestellt, StornoVonId: { } bezahltesOriginal } && zusatz.OriginalBezahlt.Contains(bezahltesOriginal));
     }
 }

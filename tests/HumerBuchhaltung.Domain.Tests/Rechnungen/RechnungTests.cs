@@ -156,6 +156,23 @@ public sealed class RechnungTests
     }
 
     [TestMethod]
+    public void Entwurf_KeepsItsDates_IssuingFixesItsOwn_AndACorrectionStartsWithout()
+    {
+        var geplant = Entwurf(Zeile(600m)) with { Rechnungsdatum = new DateOnly(2026, 12, 1), FaelligAm = new DateOnly(2026, 12, 31) };
+        var verkehrt = Rechnung.Validate(geplant with { FaelligAm = new DateOnly(2026, 11, 30) });
+        var rechnung = Rechnung.Entwurf(Guid.CreateVersion7(), Mandant, geplant, Person.At);
+        var gespeichert = (rechnung.Rechnungsdatum, rechnung.FaelligAm);
+
+        rechnung.Ausstellen(Ausstellung(rechnung, new RechnungNummer("2026-001", 2026, 1)));
+        var korrektur = Rechnung.Korrekturentwurf(Guid.CreateVersion7(), rechnung, Person.At);
+
+        Assert.AreEqual(new FieldError("faelligAm", FieldErrorCode.Inconsistent), verkehrt.Single());
+        Assert.AreEqual(((DateOnly?)new DateOnly(2026, 12, 1), (DateOnly?)new DateOnly(2026, 12, 31)), gespeichert);
+        Assert.AreEqual(((DateOnly?)new DateOnly(2026, 12, 3), (DateOnly?)new DateOnly(2026, 12, 17)), (rechnung.Rechnungsdatum, rechnung.FaelligAm), "Issuing fixes the dates it is given.");
+        Assert.AreEqual(((DateOnly?)null, (DateOnly?)null), (korrektur.Rechnungsdatum, korrektur.FaelligAm));
+    }
+
+    [TestMethod]
     public void Vermittlungsfall_IsSettledOnce_AndThenOnlyItsNoteChanges()
     {
         var daten = new VermittlungsfallData("PV-Anlage Musterhof", "Erika Beispiel", "Musterort", Kunde, "A-77", new DateOnly(2026, 10, 2), 20_000m, 3m, null, VermittlungsfallStand.AuftragErteilt, null);

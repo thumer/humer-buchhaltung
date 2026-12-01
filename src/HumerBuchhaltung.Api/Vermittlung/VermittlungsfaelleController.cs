@@ -19,9 +19,14 @@ public sealed record GutschriftLoesenEingabe(int? Version);
 public sealed class VermittlungsfaelleController(IVermittlungsfallService faelle) : MandantScopedController
 {
     [HttpGet(Name = "ListVermittlungsfaelle")]
-    [EndpointSummary("Lists the cases, newest first; optionally of one status or one Auftraggeber.")]
-    public async Task<Ok<IReadOnlyList<VermittlungsfallView>>> ListAsync([FromQuery] VermittlungsfallStatus? status, [FromQuery] Guid? auftraggeberId, CancellationToken cancellationToken) =>
-        TypedResults.Ok(await faelle.ListAsync(status, auftraggeberId, cancellationToken));
+    [EndpointSummary("Lists the cases, newest first; optionally of one status or one Auftraggeber, or only those no draft names.")]
+    public async Task<Ok<IReadOnlyList<VermittlungsfallView>>> ListAsync([FromQuery] VermittlungsfallStatus? status, [FromQuery] Guid? auftraggeberId, [FromQuery] bool ohneEntwurf, CancellationToken cancellationToken) =>
+        TypedResults.Ok(await faelle.ListAsync(status, auftraggeberId, ohneEntwurf, cancellationToken));
+
+    [HttpGet("summen", Name = "SumVermittlungsfaelle")]
+    [EndpointSummary("Counts the cases per status and adds up their commission, for the figures above the list.")]
+    public async Task<Ok<VermittlungsfaelleSummen>> SummenAsync(CancellationToken cancellationToken) =>
+        TypedResults.Ok(await faelle.SummenAsync(cancellationToken));
 
     [HttpGet("{id:guid}", Name = "GetVermittlungsfall")]
     [EndpointSummary("Returns one case with its commission, its invoice or credit note and the drafts that name it.")]

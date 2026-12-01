@@ -282,7 +282,7 @@ internal static class RechnungPdf
                 Zelle(table.Cell()).AlignRight().Text(Betrag(position.Einzelpreis));
                 if (!kleinunternehmer)
                 {
-                    Zelle(table.Cell()).AlignRight().Text(Prozent(betrag.SteuersatzProzent));
+                    Zelle(table.Cell()).AlignRight().Text(ProzentFest(betrag.SteuersatzProzent));
                 }
 
                 Zelle(table.Cell()).AlignRight().Text(Betrag(betrag.Netto));
@@ -304,8 +304,8 @@ internal static class RechnungPdf
             {
                 foreach (var satz in betraege.JeSteuersatz)
                 {
-                    Summenzeile(table, $"Summe netto {Prozent(satz.SteuersatzProzent)}", Euro(satz.Netto));
-                    Summenzeile(table, $"Umsatzsteuer {Prozent(satz.SteuersatzProzent)}", Euro(satz.Umsatzsteuer));
+                    Summenzeile(table, $"Summe netto {ProzentFest(satz.SteuersatzProzent)}", Euro(satz.Netto));
+                    Summenzeile(table, $"Umsatzsteuer {ProzentFest(satz.SteuersatzProzent)}", Euro(satz.Umsatzsteuer));
                 }
             }
 
@@ -336,10 +336,13 @@ internal static class RechnungPdf
         {
             position.Auftragsnummer is { } nummer ? $"Auftrag {nummer}" : null,
             position.Auftragssumme is { } summe ? $"Auftragssumme {Euro(summe)}" : null,
-            position.ProvisionssatzProzent is { } satz ? $"Provision {Prozent(satz)}" : null,
+            position.ProvisionssatzProzent is { } satz ? $"Provision {ProzentFest(satz)}" : null,
         }.OfType<string>().ToList();
         return teile.Count == 0 ? null : string.Join(" · ", teile);
     }
+
+    /// <summary>A rate whose „%“ never wraps to a line of its own: „2,5 %“ with a non-breaking space before the sign.</summary>
+    internal static string ProzentFest(decimal satz) => Prozent(satz).Replace(' ', ' ');
 
     /// <summary>The mandatory details of the issuer, in one line.</summary>
     internal static string Fusszeile(Briefkopf aussteller) =>

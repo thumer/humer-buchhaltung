@@ -135,8 +135,8 @@ internal sealed class OffenePunkteService(
     /// <summary>The cases with an order and a commission that nothing settles and no draft names yet.</summary>
     private async Task<AbzurechnendeFaelle> AbrechnenAsync(CancellationToken cancellationToken)
     {
-        var warten = (await faelle.ListAsync(VermittlungsfallStatus.AuftragErteilt, null, cancellationToken))
-            .Where(fall => fall.Entwuerfe.Count == 0 && fall.Provision is not null)
+        var warten = (await faelle.ListAsync(VermittlungsfallStatus.AuftragErteilt, null, ohneEntwurf: true, cancellationToken))
+            .Where(fall => fall.Provision is not null)
             .ToList();
         return new AbzurechnendeFaelle(warten.Count, warten.Sum(fall => fall.Provision!.Value), warten.Select(fall => fall.AuftraggeberId).Distinct().Count());
     }

@@ -27,7 +27,8 @@ public enum RechnungStatus
 
 /// <summary>
 /// An invoice as entered while it is a draft. Everything may still be missing; what an issued invoice must have is checked
-/// when it is issued (<see cref="Pflichtangaben"/>).
+/// when it is issued (<see cref="Pflichtangaben"/>). <see cref="Rechnungsdatum"/> and <see cref="FaelligAm"/> are the
+/// dates the draft is meant to be issued with; issuing takes them unless it is given others, and checks them then.
 /// </summary>
 public sealed record RechnungData(
     Guid? GeschaeftspartnerId,
@@ -35,7 +36,9 @@ public sealed record RechnungData(
     DateOnly? LeistungBis,
     string? Betreff,
     string? Text,
-    IReadOnlyList<RechnungPositionData>? Positionen);
+    IReadOnlyList<RechnungPositionData>? Positionen,
+    DateOnly? Rechnungsdatum = null,
+    DateOnly? FaelligAm = null);
 
 /// <summary>The number of an issued invoice: the text printed, its year, and its running number when it fits the pattern.</summary>
 public sealed record RechnungNummer(string Text, int Jahr, int? Laufend);
@@ -103,7 +106,7 @@ public sealed class Rechnung : IBuchhaltungsdaten
     /// <summary>The running number within the year; null for a taken-over number that does not fit the pattern.</summary>
     public int? NummerLaufend { get; private set; }
 
-    /// <summary>The day of issue (Ausstellungsdatum, § 11 Abs. 1 Z 3 lit. g UStG).</summary>
+    /// <summary>The day of issue (Ausstellungsdatum, § 11 Abs. 1 Z 3 lit. g UStG); on a draft the day it is meant to be issued.</summary>
     public DateOnly? Rechnungsdatum { get; private set; }
 
     public DateOnly? LeistungVon { get; private set; }
@@ -145,6 +148,7 @@ public sealed class Rechnung : IBuchhaltungsdaten
 
     public decimal? SummeBrutto { get; private set; }
 
+    /// <summary>The due day; on a draft the one it is meant to be issued with.</summary>
     public DateOnly? FaelligAm { get; private set; }
 
     /// <summary>The Einnahme-Buchung issuing created; a Stornorechnung has the Storno of that Buchung.</summary>
@@ -193,11 +197,18 @@ public sealed class Rechnung : IBuchhaltungsdaten
         var check = new Checker()
             .Day("leistungVon", data.LeistungVon, required: false)
             .Day("leistungBis", data.LeistungBis, required: false)
+            .Day("rechnungsdatum", data.Rechnungsdatum, required: false)
+            .Day("faelligAm", data.FaelligAm, required: false)
             .Optional("betreff", data.Betreff, Limits.Text)
             .Optional("text", data.Text, Limits.Note);
         if (data is { LeistungVon: { } von, LeistungBis: { } bis } && von > bis)
         {
             check.Add("leistungBis", FieldErrorCode.Inconsistent);
+        }
+
+        if (data is { Rechnungsdatum: { } datum, FaelligAm: { } faellig } && faellig < datum)
+        {
+            check.Add("faelligAm", FieldErrorCode.Inconsistent);
         }
 
         var positionen = data.Positionen ?? [];
@@ -275,7 +286,8 @@ public sealed class Rechnung : IBuchhaltungsdaten
             throw new RuleViolationException(RuleViolation.RechnungFalscherStatus, "Only an issued invoice is corrected.");
         }
 
-        var entwurf = Entwurf(id, original.MandantId, original.ToData(), now);
+        // A correction gets its own dates when it is issued.
+        var entwurf = Entwurf(id, original.MandantId, original.ToData() with { Rechnungsdatum = null, FaelligAm = null }, now);
         entwurf.KorrekturVonId = original.Id;
         return entwurf;
     }
@@ -468,7 +480,7 @@ public sealed class Rechnung : IBuchhaltungsdaten
     }
 
     public RechnungData ToData() =>
-        new(GeschaeftspartnerId, LeistungVon, LeistungBis, Betreff, Text, [.. Positionen.Select(position => position.ToData())]);
+        new(GeschaeftspartnerId, LeistungVon, LeistungBis, Betreff, Text, [.. Positionen.Select(position => position.ToData())], Rechnungsdatum, FaelligAm);
 
     private void Festschreiben(RechnungAusstellung ausstellung)
     {
@@ -539,6 +551,8 @@ public sealed class Rechnung : IBuchhaltungsdaten
         LeistungBis = data.LeistungBis;
         Betreff = Checker.Clean(data.Betreff);
         Text = Checker.Clean(data.Text);
+        Rechnungsdatum = data.Rechnungsdatum;
+        FaelligAm = data.FaelligAm;
 
         // Lines are changed in place by their number, so that the change log shows what changed in each.
         _positionen.Sort((left, right) => left.Nr.CompareTo(right.Nr));

@@ -37,11 +37,14 @@ public sealed record RechnungVerweis(Guid Id, RechnungArt Art, string? Nummer, D
 
 /// <summary>
 /// An invoice as the screens read it. On a draft <see cref="Pflichtangaben"/> lists what is missing before it can be issued
-/// (each blocking one keeps it from being issued) and <see cref="NaechsteNummer"/> the number it would get if issued today;
-/// its amounts are those it would have today. <see cref="UeberfaelligTage"/> counts the days since <see cref="FaelligAm"/>
-/// while it is open. <see cref="Befreiungshinweis"/> is the Kleinunternehmer's note as printed, on a draft as it would be
-/// printed today. <see cref="ZahlungZuruecknehmbar"/> says whether a confirmed payment can still be taken back (its
-/// period is not reported, nothing is festgeschrieben).
+/// (each blocking one keeps it from being issued) and <see cref="NaechsteNummer"/> the number it would get if issued on its
+/// day: the date asked for, else its stored <see cref="Rechnungsdatum"/>, else today; its amounts are those of that day.
+/// <see cref="UeberfaelligTage"/> counts the days since <see cref="FaelligAm"/> while it is open.
+/// <see cref="Befreiungshinweis"/> is the Kleinunternehmer's note as printed, on a draft as it would be printed that day.
+/// <see cref="ZahlungZuruecknehmbar"/> says whether a confirmed payment can still be taken back (its period is not
+/// reported, nothing is festgeschrieben). <see cref="HatPdf"/>: there is a PDF to show (the invoice's own, or for a
+/// taken-over invoice one laid to its Buchung later). <see cref="RueckzahlungMoeglich"/>, on a Stornorechnung: its original
+/// was paid and the money is neither paid back nor carried over, so „bezahlt am“ can confirm the refund.
 /// </summary>
 public sealed record RechnungView(
     Guid Id,
@@ -79,7 +82,9 @@ public sealed record RechnungView(
     bool ZahlungZuruecknehmbar,
     int Version,
     string? NachtragIn = null,
-    bool ZahlungUebertragbar = false);
+    bool ZahlungUebertragbar = false,
+    bool HatPdf = false,
+    bool RueckzahlungMoeglich = false);
 
 /// <summary>A line as a person enters it; a line with a Vermittlungsfall takes price and order details from the case.</summary>
 public sealed record RechnungPositionEingabe(
@@ -91,7 +96,10 @@ public sealed record RechnungPositionEingabe(
     Guid? KategorieId,
     Guid? VermittlungsfallId);
 
-/// <summary>A draft as a person enters or changes it; <see cref="Version"/> is required for a change.</summary>
+/// <summary>
+/// A draft as a person enters or changes it; <see cref="Version"/> is required for a change. <see cref="Rechnungsdatum"/> and
+/// <see cref="FaelligAm"/> are kept with the draft and taken when it is issued without other dates.
+/// </summary>
 public sealed record RechnungEingabe(
     Guid? GeschaeftspartnerId,
     DateOnly? LeistungVon,
@@ -99,11 +107,13 @@ public sealed record RechnungEingabe(
     string? Betreff,
     string? Text,
     IReadOnlyList<RechnungPositionEingabe>? Positionen,
-    int? Version = null);
+    int? Version = null,
+    DateOnly? Rechnungsdatum = null,
+    DateOnly? FaelligAm = null);
 
 /// <summary>
-/// Issuing a draft: without <see cref="Rechnungsdatum"/> it is dated today, without <see cref="FaelligAm"/> due after the days of
-/// the settings. <see cref="GrenzeBestaetigt"/> confirms issuing without Umsatzsteuer although the Kleinunternehmer limit is
+/// Issuing a draft: without <see cref="Rechnungsdatum"/> it is dated as stored with the draft (else today), without
+/// <see cref="FaelligAm"/> due as stored with the draft (else after the days of the settings). <see cref="GrenzeBestaetigt"/> confirms issuing without Umsatzsteuer although the Kleinunternehmer limit is
 /// passed beyond its tolerance (or was passed in the previous year). <see cref="ZahlungUebertragen"/>, for the correction of a
 /// paid invoice (<see cref="RechnungView.ZahlungUebertragbar"/>): the payment of the cancelled invoice counts for this one.
 /// </summary>

@@ -133,6 +133,14 @@ export interface RechnungView {
   ausgestelltVon: string | null
   zahlungZuruecknehmbar: boolean
   version: number
+  /** The reported period whose Berichtigung still waits for this invoice's Buchung („3. Quartal 2026“). */
+  nachtragIn: string | null
+  /** On the correction of a paid invoice: its payment can be carried over when issuing (`zahlungUebertragen`). */
+  zahlungUebertragbar: boolean
+  /** There is a PDF to show: the invoice's own, or for a taken-over one a PDF laid to its Buchung later. */
+  hatPdf: boolean
+  /** On a Stornorechnung: the original was paid and the refund is still to be confirmed with „bezahlt am“. */
+  rueckzahlungMoeglich: boolean
 }
 
 export interface RechnungPositionEingabe {
@@ -156,6 +164,9 @@ export interface RechnungEingabe {
   text: string | null
   positionen: RechnungPositionEingabe[]
   version?: number
+  /** Kept with the draft; issuing takes them unless it is given others. */
+  rechnungsdatum?: string | null
+  faelligAm?: string | null
 }
 
 export interface AusstellenEingabe {

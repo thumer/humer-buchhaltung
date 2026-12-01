@@ -67,6 +67,19 @@ public sealed record ProvisionFrage(decimal? Auftragssumme, decimal? Provisionss
 /// </summary>
 public sealed record GutschriftKandidat(Guid BuchungId, string Belegnummer, DateOnly Belegdatum, DateOnly? Zahlungsdatum, decimal Brutto, string? Text, int Faelle);
 
+/// <summary>How many cases stand in one status and their commission added up.</summary>
+public sealed record VermittlungsfallSumme(int Anzahl, decimal Provision);
+
+/// <summary>
+/// The figures above the list of cases, by status as the list computes it: a case freed by a cancelled credit note counts
+/// under <see cref="AuftragErteilt"/> again.
+/// </summary>
+public sealed record VermittlungsfaelleSummen(
+    VermittlungsfallSumme Beraten,
+    VermittlungsfallSumme AuftragErteilt,
+    VermittlungsfallSumme Abgerechnet,
+    VermittlungsfallSumme Bezahlt);
+
 /// <summary>Assigning the installer's credit note (a confirmed Einnahme-Buchung) to one or several cases instead of an own invoice.</summary>
 public sealed record GutschriftZuordnung(Guid? BuchungId, IReadOnlyList<Guid>? FallIds);
 
@@ -107,8 +120,14 @@ public sealed record VermittlungsfallResult<T>(T? Value, VermittlungsfallFailure
 /// </summary>
 public interface IVermittlungsfallService
 {
-    /// <summary>The cases, newest first; optionally only those of one status or one Auftraggeber.</summary>
-    Task<IReadOnlyList<VermittlungsfallView>> ListAsync(VermittlungsfallStatus? status, Guid? auftraggeberId, CancellationToken cancellationToken);
+    /// <summary>
+    /// The cases, newest first; optionally only those of one status or one Auftraggeber, and with <paramref name="ohneEntwurf"/>
+    /// only those no draft names (for the picker of a draft: a case stands in one draft at a time).
+    /// </summary>
+    Task<IReadOnlyList<VermittlungsfallView>> ListAsync(VermittlungsfallStatus? status, Guid? auftraggeberId, bool ohneEntwurf, CancellationToken cancellationToken);
+
+    /// <summary>The cases counted per status, with their commission added up (a case without commission adds nothing).</summary>
+    Task<VermittlungsfaelleSummen> SummenAsync(CancellationToken cancellationToken);
 
     Task<VermittlungsfallView?> GetAsync(Guid id, CancellationToken cancellationToken);
 

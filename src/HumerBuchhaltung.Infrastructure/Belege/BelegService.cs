@@ -1,5 +1,6 @@
 using HumerBuchhaltung.Application.Backup;
 using HumerBuchhaltung.Application.Belege;
+using HumerBuchhaltung.Application.Buchhaltung;
 using HumerBuchhaltung.Application.Mandanten;
 using HumerBuchhaltung.Application.Uploads;
 using HumerBuchhaltung.Domain.Buchhaltung;
@@ -151,14 +152,40 @@ internal sealed partial class BelegService(
         }
 
         var belege = await query.Take(Math.Clamp(take, 1, IBelegService.MaxListSize)).ToListAsync(cancellationToken);
-        return [.. belege.Select(BelegInfo.From)];
+        return await InfosAsync(belege, cancellationToken);
     }
 
     public async Task<BelegInfo?> GetAsync(Guid id, CancellationToken cancellationToken)
     {
         _ = MandantId;
         var beleg = await context.Set<Beleg>().AsNoTracking().SingleOrDefaultAsync(candidate => candidate.Id == id, cancellationToken);
-        return beleg is null ? null : BelegInfo.From(beleg);
+        return beleg is null ? null : (await InfosAsync([beleg], cancellationToken))[0];
+    }
+
+    /// <summary>
+    /// The Belege as the screens read them, each naming what it goes with by the same rules that refuse laying it off: the
+    /// invoice whose PDF it is, the yearly transfer whose annex it is.
+    /// </summary>
+    private async Task<List<BelegInfo>> InfosAsync(IReadOnlyList<Beleg> belege, CancellationToken cancellationToken)
+    {
+        var ids = belege.Select(beleg => beleg.Id).ToList();
+        var rechnungen = ids.Count == 0
+            ? []
+            : await context.Set<Domain.Rechnungen.Rechnung>().IgnoreAutoIncludes().AsNoTracking()
+                .Where(rechnung => rechnung.BelegId != null && ids.Contains(rechnung.BelegId.Value))
+                .Select(rechnung => new { BelegId = rechnung.BelegId!.Value, rechnung.Id, rechnung.Nummer, rechnung.Art })
+                .ToListAsync(cancellationToken);
+        var rechnungFuer = rechnungen.ToDictionary(entry => entry.BelegId, entry => new BuchungRechnung(entry.Id, entry.Nummer, entry.Art == Domain.Rechnungen.RechnungArt.Stornorechnung));
+        var erzeugt = belege.Where(beleg => beleg is { Herkunft: Herkunft.Erzeugt, BuchungId: not null }).Select(beleg => beleg.BuchungId!.Value).ToList();
+        var uebernahmen = await Buchhaltung.Jahresuebernahmen.FuerBuchungenAsync(context, erzeugt, cancellationToken);
+        return
+        [
+            .. belege.Select(beleg => BelegInfo.From(beleg) with
+            {
+                Rechnung = rechnungFuer.GetValueOrDefault(beleg.Id),
+                Jahresuebernahme = beleg is { Herkunft: Herkunft.Erzeugt, BuchungId: { } buchungId } ? uebernahmen.GetValueOrDefault(buchungId) : null,
+            }),
+        ];
     }
 
     public async Task<BelegFile?> OpenFileAsync(Guid id, CancellationToken cancellationToken)
