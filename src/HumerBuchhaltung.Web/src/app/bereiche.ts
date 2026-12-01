@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import type { Mandant } from '../api/mandanten.ts'
 import { mandantQuery } from '../api/queries.ts'
 import { stammdatenQuery, type StoredRecord } from '../api/stammdaten.ts'
-import { vermittlungsfaelleQuery } from '../api/vermittlungsfaelle.ts'
+import { vermittlungsfaelleSummenQuery } from '../api/vermittlungsfaelle.ts'
 
 /**
  * Which Auswertungen make sense for a Mandant in a year. The menu leaves out what cannot apply, so
@@ -42,6 +42,7 @@ export function profileImJahr(profile: readonly StoredRecord[], jahr: number): S
 /**
  * Whether the Steuerprofil valid on `tag` deducts no Vorsteuer (a Kleinunternehmer, or no Unternehmer): an Ausgabe paid
  * then counts with its Umsatzsteuer. Only for saying so on a form; the server applies the same rule to the amounts.
+ * TODO remove: a fallback of the Buchung form until every server sends `ohneVorsteuerabzug` in the Einordnung.
  */
 export function ohneVorsteuerabzugAm(profile: readonly StoredRecord[], tag: string): boolean {
   if (tag === '') return false
@@ -68,6 +69,11 @@ export function useBereiche(mandantId: string, jahr: number): Bereiche {
   const { data: mandant } = useQuery(mandantQuery(mandantId))
   const { data: profile } = useQuery(stammdatenQuery(mandantId, 'steuerprofile'))
   const { data: standorte } = useQuery(stammdatenQuery(mandantId, 'standorte'))
-  const { data: hatFaelle } = useQuery({ ...vermittlungsfaelleQuery(mandantId), select: (faelle) => faelle.length > 0 })
+  // Whether the Mandant has cases, from the counts per state: small, and without the names of end customers.
+  const { data: hatFaelle } = useQuery({
+    ...vermittlungsfaelleSummenQuery(mandantId),
+    staleTime: 60_000,
+    select: (summen) => summen.beraten.anzahl + summen.auftragErteilt.anzahl + summen.abgerechnet.anzahl + summen.bezahlt.anzahl > 0,
+  })
   return mandant && profile && standorte ? bereicheVon(mandant, profile, standorte, jahr, hatFaelle) : alle
 }

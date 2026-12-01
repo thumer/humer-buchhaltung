@@ -3,8 +3,17 @@ import { getRouteApi } from '@tanstack/react-router'
 import { useState } from 'react'
 import { errorText } from '../api/queries.ts'
 import { stammdatenQuery, type StoredRecord } from '../api/stammdaten.ts'
-import { useRestoreVermittlungsfall, vermittlungsfaelleQuery, type VermittlungsfallStatus, type VermittlungsfallView } from '../api/vermittlungsfaelle.ts'
-import { useMandantId } from '../app/mandantContext.ts'
+import { useOffenePunkte } from '../api/offenePunkte.ts'
+import {
+  useRestoreVermittlungsfall,
+  vermittlungsfaelleQuery,
+  vermittlungsfaelleSummenQuery,
+  wartetAufRechnung,
+  type VermittlungsfaelleSummen,
+  type VermittlungsfallStatus,
+  type VermittlungsfallView,
+} from '../api/vermittlungsfaelle.ts'
+import { useJahr, useMandantId } from '../app/mandantContext.ts'
 import { Button } from '../ui/Button.tsx'
 import { Badge, EmptyState, Loading, Notice } from '../ui/Feedback.tsx'
 import { Stat } from '../ui/Figures.tsx'
@@ -18,12 +27,12 @@ import { AbrechnenDialog } from './AbrechnenDialog.tsx'
 import { FallDialog, type FallErgebnis } from './FallDialog.tsx'
 import { GutschriftDialog } from './GutschriftDialog.tsx'
 import { useZurRechnung } from './RechnungLink.tsx'
-import { faelleAnzahl, passtZurSuche, standText, statusText, statusTon, summeProvision, wartetAufRechnung } from './texte.ts'
+import { faelleAnzahl, passtZurSuche, standText, statusText, statusTon } from './texte.ts'
 
 // The Vermittlungsfälle of a Mandant: a handful of advised end customers a month, each followed until the installer's
 // order and the commission for it. On top the three figures that matter – orders not invoiced yet (money waiting),
-// invoiced but not paid, advised – then „Abrechnen“ for the orders that came through, then the list. The commission of
-// each case comes from the server; the page only adds them up.
+// invoiced but not paid, advised – then „Abrechnen“ for the orders that came through, then the list. Every amount, each
+// sum included, comes from the server.
 
 const route = getRouteApi('/m/$mandantId/vermittlungsfaelle')
 
@@ -42,6 +51,9 @@ export function VermittlungsfaellePage() {
   const [zuletzt, setZuletzt] = useState<string | undefined>(undefined)
 
   const liste = useQuery(vermittlungsfaelleQuery(mandantId))
+  const summen = useQuery(vermittlungsfaelleSummenQuery(mandantId))
+  // The commission of the orders waiting for their invoice, as the start page has it from the server.
+  const wartendSumme = useOffenePunkte(mandantId, useJahr()).data?.abrechnen
   const partner = useQuery(stammdatenQuery(mandantId, 'geschaeftspartner'))
   const restore = useRestoreVermittlungsfall(mandantId)
 
@@ -149,13 +161,20 @@ export function VermittlungsfaellePage() {
         </div>
       ) : (
         <>
-          <Kennzahlen faelle={faelle} wartend={wartend} onFilter={setFilter} />
+          <Kennzahlen
+            summen={summen.data}
+            fehlgeschlagen={summen.isError}
+            imEntwurf={faelle.filter((fall) => fall.status === 'AuftragErteilt' && fall.entwuerfe.length > 0).length}
+            wartend={wartend.length}
+            onFilter={setFilter}
+          />
 
           {wartend.length > 0 ? (
             <Card className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-4">
               <p className="min-w-0 flex-[1_1_18rem]">
-                <strong>{wartend.length === 1 ? '1 Auftrag wartet' : `${wartend.length} Aufträge warten`} auf die Rechnung</strong> –{' '}
-                {formatEuro(summeProvision(wartend))} Provision. Ausgewählt und abgerechnet ergibt das einen Rechnungsentwurf an den Auftraggeber.
+                <strong>{wartend.length === 1 ? '1 Auftrag wartet' : `${wartend.length} Aufträge warten`} auf die Rechnung</strong>
+                {wartendSumme && wartendSumme.anzahl === wartend.length ? <> – {formatEuro(wartendSumme.provision)} Provision</> : null}. Ausgewählt und
+                abgerechnet ergibt das einen Rechnungsentwurf an den Auftraggeber.
               </p>
               <Button onClick={() => setBearbeiten({ art: 'abrechnen' })} className="max-sm:w-full">
                 Abrechnen …
@@ -235,12 +254,13 @@ export function VermittlungsfaellePage() {
         <AbrechnenDialog
           mandantId={mandantId}
           wartend={wartend}
-          onDraft={(rechnungId, abgerechnet) => {
+          onDraft={(entwurf, abgerechnet) => {
             schliessen()
+            // The total the server put on the draft, not the sum of the selection: that is what will be issued.
             toast({
-              text: `Rechnungsentwurf mit ${faelleAnzahl(abgerechnet.length)} angelegt. Jetzt prüfen und ausstellen.`,
+              text: `Rechnungsentwurf mit ${faelleAnzahl(abgerechnet.length)}${entwurf.summe !== null ? ` über ${formatEuro(entwurf.summe)}` : ''} angelegt. Jetzt prüfen und ausstellen.`,
             })
-            zurRechnung(mandantId, rechnungId)
+            zurRechnung(mandantId, entwurf.id)
           }}
           onGutschrift={(auswahl) => setBearbeiten({ art: 'gutschrift', faelle: auswahl })}
           onClose={schliessen}
@@ -271,32 +291,40 @@ function sortiert(partner: readonly StoredRecord[]): StoredRecord[] {
   return [...partner].sort((a, b) => Number(Boolean(b.data['isCustomer'])) - Number(Boolean(a.data['isCustomer'])) || name(a).localeCompare(name(b), 'de-AT'))
 }
 
-/** The three figures that matter, each opening its cases. */
+/** The three figures that matter, each opening its cases; counts and sums as the server reports them. */
 function Kennzahlen({
-  faelle,
+  summen,
+  fehlgeschlagen,
+  imEntwurf,
   wartend,
   onFilter,
 }: {
-  faelle: VermittlungsfallView[]
-  wartend: VermittlungsfallView[]
+  /** Undefined while the server is asked; the figures then wait calmly. */
+  summen: VermittlungsfaelleSummen | undefined
+  fehlgeschlagen: boolean
+  imEntwurf: number
+  wartend: number
   onFilter: (status: VermittlungsfallStatus) => void
 }) {
-  const erteilt = faelle.filter((fall) => fall.status === 'AuftragErteilt')
-  const abgerechnet = faelle.filter((fall) => fall.status === 'Abgerechnet')
-  const beraten = faelle.filter((fall) => fall.status === 'Beraten')
-  const imEntwurf = erteilt.length - wartend.length
+  const offen = '…'
+  const wartet = fehlgeschlagen ? 'Die Summen ließen sich gerade nicht laden.' : 'Wird gezählt …'
+  const erteilt = summen?.auftragErteilt
+  const abgerechnet = summen?.abgerechnet
+  const beraten = summen?.beraten
 
   return (
     <div className="mt-8 grid gap-3 lg:grid-cols-3">
       <Stat
         size="sm"
         label="Auftrag erteilt, noch nicht abgerechnet"
-        amount={summeProvision(erteilt)}
-        tone={wartend.length > 0 ? 'warning' : 'neutral'}
+        {...(erteilt ? { amount: erteilt.provision } : { value: offen })}
+        tone={wartend > 0 ? 'warning' : 'neutral'}
         sub={
-          erteilt.length === 0
-            ? 'Kein Auftrag offen.'
-            : `${faelleAnzahl(erteilt.length)}${imEntwurf > 0 ? `, davon ${imEntwurf} im Rechnungsentwurf` : ''}. Diese Provision wartet auf die Rechnung.`
+          !erteilt
+            ? wartet
+            : erteilt.anzahl === 0
+              ? 'Kein Auftrag offen.'
+              : `${faelleAnzahl(erteilt.anzahl)}${imEntwurf > 0 ? `, davon ${imEntwurf} im Rechnungsentwurf` : ''}. Diese Provision wartet auf die Rechnung.`
         }
         onOpen={() => onFilter('AuftragErteilt')}
         openHint="Diese Fälle anzeigen"
@@ -304,16 +332,22 @@ function Kennzahlen({
       <Stat
         size="sm"
         label="Abgerechnet, noch nicht bezahlt"
-        amount={summeProvision(abgerechnet)}
-        sub={abgerechnet.length === 0 ? 'Nichts offen.' : `${faelleAnzahl(abgerechnet.length)}, Rechnung oder Gutschrift ist da, das Geld noch nicht.`}
+        {...(abgerechnet ? { amount: abgerechnet.provision } : { value: offen })}
+        sub={
+          !abgerechnet
+            ? wartet
+            : abgerechnet.anzahl === 0
+              ? 'Nichts offen.'
+              : `${faelleAnzahl(abgerechnet.anzahl)}, Rechnung oder Gutschrift ist da, das Geld noch nicht.`
+        }
         onOpen={() => onFilter('Abgerechnet')}
         openHint="Diese Fälle anzeigen"
       />
       <Stat
         size="sm"
         label="Beraten"
-        value={formatNumber(beraten.length)}
-        sub={beraten.length === 1 ? 'Fall ohne Auftrag bisher.' : 'Fälle ohne Auftrag bisher.'}
+        value={beraten ? formatNumber(beraten.anzahl) : offen}
+        sub={beraten?.anzahl === 1 ? 'Fall ohne Auftrag bisher.' : 'Fälle ohne Auftrag bisher.'}
         onOpen={() => onFilter('Beraten')}
         openHint="Diese Fälle anzeigen"
       />

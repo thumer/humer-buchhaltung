@@ -29,6 +29,8 @@ export interface GutschriftVerweis {
   belegnummer: string
   belegdatum: string
   zahlungsdatum: string | null
+  /** The credit note was cancelled: it settles nothing any more, the case is open again. */
+  storniert?: boolean
 }
 
 export interface VermittlungsfallView {
@@ -55,6 +57,11 @@ export interface VermittlungsfallView {
   /** Drafts that name the case. */
   entwuerfe: RechnungVerweis[]
   gutschrift: GutschriftVerweis | null
+  /**
+   * The server's word whether the case can go on an invoice now (order, commission, nothing settles it). Optional: read
+   * it through `istAbrechenbar`, which falls back to the same rule while a server does not send it.
+   */
+  abrechenbar?: boolean
   version: number
 }
 
@@ -151,11 +158,29 @@ export const vermittlungsfaelleSummenQuery = (mandantId: string) =>
     queryFn: ({ signal }) => api<VermittlungsfaelleSummen>(`${base(mandantId)}/summen`, { signal }),
   })
 
-/** The confirmed Einnahmen of an Auftraggeber that can settle its cases as its credit note; the server decides which. */
+/** The credit notes to choose from, the newest first; `weitere`: the server has more than it sent. */
+export interface GutschriftAuswahl {
+  kandidaten: GutschriftKandidat[]
+  weitere: boolean
+}
+
+/**
+ * The confirmed Einnahmen of an Auftraggeber that can settle its cases as its credit note; the server decides which.
+ * Read defensively: a plain list (as before), or an object with the list and a flag that more exist – the flag's name
+ * is assumed (`weitere`, else `mehr`) until the server's shape is settled.
+ */
 export const gutschriftenQuery = (mandantId: string, auftraggeberId: string) =>
   queryOptions({
     queryKey: vermittlungsfaelleKeys.gutschriften(mandantId, auftraggeberId),
-    queryFn: ({ signal }) => api<GutschriftKandidat[]>(`${base(mandantId)}/gutschriften?auftraggeberId=${auftraggeberId}`, { signal }),
+    queryFn: async ({ signal }): Promise<GutschriftAuswahl> => {
+      const antwort = await api<GutschriftKandidat[] | { kandidaten?: GutschriftKandidat[]; weitere?: boolean; mehr?: boolean }>(
+        `${base(mandantId)}/gutschriften?auftraggeberId=${auftraggeberId}`,
+        { signal },
+      )
+      return Array.isArray(antwort)
+        ? { kandidaten: antwort, weitere: false }
+        : { kandidaten: antwort.kandidaten ?? [], weitere: Boolean(antwort.weitere ?? antwort.mehr) }
+    },
     staleTime: 0,
   })
 
@@ -276,7 +301,7 @@ export interface AbrechnungsEntwurf {
  */
 export function useAbrechnen(mandantId: string) {
   return useFallMutation(mandantId, (entwurf: AbrechnungsEntwurf) =>
-    api<{ id: string; version: number }>(`/mandanten/${mandantId}/rechnungen`, {
+    api<{ id: string; version: number; summeNetto: number; summeBrutto: number | null }>(`/mandanten/${mandantId}/rechnungen`, {
       body: {
         geschaeftspartnerId: entwurf.geschaeftspartnerId,
         leistungVon: entwurf.leistungVon,
@@ -290,7 +315,21 @@ export function useAbrechnen(mandantId: string) {
   )
 }
 
-/** A case can go on an invoice once its order is given, its commission known and nothing settles it yet. */
+/**
+ * The one rule whether a case can go on an invoice: its order is given, its commission known and nothing settles it (a
+ * cancelled credit note settles nothing). The server says it in `abrechenbar`; until it sends that, the status it
+ * computes says the same. Whether a draft names the case already is a question of its own (`entwuerfe`).
+ */
 export function istAbrechenbar(fall: VermittlungsfallView): boolean {
-  return fall.status === 'AuftragErteilt' && fall.provision !== null && fall.gutschrift === null && fall.rechnung === null
+  return fall.abrechenbar ?? (fall.status === 'AuftragErteilt' && fall.provision !== null)
 }
+
+/** Billable, and no draft names it yet: the case waits for „Abrechnen“. */
+export const wartetAufRechnung = (fall: VermittlungsfallView) => istAbrechenbar(fall) && fall.entwuerfe.length === 0
+
+/**
+ * The commission of the cases ticked in a dialog, added up from the amounts the server calculated per case – only for a
+ * selection, which no sum from the server can know beforehand. The draft the server creates shows its own total.
+ */
+export const summeDerAuswahl = (faelle: readonly VermittlungsfallView[]) =>
+  Math.round(faelle.reduce((summe, fall) => summe + (fall.provision ?? 0), 0) * 100) / 100

@@ -54,6 +54,7 @@ function Inhalt({ punkte, schritt }: { punkte: OffenePunkte; schritt: Schritt })
     <>
       <NaechsterSchrittCard schritt={schritt} />
       <AusserdemOffen punkte={punkte} schritt={schritt} />
+      <Grenzen punkte={punkte} schritt={schritt} />
       {punkte.laufend ? (
         <LaufenderZeitraumSection zeitraum={punkte.laufend} frist={naechsteFrist} />
       ) : naechsteFrist ? (
@@ -82,14 +83,11 @@ function AusserdemOffen({ punkte, schritt }: { punkte: OffenePunkte; schritt: Sc
   const zeigeEingang = punkte.eingang.anzahl > 0 && schritt.art !== 'Eingang'
   const zeigeBelege = punkte.belege.anzahl > 0 && schritt.art !== 'Belege'
   const zeigeOhneBeleg = punkte.ohneBeleg.anzahl > 0 && schritt.art !== 'OhneBeleg'
-  const { rechnungen, entwuerfe, abrechnen, kleinunternehmer } = punkte
+  const { rechnungen, entwuerfe, abrechnen } = punkte
   const zeigeAbrechnen = abrechnen.anzahl > 0 && schritt.art !== 'Abrechnen'
   const zeigeRechnungen = rechnungen.anzahl > 0 && schritt.art !== 'Ueberfaellig'
   const zeigeEntwuerfe = entwuerfe.anzahl > 0 && schritt.art !== 'Entwurf'
-  // The counter speaks once it nears the limit; below that it stays on the page of the invoices.
-  const zeigeGrenze = kleinunternehmer !== null && kleinunternehmer.stufe !== 'ImRahmen' && schritt.art !== 'Kleinunternehmer'
-
-  if (!zeigeEingang && !zeigeBelege && !zeigeOhneBeleg && fehlend.length === 0 && !zeigeAbrechnen && !zeigeRechnungen && !zeigeEntwuerfe && !zeigeGrenze) {
+  if (!zeigeEingang && !zeigeBelege && !zeigeOhneBeleg && fehlend.length === 0 && !zeigeAbrechnen && !zeigeRechnungen && !zeigeEntwuerfe) {
     return null
   }
 
@@ -108,17 +106,8 @@ function AusserdemOffen({ punkte, schritt }: { punkte: OffenePunkte; schritt: Sc
             <Anzahl n={punkte.belege.anzahl} />
           </RowButton>
         ) : null}
-        {zeigeGrenze && kleinunternehmer ? (
-          <RowButton onClick={() => gehe({ seite: 'rechnungen' })}>
-            <RowTitle
-              title={kleinunternehmer.stufe === 'Ueberschritten' ? `Kleinunternehmergrenze ${kleinunternehmer.jahr} überschritten` : `Kleinunternehmergrenze ${kleinunternehmer.jahr} rückt näher`}
-              sub={kleinunternehmerFolge(kleinunternehmer)}
-            />
-            <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-faint" />
-          </RowButton>
-        ) : null}
         {zeigeRechnungen ? (
-          <RowButton onClick={() => gehe(rechnungen.ueberfaellig === 1 && rechnungen.anzahl === 1 && rechnungen.aelteste ? { seite: 'rechnung', rechnungId: rechnungen.aelteste.id } : { seite: 'rechnungen' })}>
+          <RowButton onClick={() => gehe(rechnungen.ueberfaellig === 1 && rechnungen.anzahl === 1 && rechnungen.aelteste ? { seite: 'rechnung', rechnungId: rechnungen.aelteste.id } : { seite: 'rechnungen', stand: rechnungen.ueberfaellig > 0 ? 'ueberfaellig' : 'offen' })}>
             <RowTitle
               title={rechnungen.ueberfaellig > 0 ? `Offene Rechnungen, ${rechnungen.ueberfaellig} davon überfällig` : 'Offene Rechnungen'}
               sub={
@@ -146,7 +135,7 @@ function AusserdemOffen({ punkte, schritt }: { punkte: OffenePunkte; schritt: Sc
           </RowButton>
         ) : null}
         {zeigeEntwuerfe ? (
-          <RowButton onClick={() => gehe(entwuerfe.einzigerId ? { seite: 'rechnung', rechnungId: entwuerfe.einzigerId } : { seite: 'rechnungen' })}>
+          <RowButton onClick={() => gehe(entwuerfe.einzigerId ? { seite: 'rechnung', rechnungId: entwuerfe.einzigerId } : { seite: 'rechnungen', stand: 'entwurf' })}>
             <RowTitle title="Rechnungsentwürfe" sub="Noch nicht ausgestellt: ohne Nummer und nicht gebucht" />
             <Anzahl n={entwuerfe.anzahl} />
           </RowButton>
@@ -187,6 +176,32 @@ function AusserdemOffen({ punkte, schritt }: { punkte: OffenePunkte; schritt: Sc
           {alleFehlenden ? 'Weniger anzeigen' : `Alle ${fehlend.length} fehlenden Buchungen anzeigen`}
         </TextButton>
       ) : null}
+    </Section>
+  )
+}
+
+/**
+ * „Grenzen im Blick“: the limits that decide how the business is taxed and insured, one calm line each – the
+ * Kleinunternehmer counter of the invoices' service, and the SVS limit of the server (not wired yet, see below). Each
+ * line says the level, the amounts and what follows, in the server's figures; a line leads to where the figures stand.
+ * When a limit is the next step already, its line is not repeated.
+ */
+function Grenzen({ punkte, schritt }: { punkte: OffenePunkte; schritt: Schritt }) {
+  const gehe = useGeheZu()
+  const zaehler = schritt.art === 'Kleinunternehmer' ? null : punkte.kleinunternehmer
+  // SVS limit: the server adds its part to „Was ist zu tun?“ (levels for income and turnover, amounts, a sentence).
+  // Its line goes here, beside the counter, once those fields are on the branch – TODO wire `punkte.svs`.
+  if (!zaehler) return null
+
+  const stufe = { ImRahmen: 'im Rahmen', NaehertSich: 'rückt näher', Ueberschritten: 'überschritten' }[zaehler.stufe]
+  return (
+    <Section title="Grenzen im Blick">
+      <RowList>
+        <RowButton onClick={() => gehe({ seite: 'rechnungen' })}>
+          <RowTitle title={`Kleinunternehmergrenze ${zaehler.jahr}: ${stufe}`} sub={kleinunternehmerFolge(zaehler)} />
+          <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-faint" />
+        </RowButton>
+      </RowList>
     </Section>
   )
 }

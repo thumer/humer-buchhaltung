@@ -8,6 +8,7 @@ import { berechneProvision, vermittlungsfaelleKeys, type VermittlungsfallEingabe
 import { TextButton } from '../ui/Button.tsx'
 import { DateField, MoneyField, PercentField, SelectField, TextField } from '../ui/Field.tsx'
 import { formatAmount, formatEuro, formatNumber } from '../ui/format.ts'
+import { cx } from '../ui/cx.ts'
 import { Card } from '../ui/Layout.tsx'
 import { Segmented } from '../ui/Segmented.tsx'
 
@@ -154,7 +155,7 @@ export function FallFelder({
           <TextField
             label="Endkunde"
             autoComplete="off"
-            hint="Name der beratenen Person. Bleibt in diesem Fall und steht auf der Rechnung, sonst nirgends."
+            hint="Name der beratenen Person. Steht mit dem Ort in der Zeile der Rechnung an den Auftraggeber und in ihrem PDF; die Buchung nennt nur Projekt und Auftragsnummer."
             error={errors.endkunde?.message}
             {...register('endkunde')}
           />
@@ -270,27 +271,36 @@ function Provisionsrechner({ form, mandantId, gesperrt }: { form: UseFormReturn<
     provisionssatzProzent: satz,
     provisionBetrag: vonHand ? betrag : null,
   })
+  // Each answer keeps the question it answers, so that the equation never pairs a new rate with an old amount.
   const ergebnis = useQuery({
     queryKey: [...vermittlungsfaelleKeys.all(mandantId), 'provision', frage],
-    queryFn: ({ signal }) => berechneProvision(mandantId, frage, signal),
+    queryFn: async ({ signal }) => ({ frage, antwort: await berechneProvision(mandantId, frage, signal) }),
     placeholderData: keepPreviousData,
     staleTime: Infinity,
     retry: false,
   })
-  const daten = ergebnis.data
+  const daten = ergebnis.data?.antwort
+  const gefragt = ergebnis.data?.frage
+  // Typing ahead of the answer: the last answer stays, greyed, until the new one is there.
+  const veraltet =
+    ergebnis.isPlaceholderData || summe !== frage.auftragssumme || satz !== frage.provisionssatzProzent || (vonHand ? betrag : null) !== frage.provisionBetrag
   const fehler = ergebnis.error instanceof ApiError ? ergebnis.error : null
 
   return (
     <Card className="px-5 py-4">
-      <p className="text-[0.9375rem] text-ink-muted">Provision</p>
-      <p aria-live="polite" className="mt-1 text-2xl leading-tight font-semibold tracking-tight tabular-nums sm:text-3xl">
+      <p className="text-[0.9375rem] text-ink-muted">Provision{veraltet ? <span className="sr-only">, wird gerechnet</span> : null}</p>
+      <p
+        aria-live="polite"
+        aria-busy={veraltet}
+        className={cx('mt-1 text-2xl leading-tight font-semibold tracking-tight tabular-nums transition-opacity sm:text-3xl', veraltet && 'opacity-40')}
+      >
         {daten?.betrag !== null && daten?.betrag !== undefined ? (
           vonHand ? (
             <>{formatEuro(daten.betrag)}</>
-          ) : summe !== null && satz !== null ? (
+          ) : gefragt?.auftragssumme != null && gefragt.provisionssatzProzent != null ? (
             <>
               <span className="font-medium text-ink-muted">
-                {formatAmount(summe)} € × {formatNumber(satz)} % ={' '}
+                {formatAmount(gefragt.auftragssumme)} € × {formatNumber(gefragt.provisionssatzProzent)} % ={' '}
               </span>
               <span className="whitespace-nowrap">{formatEuro(daten.betrag)}</span>
             </>
