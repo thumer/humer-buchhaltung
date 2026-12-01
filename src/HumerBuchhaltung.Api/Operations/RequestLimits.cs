@@ -22,4 +22,11 @@ internal static class RequestLimits
     /// leaves room for long file names. Larger files are refused by the service with the same 413.
     /// </summary>
     public const long BelegUploadBodyBytes = BelegFiles.MaxBytes + (64 * 1024);
+
+    /// <summary>
+    /// A bank statement of at most <see cref="Application.Bank.BankauszugDatei.MaxBytes"/> as multipart/form-data, with the
+    /// confirmation of an import before it (the fingerprints of questionable lines taken). Larger files are refused by the
+    /// service with a sentence.
+    /// </summary>
+    public const long BankauszugBodyBytes = Application.Bank.BankauszugDatei.MaxBytes + (512 * 1024);
 }

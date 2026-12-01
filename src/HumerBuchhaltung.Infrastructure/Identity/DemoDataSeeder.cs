@@ -86,6 +86,9 @@ internal sealed partial class DemoDataSeeder(
 
         // After the reported quarters: its invoices lie in the fourth quarter, the open one.
         await Rechnungen.DemoRechnungenSeeder.SeedAsync(scopeFactory, cancellationToken);
+
+        // After the Buchungen it fits: a statement of the fourth quarter, the open one.
+        await Bank.DemoBankSeeder.SeedAsync(scopeFactory, timeProvider.GetUtcNow(), cancellationToken);
     }
 
     /// <summary>
