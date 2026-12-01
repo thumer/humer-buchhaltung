@@ -1,4 +1,5 @@
 using HumerBuchhaltung.Application.Audit;
+using HumerBuchhaltung.Application.Buchhaltung;
 using HumerBuchhaltung.Application.Identity;
 using HumerBuchhaltung.Application.Mandanten;
 using HumerBuchhaltung.Application.Rechnungen;
@@ -20,7 +21,7 @@ namespace HumerBuchhaltung.Infrastructure.Rechnungen;
 /// Demo mode only: invoices and Vermittlungsfälle with fictitious data, made through the same services as in real operation,
 /// as the demo user. For „Bernd Beispiel Vermittlung“ (Kleinunternehmer since 1 September 2026): an installer as
 /// Auftraggeber, six cases in every state, the first invoice of the year written outside the application and taken over,
-/// one issued and paid, one issued and overdue, a draft collecting two cases. For „Sonnenstrom Muster GesbR“ one invoice
+/// one issued and paid, one issued and overdue, a draft collecting two cases, and a credit note of the installer booked as an Einnahme that waits to be assigned to a seventh case. For „Sonnenstrom Muster GesbR“ one invoice
 /// with 20 %. Every date is fixed in 2026 and lies before the day the demo first ran, so that the demo looks the same in
 /// December 2026 and in 2027. Runs once per Mandant: nothing happens when it has an invoice already, or when its Steuerprofil
 /// does not reach back far enough (a demo database seeded before invoices existed; recreate it to see them).
@@ -96,6 +97,27 @@ internal static class DemoRechnungenSeeder
                 null,
                 [new(null, null, null, null, null, null, musterhof.Id), new(null, null, null, null, null, null, carport.Id)]),
             cancellationToken));
+
+        // The installer settled one order with its own credit note instead of waiting for an invoice; it is booked as an
+        // Einnahme and waits to be assigned to its case (the way „Mit Gutschrift des Auftraggebers abgerechnet“ shows).
+        await FallAsync("PV-Anlage Wiesengrund", "Wilma Wiese", "Wiesenau", VermittlungsfallStand.AuftragErteilt, "AB-2026-126", new DateOnly(2026, 11, 5), 12_000m, 2.5m);
+        var gutschrift = await ActivatorUtilities.CreateInstance<BuchungService>(services, new DemoAkteur()).CreateAsync(
+            new BuchungEingabe(
+                BuchungArt.Einnahme,
+                anlagenbau.Id,
+                "GS-2026-0412",
+                new DateOnly(2026, 11, 26),
+                new DateOnly(2026, 11, 5),
+                new DateOnly(2026, 11, 30),
+                Zahlungsweg.Bank,
+                null,
+                null,
+                [new BuchungPositionData("Gutschrift Provision Auftrag AB-2026-126", kategorie.Id, "KU", 300m, 0m, 300m, null)]),
+            cancellationToken);
+        if (gutschrift.Value is null)
+        {
+            throw new InvalidOperationException($"The demo credit note could not be booked: {gutschrift.Failure} {string.Join(", ", gutschrift.Errors.Select(error => $"{error.Field}:{error.Code}"))}");
+        }
     }
 
     private static async Task SeedPvFirmaAsync(IServiceScopeFactory scopeFactory, CancellationToken cancellationToken)

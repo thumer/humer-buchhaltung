@@ -22,6 +22,9 @@ internal sealed class VermittlungsfallService(AppDbContext context, MandantScope
     /// <summary>The most cases one credit note settles.</summary>
     public const int MaxFaelleJeGutschrift = 50;
 
+    /// <summary>The most credit notes offered for a choice; a handful a year is usual.</summary>
+    public const int MaxGutschriften = 100;
+
     private const int ReferenceViolation = 547;
 
     private Guid MandantId =>
@@ -176,6 +179,34 @@ internal sealed class VermittlungsfallService(AppDbContext context, MandantScope
             : VermittlungsfallResult<ProvisionErgebnis>.Ok(Domain.Vermittlung.Provision.Ermitteln(frage.Auftragssumme, frage.ProvisionssatzProzent, frage.ProvisionBetrag));
     }
 
+    public async Task<IReadOnlyList<GutschriftKandidat>> GutschriftenAsync(Guid auftraggeberId, CancellationToken cancellationToken)
+    {
+        _ = MandantId;
+        var buchungen = await Gutschriftfaehig(context.Set<Buchung>().AsNoTracking())
+            .Where(buchung => buchung.GeschaeftspartnerId == auftraggeberId)
+            .OrderByDescending(buchung => buchung.Belegdatum)
+            .ThenByDescending(buchung => buchung.CreatedAt)
+            .Take(MaxGutschriften)
+            .ToListAsync(cancellationToken);
+        var ids = buchungen.Select(buchung => buchung.Id).ToList();
+        var faelle = await context.Set<Vermittlungsfall>().AsNoTracking()
+            .Where(fall => fall.GutschriftBuchungId != null && ids.Contains(fall.GutschriftBuchungId.Value))
+            .GroupBy(fall => fall.GutschriftBuchungId!.Value)
+            .Select(gruppe => new { BuchungId = gruppe.Key, Anzahl = gruppe.Count() })
+            .ToDictionaryAsync(gruppe => gruppe.BuchungId, gruppe => gruppe.Anzahl, cancellationToken);
+        return
+        [
+            .. buchungen.Select(buchung => new GutschriftKandidat(
+                buchung.Id,
+                buchung.Belegnummer,
+                buchung.Belegdatum,
+                buchung.Zahlungsdatum,
+                buchung.Positionen.Sum(position => position.Brutto),
+                buchung.Positionen.FirstOrDefault()?.Bezeichnung,
+                faelle.GetValueOrDefault(buchung.Id))),
+        ];
+    }
+
     public async Task<VermittlungsfallResult<IReadOnlyList<VermittlungsfallView>>> GutschriftZuordnenAsync(GutschriftZuordnung zuordnung, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(zuordnung);
@@ -196,13 +227,9 @@ internal sealed class VermittlungsfallService(AppDbContext context, MandantScope
             return new(null, VermittlungsfallFailure.Invalid, errors.Errors);
         }
 
-        // The credit note: a confirmed Einnahme of this Mandant that is no Storno, not cancelled and no invoice of its own.
         var buchungId = zuordnung.BuchungId!.Value;
         var buchung = await context.Set<Buchung>().IgnoreAutoIncludes().AsNoTracking().SingleOrDefaultAsync(candidate => candidate.Id == buchungId, cancellationToken);
-        var geeignet = buchung is { Art: BuchungArt.Einnahme, StornoVonId: null } && buchung.Status != BuchungStatus.Vorschlag
-            && !await context.Set<Buchung>().IgnoreAutoIncludes().AnyAsync(storno => storno.StornoVonId == buchungId, cancellationToken)
-            && !await context.Set<Rechnung>().IgnoreAutoIncludes().AnyAsync(rechnung => rechnung.BuchungId == buchungId, cancellationToken);
-        if (!geeignet)
+        if (buchung is null || !await Gutschriftfaehig(context.Set<Buchung>().IgnoreAutoIncludes()).AnyAsync(candidate => candidate.Id == buchungId, cancellationToken))
         {
             return new(null, VermittlungsfallFailure.Invalid, [new FieldError("buchungId", buchung is null ? FieldErrorCode.UnknownReference : FieldErrorCode.InvalidValue)]);
         }
@@ -214,7 +241,7 @@ internal sealed class VermittlungsfallService(AppDbContext context, MandantScope
         }
 
         // The installer that pays the commission is the one whose credit note it is.
-        if (faelle.Any(fall => fall.AuftraggeberId != buchung!.GeschaeftspartnerId))
+        if (faelle.Any(fall => fall.AuftraggeberId != buchung.GeschaeftspartnerId))
         {
             return new(null, VermittlungsfallFailure.Invalid, [new FieldError("fallIds", FieldErrorCode.Inconsistent)]);
         }
@@ -311,6 +338,17 @@ internal sealed class VermittlungsfallService(AppDbContext context, MandantScope
                 .Select(storno => storno.StornoVonId!.Value)
                 .ToListAsync(cancellationToken)];
     }
+
+    /// <summary>
+    /// What can be the installer's credit note: a confirmed Einnahme of this Mandant that is no Storno, not cancelled and not
+    /// the Buchung of an own invoice. The one rule for the choice offered and for the assignment.
+    /// </summary>
+    private IQueryable<Buchung> Gutschriftfaehig(IQueryable<Buchung> buchungen) =>
+        buchungen.Where(buchung => buchung.Art == BuchungArt.Einnahme
+            && buchung.StornoVonId == null
+            && buchung.Status != BuchungStatus.Vorschlag
+            && !context.Set<Buchung>().Any(storno => storno.StornoVonId == buchung.Id)
+            && !context.Set<Rechnung>().Any(rechnung => rechnung.BuchungId == buchung.Id));
 
     /// <summary>The shape of the input and its Auftraggeber within the open Mandant.</summary>
     private async Task<List<FieldError>> CheckAsync(VermittlungsfallData data, CancellationToken cancellationToken)

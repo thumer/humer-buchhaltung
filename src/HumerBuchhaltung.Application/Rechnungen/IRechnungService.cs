@@ -39,7 +39,8 @@ public sealed record RechnungVerweis(Guid Id, RechnungArt Art, string? Nummer, D
 /// An invoice as the screens read it. On a draft <see cref="Pflichtangaben"/> lists what is missing before it can be issued
 /// (each blocking one keeps it from being issued) and <see cref="NaechsteNummer"/> the number it would get if issued today;
 /// its amounts are those it would have today. <see cref="UeberfaelligTage"/> counts the days since <see cref="FaelligAm"/>
-/// while it is open. <see cref="ZahlungZuruecknehmbar"/> says whether a confirmed payment can still be taken back (its
+/// while it is open. <see cref="Befreiungshinweis"/> is the Kleinunternehmer's note as printed, on a draft as it would be
+/// printed today. <see cref="ZahlungZuruecknehmbar"/> says whether a confirmed payment can still be taken back (its
 /// period is not reported, nothing is festgeschrieben).
 /// </summary>
 public sealed record RechnungView(
@@ -260,7 +261,20 @@ public interface IRechnungService
 
     Task<RechnungView?> GetAsync(Guid id, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// One invoice; a draft as if issued on <paramref name="datum"/> (today without it): the findings and the number of that
+    /// day and year, for an invoice dated back, such as one of 30 December issued on 2 January.
+    /// </summary>
+    Task<RechnungView?> GetAsync(Guid id, DateOnly? datum, CancellationToken cancellationToken);
+
     Task<RechnungResult<RechnungView>> CreateAsync(RechnungEingabe eingabe, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The draft as it would be with <paramref name="eingabe"/> if issued on <paramref name="datum"/> (today without it),
+    /// without storing anything: its lines completed (a case line from its case), its figures, what it still lacks and the
+    /// number it would get. For the form while a person types.
+    /// </summary>
+    Task<RechnungResult<RechnungView>> VorschauAsync(RechnungEingabe eingabe, DateOnly? datum, CancellationToken cancellationToken);
 
     Task<RechnungResult<RechnungView>> UpdateAsync(Guid id, RechnungEingabe eingabe, CancellationToken cancellationToken);
 
@@ -296,7 +310,11 @@ public interface IRechnungService
     Task<OffeneRechnungen> OffeneAsync(CancellationToken cancellationToken);
 
     /// <summary>The number the next invoice of the year would get; null for a year outside 2000 to 2100.</summary>
-    Task<NummerVorschau?> NaechsteNummerAsync(int jahr, CancellationToken cancellationToken);
+    /// <remarks>
+    /// With <paramref name="muster"/> or <paramref name="mindeststellen"/> the number as it would be written with that
+    /// pattern, for the settings while the pattern is typed; nothing is stored. A pattern that is not valid is refused per field.
+    /// </remarks>
+    Task<RechnungResult<NummerVorschau>?> NaechsteNummerAsync(int jahr, string? muster, int? mindeststellen, CancellationToken cancellationToken);
 
     /// <summary>A calm reminder as a PDF for the open invoices of one customer; notes the day on each invoice.</summary>
     Task<RechnungResult<RechnungDatei>> ZahlungserinnerungAsync(ZahlungserinnerungEingabe eingabe, CancellationToken cancellationToken);

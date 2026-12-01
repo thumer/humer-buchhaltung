@@ -499,6 +499,114 @@ public sealed class RechnungenTests
         Assert.AreEqual(HttpStatusCode.BadRequest, falsch.StatusCode);
     }
 
+    [TestMethod]
+    public async Task Vorschau_ShowsTheDraftAsItWouldBe_AndStoresNothing()
+    {
+        using var books = await NewBooksAsync();
+        var fall = (await FallAsync(books, "PV-Dach Musterhof", 20_000m, 3m)).GetProperty("id").GetGuid();
+
+        var vorschau = await PostOkAsync(books.Client, $"{books.Rechnungen}/vorschau", new
+        {
+            geschaeftspartnerId = books.Anlagenbau,
+            positionen = new object[] { new { vermittlungsfallId = fall }, new { bezeichnung = "Beratungspauschale", menge = 2m, einzelpreis = 75.5m } },
+        });
+
+        var zeilen = vorschau.GetProperty("positionen");
+        Assert.AreEqual(("Entwurf", "2026-001"), (vorschau.GetProperty("status").GetString(), vorschau.GetProperty("naechsteNummer").GetString()));
+        Assert.AreEqual((600.00m, "AB-118", 151.00m), (zeilen[0].GetProperty("netto").GetDecimal(), zeilen[0].GetProperty("auftragsnummer").GetString(), zeilen[1].GetProperty("netto").GetDecimal()));
+        Assert.AreEqual(751.00m, vorschau.GetProperty("summeBrutto").GetDecimal());
+        Assert.AreEqual("Umsatzsteuerfrei aufgrund der Kleinunternehmerregelung gemäß § 6 Abs. 1 Z 27 UStG.", vorschau.GetProperty("befreiungshinweis").GetString(), "The note as it will print.");
+        Assert.AreEqual("Leistungszeitraum", vorschau.GetProperty("pflichtangaben").EnumerateArray().Single().GetProperty("code").GetString(), "Only the service period is missing.");
+
+        // Nothing was stored: no draft in the list, the case named by no draft.
+        Assert.AreEqual(0, (await books.Client.GetFromJsonAsync<JsonElement>($"{books.Rechnungen}?jahr=2026")).GetArrayLength());
+        Assert.AreEqual(0, (await books.Client.GetFromJsonAsync<JsonElement>($"{books.Faelle}/{fall}")).GetProperty("entwuerfe").GetArrayLength());
+
+        // Input errors per field, as when saving.
+        using var falsch = await books.Client.PostAsJsonAsync($"{books.Rechnungen}/vorschau", new { leistungVon = "2026-11-30", leistungBis = "2026-11-01" });
+        Assert.AreEqual(HttpStatusCode.BadRequest, falsch.StatusCode);
+        StringAssert.Contains(await falsch.Content.ReadAsStringAsync(), "leistungBis");
+    }
+
+    [TestMethod]
+    public async Task Entwurf_ShownForAnotherInvoiceDate_HasTheNumberAndFindingsOfThatDay()
+    {
+        using var books = await NewBooksAsync();
+        using var fremd = await NewBooksAsync("Fremde Vermittlung");
+        var entwurf = await EntwurfFreiAsync(books, 300m);
+        var pfad = $"{books.Rechnungen}/{entwurf.GetProperty("id").GetGuid()}";
+
+        // Dated back into the year before: its own number range. The tax status follows the service (November 2026), not the date.
+        var vorjahr = await books.Client.GetFromJsonAsync<JsonElement>($"{pfad}?datum=2025-12-30");
+        Assert.AreEqual("2025-001", vorjahr.GetProperty("naechsteNummer").GetString());
+        Assert.DoesNotContain("KeinSteuerprofil", vorjahr.GetProperty("pflichtangaben").EnumerateArray().Select(befund => befund.GetProperty("code").GetString()).ToList());
+
+        // Without a date as of today; the preview takes the same date, and a service in 2025 finds no Steuerprofil that day.
+        Assert.AreEqual("2026-001", (await books.Client.GetFromJsonAsync<JsonElement>(pfad)).GetProperty("naechsteNummer").GetString());
+        var vorschau = await PostOkAsync(books.Client, $"{books.Rechnungen}/vorschau?datum=2025-12-30", new { geschaeftspartnerId = books.Anlagenbau, leistungBis = "2025-12-30" });
+        Assert.AreEqual("2025-001", vorschau.GetProperty("naechsteNummer").GetString());
+        Assert.Contains("KeinSteuerprofil", vorschau.GetProperty("pflichtangaben").EnumerateArray().Select(befund => befund.GetProperty("code").GetString()).ToList());
+
+        // A date that is no date is refused; the other Mandant does not see the draft at any date.
+        using var falsch = await books.Client.GetAsync($"{pfad}?datum=30.12.2025");
+        Assert.AreEqual(HttpStatusCode.BadRequest, falsch.StatusCode);
+        using var fremderBlick = await fremd.Client.GetAsync($"{fremd.Rechnungen}/{entwurf.GetProperty("id").GetGuid()}?datum=2025-12-30");
+        Assert.AreEqual(HttpStatusCode.NotFound, fremderBlick.StatusCode);
+    }
+
+    [TestMethod]
+    public async Task NaechsteNummer_WithAPatternBeingTyped_ShowsItWithoutStoringIt()
+    {
+        using var books = await NewBooksAsync();
+        await AusstellenAsync(books, await EntwurfFreiAsync(books, 120m));
+        var pfad = $"{books.Rechnungen}/naechste-nummer?jahr=2026";
+
+        var probe = await books.Client.GetFromJsonAsync<JsonElement>($"{pfad}&muster={Uri.EscapeDataString("{Jahr}{Nummer}")}&mindeststellen=2");
+        Assert.AreEqual(("202602", "{Jahr}{Nummer}"), (probe.GetProperty("nummer").GetString(), probe.GetProperty("muster").GetString()), "The running number continues.");
+        Assert.AreEqual("2026-002", (await books.Client.GetFromJsonAsync<JsonElement>(pfad)).GetProperty("nummer").GetString(), "Nothing was stored.");
+
+        using var falsch = await books.Client.GetAsync($"{pfad}&muster={Uri.EscapeDataString("RE-{Nummer}")}");
+        Assert.AreEqual(HttpStatusCode.BadRequest, falsch.StatusCode);
+        StringAssert.Contains(await falsch.Content.ReadAsStringAsync(), "genau einmal {Jahr}");
+
+        var (admin, _) = await s_factory.SignInNewUserAsync(isAdmin: true);
+        using (admin)
+        {
+            using var fremd = await admin.GetAsync($"{pfad}&muster={Uri.EscapeDataString("{Jahr}{Nummer}")}");
+            Assert.AreEqual(HttpStatusCode.NotFound, fremd.StatusCode);
+        }
+    }
+
+    [TestMethod]
+    public async Task Vorschau_OfAnotherMandant_ReachesNeitherItsCustomersNorItsCases()
+    {
+        using var books = await NewBooksAsync();
+        using var fremd = await NewBooksAsync("Fremde Vermittlung");
+        var fall = (await FallAsync(books, "PV-Anlage Geheim", 10_000m, 2m)).GetProperty("id").GetGuid();
+
+        // A case and a customer of another Mandant are unknown here, as if they did not exist.
+        using var fremderFall = await fremd.Client.PostAsJsonAsync($"{fremd.Rechnungen}/vorschau", new { geschaeftspartnerId = fremd.Anlagenbau, positionen = new[] { new { vermittlungsfallId = fall } } });
+        using var fremderKunde = await fremd.Client.PostAsJsonAsync($"{fremd.Rechnungen}/vorschau", new { geschaeftspartnerId = books.Anlagenbau });
+        Assert.AreEqual(HttpStatusCode.BadRequest, fremderFall.StatusCode);
+        var antwort = await fremderFall.Content.ReadAsStringAsync();
+        StringAssert.Contains(antwort, "positionen.0.vermittlungsfallId");
+        Assert.DoesNotContain("PV-Anlage Geheim", antwort);
+        Assert.AreEqual(HttpStatusCode.BadRequest, fremderKunde.StatusCode);
+        Assert.DoesNotContain("Anlagenbau Muster", await fremderKunde.Content.ReadAsStringAsync());
+
+        // Through the own address of a Mandant one is not assigned to: 404, also for an administrator; without a session 401.
+        var (admin, _) = await s_factory.SignInNewUserAsync(isAdmin: true);
+        using (admin)
+        {
+            using var response = await admin.PostAsJsonAsync($"{books.Rechnungen}/vorschau", new { geschaeftspartnerId = books.Anlagenbau });
+            Assert.AreEqual(HttpStatusCode.NotFound, response.StatusCode);
+        }
+
+        using var abgemeldet = s_factory.CreateWebClient();
+        using var ohneSitzung = await abgemeldet.PostAsJsonAsync($"{books.Rechnungen}/vorschau", new { });
+        Assert.AreEqual(HttpStatusCode.Unauthorized, ohneSitzung.StatusCode);
+    }
+
     // --- Mandantentrennung --------------------------------------------------------------------------------------------------
 
     [TestMethod]

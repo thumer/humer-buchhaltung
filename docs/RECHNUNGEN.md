@@ -118,8 +118,9 @@ Rechnungen (`…/rechnungen`):
 | Methode und Pfad | Zweck |
 |---|---|
 | `GET ?jahr=2026` | Rechnungen des Jahres (nach Nummer oder Datum), neueste zuerst, und alle Entwürfe |
-| `GET /{id}` | eine Rechnung; Entwurf mit Beträgen von heute, `naechsteNummer`, `pflichtangaben` |
+| `GET /{id}?datum=` | eine Rechnung; Entwurf mit Beträgen, `naechsteNummer`, `pflichtangaben` und `befreiungshinweis`, wie sie am Rechnungsdatum `datum` wären (ohne: heute) |
 | `POST` | Entwurf anlegen (`RechnungEingabe`) |
+| `POST /vorschau?datum=` | Entwurf, wie er mit dieser Eingabe am Rechnungsdatum `datum` (ohne: heute) wäre (`RechnungEingabe`): Positionen, Beträge, `pflichtangaben`, `naechsteNummer`; speichert nichts. Für das Formular beim Tippen |
 | `PUT /{id}` | Entwurf ändern (mit `version`) |
 | `DELETE /{id}?version=` | Entwurf löschen |
 | `POST /{id}/ausstellen` | ausstellen: `{ rechnungsdatum?, faelligAm?, version }` |
@@ -130,7 +131,7 @@ Rechnungen (`…/rechnungen`):
 | `POST /uebernahme` | Rechnung von außerhalb übernehmen (`RechnungUebernahmeEingabe`; PDF vorher über `POST …/belege` hochladen und dessen `id` als `belegId` mitgeben; `buchungId` für eine schon gebuchte Einnahme; `nummerBestaetigt` nach Rückfrage) |
 | `DELETE /{id}/uebernahme?version=` | eine irrtümlich übernommene Rechnung zurücknehmen |
 | `GET /offen` | offene Rechnungen, früheste Fälligkeit zuerst, mit `ueberfaelligTage`, `summe`, `summeUeberfaellig` |
-| `GET /naechste-nummer?jahr=` | Vorschau der nächsten Nummer und das Muster |
+| `GET /naechste-nummer?jahr=&muster=&mindeststellen=` | Vorschau der nächsten Nummer und das Muster; mit `muster`/`mindeststellen` so, wie sie mit dem gerade getippten Muster aussähe (speichert nichts, ungültiges Muster → 400 je Feld) |
 | `POST /zahlungserinnerung` | `{ geschaeftspartnerId, rechnungIds? }` → PDF (Datei), vermerkt den Tag |
 | `GET /kleinunternehmer?jahr=` | Zähler der Kleinunternehmergrenze; 422 ohne Regelwerk |
 
@@ -144,6 +145,7 @@ Vermittlungsfälle (`…/vermittlungsfaelle`):
 | `PUT /{id}` | ändern (mit `version`; abgerechnet nur die Notiz) |
 | `DELETE /{id}?version=` | löschen, solange nichts ihn abrechnet und kein Entwurf ihn nennt |
 | `POST /provision` | Provisionsrechner: `{ auftragssumme, provisionssatzProzent, provisionBetrag? }` → `{ berechnet, betrag, ueberschrieben }`, speichert nichts |
+| `GET /gutschriften?auftraggeberId=` | Einnahmen des Auftraggebers, die als seine Gutschrift taugen (dieselbe Regel wie beim Zuordnen), neueste zuerst, mit Bruttobetrag und Zahl der Fälle, die sie schon abrechnen |
 | `PUT /gutschrift` | Gutschrift zuordnen: `{ buchungId, fallIds }` |
 | `DELETE /{id}/gutschrift?version=` | Gutschrift lösen |
 

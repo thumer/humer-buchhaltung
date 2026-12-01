@@ -50,7 +50,7 @@ public sealed record EinnahmenAusgabenPosition(
         ArgumentNullException.ThrowIfNull(buchung);
         ArgumentNullException.ThrowIfNull(profile);
         var tag = buchung.Zahlungsdatum ?? buchung.Leistungsdatum ?? buchung.Belegdatum;
-        var abziehbar = Steuerprofil.ValidOn(profile, tag)?.Umsatzsteuer is not (UmsatzsteuerStatus.Kleinunternehmer or UmsatzsteuerStatus.KeinUnternehmer);
+        var abziehbar = VorsteuerabzugRegel.Abziehbar(Steuerprofil.ValidOn(profile, tag)?.Umsatzsteuer);
         return From(buchung).Select(position => position with { VorsteuerAbziehbar = abziehbar });
     }
 

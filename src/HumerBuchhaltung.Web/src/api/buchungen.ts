@@ -79,6 +79,8 @@ export interface BuchungView {
   version: number
   positionen: BuchungPositionView[]
   jahresuebernahme: BuchungJahresuebernahme | null
+  /** The invoice the Buchung belongs to; it is changed or cancelled only there (Stornorechnung). */
+  rechnung?: { id: string; nummer: string | null; stornorechnung: boolean } | null
   /** An Ausgabe of a reported period: the open period its Vorsteuer is caught up in, „4. Quartal 2026“. */
   nachgeholtIn: string | null
   /** The reported period it belongs to by its own dates, when caught up. */

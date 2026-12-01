@@ -84,6 +84,20 @@ internal static class ExportText
         _ => hinweis.ToString(),
     };
 
+    /// <summary>
+    /// The heading of the amount column of the Einnahmen-Ausgaben-Rechnung: „Netto“ while the Vorsteuer is deducted, else
+    /// „Betrag“, since a Kleinunternehmer's Ausgaben count with their Umsatzsteuer.
+    /// </summary>
+    public static string BetragSpalte(Vorsteuerabzug vorsteuerabzug) => vorsteuerabzug == Vorsteuerabzug.Ja ? "Netto" : "Betrag";
+
+    /// <summary>The sentence that says how the Ausgaben count, where it is not the usual net amount; null otherwise.</summary>
+    public static string? AusgabenBasis(Vorsteuerabzug vorsteuerabzug) => vorsteuerabzug switch
+    {
+        Vorsteuerabzug.Nein => "Als Kleinunternehmer zählen Ausgaben mit der Umsatzsteuer (brutto), weil keine Vorsteuer abgezogen wird.",
+        Vorsteuerabzug.Teilweise => "Ausgaben, die als Kleinunternehmer bezahlt wurden, zählen mit der Umsatzsteuer (brutto), weil dafür keine Vorsteuer abgezogen wird; die übrigen ohne Umsatzsteuer (netto).",
+        _ => null,
+    };
+
     public static string Grund(NichtZugeordnetGrund grund) => grund switch
     {
         NichtZugeordnetGrund.KeineZeile => "Die Kategorie nennt für dieses Jahr keine Zeile.",

@@ -60,6 +60,13 @@ public sealed record VermittlungsfallEingabe(
 /// <summary>The commission calculator: order sum and rate, optionally an amount set by hand.</summary>
 public sealed record ProvisionFrage(decimal? Auftragssumme, decimal? ProvisionssatzProzent, decimal? ProvisionBetrag);
 
+/// <summary>
+/// A Buchung that can settle cases as the installer's credit note: a confirmed Einnahme of the Auftraggeber, neither a Storno
+/// nor cancelled nor the Buchung of an own invoice. <see cref="Brutto"/> is the sum of its positions; <see cref="Faelle"/>
+/// counts the cases it settles already.
+/// </summary>
+public sealed record GutschriftKandidat(Guid BuchungId, string Belegnummer, DateOnly Belegdatum, DateOnly? Zahlungsdatum, decimal Brutto, string? Text, int Faelle);
+
 /// <summary>Assigning the installer's credit note (a confirmed Einnahme-Buchung) to one or several cases instead of an own invoice.</summary>
 public sealed record GutschriftZuordnung(Guid? BuchungId, IReadOnlyList<Guid>? FallIds);
 
@@ -115,6 +122,9 @@ public interface IVermittlungsfallService
 
     /// <summary>The commission for an order sum and a rate, or the amount set by hand beside it; nothing is stored.</summary>
     VermittlungsfallResult<ProvisionErgebnis> Provision(ProvisionFrage frage);
+
+    /// <summary>The Buchungen that can settle cases of <paramref name="auftraggeberId"/> as its credit note, the newest first.</summary>
+    Task<IReadOnlyList<GutschriftKandidat>> GutschriftenAsync(Guid auftraggeberId, CancellationToken cancellationToken);
 
     /// <summary>Settles the cases with the installer's credit note; all of them or none.</summary>
     Task<VermittlungsfallResult<IReadOnlyList<VermittlungsfallView>>> GutschriftZuordnenAsync(GutschriftZuordnung zuordnung, CancellationToken cancellationToken);

@@ -294,6 +294,56 @@ public sealed class RechnungenDurchsichtTests
         Assert.AreEqual("Ausgestellt", rechnung.GetProperty("status").GetString());
     }
 
+    [TestMethod]
+    public async Task Gutschrift_Cancelled_IsOfferedNoMore_AndItsCaseWaitsOnTheStartPage()
+    {
+        using var books = await RechnungsBooks.NewAsync(s_factory, Profil.Ku());
+        var fall = await books.FallAsync(10_000m, 2m);
+        var gutschrift = await books.PostOkAsync($"{books.Path}/buchungen", new
+        {
+            art = "Einnahme",
+            geschaeftspartnerId = books.Kunde,
+            belegnummer = "GS-2",
+            belegdatum = "2026-12-01",
+            zahlungsweg = "Bank",
+            positionen = new[] { new { kategorieId = books.Provision, steuerschluessel = "KU", netto = 200m, umsatzsteuer = 0m, brutto = 200m } },
+        });
+        var gutschriftId = gutschrift.GetProperty("id").GetGuid();
+        await books.PutOkAsync($"{books.Faelle}/gutschrift", new { buchungId = gutschriftId, fallIds = new[] { Id(fall) } });
+        var vorher = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/offene-punkte?jahr=2026");
+
+        await books.PostOkAsync($"{books.Path}/buchungen/{gutschriftId}/storno", new { });
+        var angeboten = await books.Client.GetFromJsonAsync<JsonElement[]>($"{books.Faelle}/gutschriften?auftraggeberId={books.Kunde}");
+        var nachher = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/offene-punkte?jahr=2026");
+
+        Assert.AreEqual(0, vorher.GetProperty("abrechnen").GetProperty("anzahl").GetInt32());
+        Assert.IsFalse(angeboten!.Any(kandidat => kandidat.GetProperty("buchungId").GetGuid() == gutschriftId), "Neither the cancelled one nor its Storno.");
+        Assert.AreEqual((1, 200m), (nachher.GetProperty("abrechnen").GetProperty("anzahl").GetInt32(), nachher.GetProperty("abrechnen").GetProperty("provision").GetDecimal()));
+    }
+
+    // --- The preview and the dated draft apply the same rules -------------------------------------------------------------
+
+    [TestMethod]
+    public async Task Vorschau_AndTheDatedDraft_ApplyTheStatusOfTheService_TheLimit_AndKu()
+    {
+        using var books = await RechnungsBooks.NewAsync(s_factory, Profil.KuBisNovember());
+        await books.PostOkAsync($"{books.Rechnungen}/uebernahme", new { nummer = "2026-001", rechnungsdatum = "2026-06-30", geschaeftspartnerId = books.Kunde, positionen = new[] { new { bezeichnung = "Provisionen erstes Halbjahr", einzelpreis = 59_000m } } });
+        object Eingabe(string leistungBis, decimal betrag, string? schluessel = null) => new { geschaeftspartnerId = books.Kunde, leistungBis, positionen = new[] { new { bezeichnung = "Beratungspauschale", einzelpreis = betrag, steuerschluessel = schluessel } } };
+
+        var november = await books.PostOkAsync($"{books.Rechnungen}/vorschau?datum=2026-12-10", Eingabe("2026-11-30", 1_600m));
+        var dezember = await books.PostOkAsync($"{books.Rechnungen}/vorschau?datum=2026-12-10", Eingabe("2026-12-05", 1_600m));
+        var kuImDezember = await books.PostOkAsync($"{books.Rechnungen}/vorschau", Eingabe("2026-12-05", 100m, "KU"));
+        var entwurf = await books.DraftAsync(1_600m, leistungBis: "2026-11-30");
+        var datiert = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Rechnungen}/{Id(entwurf)}?datum=2026-12-10");
+
+        Assert.AreEqual(("Kleinunternehmer", "KU"), (november.GetProperty("umsatzsteuer").GetString(), november.GetProperty("positionen")[0].GetProperty("steuerschluessel").GetString()));
+        Assert.AreEqual(("KleinunternehmerToleranzUeberschritten", true), Befund(november));
+        Assert.AreEqual(("KleinunternehmerToleranzUeberschritten", true), Befund(datiert));
+        Assert.AreEqual(("Regelbesteuerung", 1_920m), (dezember.GetProperty("umsatzsteuer").GetString(), dezember.GetProperty("summeBrutto").GetDecimal()));
+        Assert.IsFalse(dezember.GetProperty("pflichtangaben").EnumerateArray().Any(befund => befund.GetProperty("code").GetString()!.StartsWith("Kleinunternehmer", StringComparison.Ordinal)), "The limit speaks to a Kleinunternehmer only.");
+        Assert.IsTrue(kuImDezember.GetProperty("pflichtangaben").EnumerateArray().Any(befund => befund.GetProperty("blockiert").GetBoolean() && befund.GetProperty("field").GetString() == "positionen.0.steuerschluessel"), kuImDezember.ToString());
+    }
+
     // --- 11 and 13. Text in the books, early payment, the pattern changing -----------------------------------------------
 
     [TestMethod]
@@ -344,8 +394,9 @@ public sealed class RechnungenDurchsichtTests
             (HttpMethod.Get, f), (HttpMethod.Get, $"{f}/{fall}"), (HttpMethod.Post, f), (HttpMethod.Put, $"{f}/{fall}"),
             (HttpMethod.Delete, $"{f}/{fall}?version=1"), (HttpMethod.Post, $"{f}/provision"), (HttpMethod.Put, $"{f}/gutschrift"),
             (HttpMethod.Delete, $"{f}/{fall}/gutschrift?version=1"), (HttpMethod.Get, $"{books.Path}/stammdaten/rechnungen"), (HttpMethod.Put, $"{books.Path}/stammdaten/rechnungen"),
+            (HttpMethod.Post, $"{r}/vorschau"), (HttpMethod.Get, $"{f}/gutschriften?auftraggeberId={books.Kunde}"),
         ];
-        Assert.HasCount(26, routen, "Every route of invoices, cases and their settings.");
+        Assert.HasCount(28, routen, "Every route of invoices, cases and their settings.");
 
         var (admin, _) = await s_factory.SignInNewUserAsync(isAdmin: true);
         using var fremd = await RechnungsBooks.NewAsync(s_factory, Profil.Ku(), "Fremde Vermittlung");

@@ -1,3 +1,4 @@
+using HumerBuchhaltung.Application.Rechnungen;
 using HumerBuchhaltung.Application.Uva;
 using HumerBuchhaltung.Application.Vorlagen;
 using HumerBuchhaltung.Domain.Buchhaltung;
@@ -37,12 +38,42 @@ public sealed record Frist(FristArt Art, string Titel, DateOnly FaelligAm, int T
 /// </summary>
 public sealed record LaufenderZeitraum(string Bezeichnung, DateOnly Von, DateOnly Bis, UvaZeitraumView? Uva, VorlagenStand Vorlagen);
 
+/// <summary>The invoice of those open that is overdue longest: where „ist seit 7 Tagen fällig“ leads.</summary>
+public sealed record UeberfaelligeRechnung(Guid Id, string? Nummer, DateOnly FaelligAm, int UeberfaelligTage);
+
+/// <summary>
+/// The issued invoices not paid yet (<see cref="IRechnungService.OffeneAsync"/>): how many and their gross sum, how many of
+/// them are overdue and their sum, and the one overdue longest.
+/// </summary>
+public sealed record OffeneRechnungenStand(int Anzahl, decimal Summe, int Ueberfaellig, decimal SummeUeberfaellig, UeberfaelligeRechnung? Aelteste);
+
+/// <summary>Invoice drafts lying around, whatever their year; <see cref="EinzigerId"/> when there is exactly one, to open it.</summary>
+public sealed record RechnungsentwuerfeStand(int Anzahl, Guid? EinzigerId);
+
+/// <summary>
+/// Vermittlungsfälle whose order came through and that wait for an invoice: neither settled nor named by a draft. Their
+/// commission added up; <see cref="Auftraggeber"/> counts the installers they belong to (one invoice each).
+/// </summary>
+public sealed record AbzurechnendeFaelle(int Anzahl, decimal Provision, int Auftraggeber);
+
 /// <summary>What the start page suggests first; see <see cref="NaechsterSchrittRegel"/>.</summary>
 public enum NaechsterSchritt
 {
     Eingang,
     Belege,
     Frist,
+
+    /// <summary>The Kleinunternehmer limit of the year is exceeded: the exemption ends (see the counter).</summary>
+    Kleinunternehmer,
+
+    /// <summary>An issued invoice is past its due day.</summary>
+    Ueberfaellig,
+
+    /// <summary>Orders came through and wait for their invoice.</summary>
+    Abrechnen,
+
+    /// <summary>An invoice draft waits to be issued.</summary>
+    Entwurf,
     Fehlend,
     OhneBeleg,
     Erledigt,
@@ -54,7 +85,10 @@ public enum NaechsterSchritt
 /// a confirmation, <see cref="Belege"/> the Belege waiting for the Belegprüfung (both whatever their
 /// year), <see cref="OhneBeleg"/> and <see cref="Fehlend"/> for <see cref="Jahr"/>. <see cref="Fristen"/>
 /// are what is due, earliest first, whatever year is chosen; <see cref="Laufend"/> is set only when today
-/// lies in <see cref="Jahr"/>. <see cref="Heute"/> is today in Austria.
+/// lies in <see cref="Jahr"/>. <see cref="Heute"/> is today in Austria. The invoices (<see cref="Rechnungen"/>,
+/// <see cref="Entwuerfe"/>) and the cases waiting for one (<see cref="Abrechnen"/>) are those of today, whatever year is
+/// chosen; <see cref="Kleinunternehmer"/> is the counter of <see cref="Jahr"/>, set only for a Kleinunternehmer in a year
+/// with rule set.
 /// </summary>
 public sealed record OffenePunkteView(
     int Jahr,
@@ -65,6 +99,10 @@ public sealed record OffenePunkteView(
     IReadOnlyList<FehlendeVorlageBuchung> Fehlend,
     IReadOnlyList<Frist> Fristen,
     LaufenderZeitraum? Laufend,
+    OffeneRechnungenStand Rechnungen,
+    RechnungsentwuerfeStand Entwuerfe,
+    AbzurechnendeFaelle Abrechnen,
+    KleinunternehmerView? Kleinunternehmer,
     NaechsterSchritt NaechsterSchritt);
 
 /// <summary>What is open in the Mandant of the current request, for the start page. Reads only.</summary>
