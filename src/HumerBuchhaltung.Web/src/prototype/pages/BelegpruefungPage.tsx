@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { FileText, ListChecks } from 'lucide-react'
 import { useEffect, useRef, useState, type Ref } from 'react'
 import { belegeQuery, useDiscardBeleg, useRestoreBeleg, useUnlinkBeleg, type Beleg } from '../../api/belege.ts'
-import { belegErkennungQuery, belegerkennungKeys, belegerkennungStatusQuery, istSchonErkannt, useBelegErkennen } from '../../api/belegerkennung.ts'
+import { belegErkennungQuery, belegerkennungKeys, belegerkennungStatusQuery, istErsetzbar, useBelegErkennen } from '../../api/belegerkennung.ts'
 import { useCreateBuchung, type BuchungView } from '../../api/buchungen.ts'
 import { errorText } from '../../api/queries.ts'
 import { useRejectVorschlaege, vorschlagQuery } from '../../api/vorschlaege.ts'
@@ -486,8 +486,8 @@ function Angaben({
             status={status.data}
             ergebnis={daten}
             laeuft={erkennen.isPending}
-            fehler={istSchonErkannt(erkennen.error) ? null : erkennen.error}
-            schonErkannt={istSchonErkannt(erkennen.error)}
+            fehler={erkennen.error}
+            schonErkannt={istErsetzbar(erkennen.error)}
             gesperrt={!aktiv || beschaeftigt}
             onErkennen={(ersetzen) => void starten(ersetzen)}
           />

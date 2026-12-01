@@ -82,35 +82,33 @@ export const belegerkennungStatusQuery = (mandantId: string) =>
     staleTime: 5 * 60_000,
   })
 
-/** The kept result; null while the Beleg was never recognised. */
+/** The kept result; null while the Beleg was never recognised (the server answers 204, no error). */
 export const belegErkennungQuery = (mandantId: string, belegId: string) =>
   queryOptions({
     queryKey: belegerkennungKeys.ergebnis(mandantId, belegId),
-    queryFn: async ({ signal }) => {
-      try {
-        return await api<BelegErkennung>(`${base(mandantId)}/${belegId}/erkennung`, { signal })
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 404) return null
-        throw error
-      }
-    },
+    queryFn: async ({ signal }) => (await api<BelegErkennung | undefined>(`${base(mandantId)}/${belegId}/erkennung`, { signal })) ?? null,
   })
 
-/** The refusal when a Vorschlag of an earlier recognition still waits; recognising again with `ersetzen` replaces it. */
-export const istSchonErkannt = (error: unknown) => error instanceof ApiError && error.status === 409 && error.title === 'Schon erkannt'
+/**
+ * The refusal when the Beleg was read already (its result is kept, or its Vorschlag waits in the
+ * Eingang): reading again costs again and replaces it, so only with `ersetzen`.
+ */
+export const istErsetzbar = (error: unknown) => error instanceof ApiError && error.status === 409 && error.problem['ersetzbar'] === true
 
 /**
- * Reads the Beleg (takes seconds). The result is kept by the server; a complete one is in the
- * Eingang as a Vorschlag, and the Beleg then waits there instead of in the Belegprüfung.
+ * Reads the Beleg (takes seconds). The result is kept by the server, also when the page is left
+ * meanwhile; a complete one is in the Eingang as a Vorschlag, and the Beleg then waits there
+ * instead of in the Belegprüfung. Reading again (`ersetzen`) may take an earlier Vorschlag out of
+ * the Eingang, so Eingang and Belege reload after every run that replaced one.
  */
 export function useBelegErkennen(mandantId: string) {
   const client = useQueryClient()
   return useMutation({
     mutationFn: ({ belegId, ersetzen }: { belegId: string; ersetzen?: boolean }) =>
       api<BelegErkennung>(`${base(mandantId)}/${belegId}/erkennung`, { body: { ersetzen: ersetzen ?? false } }),
-    onSuccess: (ergebnis) => {
+    onSuccess: (ergebnis, { ersetzen }) => {
       client.setQueryData(belegerkennungKeys.ergebnis(mandantId, ergebnis.belegId), ergebnis)
-      if (ergebnis.vorschlagId) {
+      if (ergebnis.vorschlagId || ersetzen) {
         void client.invalidateQueries({ queryKey: belegeKeys.all(mandantId) })
         void client.invalidateQueries({ queryKey: vorschlaegeKeys.all(mandantId) })
       }
