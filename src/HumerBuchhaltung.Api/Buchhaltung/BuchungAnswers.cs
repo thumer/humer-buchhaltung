@@ -52,6 +52,7 @@ internal static class BuchungAnswers
                 "Nicht mehr zurückzunehmen",
                 texts.InUse ?? "Zu dieser Buchung gehören schon ein Beleg, ein Storno oder ein Wirtschaftsgut. Deshalb lässt sie sich nicht mehr löschen; korrigiert wird mit einem Storno."),
             BuchungFailure.AusJahresuebernahme => AusJahresuebernahme(result.Jahresuebernahme!),
+            BuchungFailure.AusRechnung => AusRechnung(result.Rechnung!),
             _ => throw UnexpectedOutcome.Of(result.Failure),
         };
     }
@@ -155,6 +156,15 @@ internal static class BuchungAnswers
         return Conflict(
             "Aus einer Jahresübernahme",
             $"Diese Buchung stammt aus {woher} und lässt sich hier weder ändern, löschen noch stornieren, damit sie zur übernommenen Berechnung passt. Zum Korrigieren auf der Seite {seite} die Übernahme zurücknehmen, ändern und neu übernehmen. Erst wenn die Buchung gemeldet ist, wird sie hier storniert; danach lässt sich die Übernahme auf der Seite {seite} freigeben und neu machen.");
+    }
+
+    /// <summary>The Buchung belongs to an issued invoice and changes only there.</summary>
+    private static Refusal AusRechnung(BuchungRechnung rechnung)
+    {
+        var was = rechnung.Stornorechnung ? "Stornorechnung" : "Rechnung";
+        return Conflict(
+            "Aus einer Rechnung",
+            $"Diese Buchung gehört zur {was} {rechnung.Nummer} und lässt sich hier weder ändern, löschen noch stornieren, damit Buchung und Rechnung übereinstimmen. Die Zahlung wird auf der Seite „Rechnungen“ bei der {was} bestätigt; korrigiert wird eine Rechnung dort mit einer Stornorechnung.");
     }
 
     private static Refusal Conflict(string title, string detail) => new(StatusCodes.Status409Conflict, title, detail, []);

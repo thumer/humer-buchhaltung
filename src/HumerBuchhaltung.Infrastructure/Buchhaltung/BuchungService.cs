@@ -171,6 +171,11 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
             return BuchungResult.AusJahresuebernahme(herkunft);
         }
 
+        if (await Rechnungsbuchungen.FuerBuchungAsync(context, id, cancellationToken) is { } rechnung)
+        {
+            return BuchungResult.AusRechnung(rechnung);
+        }
+
         if (buchung.IsStorno || buchung.Status != BuchungStatus.Geprueft)
         {
             return BuchungResult.Failed(BuchungFailure.NotPossible);
@@ -234,6 +239,12 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
         if (await context.Set<Buchung>().IgnoreAutoIncludes().AnyAsync(storno => storno.StornoVonId == id, cancellationToken))
         {
             return BuchungResult.Failed(BuchungFailure.AlreadyCancelled);
+        }
+
+        // The Buchung of an invoice is cancelled by a Stornorechnung, so that books and invoices never disagree.
+        if (await Rechnungsbuchungen.FuerBuchungAsync(context, id, cancellationToken) is { } rechnung)
+        {
+            return BuchungResult.AusRechnung(rechnung);
         }
 
         // The Buchung of a yearly transfer is taken back where it came from while it can be; a Storno is the correction
@@ -330,6 +341,12 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
         if (await Jahresuebernahmen.FuerBuchungAsync(context, id, cancellationToken) is { } herkunft)
         {
             return BuchungResult.AusJahresuebernahme(herkunft);
+        }
+
+        // An issued invoice stays, and with it its Buchung.
+        if (await Rechnungsbuchungen.FuerBuchungAsync(context, id, cancellationToken) is { } rechnung)
+        {
+            return BuchungResult.AusRechnung(rechnung);
         }
 
         // What is not reported itself may go even from a reported period: a Nachtrag waiting for its
@@ -508,5 +525,148 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
             jahreswechsel,
             gwg,
             erwerbAus);
+    }
+
+    // --- For the owner of a Buchung: the invoices ------------------------------------------------------------------------
+    // The Buchung of an issued invoice is refused by the steps above (Rechnungsbuchungen). The invoices record its payment
+    // and cancel it through the two steps below, with every rule of the periods; nothing else reaches them.
+
+    /// <summary>
+    /// Records or takes back the payment of the Buchung of an invoice (or of its Stornorechnung: the refund), as the invoice
+    /// confirmed it. The same rules as a change in the Buchungsliste: neither out of a reported period nor into one, the
+    /// rules of the year of its new Stichtag; an Einnahme of a reported period is refused (it would be a Nachtrag).
+    /// </summary>
+    internal async Task<BuchungResult> ZahlungFuerRechnungAsync(Guid id, DateOnly? zahlungsdatum, Zahlungsweg zahlungsweg, CancellationToken cancellationToken)
+    {
+        _ = MandantId;
+        var buchung = await context.Set<Buchung>().SingleOrDefaultAsync(candidate => candidate.Id == id, cancellationToken);
+        if (buchung is null)
+        {
+            return BuchungResult.Failed(BuchungFailure.NotFound);
+        }
+
+        if (buchung.IsLocked)
+        {
+            return BuchungResult.Locked(new BuchungSperre(null, null, buchung.Status));
+        }
+
+        if (buchung.Status != BuchungStatus.Geprueft)
+        {
+            return BuchungResult.Failed(BuchungFailure.NotPossible);
+        }
+
+        var perioden = await BuchungenQuery.PeriodenAsync(context, cancellationToken);
+        if (BuchungChecks.Sperre(perioden.Stichtag(buchung), "zahlungsdatum", perioden) is { } alt)
+        {
+            return BuchungResult.Locked(alt);
+        }
+
+        var data = buchung.ToData() with { Zahlungsdatum = zahlungsdatum, Zahlungsweg = zahlungsweg };
+        if (buchung.IsStorno)
+        {
+            // A Storno mirrors its original's keys (see StornoAsync); its own year needs only a rule set.
+            var stichtag = perioden.Stichtag(buchung.Art, buchung.Belegdatum, buchung.Leistungsdatum, zahlungsdatum) with { OhneUva = perioden.Stichtag(buchung).OhneUva };
+            if (!Regelwerke.Exists(stichtag.Tag.Year))
+            {
+                return BuchungResult.Invalid([], [new BuchungRuleError("zahlungsdatum", BuchungRule.KeinRegelwerk, Jahr: stichtag.Tag.Year)]);
+            }
+
+            if (BuchungChecks.Sperre(stichtag, "zahlungsdatum", perioden) is { } sperre)
+            {
+                return BuchungResult.Locked(sperre);
+            }
+        }
+        else
+        {
+            var (invalid, stichtag) = await _checks.CheckAsync(data, perioden, [], cancellationToken);
+            if (invalid is not null)
+            {
+                return invalid;
+            }
+
+            if (BuchungChecks.Einordnen(data, stichtag!, "zahlungsdatum", perioden).Sperre is { } neu)
+            {
+                return BuchungResult.Locked(neu);
+            }
+        }
+
+        buchung.ZahlungSetzen(zahlungsdatum, zahlungsweg, BuchungChecks.Confirm(actors, time));
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return BuchungResult.Failed(BuchungFailure.Stale);
+        }
+
+        return BuchungResult.Ok((await BuchungViews.ToViewsAsync(context, [buchung], perioden, cancellationToken))[0]);
+    }
+
+    /// <summary>
+    /// Cancels the Buchung of an invoice for its Stornorechnung: the books' Storno, dated as the Stornorechnung, with its
+    /// number as Belegnummer, unpaid (a refund is confirmed on the Stornorechnung later). The same rules as
+    /// <see cref="StornoAsync"/> otherwise: its own open period, the original's keys.
+    /// </summary>
+    internal async Task<BuchungResult> StornoFuerRechnungAsync(Guid id, DateOnly datum, string belegnummer, string? begruendung, CancellationToken cancellationToken)
+    {
+        _ = MandantId;
+        var original = await context.Set<Buchung>().SingleOrDefaultAsync(candidate => candidate.Id == id, cancellationToken);
+        if (original is null)
+        {
+            return BuchungResult.Failed(BuchungFailure.NotFound);
+        }
+
+        if (original.IsStorno || original.Status == BuchungStatus.Vorschlag)
+        {
+            return BuchungResult.Failed(BuchungFailure.NotPossible);
+        }
+
+        if (await context.Set<Buchung>().IgnoreAutoIncludes().AnyAsync(storno => storno.StornoVonId == id, cancellationToken))
+        {
+            return BuchungResult.Failed(BuchungFailure.AlreadyCancelled);
+        }
+
+        var perioden = await BuchungenQuery.PeriodenAsync(context, cancellationToken);
+        var stichtag = perioden.Stichtag(original.Art, datum, datum, null) with { OhneUva = perioden.Stichtag(original).OhneUva };
+        var jahr = stichtag.Tag.Year;
+        var originalJahr = perioden.Stichtag(original).Tag.Year;
+        if (!Regelwerke.Exists(jahr))
+        {
+            return BuchungResult.Invalid([], [new BuchungRuleError("datum", BuchungRule.KeinRegelwerk, Jahr: jahr)]);
+        }
+
+        var regelwerk = Regelwerke.ForJahr(jahr);
+        var originalRegelwerk = Regelwerke.Exists(originalJahr) ? Regelwerke.ForJahr(originalJahr) : null;
+        var unbekannt = original.Positionen
+            .Where(position => originalRegelwerk is null
+                || !originalRegelwerk.TryGetSteuerschluessel(position.Steuerschluessel, out var key)
+                || !regelwerk.KannStornoAbbilden(key))
+            .Select(position => position.Steuerschluessel)
+            .Distinct(StringComparer.Ordinal)
+            .Select(code => new BuchungRuleError("datum", BuchungRule.SteuerschluesselUnbekannt, code, Jahr: jahr))
+            .ToList();
+        if (unbekannt.Count > 0)
+        {
+            return BuchungResult.Invalid([], unbekannt);
+        }
+
+        if (BuchungChecks.Sperre(stichtag, "datum", perioden) is { } sperre)
+        {
+            return BuchungResult.Locked(sperre);
+        }
+
+        var storno = Buchung.Storno(Guid.CreateVersion7(), original, datum, zahlungsdatum: null, begruendung, BuchungChecks.Confirm(actors, time), belegnummer);
+        context.Add(storno);
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: UniqueIndexViolation or UniqueConstraintViolation })
+        {
+            return BuchungResult.Failed(BuchungFailure.AlreadyCancelled);
+        }
+
+        return BuchungResult.Ok((await BuchungViews.ToViewsAsync(context, [storno], perioden, cancellationToken))[0]);
     }
 }

@@ -9,8 +9,10 @@ using HumerBuchhaltung.Domain.Eigenverbrauch;
 using HumerBuchhaltung.Domain.Fahrten;
 using HumerBuchhaltung.Domain.Mandanten;
 using HumerBuchhaltung.Domain.Meldungen;
+using HumerBuchhaltung.Domain.Rechnungen;
 using HumerBuchhaltung.Domain.Stammdaten;
 using HumerBuchhaltung.Domain.Uebernahmen;
+using HumerBuchhaltung.Domain.Vermittlung;
 using HumerBuchhaltung.Infrastructure.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -74,6 +76,7 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
 
         await EnsureReportedStaysAsync(context, changed, cancellationToken);
         await UebernommenBleibtStehen.EnsureAsync(context, changed, cancellationToken);
+        await AusgestelltBleibtStehen.EnsureAsync(context, changed, cancellationToken);
         var names = await NameLookup.LoadAsync(context, changed, cancellationToken);
         var actor = actors.Current;
         var now = time.GetUtcNow();
@@ -258,6 +261,17 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
             Uebernahme uebernahme => Of(uebernahme, uebernahme.Id.ToString(), uebernahme.DisplayLabel, await AllFieldChangesAsync(context, entry, keys, cancellationToken)),
             UebernahmeKontrollsumme summe => Of(summe, summe.Id.ToString(), summe.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, nameof(UebernahmeKontrollsumme.UebernahmeId)], cancellationToken)),
             UebernahmeZeile zeile => Of(zeile, zeile.Id.ToString(), zeile.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, nameof(UebernahmeZeile.UebernahmeId), nameof(UebernahmeZeile.ErsetztDurchUebernahmeId)], cancellationToken)),
+
+            // Invoices and their lines, like a Buchung: every field, the recipient and the amounts included.
+            Rechnung rechnung => Of(rechnung, rechnung.Id.ToString(), rechnung.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version], cancellationToken)),
+            RechnungPosition position => Of(
+                position,
+                $"{position.RechnungId}/{position.Nr.ToString(CultureInfo.InvariantCulture)}",
+                $"{(await TrackedOrFindAsync<Rechnung>(context, position.RechnungId, cancellationToken))?.DisplayLabel ?? position.RechnungId.ToString()}, {position.DisplayLabel}",
+                await AllFieldChangesAsync(context, entry, [.. keys, nameof(RechnungPosition.RechnungId), nameof(RechnungPosition.Nr)], cancellationToken)),
+
+            // The end customer is recorded like every field of the books: the change log is the history of the case.
+            Vermittlungsfall fall => Of(fall, fall.Id.ToString(), fall.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version], cancellationToken)),
             _ => null,
         };
 

@@ -211,6 +211,13 @@ internal sealed partial class BelegService(
     private async Task<BelegResult?> AnhangEinerUebernahmeAsync(Guid id, CancellationToken cancellationToken)
     {
         _ = MandantId;
+
+        // The PDF of an issued invoice, written by the application or taken over, goes nowhere: the invoice stays.
+        if (await context.Set<Domain.Rechnungen.Rechnung>().IgnoreAutoIncludes().AnyAsync(rechnung => rechnung.BelegId == id, cancellationToken))
+        {
+            return BelegResult.Failed(BelegFailure.BelegEinerRechnung);
+        }
+
         var beleg = await context.Set<Beleg>().AsNoTracking()
             .Where(candidate => candidate.Id == id)
             .Select(candidate => new { candidate.Herkunft, candidate.BuchungId })

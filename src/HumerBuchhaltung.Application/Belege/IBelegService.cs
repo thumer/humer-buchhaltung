@@ -95,6 +95,9 @@ public enum BelegFailure
     /// it is laid off or discarded only by taking the transfer back.
     /// </summary>
     AnhangEinerUebernahme,
+
+    /// <summary>The Beleg is the PDF of an issued invoice or Stornorechnung: it proves the invoice and stays with its Buchung.</summary>
+    BelegEinerRechnung,
 }
 
 public sealed record BelegResult(BelegInfo? Beleg, BelegFailure? Failure, Buchhaltung.BuchungJahresuebernahme? Jahresuebernahme = null)

@@ -70,6 +70,36 @@ internal static class RegelwerkBausteine
         "Nur für den Eigenverbrauch: steuerpflichtig mit 20 %; in der UVA als Eigenverbrauch (Kennzahl 001) und mit der Steuer in Kennzahl 022.",
         [new("001", UvaQuelle.Net), new("022", UvaQuelle.Net), new("022", UvaQuelle.Umsatzsteuer)],
         Eigenverbrauch.EigenverbrauchJahr.Auswertungszeile);
+    /// <summary>
+    /// The income of a Kleinunternehmer: exempt under § 6 Abs. 1 Z 27 UStG, invoiced without Umsatzsteuer. It feeds no
+    /// Kennzahl: a Kleinunternehmer files no UVA. Should one ever be needed (the exemption ends during a year), the exempt
+    /// turnovers would go into Kennzahl 016 of the U 30 – not modelled; Steuerberater: confirm when it happens.
+    /// </summary>
+    public static Steuerschluessel KU() => new(
+        Kleinunternehmer,
+        KategorieKind.Einnahme,
+        0m,
+        "Kleinunternehmer, ohne USt",
+        "Einnahme eines Kleinunternehmers: umsatzsteuerfrei nach § 6 Abs. 1 Z 27 UStG, auf der Rechnung steht keine Umsatzsteuer, sondern der Hinweis auf die Befreiung. Geht in keine Kennzahl der UVA.",
+        []);
+
+    /// <summary>The code of <see cref="KU"/>.</summary>
+    public const string Kleinunternehmer = "KU";
+
+    /// <summary>
+    /// Outgoing invoices and the Kleinunternehmerregelung as they stand from 2025 (§ 6 Abs. 1 Z 27 and § 11 UStG, version
+    /// in force since 1 January 2025, unchanged for 2026 as far as enacted law shows on 1 December 2026): Kleinbetragsrechnung
+    /// up to 400 € gross, the recipient's UID above 10.000 € gross, the limit 55.000 € gross with a tolerance of 10 %.
+    /// </summary>
+    public static Rechnungsregeln RechnungenAb2025() => new(
+        Kleinbetragsgrenze: 400m,
+        EmpfaengerUidAb: 10_000m,
+        new Kleinunternehmerregel(
+            Umsatzgrenze: 55_000m,
+            ToleranzProzent: 10m,
+            NaehertSichAbProzent: 80m,
+            Befreiungshinweis: "Umsatzsteuerfrei aufgrund der Kleinunternehmerregelung gemäß § 6 Abs. 1 Z 27 UStG."));
+
     public static Steuerschluessel VSt20() => new(
         "VSt20",
         KategorieKind.Ausgabe,

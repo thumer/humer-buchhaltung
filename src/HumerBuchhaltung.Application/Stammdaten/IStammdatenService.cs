@@ -57,6 +57,15 @@ public interface IStammdatenService
 
     Task<StammdatenResult<MandantStammdatenData>> SaveMandantStammdatenAsync(MandantStammdatenData data, CancellationToken cancellationToken);
 
+    /// <summary>How the Mandant writes its invoices; the defaults until first saved.</summary>
+    Task<RechnungseinstellungenData> GetRechnungseinstellungenAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Stores the invoice settings as <paramref name="change"/> makes them of the stored ones (so that a field the caller does
+    /// not name keeps its value). The Kategorie must be one for Einnahmen, the bank account one of the Mandant.
+    /// </summary>
+    Task<StammdatenResult<RechnungseinstellungenData>> SaveRechnungseinstellungenAsync(Func<RechnungseinstellungenData, RechnungseinstellungenData> change, CancellationToken cancellationToken);
+
     /// <summary>All distribution keys, newest first.</summary>
     Task<IReadOnlyList<VerteilungData>> ListVerteilungenAsync(CancellationToken cancellationToken);
 

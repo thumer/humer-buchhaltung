@@ -14,7 +14,8 @@ public sealed record GeschaeftspartnerData(
     IReadOnlyList<string>? SenderAddresses,
     Guid? DefaultKategorieId,
     string? Note,
-    string? DefaultSteuerschluessel = null);
+    string? DefaultSteuerschluessel = null,
+    string? AddressAddition = null);
 
 /// <summary>
 /// Someone the Mandant buys from or sells to. IBANs and sender addresses are how incoming
@@ -35,6 +36,9 @@ public sealed class Geschaeftspartner : IStammdaten<Geschaeftspartner, Geschaeft
     public string Name { get; private set; } = string.Empty;
 
     public string? Uid { get; private set; }
+
+    /// <summary>A line between name and street, for example „z. Hd. Buchhaltung“ or a department; printed on invoices.</summary>
+    public string? AddressAddition { get; private set; }
 
     public string? Street { get; private set; }
 
@@ -71,6 +75,7 @@ public sealed class Geschaeftspartner : IStammdaten<Geschaeftspartner, Geschaeft
         var check = new Checker()
             .Required("name", data.Name, Limits.Text)
             .Uid("uid", data.Uid)
+            .Optional("addressAddition", data.AddressAddition, Limits.Text)
             .Optional("street", data.Street, Limits.Text)
             .PostalCode("postalCode", data.PostalCode)
             .Optional("city", data.City, Limits.Name)
@@ -133,6 +138,7 @@ public sealed class Geschaeftspartner : IStammdaten<Geschaeftspartner, Geschaeft
         ArgumentNullException.ThrowIfNull(data);
         Name = Checker.Clean(data.Name) ?? string.Empty;
         Uid = Checker.Compact(data.Uid);
+        AddressAddition = Checker.Clean(data.AddressAddition);
         Street = Checker.Clean(data.Street);
         PostalCode = Checker.Clean(data.PostalCode);
         City = Checker.Clean(data.City);
@@ -153,5 +159,5 @@ public sealed class Geschaeftspartner : IStammdaten<Geschaeftspartner, Geschaeft
     }
 
     public GeschaeftspartnerData ToData() =>
-        new(Name, Uid, Street, PostalCode, City, Country, IsCustomer, IsSupplier, Email, Ibans, SenderAddresses, DefaultKategorieId, Note, DefaultSteuerschluessel);
+        new(Name, Uid, Street, PostalCode, City, Country, IsCustomer, IsSupplier, Email, Ibans, SenderAddresses, DefaultKategorieId, Note, DefaultSteuerschluessel, AddressAddition);
 }
