@@ -1,16 +1,41 @@
+using Azure.Core;
+using Azure.Identity;
+using HumerBuchhaltung.Application.Anlagen;
 using HumerBuchhaltung.Application.Audit;
+using HumerBuchhaltung.Application.Auswertung;
 using HumerBuchhaltung.Application.Backup;
+using HumerBuchhaltung.Application.Belege;
+using HumerBuchhaltung.Application.Buchhaltung;
 using HumerBuchhaltung.Application.Diagnostics;
+using HumerBuchhaltung.Application.Eigenverbrauch;
 using HumerBuchhaltung.Application.Email;
+using HumerBuchhaltung.Application.Export;
+using HumerBuchhaltung.Application.Fahrten;
 using HumerBuchhaltung.Application.Mandanten;
 using HumerBuchhaltung.Application.Stammdaten;
+using HumerBuchhaltung.Application.Start;
+using HumerBuchhaltung.Application.Uebernahmen;
+using HumerBuchhaltung.Application.Uva;
+using HumerBuchhaltung.Application.Vorlagen;
+using HumerBuchhaltung.Infrastructure.Anlagen;
 using HumerBuchhaltung.Infrastructure.Audit;
+using HumerBuchhaltung.Infrastructure.Auswertung;
 using HumerBuchhaltung.Infrastructure.Backup;
+using HumerBuchhaltung.Infrastructure.Belege;
+using HumerBuchhaltung.Infrastructure.Belege.Erkennung;
+using HumerBuchhaltung.Infrastructure.Buchhaltung;
+using HumerBuchhaltung.Infrastructure.Eigenverbrauch;
 using HumerBuchhaltung.Infrastructure.Email;
+using HumerBuchhaltung.Infrastructure.Export;
+using HumerBuchhaltung.Infrastructure.Fahrten;
 using HumerBuchhaltung.Infrastructure.Identity;
 using HumerBuchhaltung.Infrastructure.Mandanten;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using HumerBuchhaltung.Infrastructure.Stammdaten;
+using HumerBuchhaltung.Infrastructure.Start;
+using HumerBuchhaltung.Infrastructure.Uebernahmen;
+using HumerBuchhaltung.Infrastructure.Uva;
+using HumerBuchhaltung.Infrastructure.Vorlagen;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -42,6 +67,22 @@ public static class DependencyInjection
             services.AddSingleton<IEmailSender, LoggingEmailSender>();
         }
 
+        // Belegerkennung only when set up; otherwise it is off and the Belegprüfung says so.
+        var erkennungSection = configuration.GetSection(BelegerkennungOptions.SectionName);
+        services.Configure<BelegerkennungOptions>(erkennungSection);
+        if (erkennungSection.Get<BelegerkennungOptions>() is { IsConfigured: true })
+        {
+            services.TryAddSingleton<TokenCredential>(_ => new DefaultAzureCredential());
+            // No redirects: the token goes to the configured endpoint only, never to an address an answer names.
+            services.AddHttpClient<IBelegErkennung, ContentUnderstandingBelegErkennung>()
+                .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
+            services.AddHostedService<BelegerkennungVorbereitung>();
+        }
+        else
+        {
+            services.AddSingleton<IBelegErkennung, NichtEingerichteteBelegErkennung>();
+        }
+
         var connectionString = configuration.GetConnectionString(AppDbContext.ConnectionStringName);
         if (string.IsNullOrWhiteSpace(connectionString))
         {
@@ -60,6 +101,24 @@ public static class DependencyInjection
         services.AddScoped<IAuditLogService, AuditLogService>();
         services.AddScoped<IStammdatenService, StammdatenService>();
         services.AddScoped<IStammdatenImportService, StammdatenImportService>();
+        services.AddScoped<IBelegService, BelegService>();
+        services.AddScoped<IBelegerkennungService, BelegerkennungService>();
+        services.AddSingleton<BelegerkennungSperre>();
+        services.AddScoped<IAnlagenverzeichnisService, AnlagenverzeichnisService>();
+        services.AddScoped<IVorlagenService, VorlagenService>();
+        services.AddScoped<IBuchungService, BuchungService>();
+        services.AddScoped<IVorschlagService, VorschlagService>();
+        services.AddScoped<IEinnahmenAusgabenService, EinnahmenAusgabenService>();
+        services.AddScoped<IUvaService, UvaService>();
+        services.AddScoped<IFahrtenService, FahrtenService>();
+        services.AddScoped<IEigenverbrauchService, EigenverbrauchService>();
+        services.AddScoped<IUebernahmeService, UebernahmeService>();
+        services.AddScoped<IOffenePunkteService, OffenePunkteService>();
+        services.AddScoped<JahresdatenLeser>();
+        services.AddScoped<IExportService, ExportService>();
+        services.AddScoped<IJahresmappeService, JahresmappeService>();
+        services.AddSingleton<JahresmappeSperre>();
+        services.TryAddSingleton(JahresmappeGrenzen.Standard);
 
         // Files live in the storage account when one is configured (Azure), otherwise in a folder.
         var storageSection = configuration.GetSection(StorageOptions.SectionName);

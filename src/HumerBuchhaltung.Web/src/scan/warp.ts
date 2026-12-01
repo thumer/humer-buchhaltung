@@ -5,17 +5,20 @@ import { distance, estimateAspectRatio, homography, quadArea, type Quad, type Si
 import { createRaster, type Raster } from './raster.ts'
 
 export interface OutputLimits {
-  /** Pixels in total; 4 million is an A4 page at about 240 dpi. */
+  /** Pixels in total; 5 million is an A4 page at about 225 dpi. */
   maxArea: number
   /** Longest side; a long receipt may use it while staying below the area. */
   maxSide: number
 }
 
 /**
- * About 240 dpi for an A4 page: small print on a receipt stays legible, and a page needs
- * about 16 MB of memory while it is processed, which an iPhone handles without trouble.
+ * An A4 page at about 225 dpi (1880 × 2660), a receipt 8 cm wide at well over 300 dpi: the
+ * small print of a receipt or the footer of an invoice stays legible at 100 %. A scanner
+ * archives at 200 to 300 dpi. The camera often holds fewer pixels for the sheet than this (a
+ * 4K frame gives an A4 page about 200 to 230 dpi), and the page is never enlarged. A page needs
+ * about 20 MB of memory while it is processed, which an iPhone handles without trouble.
  */
-export const DEFAULT_LIMITS: OutputLimits = { maxArea: 4_000_000, maxSide: 4096 }
+export const DEFAULT_LIMITS: OutputLimits = { maxArea: 5_000_000, maxSide: 4096 }
 
 /**
  * Size of the straightened page: the sheet's true proportions, as many pixels as the photo

@@ -22,6 +22,7 @@ Was die laufende Anwendung absichert, wo man nachsieht, wenn etwas nicht stimmt,
 - **Was hat ein Benutzer gesehen?** Jede Fehlerantwort trägt eine Kennung (`traceId`). Mit ihr findet man die Anfrage in Application Insights.
 - **Protokoll der Anwendung:** App Service → Protokollstream, oder `az webapp log download`. Aufbewahrt werden sieben Tage.
 - **E-Mail-Versand und Zustellung:** Log-Analytics-Arbeitsbereich, Tabellen `ACSEmailSendMailOperational` und `ACSEmailStatusUpdateOperational`. Die Anwendung protokolliert zu jeder E-Mail die Vorgangskennung.
+- **Belegerkennung:** Protokoll der Anwendung mit Beleg-Kennung und Vorgangskennung des Dienstes („Recognition of Beleg … accepted as operation …“), nie Inhalte. Die Ressource `ai-humer-buchhaltung` schreibt Audit und Metriken in den Log-Analytics-Arbeitsbereich. Einstellungen und Ablauf: `docs/BELEGERKENNUNG.md`.
 - **Wer hat was geändert?** In der Anwendung: Verwaltung → Protokoll und je Mandant das Änderungsprotokoll.
 - **Kommt die Sicherung an?** In der Anwendung: Verwaltung → Sicherung. Nach 36 Stunden ohne Sicherung steht für Administratoren auf jeder Seite ein Hinweis. Alles Weitere: `docs/SICHERUNG.md`.
 

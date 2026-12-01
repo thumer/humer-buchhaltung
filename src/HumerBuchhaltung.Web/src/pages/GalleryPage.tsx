@@ -3,7 +3,8 @@ import { useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { BottomBar } from '../ui/BottomBar.tsx'
-import { Button, TextButton } from '../ui/Button.tsx'
+import { Button, buttonLook, TextButton } from '../ui/Button.tsx'
+import { ChoiceCards } from '../ui/ChoiceCards.tsx'
 import { Dialog, DialogActions } from '../ui/Dialog.tsx'
 import { Disclosure } from '../ui/Disclosure.tsx'
 import { Badge, EmptyState, Loading, Notice } from '../ui/Feedback.tsx'
@@ -123,6 +124,7 @@ export function GalleryPage() {
 
   const [quarter, setQuarter] = useState<'Q1' | 'Q2' | 'Q3' | 'Q4'>('Q3')
   const [view, setView] = useState<'offen' | 'erledigt'>('offen')
+  const [choiceCard, setChoiceCard] = useState<'mappe' | 'excel' | 'pdf'>('mappe')
   const [paid, setPaid] = useState<'bank' | 'bar'>('bank')
   const [amount, setAmount] = useState<number | null>(null)
   const [share, setShare] = useState<number | null>(20)
@@ -245,6 +247,18 @@ export function GalleryPage() {
           <Button size="sm">Klein</Button>
           <TextButton>Aktion als Verweis</TextButton>
         </div>
+        <p className="mt-4 max-w-prose text-sm text-ink-muted">Ein Verweis, der wie ein Knopf aussieht, führt woandershin, etwa zum nächsten Schritt oder zu einer Datei:</p>
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          <a href="#knoepfe" className={buttonLook({ variant: 'primary' })}>
+            Beleg aufnehmen
+          </a>
+          <a href="#knoepfe" className={buttonLook()}>
+            In neuem Tab öffnen
+          </a>
+          <a href="#knoepfe" className={buttonLook({ size: 'sm' })}>
+            Herunterladen
+          </a>
+        </div>
       </Section>
 
       <Section title="Auswahl in einer Zeile" lead="Zwei bis fünf Möglichkeiten nebeneinander. Die Pfeiltasten wechseln die Auswahl; am Handy füllt die Zeile die Breite.">
@@ -288,6 +302,35 @@ export function GalleryPage() {
             options={[
               { value: 'offen', label: 'Offen' },
               { value: 'erledigt', label: 'Erledigt' },
+            ]}
+          />
+        </Card>
+      </Section>
+
+      <Section
+        title="Auswahl als Karten"
+        lead="Wenige Möglichkeiten, die je einen Satz Erklärung brauchen. Die ganze Karte ist anklickbar; Tab erreicht die gewählte, die Pfeiltasten wechseln."
+      >
+        <Card className="grid gap-5 px-5 py-5">
+          <ChoiceCards
+            legend="Was soll exportiert werden?"
+            value={choiceCard}
+            onChange={setChoiceCard}
+            options={[
+              { value: 'mappe', title: 'Jahresmappe (ZIP)', description: 'Alles zusammen: Auswertungen, Belege nach Quartal und ein Belegverzeichnis.' },
+              { value: 'excel', title: 'Excel-Arbeitsmappe', description: 'Im Aufbau der bisherigen Mappen.' },
+              { value: 'pdf', title: 'Einzelne Auswertung (PDF)' },
+            ]}
+          />
+          <ChoiceCards
+            legend="Gesperrt"
+            hint="Während eine Datei geladen wird, bleibt die Wahl stehen."
+            value="mappe"
+            disabled
+            onChange={() => undefined}
+            options={[
+              { value: 'mappe', title: 'Jahresmappe (ZIP)' },
+              { value: 'excel', title: 'Excel-Arbeitsmappe' },
             ]}
           />
         </Card>

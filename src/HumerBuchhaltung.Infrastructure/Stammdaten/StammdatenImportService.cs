@@ -1,4 +1,5 @@
 using HumerBuchhaltung.Application.Stammdaten;
+using HumerBuchhaltung.Domain.Buchhaltung;
 using HumerBuchhaltung.Domain.Mandanten;
 using HumerBuchhaltung.Domain.Stammdaten;
 using HumerBuchhaltung.Infrastructure.Persistence;
@@ -105,6 +106,7 @@ internal sealed class StammdatenImportService(AppDbContext context, TimeProvider
             }
         });
 
+        var partners = new Dictionary<string, Guid>(StringComparer.Ordinal);
         Each(seed.Geschaeftspartner, (partner, index) =>
         {
             var path = $"geschaeftspartner[{index}]";
@@ -115,7 +117,8 @@ internal sealed class StammdatenImportService(AppDbContext context, TimeProvider
             }
 
             var category = partner.DefaultKategorie is null ? null : Resolve(categories, partner.DefaultKategorie, $"{path}.defaultKategorie", errors);
-            Add<Geschaeftspartner, GeschaeftspartnerData>(partner.Data with { DefaultKategorieId = category }, path, mandantId, errors, records);
+            var id = Add<Geschaeftspartner, GeschaeftspartnerData>(partner.Data with { DefaultKategorieId = category }, path, mandantId, errors, records);
+            Register(partners, partner.Key, id, $"{path}.key", errors);
         });
 
         var plants = new Dictionary<string, Guid>(StringComparer.Ordinal);
@@ -145,6 +148,21 @@ internal sealed class StammdatenImportService(AppDbContext context, TimeProvider
             var site = Resolve(sites, meter.Standort, $"{path}.standort", errors);
             var plant = meter.Anlage is null ? null : Resolve(plants, meter.Anlage, $"{path}.anlage", errors);
             Add<Zaehlpunkt, ZaehlpunktData>(meter.Data with { StandortId = site, TechnischeAnlageId = plant }, path, mandantId, errors, records);
+        });
+
+        Each(seed.Vorlagen, (vorlage, index) =>
+        {
+            var path = $"vorlagen[{index}]";
+            if (vorlage.Data is null)
+            {
+                errors.Add(new ImportError($"{path}.data", FieldErrorCode.Required));
+                return;
+            }
+
+            var partner = Resolve(partners, vorlage.Geschaeftspartner, $"{path}.geschaeftspartner", errors);
+            var category = Resolve(categories, vorlage.Kategorie, $"{path}.kategorie", errors);
+            var plant = vorlage.Anlage is null ? null : Resolve(plants, vorlage.Anlage, $"{path}.anlage", errors);
+            Add<Vorlage, VorlageData>(vorlage.Data with { GeschaeftspartnerId = partner, KategorieId = category, TechnischeAnlageId = plant }, path, mandantId, errors, records);
         });
 
         var (assigned, unknown) = await FindUsersAsync(seed.Users ?? [], cancellationToken);

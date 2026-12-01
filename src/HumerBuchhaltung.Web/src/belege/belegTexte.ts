@@ -1,0 +1,65 @@
+import type { Beleg, BelegHerkunft, BelegUploadResult, BelegZustand } from '../api/belege.ts'
+import { formatDate } from '../ui/format.ts'
+
+/** What a person calls the file: its name when uploading, otherwise its kind and day. */
+export function belegName(beleg: Pick<Beleg, 'fileName' | 'mediaType' | 'eingegangenAm'>): string {
+  return beleg.fileName ?? `${belegArt(beleg)} vom ${formatDate(beleg.eingegangenAm)}`
+}
+
+/** „PDF“ or „Foto“: what kind of document the file is, as a person says it. */
+export function belegArt(beleg: Pick<Beleg, 'mediaType'>): string {
+  return beleg.mediaType === 'application/pdf' ? 'PDF' : 'Foto'
+}
+
+export const istBild = (beleg: Pick<Beleg, 'mediaType'>) => beleg.mediaType.startsWith('image/')
+
+const herkunftTexte: Record<BelegHerkunft, string> = {
+  Manuell: 'von Hand erfasst',
+  Email: 'per E-Mail',
+  Bank: 'von der Bank',
+  Upload: 'hochgeladen',
+  Foto: 'mit dem Handy fotografiert',
+  Erzeugt: 'von der Anwendung erstellt',
+}
+
+/** Kind and origin in one line: „PDF · hochgeladen am 05.11.2026“. */
+export function belegHerkunft(beleg: Pick<Beleg, 'mediaType' | 'herkunft' | 'eingegangenAm'>): string {
+  return `${belegArt(beleg)} · ${herkunftTexte[beleg.herkunft]} am ${formatDate(beleg.eingegangenAm)}`
+}
+
+/** The state as the badge says it, and its tone: warning for what waits, accent for what is done. */
+export const zustandAnzeige: Record<BelegZustand, { label: string; tone: 'warning' | 'accent' | 'neutral' }> = {
+  Offen: { label: 'Zu prüfen', tone: 'warning' },
+  Zugeordnet: { label: 'Gebucht', tone: 'accent' },
+  Verworfen: { label: 'Verworfen', tone: 'neutral' },
+}
+
+/** Where a Beleg stands, as part of a sentence: „wartet auf die Prüfung“. */
+export function zustandSatz(beleg: Pick<Beleg, 'zustand' | 'verworfenAm'>): string {
+  switch (beleg.zustand) {
+    case 'Offen':
+      return 'wartet auf die Prüfung'
+    case 'Zugeordnet':
+      return 'gehört zu einer Buchung'
+    case 'Verworfen':
+      return beleg.verworfenAm ? `wurde am ${formatDate(beleg.verworfenAm)} verworfen` : 'wurde verworfen'
+  }
+}
+
+/**
+ * The answer to an upload in plain words. For the same file sent again it says that nothing new
+ * was stored, since when the file is there and where it stands, so that nobody sends it a third time.
+ */
+export function uploadSatz(result: BelegUploadResult): string {
+  const beleg = result.beleg
+  if (!result.duplicate) return `„${belegName(beleg)}“ ist gespeichert und ${zustandSatz(beleg)}.`
+  const seit = `Diese Datei ist schon seit ${formatDate(beleg.eingegangenAm)} gespeichert`
+  switch (beleg.zustand) {
+    case 'Offen':
+      return `${seit} und wartet auf die Prüfung. Es wurde nichts doppelt abgelegt.`
+    case 'Zugeordnet':
+      return `${seit} und gehört bereits zu einer Buchung. Es wurde nichts doppelt abgelegt.`
+    case 'Verworfen':
+      return `${seit}, wurde aber verworfen. Es wurde nichts doppelt abgelegt; soll sie doch gebucht werden, in der Belegprüfung wiederherstellen.`
+  }
+}

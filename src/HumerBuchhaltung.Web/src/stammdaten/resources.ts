@@ -1,5 +1,6 @@
+import type { Seite } from '../api/regelwerke.ts'
 import type { RecordData, StammdatenPath } from '../api/stammdaten.ts'
-import { formatAmount, formatDate } from '../ui/format.ts'
+import { formatAmount, formatDate, formatEuro, formatPercent } from '../ui/format.ts'
 
 // One description per kind of master data. List and form are built from it, so that every
 // kind looks and behaves the same and a new field is one line here.
@@ -10,6 +11,10 @@ export type FieldKind =
   | 'date'
   | 'number'
   | 'integer'
+  /** An amount in euro. */
+  | 'money'
+  /** A share in percent. */
+  | 'percent'
   | 'select'
   | 'checkbox'
   | 'textarea'
@@ -19,6 +24,15 @@ export type FieldKind =
   | 'reference'
   /** Kennzahl per form and year. */
   | 'kennzahlen'
+  /** Line of the Einnahmen-Ausgaben-Rechnung per year, from the rule sets. */
+  | 'zeilen'
+  /** A Steuerschlüssel of the current year's rule set. */
+  | 'steuerschluessel'
+  /** A kind of cost the rule set says is not entered. */
+  | 'kostenart'
+
+/** What the form holds for the other fields, to decide what a field offers or whether it shows. */
+export type FormSnapshot = Record<string, unknown>
 
 export interface FieldDef {
   name: string
@@ -37,10 +51,19 @@ export interface FieldDef {
   initial?: string | boolean
   /** Unit shown behind a number, for example "kWp". */
   unit?: string
+  /** For `zeilen` and `steuerschluessel`: offer only what fits Einnahmen or Ausgaben; undefined offers both. */
+  seite?: (values: FormSnapshot) => Seite | undefined
+  /** Shows the field only while this holds. A hidden field is sent empty. */
+  showWhen?: (values: FormSnapshot) => boolean
 }
 
 /** Names of referenced records, by kind and ID. */
 export type Lookup = (path: StammdatenPath, id: unknown) => string | undefined
+
+/** German names of codes of the rule sets, for lists; the code itself while they load or for an unknown one. */
+export interface RegelLabels {
+  zeile: (jahr: number, code: string) => string
+}
 
 export interface ResourceDef {
   path: StammdatenPath
@@ -54,7 +77,7 @@ export interface ResourceDef {
   emptyText: string
   fields: FieldDef[]
   label: (data: RecordData) => string
-  sub?: (data: RecordData, lookup: Lookup) => string
+  sub?: (data: RecordData, lookup: Lookup, regeln: RegelLabels) => string
   /** Short states next to the name. */
   badges?: (data: RecordData) => string[]
 }
@@ -87,6 +110,32 @@ export const uvaOptions = [
   { value: 'Monat', label: 'Monatlich' },
   { value: 'Keiner', label: 'Keine UVA' },
 ] as const
+
+export const versteuerungsartOptions = [
+  { value: 'Istbesteuerung', label: 'Istbesteuerung' },
+  { value: 'Sollbesteuerung', label: 'Sollbesteuerung' },
+] as const
+
+const artOptions = [
+  { value: 'Einnahme', label: 'Einnahme' },
+  { value: 'Ausgabe', label: 'Ausgabe' },
+] as const
+
+const rhythmusOptions = [
+  { value: 'Monatlich', label: 'Monatlich' },
+  { value: 'Quartal', label: 'Vierteljährlich' },
+  { value: 'Jaehrlich', label: 'Jährlich' },
+] as const
+
+const zahlungswegOptions = [
+  { value: 'Bank', label: 'Bank' },
+  { value: 'Bar', label: 'Bar' },
+  { value: 'PrivatAusgelegt', label: 'Privat ausgelegt' },
+] as const
+
+/** Einnahme or Ausgabe from a field that holds one of the two. */
+const seiteAus = (name: string) => (values: FormSnapshot) =>
+  values[name] === 'Einnahme' || values[name] === 'Ausgabe' ? (values[name] as Seite) : undefined
 
 const optionLabel = (options: readonly { value: string; label: string }[], value: unknown) =>
   options.find((option) => option.value === value)?.label ?? text(value)
@@ -125,6 +174,15 @@ export const steuerprofile: ResourceDef = {
     { name: 'umsatzsteuer', label: 'Umsatzsteuer', kind: 'select', required: true, options: umsatzsteuerOptions },
     { name: 'uvaZeitraum', label: 'Umsatzsteuervoranmeldung', kind: 'select', required: true, options: uvaOptions },
     {
+      name: 'versteuerungsart',
+      label: 'Versteuerungsart',
+      kind: 'select',
+      required: true,
+      options: versteuerungsartOptions,
+      initial: 'Istbesteuerung',
+      hint: 'Bei der Istbesteuerung (nach vereinnahmten Entgelten) zählt die Umsatzsteuer im Monat, in dem bezahlt wird, bei der Sollbesteuerung (nach vereinbarten Entgelten) im Monat der Leistung. Kleine Betriebe versteuern meist nach Ist.',
+    },
+    {
       name: 'verzichtAufKleinunternehmerbefreiung',
       label: 'Verzicht auf die Kleinunternehmerbefreiung',
       kind: 'checkbox',
@@ -139,6 +197,7 @@ export const steuerprofile: ResourceDef = {
       optionLabel(gewinnermittlungOptions, data['gewinnermittlung']),
       optionLabel(umsatzsteuerOptions, data['umsatzsteuer']),
       `UVA: ${optionLabel(uvaOptions, data['uvaZeitraum'])}`,
+      data['versteuerungsart'] === 'Sollbesteuerung' ? 'Sollbesteuerung' : 'Istbesteuerung',
     ),
   badges: (data) => (data['verzichtAufKleinunternehmerbefreiung'] ? ['Verzicht auf Kleinunternehmerbefreiung'] : []),
 }
@@ -168,31 +227,70 @@ export const kategorien: ResourceDef = {
   title: 'Kategorien',
   singular: 'Kategorie',
   newLabel: 'Neue Kategorie',
-  lead: 'Worum es bei einer Einnahme oder Ausgabe geht. Jede Kategorie sagt, in welche Kennzahl welches Formulars sie je Jahr fällt.',
+  lead: 'Worum es bei einer Einnahme oder Ausgabe geht. Jede Kategorie sagt, in welche Zeile der Einnahmen-Ausgaben-Rechnung und in welche Kennzahl welches Formulars sie je Jahr fällt.',
   emptyText: 'Noch keine Kategorie erfasst.',
   fields: [
     { name: 'name', label: 'Name', kind: 'text', required: true, maxLength: 100 },
-    {
-      name: 'kind',
-      label: 'Art',
-      kind: 'select',
-      required: true,
-      options: [
-        { value: 'Einnahme', label: 'Einnahme' },
-        { value: 'Ausgabe', label: 'Ausgabe' },
-      ],
-    },
+    { name: 'kind', label: 'Art', kind: 'select', required: true, options: artOptions },
     { name: 'sortOrder', label: 'Reihenfolge', kind: 'integer', hint: 'Kleinere Zahlen stehen weiter oben.', initial: '0' },
     { name: 'isActive', label: 'In Verwendung', kind: 'checkbox', initial: true },
+    {
+      name: 'auswertungszeilen',
+      label: 'Zeile der Einnahmen-Ausgaben-Rechnung',
+      kind: 'zeilen',
+      wide: true,
+      seite: seiteAus('kind'),
+      hint: 'In welcher Zeile der Auswertung die Kategorie je Jahr zusammengezählt wird. Ohne Zeile erscheint sie dort als „nicht zugeordnet“.',
+    },
+    {
+      name: 'regelmaessigWiederkehrend',
+      label: 'Regelmäßig wiederkehrend',
+      kind: 'checkbox',
+      wide: true,
+      hint: 'Zahlungen bis 15 Tage vor oder nach dem Jahreswechsel zählen dann im Jahr, zu dem sie gehören, etwa die Gutschrift für Dezember, die im Jänner kommt. Ohne Häkchen zählt jede Zahlung im Jahr, in dem sie fließt.',
+    },
     { name: 'kennzahlen', label: 'Kennzahlen', kind: 'kennzahlen', wide: true },
+    {
+      name: 'nichtAnsetzbar',
+      label: 'Nicht ansetzbar',
+      kind: 'checkbox',
+      wide: true,
+      hint: 'Solche Kosten werden nicht angesetzt, etwa die eigene Arbeit der Beteiligten: Sie zählen in keinem Ergebnis und geben keine Vorsteuer. Gebucht wird darauf nur zur Information, mit „Ohne Vorsteuer“.',
+    },
+    {
+      name: 'nichtAnsetzbareKostenart',
+      label: 'Allgemeine Kostenart',
+      kind: 'kostenart',
+      wide: true,
+      showWhen: (values) => values['nichtAnsetzbar'] === true || (typeof values['nichtAnsetzbareKostenart'] === 'string' && values['nichtAnsetzbareKostenart'] !== ''),
+      hint: 'Aus dem Regelwerk; dessen Hinweis gilt, wenn unten keiner steht. Für eine eigene Kostenart leer lassen und den Grund als Hinweis schreiben.',
+    },
+    {
+      name: 'hinweis',
+      label: 'Hinweis',
+      kind: 'textarea',
+      maxLength: 2000,
+      wide: true,
+      hint: 'Erscheint, wenn die Kategorie gewählt wird, etwa warum sie nicht angesetzt wird oder was dabei zu beachten ist.',
+    },
     note,
   ],
   label: (data) => text(data['name']),
-  sub: (data) => {
+  sub: (data, _lookup, regeln) => {
+    const zeilen = (data['auswertungszeilen'] as { jahr: number; zeile: string }[] | undefined) ?? []
     const kennzahlen = (data['kennzahlen'] as { jahr: number; formular: string; kennzahl: string }[] | undefined) ?? []
-    return join(text(data['kind']), ...kennzahlen.map((entry) => `${entry.jahr}: ${entry.formular} ${entry.kennzahl}`))
+    const latest = zeilen.at(-1)
+    return join(
+      text(data['kind']),
+      data['nichtAnsetzbar'] ? '' : latest ? `${latest.jahr}: ${regeln.zeile(latest.jahr, latest.zeile)}` : 'keine Zeile der Auswertung',
+      ...kennzahlen.map((entry) => `${entry.jahr}: ${entry.formular} ${entry.kennzahl}`),
+    )
   },
-  badges: (data) => (data['isActive'] ? [] : ['Nicht mehr in Verwendung']),
+  badges: (data) => [
+    ...(data['nichtAnsetzbar'] ? ['Nicht ansetzbar'] : []),
+    ...(data['regelmaessigWiederkehrend'] ? ['Regelmäßig wiederkehrend'] : []),
+    ...(data['isActive'] ? [] : ['Nicht mehr in Verwendung']),
+  ],
 }
 
 export const geschaeftspartner: ResourceDef = {
@@ -211,6 +309,14 @@ export const geschaeftspartner: ResourceDef = {
     ...address,
     { name: 'email', label: 'E-Mail-Adresse', kind: 'email', maxLength: 256 },
     { name: 'defaultKategorieId', label: 'Übliche Kategorie', kind: 'reference', reference: 'kategorien', hint: 'Wird bei neuen Buchungen vorgeschlagen.' },
+    {
+      name: 'defaultSteuerschluessel',
+      label: 'Üblicher Steuerschlüssel',
+      kind: 'steuerschluessel',
+      // A customer gets Einnahmen, a supplier Ausgaben; for both or neither every key is offered.
+      seite: (values) => (values['isCustomer'] === true) === (values['isSupplier'] === true) ? undefined : values['isCustomer'] === true ? 'Einnahme' : 'Ausgabe',
+      hint: 'Wird bei neuen Buchungen vorgeschlagen.',
+    },
     { name: 'ibans', label: 'IBANs', kind: 'lines', hint: 'Eine je Zeile.', wide: true },
     { name: 'senderAddresses', label: 'Absenderadressen von Rechnungen', kind: 'lines', hint: 'Eine E-Mail-Adresse je Zeile.', wide: true },
     note,
@@ -222,7 +328,49 @@ export const geschaeftspartner: ResourceDef = {
       text(data['city']),
       text(data['uid']),
       lookup('kategorien', data['defaultKategorieId']),
+      text(data['defaultSteuerschluessel']),
     ),
+}
+
+export const vorlagen: ResourceDef = {
+  path: 'vorlagen',
+  title: 'Vorlagen',
+  singular: 'Vorlage',
+  newLabel: 'Neue Vorlage',
+  lead: 'Buchungen, die regelmäßig kommen, etwa die monatliche Gutschrift für den eingespeisten Strom. Fehlt eine, steht sie unter „Fehlt noch“, und aus der Vorlage ist sie mit wenigen Angaben erfasst.',
+  emptyText: 'Noch keine Vorlage erfasst.',
+  fields: [
+    { name: 'bezeichnung', label: 'Bezeichnung', kind: 'text', required: true, placeholder: 'z. B. Gutschrift Einspeisung', maxLength: 200, wide: true },
+    { name: 'art', label: 'Art', kind: 'select', required: true, options: artOptions },
+    { name: 'geschaeftspartnerId', label: 'Geschäftspartner', kind: 'reference', reference: 'geschaeftspartner', required: true },
+    { name: 'kategorieId', label: 'Kategorie', kind: 'reference', reference: 'kategorien', required: true },
+    {
+      name: 'steuerschluessel',
+      label: 'Steuerschlüssel',
+      kind: 'steuerschluessel',
+      required: true,
+      seite: seiteAus('art'),
+      hint: 'Wie die Buchung versteuert wird; daraus werden Netto und Umsatzsteuer berechnet.',
+    },
+    { name: 'rhythmus', label: 'Rhythmus', kind: 'select', required: true, options: rhythmusOptions, initial: 'Monatlich' },
+    { name: 'erwartetBrutto', label: 'Erwarteter Bruttobetrag', kind: 'money', required: true, hint: 'Damit beginnt eine Buchung aus der Vorlage; der Betrag laut Beleg gilt.' },
+    { name: 'zahlungsweg', label: 'Zahlungsweg', kind: 'select', required: true, options: zahlungswegOptions, initial: 'Bank' },
+    { name: 'technischeAnlageId', label: 'Anlage', kind: 'reference', reference: 'anlagen', hint: 'Wenn die Buchung zu genau einer Anlage gehört, etwa die Gutschrift eines Zählpunkts.' },
+    { name: 'privatanteilProzent', label: 'Privatanteil', kind: 'percent', hint: 'Nur bei Ausgaben: der Teil, der privat genutzt wird, etwa beim Handy.' },
+    { name: 'erwartetAb', label: 'Erwartet ab', kind: 'date', required: true, hint: 'Ab diesem Tag fällt auf, wenn eine Buchung fehlt.' },
+    { name: 'isActive', label: 'In Verwendung', kind: 'checkbox', initial: true, hint: 'Ohne Häkchen wird nichts mehr erwartet.' },
+    note,
+  ],
+  label: (data) => text(data['bezeichnung']),
+  sub: (data, lookup) =>
+    join(
+      lookup('geschaeftspartner', data['geschaeftspartnerId']),
+      optionLabel(rhythmusOptions, data['rhythmus']),
+      typeof data['erwartetBrutto'] === 'number' ? formatEuro(data['erwartetBrutto']) : '',
+      text(data['steuerschluessel']),
+      typeof data['privatanteilProzent'] === 'number' && data['privatanteilProzent'] > 0 ? `${formatPercent(data['privatanteilProzent'])} privat` : '',
+    ),
+  badges: (data) => (data['isActive'] ? [] : ['Nicht mehr in Verwendung']),
 }
 
 export const standorte: ResourceDef = {

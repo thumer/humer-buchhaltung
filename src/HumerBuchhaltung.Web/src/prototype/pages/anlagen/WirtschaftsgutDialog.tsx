@@ -1,55 +1,117 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useId, type ReactNode } from 'react'
-import { useMandantId } from '../../../app/mandantContext.ts'
-import { Button } from '../../../ui/Button.tsx'
+import {
+  wirtschaftsgutQuery,
+  type AbschreibungsJahr,
+  type Buchwertabweichung,
+  type WirtschaftsgutDetail,
+  type WirtschaftsgutPlan,
+} from '../../../api/anlagenverzeichnis.ts'
+import { errorText } from '../../../api/queries.ts'
+import { Button, TextButton } from '../../../ui/Button.tsx'
 import { cx } from '../../../ui/cx.ts'
 import { Dialog, DialogActions } from '../../../ui/Dialog.tsx'
+import { Loading, Notice } from '../../../ui/Feedback.tsx'
 import { formatDate, formatEuro } from '../../../ui/format.ts'
 import { Amount } from '../../../ui/Layout.tsx'
 import { DataTable } from '../../../ui/Table.tsx'
-import { halbjahresregel, sumEuro } from '../../calc.ts'
-import type { AfaJahr, Partner, TechnischeAnlage, WirtschaftsgutMitPlan } from '../../model.ts'
-import { buchungQuery } from '../../queries.ts'
+import { abgangArten } from './AbgangDialog.tsx'
 import { BuchwertVerlauf } from './BuchwertVerlauf.tsx'
-import { endJahrVon, startJahrVon } from './register.ts'
+import { endeInWorten } from './texte.ts'
 
 /**
  * One Wirtschaftsgut opened from the asset register: what it is, and its depreciation plan over
- * all years with the chosen year marked. Only shows; nothing is changed here.
+ * all years with the chosen year marked, as the server calculated it with the rules of that year.
+ * A book value taken over that differs from the plan is named at the top, not hidden. The actions
+ * (change, Abgang) open their own dialog on top; taking an Abgang back needs no dialog, it can be undone.
  */
 export function WirtschaftsgutDialog({
-  wirtschaftsgut,
-  anlage,
-  lieferant,
+  mandantId,
+  id,
+  bezeichnung,
   jahr,
+  busy,
+  onAendern,
+  onAbgang,
+  onAbgangZuruecknehmen,
   onClose,
 }: {
-  wirtschaftsgut: WirtschaftsgutMitPlan
-  anlage?: TechnischeAnlage
-  lieferant?: Partner
+  mandantId: string
+  id: string
+  /** Shown as the title while the plan loads. */
+  bezeichnung?: string
   jahr: number
+  /** An action started here is still running. */
+  busy: boolean
+  onAendern: (detail: WirtschaftsgutDetail) => void
+  onAbgang: (detail: WirtschaftsgutDetail) => void
+  onAbgangZuruecknehmen: (detail: WirtschaftsgutDetail) => void
   onClose: () => void
 }) {
-  const start = startJahrVon(wirtschaftsgut)
-  const ende = endJahrVon(wirtschaftsgut)
-  const halbjahr = halbjahresregel(wirtschaftsgut)
-  const imJahr = wirtschaftsgut.plan.find((eintrag) => eintrag.jahr === jahr)
-  const planTitelId = useId()
-  const angabenTitelId = useId()
+  const { data: detail, error, isPending } = useQuery(wirtschaftsgutQuery(mandantId, id, jahr))
+
+  if (isPending || error) {
+    return (
+      <Dialog size="xl" title={bezeichnung ?? 'Wirtschaftsgut'} onClose={onClose}>
+        {error ? <Notice kind="error">{errorText(error, 'Der Plan konnte nicht geladen werden.')}</Notice> : <Loading>Der Plan wird geladen …</Loading>}
+        <DialogActions>
+          <Button onClick={onClose}>Schließen</Button>
+        </DialogActions>
+      </Dialog>
+    )
+  }
 
   return (
-    <Dialog
-      size="xl"
-      title={wirtschaftsgut.bezeichnung}
-      description={anlage ? `Gehört zur technischen Anlage ${anlage.name} (${anlage.standort}).` : undefined}
+    <Inhalt
+      mandantId={mandantId}
+      detail={detail}
+      jahr={jahr}
+      busy={busy}
+      onAendern={() => onAendern(detail)}
+      onAbgang={() => onAbgang(detail)}
+      onAbgangZuruecknehmen={() => onAbgangZuruecknehmen(detail)}
       onClose={onClose}
-    >
+    />
+  )
+}
+
+function Inhalt({
+  mandantId,
+  detail,
+  jahr,
+  busy,
+  onAendern,
+  onAbgang,
+  onAbgangZuruecknehmen,
+  onClose,
+}: {
+  mandantId: string
+  detail: WirtschaftsgutDetail
+  jahr: number
+  busy: boolean
+  onAendern: () => void
+  onAbgang: () => void
+  onAbgangZuruecknehmen: () => void
+  onClose: () => void
+}) {
+  const { stand, plan } = detail
+  const data = stand.data
+  const planTitelId = useId()
+  const angabenTitelId = useId()
+  const bezeichnung = data.bezeichnung ?? 'Wirtschaftsgut'
+  const rekonstruiert = plan.jahre.filter((eintrag) => eintrag.rekonstruiert)
+  const ende = { letztesJahr: plan.letztesJahr, endetDurchAbgang: plan.endetDurchAbgang, abgangDatum: stand.abgang?.datum ?? null }
+
+  return (
+    <Dialog size="xl" title={bezeichnung} description={detail.technischeAnlage ? `Gehört zur technischen Anlage ${detail.technischeAnlage.bezeichnung}.` : undefined} onClose={onClose}>
       <div className="grid gap-8">
         <div className="grid gap-1">
-          <p className="text-xl font-semibold">{endeInWorten(ende, jahr)}</p>
-          <p className="text-ink-muted">{standImJahr(jahr, start, imJahr)}</p>
+          <p className="text-xl font-semibold">{endeInWorten(ende, jahr)}.</p>
+          <p className="text-ink-muted">{standImJahr(plan)}</p>
         </div>
+
+        {plan.abweichung ? <AbweichungHinweis abweichung={plan.abweichung} plan={plan} /> : null}
 
         {/* The plan first: it is what the printed sheet cannot show. */}
         <section aria-labelledby={planTitelId} className="grid gap-4">
@@ -57,65 +119,135 @@ export function WirtschaftsgutDialog({
             <h3 id={planTitelId}>Plan über alle Jahre</h3>
             <p className="mt-1 max-w-prose text-ink-muted">
               Der Buchwert ist, was das Wirtschaftsgut laut Plan noch wert ist: die Anschaffungskosten weniger allem, was bis dahin abgeschrieben wurde.
-              {halbjahr ? ` ${halbjahrErklaerung(start, ende)}` : null}
+              {plan.halbeAbschreibungImErstenJahr ? ` ${halbjahrErklaerung(plan)}` : null}
+              {rekonstruiert.length > 0
+                ? ` Die Jahre bis ${rekonstruiert.at(-1)?.jahr} liegen vor diesen Büchern; sie sind nach demselben Plan nachgerechnet, damit der Verlauf zu sehen ist.`
+                : null}
             </p>
           </div>
-          <BuchwertVerlauf plan={wirtschaftsgut.plan} anschaffungskosten={wirtschaftsgut.anschaffungskosten} jahr={jahr} />
-          <PlanTabelle plan={wirtschaftsgut.plan} jahr={jahr} bezeichnung={wirtschaftsgut.bezeichnung} />
+          <BuchwertVerlauf plan={plan.jahre} anschaffungskosten={data.anschaffungskosten ?? 0} jahr={jahr} />
+          <PlanTabelle plan={plan} jahr={jahr} bezeichnung={bezeichnung} kosten={data.anschaffungskosten ?? 0} />
         </section>
 
         <section aria-labelledby={angabenTitelId} className="grid gap-4">
           <h3 id={angabenTitelId}>Angaben</h3>
           <dl className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
-            <Angabe label="Technische Anlage">{anlage ? `${anlage.name}, ${anlage.standort}` : 'Keiner Anlage zugeordnet'}</Angabe>
-            <Angabe label="Lieferant">{lieferant?.name ?? 'Unbekannt'}</Angabe>
-            <Angabe label="In Betrieb seit">{formatDate(wirtschaftsgut.inbetriebnahme)}</Angabe>
+            <Angabe label="Technische Anlage">{detail.technischeAnlage?.bezeichnung ?? 'Keiner Anlage zugeordnet'}</Angabe>
+            <Angabe label="Lieferant">{detail.lieferant?.bezeichnung ?? 'Unbekannt'}</Angabe>
+            <Angabe label="In Betrieb seit">{data.inbetriebnahme ? formatDate(data.inbetriebnahme) : '–'}</Angabe>
+            <Angabe label="Angeschafft am">{data.anschaffungsdatum ? formatDate(data.anschaffungsdatum) : 'Nicht angegeben'}</Angabe>
             <Angabe label="Anschaffungskosten" hint="Was die Anschaffung netto gekostet hat; das wird über die Jahre abgeschrieben.">
-              <Amount value={wirtschaftsgut.anschaffungskosten} />
+              <Amount value={data.anschaffungskosten ?? 0} />
             </Angabe>
             <Angabe label="Nutzungsdauer" hint="So viele Jahre wird das Wirtschaftsgut voraussichtlich genutzt – und so lange abgeschrieben.">
-              {wirtschaftsgut.nutzungsdauerJahre === 1 ? '1 Jahr' : `${wirtschaftsgut.nutzungsdauerJahre} Jahre`}
+              {data.nutzungsdauerJahre === 1 ? '1 Jahr' : `${data.nutzungsdauerJahre} Jahre`}, je Jahr <Amount value={plan.jahresbetrag} />
             </Angabe>
             <Angabe
-              label={`Erstes Jahr ${start}`}
-              hint={halbjahr ? 'In der zweiten Jahreshälfte in Betrieb genommen (Halbjahresregel).' : 'In der ersten Jahreshälfte in Betrieb genommen.'}
+              label={`Erstes Jahr ${plan.erstesJahr}`}
+              hint={plan.halbeAbschreibungImErstenJahr ? 'In der zweiten Jahreshälfte in Betrieb genommen (Halbjahresregel).' : 'In der ersten Jahreshälfte in Betrieb genommen.'}
             >
-              {halbjahr ? 'Halbe Jahresabschreibung' : 'Volle Jahresabschreibung'}
+              {plan.halbeAbschreibungImErstenJahr ? 'Halbe Jahresabschreibung' : 'Volle Jahresabschreibung'}
             </Angabe>
-            <Angabe label="Herkunft" className="sm:col-span-2">
-              {wirtschaftsgut.buchungId ? (
-                <BuchungVerweis buchungId={wirtschaftsgut.buchungId} />
+            <Angabe label="Herkunft">
+              {detail.buchung ? (
+                <BuchungVerweis mandantId={mandantId} buchung={detail.buchung} />
+              ) : data.uebernahme ? (
+                <>
+                  Übernommen zum {data.uebernahme.stichtag ? formatDate(data.uebernahme.stichtag) : '–'} mit einem Buchwert von <Amount value={data.uebernahme.buchwert ?? 0} />
+                </>
               ) : (
-                'Angeschafft, bevor die Bücher hier geführt wurden; dazu gibt es hier keine Buchung.'
+                'Keine Buchung zugeordnet.'
               )}
             </Angabe>
+            {stand.abgang?.art ? (
+              <Angabe label="Abgang" className="sm:col-span-2">
+                {abgangArten[stand.abgang.art].label} am {stand.abgang.datum ? formatDate(stand.abgang.datum) : '–'}
+                {stand.abgang.erloes !== null ? (
+                  <>
+                    , {abgangArten[stand.abgang.art].erloes} <Amount value={stand.abgang.erloes} />
+                  </>
+                ) : null}
+                {plan.abgang ? (
+                  <>
+                    . Restbuchwert, der mit dem Abgang geht: <Amount value={plan.abgang.restbuchwert} />
+                  </>
+                ) : null}
+              </Angabe>
+            ) : null}
+            {data.note ? (
+              <Angabe label="Notiz" className="sm:col-span-2">
+                {data.note}
+              </Angabe>
+            ) : null}
           </dl>
         </section>
       </div>
-      <DialogActions>
-        <Button onClick={onClose}>Schließen</Button>
+      <DialogActions className="items-center sm:justify-between">
+        {stand.abgang ? (
+          <TextButton onClick={onAbgangZuruecknehmen} disabled={busy} className="max-sm:order-last max-sm:w-full max-sm:py-2 max-sm:text-center">
+            Abgang zurücknehmen
+          </TextButton>
+        ) : (
+          <span className="max-sm:hidden" />
+        )}
+        {/* On a phone one below the other: three buttons side by side would break their words. */}
+        <div className="flex flex-wrap justify-end gap-2 max-sm:w-full max-sm:flex-col">
+          {stand.abgang ? null : (
+            <Button onClick={onAbgang} disabled={busy}>
+              Abgang erfassen …
+            </Button>
+          )}
+          <Button onClick={onAendern} disabled={busy}>
+            Ändern …
+          </Button>
+          <Button onClick={onClose}>Schließen</Button>
+        </div>
       </DialogActions>
     </Dialog>
   )
 }
 
-function endeInWorten(ende: number, jahr: number): string {
-  if (ende < jahr) return `Abgeschrieben seit Ende ${ende}.`
-  return `Abgeschrieben mit Ende ${ende}.`
+function standImJahr(plan: WirtschaftsgutPlan): ReactNode {
+  const { zeile, jahr } = plan
+  switch (zeile.verlauf) {
+    case 'NochNichtInBetrieb':
+      return `${jahr} war es noch nicht in Betrieb; die Abschreibung beginnt ${plan.erstesJahr}.`
+    case 'Abgeschrieben':
+      return `${jahr} wird nichts mehr abgeschrieben; der Buchwert bleibt bei ${formatEuro(0)}.`
+    case 'Ausgeschieden':
+      return `${jahr} steht es nicht mehr im Anlagenverzeichnis; es ist ${plan.abgang ? `am ${formatDate(plan.abgang.datum)}` : 'vorher'} ausgeschieden.`
+    case 'ScheidetAus':
+      return (
+        <>
+          {jahr}: Abschreibung <Amount value={zeile.abschreibung} className="text-ink" />, dann geht der Restbuchwert von <Amount value={zeile.abgang} className="text-ink" /> mit dem Abgang.
+        </>
+      )
+    default:
+      return (
+        <>
+          {jahr}: Abschreibung <Amount value={zeile.abschreibung} className="text-ink" />, Buchwert am 31.12. <Amount value={zeile.buchwertEnde} className="text-ink" />.
+        </>
+      )
+  }
 }
 
-function standImJahr(jahr: number, start: number, imJahr: AfaJahr | undefined): ReactNode {
-  if (jahr < start) return `${jahr} war es noch nicht in Betrieb; die Abschreibung beginnt ${start}.`
-  if (!imJahr) return `${jahr} wird nichts mehr abgeschrieben; der Buchwert bleibt bei ${formatEuro(0)}.`
+function AbweichungHinweis({ abweichung, plan }: { abweichung: Buchwertabweichung; plan: WirtschaftsgutPlan }) {
+  const mehr = abweichung.differenz > 0
   return (
-    <>
-      {jahr}: Abschreibung <Amount value={imJahr.afa} className="text-ink" />, Buchwert am 31.12. <Amount value={imJahr.buchwertEnde} className="text-ink" />.
-    </>
+    <Notice kind="warning">
+      <span className="block font-semibold">Der übernommene Buchwert weicht vom Plan ab.</span>
+      <span className="mt-1 block">
+        Übernommen zum 31.12.{abweichung.jahr}: <Amount value={abweichung.uebernommen} />. Laut Plan wären es <Amount value={abweichung.berechnet} /> (Unterschied{' '}
+        <Amount value={abweichung.differenz} />
+        ). Abgeschrieben wird ab {abweichung.jahr + 1} vom übernommenen Wert weiter, mit derselben Jahresabschreibung; der Plan endet dadurch {mehr ? 'später' : 'früher'}, mit Ende{' '}
+        {plan.letztesJahr}. Bitte den Wert mit dem bisherigen Anlagenverzeichnis vergleichen und, falls er falsch ist, unter „Ändern“ berichtigen.
+      </span>
+    </Notice>
   )
 }
 
-function halbjahrErklaerung(start: number, ende: number): string {
-  return `Weil es erst in der zweiten Jahreshälfte in Betrieb ging, zählt ${start} nur die halbe Jahresabschreibung (Halbjahresregel). Die andere Hälfte folgt ${ende}; deshalb läuft der Plan ein Jahr länger als die Nutzungsdauer.`
+function halbjahrErklaerung(plan: WirtschaftsgutPlan): string {
+  return `Weil es erst in der zweiten Jahreshälfte in Betrieb ging, zählt ${plan.erstesJahr} nur die halbe Jahresabschreibung (Halbjahresregel); deshalb läuft der Plan ein Jahr länger als die Nutzungsdauer.`
 }
 
 function Angabe({ label, hint, className, children }: { label: string; hint?: string; className?: string; children: ReactNode }) {
@@ -130,27 +262,26 @@ function Angabe({ label, hint, className, children }: { label: string; hint?: st
   )
 }
 
-/** The Buchung of the purchase, named by its Beleg number once it has loaded. */
-function BuchungVerweis({ buchungId }: { buchungId: string }) {
-  const mandantId = useMandantId()
-  const { data: buchung } = useQuery(buchungQuery(mandantId, buchungId))
+/** The Buchung of the purchase, named by its Beleg number. */
+function BuchungVerweis({ mandantId, buchung }: { mandantId: string; buchung: { id: string; belegnummer: string; belegdatum: string } }) {
   return (
-    <Link to="/m/$mandantId/buchungen/$buchungId" params={{ mandantId, buchungId }}>
-      {buchung ? `Zur Buchung ${buchung.belegnummer} vom ${formatDate(buchung.belegdatum)}` : 'Zur Buchung des Kaufs'}
+    <Link to="/m/$mandantId/buchungen/$buchungId" params={{ mandantId, buchungId: buchung.id }}>
+      Zur Buchung {buchung.belegnummer} vom {formatDate(buchung.belegdatum)}
     </Link>
   )
 }
 
-function PlanTabelle({ plan, jahr, bezeichnung }: { plan: AfaJahr[]; jahr: number; bezeichnung: string }) {
+function PlanTabelle({ plan, jahr, bezeichnung, kosten }: { plan: WirtschaftsgutPlan; jahr: number; bezeichnung: string; kosten: number }) {
   // Before the chosen year done, after it still plan; the chosen year itself is the marked row.
-  const ton = (eintrag: AfaJahr) => (eintrag.jahr > jahr ? 'text-ink-muted' : undefined)
+  const ton = (eintrag: AbschreibungsJahr) => (eintrag.jahr > jahr || eintrag.rekonstruiert ? 'text-ink-muted' : undefined)
+  const gleichKosten = plan.summeAbschreibung === kosten
   return (
     <DataTable
       caption={`Abschreibungsplan ${bezeichnung}`}
       dense
-      rows={plan}
+      rows={plan.jahre}
       rowKey={(eintrag) => String(eintrag.jahr)}
-      current={plan.some((eintrag) => eintrag.jahr === jahr) ? String(jahr) : undefined}
+      current={plan.jahre.some((eintrag) => eintrag.jahr === jahr) ? String(jahr) : undefined}
       columns={[
         {
           key: 'jahr',
@@ -160,12 +291,17 @@ function PlanTabelle({ plan, jahr, bezeichnung }: { plan: AfaJahr[]; jahr: numbe
             <span className={cx('flex flex-wrap items-baseline gap-x-2', ton(eintrag))}>
               <span className="tabular-nums">{eintrag.jahr}</span>
               {eintrag.jahr === jahr ? <span className="text-sm font-semibold text-accent">gewählt</span> : null}
-              {eintrag.jahr > jahr ? <span className="text-sm">geplant</span> : null}
+              {/* The soft hyphen lets the long word break on a phone, where three columns share the width. */}
+              {eintrag.rekonstruiert ? <span className="text-sm">nach{'­'}gerechnet</span> : eintrag.jahr > jahr ? <span className="text-sm">geplant</span> : null}
+              {plan.endetDurchAbgang && eintrag.jahr === plan.letztesJahr ? <span className="text-sm">Abgang</span> : null}
             </span>
           ),
           footer: (
             <>
-              Summe<span className="max-sm:hidden">, gleich den Anschaffungskosten</span>
+              Summe
+              <span className="max-sm:hidden">
+                {gleichKosten ? ', gleich den Anschaffungskosten' : plan.abweichung ? ', um den Unterschied der Übernahme anders als die Anschaffungskosten' : ''}
+              </span>
             </>
           ),
         },
@@ -173,8 +309,8 @@ function PlanTabelle({ plan, jahr, bezeichnung }: { plan: AfaJahr[]; jahr: numbe
           key: 'afa',
           header: 'Abschreibung',
           align: 'right',
-          cell: (eintrag) => <Amount value={eintrag.afa} className={ton(eintrag)} />,
-          footer: <Amount value={sumEuro(plan.map((eintrag) => eintrag.afa))} />,
+          cell: (eintrag) => <Amount value={eintrag.abschreibung} className={ton(eintrag)} />,
+          footer: <Amount value={plan.summeAbschreibung} />,
         },
         {
           key: 'kumuliert',

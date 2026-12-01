@@ -20,6 +20,7 @@ export type StammdatenPath =
   | 'standorte'
   | 'anlagen'
   | 'zaehlpunkte'
+  | 'vorlagen'
 
 const base = (mandantId: string, path: string) => `/mandanten/${mandantId}/${path}`
 

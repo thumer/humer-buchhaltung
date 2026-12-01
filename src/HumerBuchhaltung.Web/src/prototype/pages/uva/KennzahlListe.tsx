@@ -8,7 +8,7 @@ import { Kbd, keyShortcuts, useHotkey } from '../../../ui/Keyboard.tsx'
 import { formatCount } from '../../../ui/format.ts'
 import { Amount } from '../../../ui/Layout.tsx'
 import { useToast } from '../../../ui/Toast.tsx'
-import type { UvaKennzahl } from '../../model.ts'
+import type { UvaKennzahl } from '../../../api/uva.ts'
 import { eintragKey, fuerFinanzOnline, inZwischenablage, zumEintragen } from './uva.ts'
 
 export interface Abhaken {
@@ -171,7 +171,7 @@ function KennzahlZeile({
 }) {
   const { nummer, label, erklaerung, betrag, steuer, posten } = kennzahl
   const steuerId = `${nummer}-steuer`
-  const mitSteuer = steuer !== undefined && steuer !== 0
+  const mitSteuer = steuer !== null && steuer !== 0
 
   return (
     <li
@@ -209,7 +209,7 @@ function KennzahlZeile({
           {nummer === '095' && betrag < 0 ? <span className="text-sm font-semibold">Mit Minuszeichen eintragen</span> : null}
           {mitSteuer ? (
             <button type="button" onClick={onSteuerOpen} className="group -mx-2 flex items-center gap-1 rounded-control px-2 py-1 text-sm text-ink-muted hover:bg-sunken">
-              Steuer daneben <Amount value={steuer} className="text-base font-semibold text-ink" />
+              Steuer daneben <Amount value={steuer ?? 0} className="text-base font-semibold text-ink" />
               <ChevronRight aria-hidden="true" className="size-4 group-hover:text-ink" />
               <span className="sr-only">, Einzelposten der Steuer anzeigen</span>
             </button>
@@ -230,7 +230,7 @@ function KennzahlZeile({
           {naechste ? <Kbd combo={copyKey} /> : null}
         </Button>
         {mitSteuer ? (
-          <TextButton onClick={() => onKopieren(steuerId, steuer, `Steuer zu Kennzahl ${nummer}`)} className="text-sm">
+          <TextButton onClick={() => onKopieren(steuerId, steuer ?? 0, `Steuer zu Kennzahl ${nummer}`)} className="text-sm">
             {kopiert === steuerId ? 'Steuer kopiert' : 'Steuer kopieren'}
             <span className="sr-only"> – Kennzahl {nummer}</span>
           </TextButton>

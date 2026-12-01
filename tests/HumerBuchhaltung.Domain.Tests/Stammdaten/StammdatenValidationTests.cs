@@ -1,3 +1,4 @@
+using HumerBuchhaltung.Domain.Regelwerk;
 using HumerBuchhaltung.Domain.Stammdaten;
 
 namespace HumerBuchhaltung.Domain.Tests.Stammdaten;
@@ -180,5 +181,118 @@ public sealed class StammdatenValidationTests
         Assert.IsEmpty(Zaehlpunkt.Validate(data));
         Assert.IsEmpty(Zaehlpunkt.Validate(data with { Number = "AT 003000 00000 00000000000 1234567 89" }));
         CollectionAssert.Contains(Codes(Zaehlpunkt.Validate(data with { Number = "AT123" }), "number"), FieldErrorCode.InvalidZaehlpunkt);
+    }
+
+    [TestMethod]
+    public void Kategorie_ThatIsNotEntered_KeepsItsNote()
+    {
+        var data = new KategorieData("Eigene Arbeitszeit", KategorieKind.Ausgabe, true, 90, [], null, NichtAnsetzbar: true, Hinweis: " Wird nicht angesetzt. ");
+
+        var category = Kategorie.Create(Guid.NewGuid(), Guid.NewGuid(), data);
+
+        Assert.IsTrue(category.NichtAnsetzbar);
+        Assert.AreEqual("Wird nicht angesetzt.", category.Hinweis);
+        Assert.AreEqual(data with { Hinweis = "Wird nicht angesetzt." }, category.ToData() with { Kennzahlen = data.Kennzahlen, Auswertungszeilen = data.Auswertungszeilen });
+    }
+
+    private static KategorieData Einspeisung(params AuswertungszeileZuordnung[] zeilen) =>
+        new("Einspeisung", KategorieKind.Einnahme, true, 10, [], null, Auswertungszeilen: zeilen);
+
+    [TestMethod]
+    public void Kategorie_FeedsALineOfTheRuleSetOfEachYear()
+    {
+        var zwei = Einspeisung(new AuswertungszeileZuordnung(2026, "Erloese"), new AuswertungszeileZuordnung(2025, "Erloese"));
+
+        var category = Kategorie.Create(Guid.NewGuid(), Guid.NewGuid(), zwei);
+
+        Assert.IsEmpty(Kategorie.Validate(zwei));
+        Assert.IsEmpty(Kategorie.Validate(Einspeisung()), "A year without a line is allowed; the evaluation reports it as „nicht zugeordnet“.");
+        CollectionAssert.AreEqual(new[] { 2025, 2026 }, category.Auswertungszeilen.Select(entry => entry.Jahr).ToArray(), "Stored by year.");
+        Assert.AreEqual("Erloese", category.AuswertungszeileFor(2026));
+        Assert.IsNull(category.AuswertungszeileFor(2024));
+    }
+
+    [TestMethod]
+    public void Kategorie_Auswertungszeile_MustExistInThatYear_AndBeOnTheSameSide()
+    {
+        var unknownLine = Kategorie.Validate(Einspeisung(new AuswertungszeileZuordnung(2026, "GibtEsNicht")));
+        var expenseLine = Kategorie.Validate(Einspeisung(new AuswertungszeileZuordnung(2026, "Instandhaltung")));
+        var noRuleSet = Kategorie.Validate(Einspeisung(new AuswertungszeileZuordnung(2019, "Erloese")));
+        var twice = Kategorie.Validate(Einspeisung(new AuswertungszeileZuordnung(2026, "Erloese"), new AuswertungszeileZuordnung(2026, "UebrigeErtraege")));
+        var empty = Kategorie.Validate(Einspeisung(new AuswertungszeileZuordnung(2026, " ")));
+
+        CollectionAssert.AreEqual(new[] { FieldErrorCode.NotInRegelwerk }, Codes(unknownLine, "auswertungszeilen"));
+        CollectionAssert.AreEqual(new[] { FieldErrorCode.NotInRegelwerk }, Codes(expenseLine, "auswertungszeilen"), "An Einnahme never feeds a line of Ausgaben.");
+        CollectionAssert.AreEqual(new[] { FieldErrorCode.NoRegelwerk }, Codes(noRuleSet, "auswertungszeilen"));
+        CollectionAssert.AreEqual(new[] { FieldErrorCode.Duplicate }, Codes(twice, "auswertungszeilen"), "At most one line per year.");
+        CollectionAssert.AreEqual(new[] { FieldErrorCode.Required }, Codes(empty, "auswertungszeilen"));
+    }
+
+    [TestMethod]
+    public void Kategorie_RegelmaessigWiederkehrend_IsOffUnlessSet()
+    {
+        var data = Einspeisung(new AuswertungszeileZuordnung(2026, "Erloese"));
+
+        Assert.IsFalse(Kategorie.Create(Guid.NewGuid(), Guid.NewGuid(), data).RegelmaessigWiederkehrend, "No shift around the turn of the year unless someone decides so.");
+        Assert.IsTrue(Kategorie.Create(Guid.NewGuid(), Guid.NewGuid(), data with { RegelmaessigWiederkehrend = true }).RegelmaessigWiederkehrend);
+    }
+
+    [TestMethod]
+    public void Kategorie_NichtAnsetzbar_StandsForAKindOfTheRuleSet_OrBringsItsOwnHint()
+    {
+        var eigeneArbeit = new KategorieData("Eigenleistung", KategorieKind.Ausgabe, true, 90, [], null, NichtAnsetzbar: true, NichtAnsetzbareKostenart: "EigeneArbeitsleistung");
+        var eigeneArt = eigeneArbeit with { NichtAnsetzbareKostenart = null, Hinweis = "Private Fahrten zur Anlage werden nicht erfasst." };
+
+        Assert.IsEmpty(Kategorie.Validate(eigeneArbeit), "The rule set brings the hint.");
+        Assert.IsEmpty(Kategorie.Validate(eigeneArt), "A kind of the Mandant's own, with its hint.");
+        Assert.AreEqual("EigeneArbeitsleistung", Kategorie.Create(Guid.NewGuid(), Guid.NewGuid(), eigeneArbeit).NichtAnsetzbareKostenart);
+        CollectionAssert.AreEqual(new[] { FieldErrorCode.Required }, Codes(Kategorie.Validate(eigeneArt with { Hinweis = null }), "hinweis"), "Whoever finds it must learn why.");
+        CollectionAssert.AreEqual(new[] { FieldErrorCode.NotInRegelwerk }, Codes(Kategorie.Validate(eigeneArbeit with { NichtAnsetzbareKostenart = "Erfunden" }), "nichtAnsetzbareKostenart"));
+        CollectionAssert.AreEqual(new[] { FieldErrorCode.Inconsistent }, Codes(Kategorie.Validate(eigeneArbeit with { NichtAnsetzbar = false }), "nichtAnsetzbareKostenart"));
+        CollectionAssert.AreEqual(new[] { FieldErrorCode.Inconsistent }, Codes(Kategorie.Validate(eigeneArbeit with { Kind = KategorieKind.Einnahme }), "nichtAnsetzbar"), "An Einnahme is always entered.");
+        CollectionAssert.AreEqual(
+            new[] { FieldErrorCode.Inconsistent },
+            Codes(Kategorie.Validate(eigeneArbeit with { Auswertungszeilen = [new AuswertungszeileZuordnung(2026, "UebrigeAufwendungen")] }), "auswertungszeilen"),
+            "Nothing is booked on it, so it feeds no line.");
+    }
+
+    [TestMethod]
+    public void Steuerprofil_IsIstbesteuerung_UnlessSaidOtherwise()
+    {
+        var data = new SteuerprofilData(Start, Gewinnermittlung.EinnahmenAusgabenRechnung, UmsatzsteuerStatus.Regelbesteuerung, true, UvaZeitraum.Quartal, null);
+
+        var omitted = Steuerprofil.Create(Guid.NewGuid(), Guid.NewGuid(), data);
+        var soll = Steuerprofil.Create(Guid.NewGuid(), Guid.NewGuid(), data with { Versteuerungsart = Versteuerungsart.Sollbesteuerung });
+
+        Assert.AreEqual(Versteuerungsart.Istbesteuerung, omitted.Versteuerungsart);
+        Assert.AreEqual(Versteuerungsart.Istbesteuerung, omitted.ToData().Versteuerungsart);
+        Assert.AreEqual(Versteuerungsart.Sollbesteuerung, soll.Versteuerungsart);
+        CollectionAssert.AreEqual(new[] { FieldErrorCode.InvalidValue }, Codes(Steuerprofil.Validate(data with { Versteuerungsart = (Versteuerungsart)7 }), "versteuerungsart"));
+    }
+
+    [TestMethod]
+    public void Steuerprofil_ValidOnADay_IsTheOneThatStartedLastBeforeIt()
+    {
+        var data = new SteuerprofilData(new DateOnly(2012, 4, 1), Gewinnermittlung.EinnahmenAusgabenRechnung, UmsatzsteuerStatus.Regelbesteuerung, true, UvaZeitraum.Quartal, null);
+        var ist = Steuerprofil.Create(Guid.NewGuid(), Guid.NewGuid(), data);
+        var soll = Steuerprofil.Create(Guid.NewGuid(), Guid.NewGuid(), data with { ValidFrom = new DateOnly(2027, 1, 1), Versteuerungsart = Versteuerungsart.Sollbesteuerung });
+        Steuerprofil[] profiles = [soll, ist];
+
+        Assert.AreSame(ist, Steuerprofil.ValidOn(profiles, new DateOnly(2026, 12, 31)));
+        Assert.AreSame(soll, Steuerprofil.ValidOn(profiles, new DateOnly(2027, 1, 1)));
+        Assert.IsNull(Steuerprofil.ValidOn(profiles, new DateOnly(2012, 3, 31)));
+        Assert.AreEqual(Versteuerungsart.Istbesteuerung, Steuerprofil.VersteuerungsartOn(profiles, new DateOnly(2010, 1, 1)), "Without a profile: the legal default.");
+        Assert.AreEqual(Versteuerungsart.Sollbesteuerung, Steuerprofil.VersteuerungsartOn(profiles, new DateOnly(2027, 5, 1)));
+    }
+
+    [TestMethod]
+    public void Geschaeftspartner_DefaultSteuerschluessel_IsACodeOrNothing()
+    {
+        var data = new GeschaeftspartnerData("Abnehmer Muster", null, null, null, null, "AT", true, false, null, [], [], null, null, "RC");
+
+        Assert.IsEmpty(Geschaeftspartner.Validate(data));
+        Assert.IsEmpty(Geschaeftspartner.Validate(data with { DefaultSteuerschluessel = null }));
+        Assert.AreEqual("RC", Geschaeftspartner.Create(Guid.NewGuid(), Guid.NewGuid(), data).DefaultSteuerschluessel);
+        CollectionAssert.AreEqual(new[] { FieldErrorCode.InvalidValue }, Codes(Geschaeftspartner.Validate(data with { DefaultSteuerschluessel = "20 %" }), "defaultSteuerschluessel"));
     }
 }

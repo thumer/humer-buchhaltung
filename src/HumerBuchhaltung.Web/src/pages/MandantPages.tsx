@@ -3,9 +3,9 @@ import { Link, Outlet, useNavigate, useRouteContext } from '@tanstack/react-rout
 import { useEffect } from 'react'
 import { ApiError } from '../api/client.ts'
 import { errorText, mandantQuery, ownMandantenQuery } from '../api/queries.ts'
-import { rememberMandant, useJahr, useMandantId } from '../app/mandantContext.ts'
+import { rememberMandant, useMandantId } from '../app/mandantContext.ts'
 import { EmptyState, Loading, Notice } from '../ui/Feedback.tsx'
-import { Card, PageHeader, RowButton, RowList, RowTitle, Section } from '../ui/Layout.tsx'
+import { PageHeader, RowButton, RowList, RowTitle } from '../ui/Layout.tsx'
 
 /** Frame of all pages of one Mandant: makes sure the Mandant exists and may be opened. */
 export function MandantLayout() {
@@ -80,50 +80,3 @@ export function MandantChooserPage() {
   )
 }
 
-/** Start page of a Mandant. "What is to do?" follows with stage 1; until then it shows where things are. */
-export function MandantHomePage() {
-  const mandantId = useMandantId()
-  const jahr = useJahr()
-  const { data: mandant } = useQuery(mandantQuery(mandantId))
-
-  return (
-    <>
-      <PageHeader title={mandant?.name ?? ''} lead={`${mandant?.type ?? ''} · Jahr ${jahr}`} />
-
-      <Section title="Was ist zu tun?">
-        <Card className="px-5 py-6">
-          <p className="font-semibold">Hier steht bald, was offen ist.</p>
-          <p className="mt-1 max-w-prose text-ink-muted">
-            Offene Belege, fehlende Buchungen, die nächste Frist und der Stand des laufenden Quartals folgen mit den
-            nächsten Arbeitspaketen.
-          </p>
-        </Card>
-      </Section>
-
-      <Section title="Schon vorhanden">
-        <ul className="grid gap-3 sm:grid-cols-2">
-          <li>
-            <Link
-              to="/m/$mandantId/stammdaten"
-              params={{ mandantId }}
-              className="block rounded-card border border-line bg-surface px-5 py-4 text-ink no-underline hover:border-line-strong hover:bg-sunken"
-            >
-              <span className="font-semibold">Stammdaten</span>
-              <span className="mt-1 block text-ink-muted">Personen, Steuerprofil, Bankkonten, Geschäftspartner, Standorte und Kategorien.</span>
-            </Link>
-          </li>
-          <li>
-            <Link
-              to="/m/$mandantId/protokoll"
-              params={{ mandantId }}
-              className="block rounded-card border border-line bg-surface px-5 py-4 text-ink no-underline hover:border-line-strong hover:bg-sunken"
-            >
-              <span className="font-semibold">Änderungsprotokoll</span>
-              <span className="mt-1 block text-ink-muted">Wer hat wann was erfasst oder geändert.</span>
-            </Link>
-          </li>
-        </ul>
-      </Section>
-    </>
-  )
-}

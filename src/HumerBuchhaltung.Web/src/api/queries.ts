@@ -1,13 +1,21 @@
-import { QueryClient, queryOptions } from '@tanstack/react-query'
+import { MutationCache, QueryClient, queryOptions } from '@tanstack/react-query'
 import { getSecondEmail } from './auth.ts'
 import { getBackupStatus } from './backup.ts'
 import { ApiError } from './client.ts'
 import { getMandant, listAllMandanten, listOwnMandanten } from './mandanten.ts'
+import { istOffenePunkte } from './offenePunkte.ts'
 import { listPasskeys } from './passkeys.ts'
 import { listUsers } from './users.ts'
 
-/** Server data is cached here. After a change, invalidate the affected key and lists reload by themselves. */
-export const queryClient = new QueryClient({
+/**
+ * Server data is cached here. After a change, invalidate the affected key and lists reload by
+ * themselves. „Was ist zu tun?“ (start page and the number at „Eingang“) counts what nearly every
+ * change touches, so every successful change marks it stale here, whichever page made it.
+ */
+export const queryClient: QueryClient = new QueryClient({
+  mutationCache: new MutationCache({
+    onSuccess: () => queryClient.invalidateQueries({ predicate: (query) => istOffenePunkte(query.queryKey) }),
+  }),
   defaultOptions: {
     queries: {
       staleTime: 30_000,

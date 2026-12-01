@@ -3,13 +3,16 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
-  lazyRouteComponent,
   notFound,
   redirect,
   retainSearchParams,
 } from '@tanstack/react-router'
 import type { CurrentUser } from '../api/auth.ts'
 import { ownMandantenQuery } from '../api/queries.ts'
+import { EinnahmenAusgabenPage } from '../auswertung/EinnahmenAusgabenPage.tsx'
+import { EigenverbrauchPage } from '../eigenverbrauch/EigenverbrauchPage.tsx'
+import { FahrtenPage } from '../fahrten/FahrtenPage.tsx'
+import { ExportPage } from '../export/ExportPage.tsx'
 import { AccountPage } from '../pages/AccountPage.tsx'
 import { AdminAuditPage, MandantAuditPage } from '../pages/AuditPages.tsx'
 import { BackupPage } from '../pages/BackupPage.tsx'
@@ -24,8 +27,8 @@ import { BelegpruefungPage } from '../prototype/pages/BelegpruefungPage.tsx'
 import { BuchungenPage } from '../prototype/pages/BuchungenPage.tsx'
 import { BuchungFormPage } from '../prototype/pages/BuchungFormPage.tsx'
 import { EingangPage } from '../prototype/pages/EingangPage.tsx'
+import { StartPage } from '../prototype/pages/StartPage.tsx'
 import { UvaPage } from '../prototype/pages/UvaPage.tsx'
-import { MandantStart, PrototypeGate } from '../prototype/PrototypeGate.tsx'
 import {
   validateAnlagenSuche,
   validateBelegSuche,
@@ -34,6 +37,7 @@ import {
   validateEingangSuche,
   validateUvaSuche,
 } from '../prototype/search.ts'
+import { UebernahmePage } from '../uebernahme/UebernahmePage.tsx'
 import { AppShell, ErrorPage, NotFoundPage } from './AppShell.tsx'
 import { lastMandant, parseJahr } from './mandantContext.ts'
 
@@ -76,22 +80,25 @@ const mandantRoute = createRoute({
   component: MandantLayout,
 })
 
-const mandantHomeRoute = createRoute({ getParentRoute: () => mandantRoute, path: '/', component: MandantStart })
+const mandantHomeRoute = createRoute({ getParentRoute: () => mandantRoute, path: '/', component: StartPage })
 const mandantAuditRoute = createRoute({ getParentRoute: () => mandantRoute, path: 'protokoll', component: MandantAuditPage })
 
-// The clickable prototype (docs/UMSETZUNGSPLAN.md, section 5): only in demo mode, otherwise these
-// addresses answer like unknown ones. Each page lives in src/prototype/pages.
-const prototypRoute = createRoute({ getParentRoute: () => mandantRoute, id: '_prototyp', component: PrototypeGate })
-
-const prototypPages = [
-  createRoute({ getParentRoute: () => prototypRoute, path: 'eingang', validateSearch: validateEingangSuche, component: EingangPage }),
-  createRoute({ getParentRoute: () => prototypRoute, path: 'buchungen', validateSearch: validateBuchungenSuche, component: BuchungenPage }),
-  createRoute({ getParentRoute: () => prototypRoute, path: 'buchungen/neu', validateSearch: validateBuchungNeuSuche, component: BuchungFormPage }),
-  createRoute({ getParentRoute: () => prototypRoute, path: 'buchungen/$buchungId', component: BuchungFormPage }),
-  createRoute({ getParentRoute: () => prototypRoute, path: 'belege', validateSearch: validateBelegSuche, component: BelegpruefungPage }),
-  createRoute({ getParentRoute: () => prototypRoute, path: 'anlagen', validateSearch: validateAnlagenSuche, component: AnlagenPage }),
-  createRoute({ getParentRoute: () => prototypRoute, path: 'uva', validateSearch: validateUvaSuche, component: UvaPage }),
-  createRoute({ getParentRoute: () => prototypRoute, path: 'beleg-aufnehmen', component: BelegAufnehmenPage }),
+// The work screens of a Mandant. They grew out of the clickable prototype and still live in
+// src/prototype/pages; all of them run on the API.
+const workPages = [
+  createRoute({ getParentRoute: () => mandantRoute, path: 'eingang', validateSearch: validateEingangSuche, component: EingangPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'buchungen', validateSearch: validateBuchungenSuche, component: BuchungenPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'buchungen/neu', validateSearch: validateBuchungNeuSuche, component: BuchungFormPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'buchungen/$buchungId', component: BuchungFormPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'belege', validateSearch: validateBelegSuche, component: BelegpruefungPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'beleg-aufnehmen', component: BelegAufnehmenPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'uva', validateSearch: validateUvaSuche, component: UvaPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'einnahmen-ausgaben', component: EinnahmenAusgabenPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'anlagen', validateSearch: validateAnlagenSuche, component: AnlagenPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'fahrten', component: FahrtenPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'eigenverbrauch', component: EigenverbrauchPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'export', component: ExportPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'uebernahme', component: UebernahmePage }),
 ] as const
 
 const stammdatenIndexRoute = createRoute({
@@ -132,15 +139,6 @@ const adminMandantenRoute = createRoute({ getParentRoute: () => adminRoute, path
 const adminAuditRoute = createRoute({ getParentRoute: () => adminRoute, path: 'protokoll', component: AdminAuditPage })
 const adminBackupRoute = createRoute({ getParentRoute: () => adminRoute, path: 'sicherung', component: BackupPage })
 
-// The scanning trial (S1-13) runs entirely in the browser and calls no endpoint, so the server
-// has nothing to refuse; the guard above keeps it to administrators. Its code (detection,
-// worker, PDF) loads only when the page is opened.
-const adminScanTrialRoute = createRoute({
-  getParentRoute: () => adminRoute,
-  path: 'scan-versuch',
-  component: lazyRouteComponent(() => import('../scan/ScanTrialPage.tsx'), 'ScanTrialPage'),
-})
-
 const routeTree = rootRoute.addChildren([
   indexRoute,
   chooserRoute,
@@ -149,11 +147,11 @@ const routeTree = rootRoute.addChildren([
     mandantAuditRoute,
     stammdatenIndexRoute,
     stammdatenRoute,
-    prototypRoute.addChildren(prototypPages),
+    ...workPages,
   ]),
   accountRoute,
   galleryRoute,
-  adminRoute.addChildren([adminUsersRoute, adminMandantenRoute, adminAuditRoute, adminBackupRoute, adminScanTrialRoute]),
+  adminRoute.addChildren([adminUsersRoute, adminMandantenRoute, adminAuditRoute, adminBackupRoute]),
 ])
 
 export function createAppRouter(context: RouterContext) {

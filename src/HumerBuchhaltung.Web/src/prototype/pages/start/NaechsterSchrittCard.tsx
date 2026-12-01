@@ -2,16 +2,17 @@ import { ArrowRight, CalendarClock, CircleCheck, FileSearch, Inbox, ListPlus, Pa
 import { useId } from 'react'
 import { Button } from '../../../ui/Button.tsx'
 import { Card } from '../../../ui/Layout.tsx'
-import type { Schritt, SchrittArt } from './naechsterSchritt.ts'
+import type { NaechsterSchritt } from '../../../api/offenePunkte.ts'
+import type { Schritt } from './naechsterSchritt.ts'
 import { useGeheZu } from './ziele.ts'
 
-const symbole: Record<SchrittArt, LucideIcon> = {
-  eingang: Inbox,
-  belege: FileSearch,
-  frist: CalendarClock,
-  fehlend: ListPlus,
-  ohneBeleg: Paperclip,
-  erledigt: CircleCheck,
+const symbole: Record<NaechsterSchritt, LucideIcon> = {
+  Eingang: Inbox,
+  Belege: FileSearch,
+  Frist: CalendarClock,
+  Fehlend: ListPlus,
+  OhneBeleg: Paperclip,
+  Erledigt: CircleCheck,
 }
 
 /**
@@ -33,7 +34,7 @@ export function NaechsterSchrittCard({ schritt }: { schritt: Schritt }) {
             <Symbol className="size-6" />
           </span>
           <div className="min-w-0 flex-1">
-            <p className="text-[0.9375rem] text-ink-muted">{schritt.art === 'erledigt' ? 'Stand heute' : 'Als Nächstes'}</p>
+            <p className="text-[0.9375rem] text-ink-muted">{schritt.art === 'Erledigt' ? 'Stand heute' : 'Als Nächstes'}</p>
             <h2 id={titelId} className="mt-0.5 text-2xl leading-snug font-semibold tracking-tight [overflow-wrap:anywhere]">
               {schritt.titel}
             </h2>

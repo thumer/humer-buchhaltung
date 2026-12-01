@@ -4,6 +4,7 @@ import { cx } from '../../ui/cx.ts'
 import { FullScreen } from '../../ui/FullScreen.tsx'
 import { createAutoCapture, fingerprint } from '../autoCapture.ts'
 import { useCamera, type CameraState } from '../camera.ts'
+import { MAX_PAGES } from '../pageList.ts'
 import { FOUND_THRESHOLD } from '../settings.ts'
 import { createScanEngine } from '../engine.ts'
 import { scaleQuad, type Quad, type Size } from '../geometry.ts'
@@ -26,6 +27,8 @@ export interface LiveStats {
  * „Fertig“. Closing the view or leaving the page stops the camera.
  */
 export function CameraView({
+  title = 'Scannen',
+  full = false,
   pageCount,
   lastThumbnail,
   onCapture,
@@ -33,6 +36,9 @@ export function CameraView({
   onState,
   onStats,
 }: {
+  title?: string
+  /** No further page fits into the scan: the shutter rests and the hint says why. */
+  full?: boolean
   pageCount: number
   lastThumbnail: string | null
   /** A full-resolution frame (the receiver releases the canvas) and the outline seen in the preview. */
@@ -48,6 +54,7 @@ export function CameraView({
   const [automatic, setAutomatic] = useState(true)
   const [flash, setFlash] = useState(0)
   const automaticRef = useRef(automatic)
+  const fullRef = useRef(full)
   const outlineRef = useRef<Quad | null>(null)
   const [autoCapture] = useState(createAutoCapture)
   const manualCapture = useRef<() => void>(() => undefined)
@@ -59,7 +66,8 @@ export function CameraView({
 
   useEffect(() => {
     automaticRef.current = automatic
-  }, [automatic])
+    fullRef.current = full
+  }, [automatic, full])
 
   useEffect(() => {
     callbacks.current.onState(state)
@@ -84,7 +92,7 @@ export function CameraView({
     }
     manualCapture.current = () => {
       const video = videoRef.current
-      if (!video || video.videoWidth === 0) return
+      if (!video || video.videoWidth === 0 || fullRef.current) return
       const small = readPixels(video, fitWithin({ width: video.videoWidth, height: video.videoHeight }, 64))
       autoCapture.captured(outlineRef.current, fingerprint(small))
       take(outlineRef.current, false)
@@ -103,7 +111,7 @@ export function CameraView({
           const quad = result.quad && result.confidence >= FOUND_THRESHOLD ? scaleQuad(result.quad, frame.width / size.width) : null
           outlineRef.current = quad
           setOutline({ quad, frame })
-          if (automaticRef.current) {
+          if (automaticRef.current && !fullRef.current) {
             const status = autoCapture.update(quad, frame, print, performance.now())
             setProgress(status.progress)
             setWaiting(status.waiting)
@@ -141,7 +149,9 @@ export function CameraView({
       ? 'Kamera wird gestartet …'
       : state.status === 'failed'
         ? 'Die Kamera ist nicht verfügbar.'
-        : waiting
+        : full
+          ? `Mehr als ${MAX_PAGES} Seiten passen nicht in einen Scan. Bitte „Fertig“ tippen und ablegen.`
+          : waiting
           ? 'Aufgenommen. Nächste Seite hinlegen.'
           : !quad
             ? 'Beleg ganz ins Bild halten'
@@ -154,7 +164,7 @@ export function CameraView({
   return (
     <FullScreen
       tone="camera"
-      title="Scannen"
+      title={title}
       description="Kamerabild mit dem erkannten Umriss des Belegs. Der runde Knopf unten nimmt die Seite auf."
       onClose={onClose}
       headerEnd={
@@ -203,7 +213,7 @@ export function CameraView({
           <button
             type="button"
             onClick={() => manualCapture.current()}
-            disabled={!live}
+            disabled={!live || full}
             aria-label="Seite aufnehmen"
             className="relative grid size-20 place-items-center rounded-full focus-visible:outline-camera-ink disabled:opacity-40"
           >

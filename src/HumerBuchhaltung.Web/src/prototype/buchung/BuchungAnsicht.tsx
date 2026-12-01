@@ -2,10 +2,9 @@ import { useId, type ReactNode } from 'react'
 import { formatDate, formatPercent } from '../../ui/format.ts'
 import { Amount } from '../../ui/Layout.tsx'
 import type { BuchungEingabe, PrototypStammdaten } from '../model.ts'
-import { steuerschluesselVon } from '../regelwerk.ts'
 import { Summen } from './Teile.tsx'
 import { summeBuchung } from '../calc.ts'
-import { kategorieVon, zahlungswege } from './werte.ts'
+import { kategorieVon, schluesselVon, zahlungswege } from './werte.ts'
 
 /**
  * A Buchung that can no longer be changed, shown calmly like a receipt instead of as a form
@@ -44,7 +43,7 @@ export function BuchungAnsicht({ eingabe, stammdaten }: { eingabe: BuchungEingab
         </h2>
         <ul className="divide-y divide-line rounded-card border border-line bg-surface">
           {eingabe.positionen.map((position, index) => {
-            const schluessel = steuerschluesselVon(position.steuerschluessel)
+            const schluessel = schluesselVon(stammdaten.steuerschluessel, position.steuerschluessel) ?? { label: position.steuerschluessel }
             return (
               <li key={index} className="flex flex-wrap items-start justify-between gap-x-6 gap-y-1 px-4 py-3.5">
                 <span className="grid min-w-0 gap-0.5">

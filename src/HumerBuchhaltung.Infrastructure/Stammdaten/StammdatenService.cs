@@ -48,9 +48,14 @@ internal sealed class StammdatenService(AppDbContext context, MandantScope scope
         return await SaveAsync<TEntity, TData>(entity, cancellationToken);
     }
 
-    public async Task<StammdatenResult<TData>> UpdateAsync<TEntity, TData>(Guid id, TData data, CancellationToken cancellationToken)
+    public Task<StammdatenResult<TData>> UpdateAsync<TEntity, TData>(Guid id, TData data, CancellationToken cancellationToken)
+        where TEntity : class, IStammdaten<TEntity, TData> =>
+        UpdateAsync<TEntity, TData>(id, _ => data, cancellationToken);
+
+    public async Task<StammdatenResult<TData>> UpdateAsync<TEntity, TData>(Guid id, Func<TData, TData> change, CancellationToken cancellationToken)
         where TEntity : class, IStammdaten<TEntity, TData>
     {
+        ArgumentNullException.ThrowIfNull(change);
         _ = MandantId;
         var entity = await context.Set<TEntity>().SingleOrDefaultAsync(candidate => candidate.Id == id, cancellationToken);
         if (entity is null)
@@ -58,6 +63,7 @@ internal sealed class StammdatenService(AppDbContext context, MandantScope scope
             return StammdatenResult<TData>.Failed(StammdatenFailure.NotFound);
         }
 
+        var data = change(entity.ToData());
         if (await CheckAsync<TEntity, TData>(data, cancellationToken) is { Count: > 0 } errors)
         {
             return StammdatenResult<TData>.Invalid(errors);

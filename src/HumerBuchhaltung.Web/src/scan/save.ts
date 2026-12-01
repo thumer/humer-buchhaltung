@@ -1,7 +1,6 @@
-// Handing the PDF over to the person: the share sheet where the device has one for files (on the
-// iPhone with „In Dateien sichern“), otherwise a download. Nothing is uploaded.
+// Small helpers around the scanned PDF that need no heavy code.
 
-/** Whether the browser can hand a PDF to the share sheet. */
+/** Whether the browser can hand a PDF to the share sheet; shown in the technical details. */
 export function canShareFiles(): boolean {
   try {
     return typeof navigator.canShare === 'function' && navigator.canShare({ files: [new File([new Uint8Array(1)], 'probe.pdf', { type: 'application/pdf' })] })
@@ -10,31 +9,8 @@ export function canShareFiles(): boolean {
   }
 }
 
-/**
- * Must be called directly from a tap: Safari opens the share sheet only then, which is why the
- * PDF is built beforehand and not here.
- */
-export async function savePdf(pdf: Blob, url: string, name: string): Promise<void> {
-  const file = new File([pdf], name, { type: 'application/pdf' })
-  if (canShareFiles()) {
-    try {
-      await navigator.share({ files: [file] })
-      return
-    } catch (error) {
-      // Closing the share sheet is no error; anything else falls back to the download.
-      if (error instanceof DOMException && error.name === 'AbortError') return
-    }
-  }
-  const link = document.createElement('a')
-  link.href = url
-  link.download = name
-  document.body.append(link)
-  link.click()
-  link.remove()
-}
-
-/** „Scan-2026-11-29-1432.pdf“: sorts by time in the Files app. */
-export function scanFileName(now: Date): string {
+/** „Scan-2026-11-29-1432.pdf“: the time of the first page; sorts by time wherever it is listed. */
+export function scanFileName(taken: Date): string {
   const two = (n: number) => String(n).padStart(2, '0')
-  return `Scan-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}.pdf`
+  return `Scan-${taken.getFullYear()}-${two(taken.getMonth() + 1)}-${two(taken.getDate())}-${two(taken.getHours())}${two(taken.getMinutes())}.pdf`
 }

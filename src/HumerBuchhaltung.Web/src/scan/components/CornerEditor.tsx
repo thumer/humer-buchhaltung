@@ -24,6 +24,7 @@ export function CornerEditor({
   initial,
   detected,
   onApply,
+  onRetake,
   onClose,
 }: {
   title: string
@@ -33,6 +34,8 @@ export function CornerEditor({
   initial: Quad
   detected: Quad | null
   onApply: (quad: Quad) => void
+  /** Offers „Neu aufnehmen“: the page is taken again with the camera, in the same place. */
+  onRetake?: () => void
   onClose: () => void
 }) {
   const [quad, setQuad] = useState<Quad>(initial)
@@ -150,6 +153,11 @@ export function CornerEditor({
             <Button size="sm" onClick={() => setQuad(insetQuad(frame, 0))}>
               Ganzes Bild
             </Button>
+            {onRetake ? (
+              <Button size="sm" onClick={onRetake}>
+                Neu aufnehmen
+              </Button>
+            ) : null}
             <Button variant="primary" className="sm:ml-auto" disabled={!convex} onClick={() => onApply(quad)}>
               Übernehmen
             </Button>

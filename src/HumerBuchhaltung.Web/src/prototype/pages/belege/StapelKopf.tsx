@@ -1,21 +1,12 @@
 import { Link } from '@tanstack/react-router'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import type { Ref } from 'react'
+import type { Beleg } from '../../../api/belege.ts'
 import { useMandantId } from '../../../app/mandantContext.ts'
+import { belegHerkunft, belegName } from '../../../belege/belegTexte.ts'
 import { Button } from '../../../ui/Button.tsx'
-import { formatDate } from '../../../ui/format.ts'
 import { Kbd, keyShortcuts } from '../../../ui/Keyboard.tsx'
-import { belegArtText } from '../../components/BelegPreview.tsx'
-import type { Beleg } from '../../model.ts'
 import { tastenWeiter, tastenZurueck, type Zuletzt } from './stapel.ts'
-
-/** „Rechnung RE-2026-0275 vom 30.10.2026“; a number that already names the kind („Kassenbon 4411-2111“) is not doubled. */
-function beschreibung(beleg: Beleg): string {
-  const art = belegArtText(beleg)
-  const nummer = beleg.nummer.trim()
-  const was = nummer === '' ? art : nummer.toLocaleLowerCase('de-AT').startsWith(art.toLocaleLowerCase('de-AT')) ? nummer : `${art} ${nummer}`
-  return `${was} vom ${formatDate(beleg.datum)}`
-}
 
 /**
  * Where one stands in the pile („2 von 5“), which Beleg it is, and the way to the next or the
@@ -23,7 +14,6 @@ function beschreibung(beleg: Beleg): string {
  */
 export function StapelKopf({
   beleg,
-  name,
   nummer,
   anzahl,
   zuletzt,
@@ -33,7 +23,6 @@ export function StapelKopf({
   onBlaettern,
 }: {
   beleg: Beleg
-  name: string
   /** Place in the pile from 1, counting what was done in this visit. */
   nummer: number
   anzahl: number
@@ -53,15 +42,19 @@ export function StapelKopf({
           Beleg {nummer} von {anzahl}
         </p>
         <h2 ref={headingRef} tabIndex={-1} className="mt-1 scroll-mt-24 [overflow-wrap:anywhere]">
-          {name}
+          {belegName(beleg)}
         </h2>
-        <p className="mt-1 text-ink-muted">{beschreibung(beleg)}</p>
+        <p className="mt-1 text-ink-muted">{belegHerkunft(beleg)}</p>
         {zuletzt ? (
           <p role="status" className="mt-2 text-sm text-ink-muted">
             {zuletzt.text}{' '}
             {zuletzt.buchungId ? (
               <Link to="/m/$mandantId/buchungen/$buchungId" params={{ mandantId, buchungId: zuletzt.buchungId }}>
                 Buchung ansehen
+              </Link>
+            ) : zuletzt.vorschlagId ? (
+              <Link to="/m/$mandantId/eingang" params={{ mandantId }} search={{ vorgang: zuletzt.vorschlagId }}>
+                Im Eingang prüfen
               </Link>
             ) : null}
           </p>

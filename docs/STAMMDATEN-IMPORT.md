@@ -34,14 +34,15 @@ JSON mit einer Liste `mandanten`. Ein vollständiges Beispiel mit erfundenen Dat
         { "validFrom": "2012-04-01", "anteile": [ { "person": "anna", "sharePercent": 100 } ] }
       ],
       "steuerprofile": [
-        { "validFrom": "2012-04-01", "gewinnermittlung": "EinnahmenAusgabenRechnung", "umsatzsteuer": "Regelbesteuerung", "verzichtAufKleinunternehmerbefreiung": true, "uvaZeitraum": "Quartal" }
+        { "validFrom": "2012-04-01", "gewinnermittlung": "EinnahmenAusgabenRechnung", "umsatzsteuer": "Regelbesteuerung", "verzichtAufKleinunternehmerbefreiung": true, "uvaZeitraum": "Quartal", "versteuerungsart": "Istbesteuerung" }
       ],
       "bankkonten": [ { "label": "Firmenkonto", "iban": "AT61 1904 3002 3457 3201", "isActive": true } ],
       "kategorien": [
-        { "key": "einspeisung", "data": { "name": "Einspeisung", "kind": "Einnahme", "isActive": true, "sortOrder": 10 } }
+        { "key": "einspeisung", "data": { "name": "Einspeisung", "kind": "Einnahme", "isActive": true, "sortOrder": 10, "auswertungszeilen": [ { "jahr": 2026, "zeile": "Erloese" } ] } },
+        { "key": "eigenleistung", "data": { "name": "Eigenleistung der Beteiligten", "kind": "Ausgabe", "isActive": true, "sortOrder": 90, "nichtAnsetzbar": true, "nichtAnsetzbareKostenart": "EigeneArbeitsleistung" } }
       ],
       "geschaeftspartner": [
-        { "defaultKategorie": "einspeisung", "data": { "name": "Stromabnehmer Muster AG", "isCustomer": true } }
+        { "key": "abnehmer", "defaultKategorie": "einspeisung", "data": { "name": "Stromabnehmer Muster AG", "isCustomer": true, "defaultSteuerschluessel": "RC" } }
       ],
       "standorte": [ { "key": "wiese", "data": { "name": "Musterwiese" } } ],
       "anlagen": [
@@ -49,11 +50,29 @@ JSON mit einer Liste `mandanten`. Ein vollständiges Beispiel mit erfundenen Dat
       ],
       "zaehlpunkte": [
         { "standort": "wiese", "anlage": "tracker", "data": { "label": "Einspeisung Wiese", "direction": "Einspeisung" } }
+      ],
+      "vorlagen": [
+        { "geschaeftspartner": "abnehmer", "kategorie": "einspeisung", "anlage": "tracker", "data": { "bezeichnung": "Gutschrift Einspeisung Musterwiese", "art": "Einnahme", "steuerschluessel": "RC", "rhythmus": "Monatlich", "erwartetBrutto": 180.00, "zahlungsweg": "Bank", "erwartetAb": "2026-01-01", "isActive": true } }
       ]
     }
   ]
 }
 ```
+
+### Später hinzugekommene Felder
+
+Alle Felder dieses Abschnitts sind freiwillig. Eine Datei ohne sie wird genau so eingespielt wie vorher; fehlt ein Feld, gilt der Wert in der letzten Spalte.
+
+| Wo | Feld | Bedeutung | Ohne Angabe |
+|---|---|---|---|
+| `steuerprofile[]` | `versteuerungsart` | Wann die Umsatzsteuer entsteht: mit der Zahlung (`Istbesteuerung`) oder mit der Leistung (`Sollbesteuerung`). | `Istbesteuerung` |
+| `kategorien[].data` | `auswertungszeilen` | Je Jahr die Zeile der Einnahmen-Ausgaben-Rechnung, höchstens eine je Jahr: `[ { "jahr": 2026, "zeile": "Erloese" } ]`. Die Zeile muss es im Regelwerk des Jahres geben und zur Art passen. | keine (in der Auswertung „nicht zugeordnet“) |
+| `kategorien[].data` | `regelmaessigWiederkehrend` | Zahlungen bis 15 Tage um den Jahreswechsel zählen im Jahr, zu dem sie gehören. | `false` (jede Zahlung zählt im Jahr der Zahlung) |
+| `kategorien[].data` | `nichtAnsetzbar`, `hinweis` | Kosten, die nicht angesetzt werden (nur zur Information, ohne Vorsteuer), mit dem Grund. Nur für Ausgaben. | `false` |
+| `kategorien[].data` | `nichtAnsetzbareKostenart` | Die allgemeine Kostenart aus dem Regelwerk, für die die Kategorie steht; ihr Hinweis gilt, wenn `hinweis` leer ist. Ohne sie braucht eine nicht ansetzbare Kategorie einen eigenen `hinweis`. | keine |
+| `geschaeftspartner[]` | `key` | Schlüssel, über den eine Vorlage auf den Partner verweist. | keiner |
+| `geschaeftspartner[].data` | `defaultSteuerschluessel` | Steuerschlüssel, der bei neuen Buchungen vorgeschlagen wird. | keiner |
+| Mandant | `vorlagen` | Regelmäßig erwartete Buchungen; daraus entsteht die Liste „Fehlt noch“. | keine |
 
 ### Schlüssel
 
@@ -65,6 +84,7 @@ Datensätze verweisen über frei gewählte Schlüssel aufeinander. Ein Schlüsse
 | `geschaeftspartner[]` | `defaultKategorie` (optional) | `kategorien[].key` |
 | `anlagen[]` | `standort` | `standorte[].key` |
 | `zaehlpunkte[]` | `standort`, `anlage` (optional) | `standorte[].key`, `anlagen[].key` |
+| `vorlagen[]` | `geschaeftspartner`, `kategorie`, `anlage` (optional) | `geschaeftspartner[].key`, `kategorien[].key`, `anlagen[].key` |
 
 ### Mögliche Werte
 
@@ -74,12 +94,19 @@ Datensätze verweisen über frei gewählte Schlüssel aufeinander. Ein Schlüsse
 | `gewinnermittlung` | `EinnahmenAusgabenRechnung`, `Basispauschalierung`, `Keine` |
 | `umsatzsteuer` | `Regelbesteuerung`, `Kleinunternehmer`, `KeinUnternehmer` |
 | `uvaZeitraum` | `Quartal`, `Monat`, `Keiner` |
+| `versteuerungsart` | `Istbesteuerung`, `Sollbesteuerung` |
 | `kind` einer Kategorie | `Einnahme`, `Ausgabe` |
+| `zeile` einer Auswertungszeile | laut Regelwerk des Jahres, 2025 und 2026: `Erloese`, `Eigenverbrauch`, `UebrigeErtraege` (Einnahmen); `Material`, `Instandhaltung`, `ReiseUndFahrtspesen`, `VersicherungenGebuehrenZinsen`, `Abschreibung`, `UebrigeAufwendungen` (Ausgaben) |
+| `nichtAnsetzbareKostenart` | `EigeneArbeitsleistung`, `Grundstueckskosten` |
+| `defaultSteuerschluessel`, `steuerschluessel` | laut Regelwerk, etwa `USt20`, `USt10`, `RC` (Einnahmen), `VSt20`, `VSt10`, `VSt0` (Ausgaben); eine Vorlage braucht einen Schlüssel ihrer Art |
 | `kind` einer Anlage | `Photovoltaik`, `Speicher`, `Sonstige` |
 | `einspeisung` | `Volleinspeisung`, `Ueberschuss`, `Keine` |
 | `direction` eines Zählpunkts | `Einspeisung`, `Bezug` |
+| `art` einer Vorlage | `Einnahme`, `Ausgabe` |
+| `rhythmus` | `Monatlich`, `Quartal`, `Jaehrlich` |
+| `zahlungsweg` | `Bank`, `Bar`, `PrivatAusgelegt` |
 
-Datumsangaben stehen als `JJJJ-MM-TT`. Die Anteile eines Verteilungsschlüssels ergeben zusammen 100. Alle Felder der einzelnen Datensätze entsprechen den Formularen unter „Stammdaten“; es gelten dieselben Prüfungen (IBAN, UID-Nummer, Zählpunktnummer und so weiter).
+Die aktuelle Liste der Zeilen, Schlüssel und Kostenarten je Jahr liefert `GET /api/regelwerke`. Datumsangaben stehen als `JJJJ-MM-TT`. Die Anteile eines Verteilungsschlüssels ergeben zusammen 100. Alle Felder der einzelnen Datensätze entsprechen den Formularen unter „Stammdaten“; es gelten dieselben Prüfungen (IBAN, UID-Nummer, Zählpunktnummer und so weiter).
 
 ## Die echte Datei
 

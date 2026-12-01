@@ -1,11 +1,14 @@
 import { formatAmount } from '../../../ui/format.ts'
-import { fehltBeleg, inZeitraum, stichtag, summeBuchung, type Betraege } from '../../calc.ts'
-import type { Buchung, BuchungArt, Meldezeitraum, Position, PrototypStammdaten } from '../../model.ts'
+import { fehltBeleg, inZeitraum, summeBuchung, type Betraege } from '../../calc.ts'
+import type { BuchungArt, Einzelposten, Meldezeitraum, Position } from '../../model.ts'
 import type { TableSort } from '../../../ui/Table.tsx'
+import type { EchteBuchung } from '../../buchung/echteDaten.ts'
 import { sortierungen, type BuchungenSuche, type Sortierung } from '../../search.ts'
 
-// What the Buchungsliste shows: one row per Buchung, filtered in the browser; the table sorts.
-// Sums are not made here; the page builds them with calc.einzelposten from exactly the rows shown.
+// What the Buchungsliste shows: one row per Buchung of the server, filtered in the browser; the
+// table sorts. The day of a row is the server's Stichtag (the rule set decides the period).
+// Sums are plain display sums of exactly the rows shown, made of their Einzelposten in whole
+// cents; nothing tax-relevant is calculated here – the UVA figures come from the server.
 
 const locale = 'de-AT'
 
@@ -18,7 +21,7 @@ export function signed(art: BuchungArt, value: number): number {
 }
 
 export interface BuchungRow {
-  buchung: Buchung
+  buchung: EchteBuchung
   /** The positions the filters let through: all of them unless a Kategorie is chosen. */
   positionen: Position[]
   partnerName: string
@@ -35,18 +38,15 @@ function signedBetraege(art: BuchungArt, positionen: readonly Position[]): Betra
   return { netto: signed(art, sum.netto), ust: signed(art, sum.ust), brutto: signed(art, sum.brutto) }
 }
 
-function kategorieNamen(positionen: readonly Position[], namen: ReadonlyMap<string, string>): string[] {
-  return [...new Set(positionen.map((position) => namen.get(position.kategorieId) ?? 'Ohne Kategorie'))]
+function kategorieNamen(buchung: EchteBuchung, positionen: readonly Position[]): string[] {
+  return [...new Set(positionen.map((position) => buchung.kategorieNamen[position.kategorieId] || 'Ohne Kategorie'))]
 }
 
 /** One row per Buchung of the year, with the names the list shows and searches. */
-export function buildRows(buchungen: readonly Buchung[], stammdaten: PrototypStammdaten): BuchungRow[] {
-  const partnerNamen = new Map(stammdaten.partner.map((partner) => [partner.id, partner.name]))
-  const kategorien = new Map(stammdaten.kategorien.map((kategorie) => [kategorie.id, kategorie.name]))
-
+export function buildRows(buchungen: readonly EchteBuchung[]): BuchungRow[] {
   return buchungen.map((buchung) => {
-    const partnerName = partnerNamen.get(buchung.partnerId) ?? 'Unbekannter Partner'
-    const namen = kategorieNamen(buchung.positionen, kategorien)
+    const partnerName = buchung.partnerName || 'Unbekannter Partner'
+    const namen = kategorieNamen(buchung, buchung.positionen)
     const total = summeBuchung(buchung)
     // Amounts are searchable as printed ("1.150,00") and as typed without dots ("1150,00").
     const amounts = [total.netto, total.brutto].map((value) => formatAmount(Math.abs(value)))
@@ -78,8 +78,6 @@ export type FilterKey = keyof BuchungenSuche
 export interface FilterContext {
   /** The chosen quarter of the year, resolved from the address; none for the whole year. */
   zeitraum: Meldezeitraum | undefined
-  /** Kategorie names by ID, for rows narrowed to one Kategorie. */
-  kategorieNamen: ReadonlyMap<string, string>
 }
 
 /**
@@ -93,7 +91,8 @@ export function filterRows(rows: readonly BuchungRow[], filter: BuchungenSuche, 
 
   return rows.flatMap((row) => {
     const { buchung } = row
-    if (applies('zeitraum') && zeitraum && !inZeitraum(stichtag(buchung), zeitraum.von, zeitraum.bis)) return []
+    // The period a Buchung counts in: a caught-up Ausgabe counts in the later period, not under its own date.
+    if (applies('zeitraum') && zeitraum && !inZeitraum(buchung.periodenTag, zeitraum.von, zeitraum.bis)) return []
     if (applies('art') && filter.art && buchung.art !== filter.art) return []
     if (applies('status') && filter.status && buchung.status !== filter.status) return []
     if (applies('partner') && filter.partner && buchung.partnerId !== filter.partner) return []
@@ -104,13 +103,40 @@ export function filterRows(rows: readonly BuchungRow[], filter: BuchungenSuche, 
       const positionen = buchung.positionen.filter((position) => position.kategorieId === filter.kategorie)
       if (positionen.length === 0) return []
       if (positionen.length === buchung.positionen.length) return [row]
-      return [{ ...row, positionen, kategorien: kategorieNamen(positionen, context.kategorieNamen), betraege: signedBetraege(buchung.art, positionen) }]
+      return [{ ...row, positionen, kategorien: kategorieNamen(buchung, positionen), betraege: signedBetraege(buchung.art, positionen) }]
     }
     return [row]
   })
 }
 
-/** The usual order of the list: by date, oldest first, as the store hands the rows out. */
+/**
+ * The items behind a sum of the list: `betragVon` says what a shown position adds, or undefined
+ * when it does not belong to that sum. The sum shown is the sum of exactly these items.
+ */
+export function postenDerZeilen(rows: readonly BuchungRow[], betragVon: (buchung: EchteBuchung, position: Position) => number | undefined): Einzelposten[] {
+  return rows
+    .flatMap((row) =>
+      row.positionen.flatMap((position) => {
+        const betrag = betragVon(row.buchung, position)
+        return betrag === undefined
+          ? []
+          : [
+              {
+                buchungId: row.buchung.id,
+                positionId: position.id,
+                datum: row.buchung.stichtag,
+                belegnummer: row.buchung.belegnummer,
+                partnerName: row.partnerName,
+                bezeichnung: position.bezeichnung,
+                betrag,
+              },
+            ]
+      }),
+    )
+    .sort((a, b) => a.datum.localeCompare(b.datum) || collator.compare(a.belegnummer, b.belegnummer))
+}
+
+/** The usual order of the list: by date, oldest first, as the server hands the rows out. */
 export const nachDatum: TableSort = { key: 'datum', descending: false }
 
 /** The order kept in the address ("brutto-ab") as the table takes it; left out means by date. */
@@ -130,7 +156,11 @@ const collator = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' 
 
 /** By date, and on one day by Beleg-Nr., so that a Storno stays after its original. */
 export function nachStichtag(a: BuchungRow, b: BuchungRow): number {
-  return stichtag(a.buchung).localeCompare(stichtag(b.buchung)) || collator.compare(a.buchung.belegnummer, b.buchung.belegnummer)
+  return (
+    a.buchung.stichtag.localeCompare(b.buchung.stichtag) ||
+    collator.compare(a.buchung.belegnummer, b.buchung.belegnummer) ||
+    Number(Boolean(a.buchung.stornoVonId)) - Number(Boolean(b.buchung.stornoVonId))
+  )
 }
 
 /** By size, whether income or expense: when checking, one looks for the large amounts. */

@@ -102,6 +102,100 @@ public sealed class StammdatenImportTests
     }
 
     [TestMethod]
+    public async Task Import_OfAFileWithoutTheFieldsAddedLater_GivesTheirDefaults()
+    {
+        var (adminClient, _) = await s_factory.SignInNewUserAsync(isAdmin: true);
+        using var admin = adminClient;
+        var (memberClient, member) = await s_factory.SignInNewUserAsync();
+        using var memberHttp = memberClient;
+        var name = $"Alte Datei {Guid.NewGuid():N}";
+
+        var report = await ImportAsync(admin, Seed(name, member.Email));
+        var path = await PathOfAsync(memberHttp, name);
+        var profile = (await memberHttp.GetFromJsonAsync<Stored[]>($"{path}/steuerprofile"))!.Single().Data;
+        var category = (await memberHttp.GetFromJsonAsync<Stored[]>($"{path}/kategorien"))!.Single().Data;
+        var partner = (await memberHttp.GetFromJsonAsync<Stored[]>($"{path}/geschaeftspartner"))!.Single().Data;
+        var vorlagen = await memberHttp.GetFromJsonAsync<Stored[]>($"{path}/vorlagen");
+
+        Assert.AreEqual(12, report.Mandanten.Single().Records, "The same records as before.");
+        Assert.AreEqual("Istbesteuerung", profile.GetProperty("versteuerungsart").GetString());
+        Assert.AreEqual(0, category.GetProperty("auswertungszeilen").GetArrayLength());
+        Assert.IsFalse(category.GetProperty("regelmaessigWiederkehrend").GetBoolean());
+        Assert.IsFalse(category.GetProperty("nichtAnsetzbar").GetBoolean());
+        Assert.AreEqual(JsonValueKind.Null, category.GetProperty("nichtAnsetzbareKostenart").ValueKind);
+        Assert.AreEqual(JsonValueKind.Null, partner.GetProperty("defaultSteuerschluessel").ValueKind);
+        Assert.IsEmpty(vorlagen!);
+    }
+
+    [TestMethod]
+    public async Task Import_TakesTheNewFields_AndVorlagenThatReferToPartnerKategorieAndAnlageByKey()
+    {
+        var (adminClient, _) = await s_factory.SignInNewUserAsync(isAdmin: true);
+        using var admin = adminClient;
+        var (memberClient, member) = await s_factory.SignInNewUserAsync();
+        using var memberHttp = memberClient;
+        var name = $"Neue Felder {Guid.NewGuid():N}";
+        var seed = SeedWithVorlage(name, member.Email, partnerKey: "abnehmer");
+
+        var report = await ImportAsync(admin, seed);
+        var path = await PathOfAsync(memberHttp, name);
+        var profile = (await memberHttp.GetFromJsonAsync<Stored[]>($"{path}/steuerprofile"))!.Single().Data;
+        var category = (await memberHttp.GetFromJsonAsync<Stored[]>($"{path}/kategorien"))!.Single();
+        var partner = (await memberHttp.GetFromJsonAsync<Stored[]>($"{path}/geschaeftspartner"))!.Single();
+        var plant = (await memberHttp.GetFromJsonAsync<Stored[]>($"{path}/anlagen"))!.Single();
+        var vorlage = (await memberHttp.GetFromJsonAsync<Stored[]>($"{path}/vorlagen"))!.Single().Data;
+
+        Assert.AreEqual("Created", report.Mandanten.Single().Outcome, string.Join(", ", report.Mandanten.Single().Errors.Select(error => error.Path)));
+        Assert.AreEqual("Sollbesteuerung", profile.GetProperty("versteuerungsart").GetString());
+        Assert.AreEqual("Erloese", category.Data.GetProperty("auswertungszeilen")[0].GetProperty("zeile").GetString());
+        Assert.IsTrue(category.Data.GetProperty("regelmaessigWiederkehrend").GetBoolean());
+        Assert.AreEqual("RC", partner.Data.GetProperty("defaultSteuerschluessel").GetString());
+        Assert.AreEqual(partner.Id, vorlage.GetProperty("geschaeftspartnerId").GetGuid());
+        Assert.AreEqual(category.Id, vorlage.GetProperty("kategorieId").GetGuid());
+        Assert.AreEqual(plant.Id, vorlage.GetProperty("technischeAnlageId").GetGuid());
+    }
+
+    [TestMethod]
+    public async Task Import_OfAVorlageWithAnUnknownPartnerKey_StoresNothing_AndSaysWhere()
+    {
+        var (adminClient, _) = await s_factory.SignInNewUserAsync(isAdmin: true);
+        using var admin = adminClient;
+        var name = $"Vorlage ohne Partner {Guid.NewGuid():N}";
+
+        var report = await ImportAsync(admin, SeedWithVorlage(name, null, partnerKey: null));
+
+        Assert.AreEqual("Invalid", report.Mandanten.Single().Outcome);
+        CollectionAssert.AreEqual(new[] { "vorlagen[0].geschaeftspartner" }, report.Mandanten.Single().Errors.Select(error => error.Path).ToArray());
+        Assert.IsFalse(report.Stored);
+    }
+
+    private static async Task<string> PathOfAsync(HttpClient member, string name)
+    {
+        var own = await member.GetFromJsonAsync<OwnMandant[]>("/api/mandanten");
+        return $"/api/mandanten/{own!.Single(mandant => mandant.Name == name).Id}";
+    }
+
+    /// <summary>A Mandant with every field added after the first import, and one Vorlage.</summary>
+    private static object SeedWithVorlage(string name, string? userEmail, string? partnerKey) => new
+    {
+        mandanten = new[]
+        {
+            new
+            {
+                name,
+                type = "Personengemeinschaft",
+                users = userEmail is null ? Array.Empty<string>() : [userEmail],
+                steuerprofile = new[] { new { validFrom = "2026-01-01", gewinnermittlung = "EinnahmenAusgabenRechnung", umsatzsteuer = "Regelbesteuerung", verzichtAufKleinunternehmerbefreiung = true, uvaZeitraum = "Quartal", versteuerungsart = "Sollbesteuerung" } },
+                kategorien = new[] { new { key = "einspeisung", data = new { name = "Einspeisung", kind = "Einnahme", isActive = true, sortOrder = 10, auswertungszeilen = new[] { new { jahr = 2026, zeile = "Erloese" } }, regelmaessigWiederkehrend = true } } },
+                geschaeftspartner = new[] { new { key = partnerKey, defaultKategorie = "einspeisung", data = new { name = "Stromabnehmer Muster AG", isCustomer = true, defaultSteuerschluessel = "RC" } } },
+                standorte = new[] { new { key = "wiese", data = new { name = "Musterwiese" } } },
+                anlagen = new[] { new { key = "tracker", standort = "wiese", data = new { name = "PV Tracker", kind = "Photovoltaik", powerKwp = 18.4, einspeisung = "Volleinspeisung" } } },
+                vorlagen = new[] { new { geschaeftspartner = "abnehmer", kategorie = "einspeisung", anlage = "tracker", data = new { bezeichnung = "Gutschrift Einspeisung", art = "Einnahme", steuerschluessel = "RC", rhythmus = "Monatlich", erwartetBrutto = 180.00m, zahlungsweg = "Bank", erwartetAb = "2026-01-01", isActive = true } } },
+            },
+        },
+    };
+
+    [TestMethod]
     public async Task TrialRun_ReportsWhatWouldHappen_AndStoresNothing()
     {
         var (adminClient, _) = await s_factory.SignInNewUserAsync(isAdmin: true);
@@ -182,12 +276,15 @@ public sealed class StammdatenImportTests
         var sonnenstrom = own!.Single(mandant => mandant.Name == "Sonnenstrom Muster GesbR");
         var plants = await demo.GetFromJsonAsync<Stored[]>($"/api/mandanten/{sonnenstrom.Id}/anlagen");
         var categories = await demo.GetFromJsonAsync<Stored[]>($"/api/mandanten/{sonnenstrom.Id}/kategorien");
+        var vorlagen = await demo.GetFromJsonAsync<Stored[]>($"/api/mandanten/{sonnenstrom.Id}/vorlagen");
 
         // The demo user, although an administrator, works in two of the three Mandanten only.
         Assert.HasCount(2, own!);
         Assert.Contains("Anna Muster privat", all);
         Assert.HasCount(3, plants!);
         Assert.AreEqual("Einspeisung", categories![0].Data.GetProperty("name").GetString(), "Einnahmen come before Ausgaben.");
+        Assert.HasCount(6, vorlagen!, "The Vorlagen of the prototype.");
+        Assert.AreEqual(2, categories!.Count(category => category.Data.GetProperty("nichtAnsetzbar").GetBoolean()));
         Assert.IsTrue(DemoSeed.Load().Mandanten!.All(mandant => mandant.Users!.All(email => email.EndsWith("@example.invalid", StringComparison.Ordinal))));
     }
 }

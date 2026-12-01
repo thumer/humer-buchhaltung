@@ -1,9 +1,13 @@
-import { useQueries, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { ChevronLeft } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
+import { belegeDerBuchungQuery, belegQuery as echterBelegQuery } from '../../api/belege.ts'
+import { buchungQuery, useCreateBuchung, useStornoBuchung, useUpdateBuchung, type BuchungView as ApiBuchungView } from '../../api/buchungen.ts'
 import { ApiError } from '../../api/client.ts'
 import { errorText } from '../../api/queries.ts'
+import { buchungAusVorlageQuery } from '../../api/vorlagen.ts'
+import { ohneVorschlagSaetze, useConfirmVorschlaege, useUnconfirmVorschlaege, vorschlagQuery, type VorschlagView } from '../../api/vorschlaege.ts'
 import { NotFoundPage } from '../../app/AppShell.tsx'
 import { useJahr, useMandantId } from '../../app/mandantContext.ts'
 import { Button } from '../../ui/Button.tsx'
@@ -11,40 +15,23 @@ import { Loading, Notice } from '../../ui/Feedback.tsx'
 import { formatDate, formatEuro } from '../../ui/format.ts'
 import { PageHeader, SplitView, WidePage } from '../../ui/Layout.tsx'
 import { useToast } from '../../ui/Toast.tsx'
-import { BelegBereich } from '../buchung/BelegBereich.tsx'
+import { BelegeDerBuchung } from '../buchung/BelegeDerBuchung.tsx'
 import { BuchungForm, type SpeicherWeise } from '../buchung/BuchungForm.tsx'
+import { eingabeAusVorlage, heuteEcht, useEchteStammdaten, useGemeldeteZeitraeume, zuApiEingabe, zuBuchung, type EchteBuchung } from '../buchung/echteDaten.ts'
 import { StornoDialog } from '../buchung/StornoDialog.tsx'
+import { useBuchungZuruecknehmen } from '../buchung/useBuchungZuruecknehmen.ts'
 import { useFokusDanach } from '../buchung/useFokusDanach.ts'
-import { sicherheitAusErkannt } from '../buchung/werte.ts'
-import { belegStatus, eingabeAusVorlage, jahrVon, meldezeitraumIdVon, stichtag, summeBuchung } from '../calc.ts'
-import { PrototypeNotice } from '../components/PrototypeNotice.tsx'
+import { jahrVon, meldezeitraumIdVon, summeBuchung } from '../calc.ts'
 import { StatusBadge } from '../components/StatusBadge.tsx'
-import { useLokaleDatei } from '../components/useLokaleDatei.ts'
-import { heute } from '../heute.ts'
-import type { Beleg, Buchung, BuchungArt, BuchungEingabe, Meldezeitraum } from '../model.ts'
-import {
-  belegpruefungQuery,
-  belegQuery,
-  buchungQuery,
-  eingangQuery,
-  meldezeitraeumeQuery,
-  prototypStammdatenQuery,
-  useAttachBeleg,
-  useConfirmEingang,
-  useCreateBuchung,
-  useStornoBuchung,
-  useUndo,
-  useUndoEingang,
-  useUpdateBuchung,
-  vorlagenQuery,
-} from '../queries.ts'
+import { gesperrtText } from './eingang/vorgang.ts'
+import type { BuchungArt, BuchungEingabe } from '../model.ts'
 import { prototypRoutes } from '../routes.ts'
 
 /**
- * Entering a Buchung by hand (buchungen/neu: from a Vorlage, also for a missing period, from a
- * Beleg, from a Vorgang of the Eingang, or as Einnahme) and looking at or changing an existing
- * one (buchungen/<ID>). The form is BuchungForm; this page adds the document beside it, the way
- * in and out, and the Storno.
+ * Entering a Buchung by hand (buchungen/neu: empty, as Einnahme, from a Vorlage, also for a missing
+ * period, or with a Beleg that waits in the Belegprüfung) and looking at, changing or cancelling an
+ * existing one (buchungen/<ID>), each with its Belege beside the form. Everything is read and
+ * written through the server, also a Vorschlag of the Eingang (`?vorgang=`): saving confirms it.
  */
 export function BuchungFormPage() {
   const { buchungId } = useParams({ strict: false })
@@ -52,12 +39,13 @@ export function BuchungFormPage() {
 
   return (
     <>
-      <PrototypeNotice />
       {buchungId ? (
         <BestehendeBuchung key={buchungId} buchungId={buchungId} />
+      ) : search.vorgang ? (
+        <AusDemEingang key={search.vorgang} vorgangId={search.vorgang} />
       ) : (
-        // A new start (another Vorlage, Beleg or Vorgang in the address) begins with a fresh form.
-        <NeueBuchung key={[search.vorlage, search.leistungsdatum, search.beleg, search.vorgang, search.art].join('|')} />
+        // A new start (another Vorlage or Beleg in the address) begins with a fresh form.
+        <NeueBuchung key={[search.vorlage, search.leistungsdatum, search.beleg, search.art].join('|')} />
       )}
     </>
   )
@@ -83,98 +71,78 @@ function ZurueckZu({ eingang }: { eingang?: string }) {
   )
 }
 
-/** The periods of this year and of the year looked at, for the early warning about reported periods. */
-function useMeldezeitraeume(mandantId: string, jahre: readonly number[]): Meldezeitraum[] {
-  return useQueries({
-    queries: [...new Set(jahre)].map((jahr) => meldezeitraeumeQuery(mandantId, jahr)),
-    combine: (results) => results.flatMap((result) => result.data ?? []),
-  })
-}
-
 function leereEingabe(art: BuchungArt): BuchungEingabe {
-  return { art, partnerId: '', belegnummer: '', belegdatum: heute, zahlungsweg: 'Bank', herkunft: 'Manuell', positionen: [] }
+  return { art, partnerId: '', belegnummer: '', belegdatum: heuteEcht(), zahlungsweg: 'Bank', herkunft: 'Manuell', positionen: [] }
 }
 
 /** For a pile of receipts: what usually stays the same from one to the next. */
 function naechsteEingabe(vorige: BuchungEingabe): BuchungEingabe {
-  return { ...leereEingabe(vorige.art), belegdatum: vorige.belegdatum, zahlungsweg: vorige.zahlungsweg, anlageId: vorige.anlageId }
+  return { ...leereEingabe(vorige.art), belegdatum: vorige.belegdatum, zahlungsdatum: vorige.zahlungsdatum, zahlungsweg: vorige.zahlungsweg, anlageId: vorige.anlageId }
 }
 
-/** What a Beleg already says: the recognised proposal, or at least number and dates. */
-function eingabeAusBeleg(beleg: Beleg, art: BuchungArt): BuchungEingabe {
-  if (beleg.vorschlag) return { ...beleg.vorschlag, belegId: beleg.id }
-  return { ...leereEingabe(art), belegnummer: beleg.nummer, belegdatum: beleg.datum, leistungsdatum: beleg.leistungsdatum, herkunft: beleg.quelle, belegId: beleg.id }
-}
-
-/** Into the list, at the quarter the Buchung belongs to, with the Buchung marked. */
+/** Into the list, at the year and quarter of the server's Stichtag, with the Buchung marked. */
 function useZurListe() {
   const mandantId = useMandantId()
   const navigate = useNavigate()
-  return (buchung: Pick<Buchung, 'id' | 'belegdatum' | 'leistungsdatum'>) => {
-    const tag = stichtag(buchung)
-    void navigate({ to: '/m/$mandantId/buchungen', params: { mandantId }, search: { jahr: jahrVon(tag), zeitraum: meldezeitraumIdVon(tag), markiert: buchung.id } })
+  return (buchung: Pick<EchteBuchung, 'id' | 'stichtag'>) => {
+    void navigate({
+      to: '/m/$mandantId/buchungen',
+      params: { mandantId },
+      search: { jahr: jahrVon(buchung.stichtag), zeitraum: meldezeitraumIdVon(buchung.stichtag), markiert: buchung.id },
+    })
   }
+}
+
+function Kopf({ lead, eingang }: { lead: ReactNode; eingang?: string }) {
+  return (
+    <>
+      <ZurueckZu eingang={eingang} />
+      <PageHeader title={eingang ? 'Vorschlag bestätigen' : 'Buchung erfassen'} lead={lead} />
+    </>
+  )
+}
+
+const leadNeu = 'Was auf dem Beleg steht. Meist genügt der Bruttobetrag – Netto und Steuer rechnen sich selbst.'
+
+function Laedt({ lead, eingang }: { lead: ReactNode; eingang?: string }) {
+  return (
+    <>
+      <Kopf lead={lead} eingang={eingang} />
+      <Loading className="mt-8" />
+    </>
+  )
 }
 
 // --- New ----------------------------------------------------------------------------------------
 
-function NeueBuchung() {
+/**
+ * Loads what the new Buchung starts from – the Vorlage prepared by the server, a Beleg named in the
+ * address – and says in a calm sentence what became of it.
+ */
+function NeueBuchung({ hinweis }: { hinweis?: ReactNode }) {
   const mandantId = useMandantId()
   const jahr = useJahr()
   const search = prototypRoutes.buchungNeu.useSearch()
-  const navigate = useNavigate()
-  const toast = useToast()
-  const zurListe = useZurListe()
 
-  const stammdaten = useQuery(prototypStammdatenQuery(mandantId))
-  const vorlagen = useQuery({ ...vorlagenQuery(mandantId), enabled: search.vorlage !== undefined })
-  const eingang = useQuery({ ...eingangQuery(mandantId), enabled: search.beleg !== undefined || search.vorgang !== undefined })
-  const vorgang = search.vorgang ? eingang.data?.find((entry) => entry.id === search.vorgang) : undefined
-  const offenerVorgang = vorgang?.status === 'Offen' ? vorgang : undefined
-  const belegId = search.beleg ?? offenerVorgang?.belegId
-  const beleg = useQuery({ ...belegQuery(mandantId, belegId ?? ''), enabled: belegId !== undefined, retry: false })
-  const meldezeitraeume = useMeldezeitraeume(mandantId, [jahrVon(heute), jahr])
-  const create = useCreateBuchung(mandantId)
-  const confirm = useConfirmEingang(mandantId)
-  const undo = useUndo(mandantId)
-  const undoEingang = useUndoEingang(mandantId)
-  const lokal = useLokaleDatei()
+  const vorlage = useQuery({ ...buchungAusVorlageQuery(mandantId, search.vorlage ?? '', search.leistungsdatum), enabled: search.vorlage !== undefined, retry: false })
+  const beleg = useQuery({ ...echterBelegQuery(mandantId, search.beleg ?? ''), enabled: search.beleg !== undefined, retry: false })
+  // The Steuerschlüssel of the year the Vorlage's amounts were split by; otherwise of the year chosen above.
+  const regelJahr = vorlage.data?.jahr ?? jahr
+  const stammdaten = useEchteStammdaten(mandantId, regelJahr)
 
-  // After „Speichern und nächste erfassen“ the next form starts from what stays the same.
-  const [folge, setFolge] = useState<{ nummer: number; eingabe: BuchungEingabe } | null>(null)
-
-  const laedt =
-    stammdaten.isPending ||
-    (search.vorlage !== undefined && vorlagen.isPending) ||
-    ((search.beleg !== undefined || search.vorgang !== undefined) && eingang.isPending) ||
-    (belegId !== undefined && beleg.isPending)
-
-  const kopf = (
-    <>
-      <ZurueckZu eingang={offenerVorgang?.id} />
-      <PageHeader
-        title="Buchung erfassen"
-        lead={
-          offenerVorgang
-            ? `„${offenerVorgang.titel}“ aus dem Eingang, mit allen Feldern. Gespeichert ist der Vorgang damit gebucht.`
-            : 'Was auf dem Beleg steht. Meist genügt der Bruttobetrag – Netto und Steuer rechnen sich selbst.'
-        }
-      />
-    </>
-  )
-
-  if (laedt) {
+  if (stammdaten.isPending || (search.vorlage !== undefined && vorlage.isPending) || (search.beleg !== undefined && beleg.isPending)) return <Laedt lead={leadNeu} />
+  if (stammdaten.ohneRegelwerk) {
     return (
       <>
-        {kopf}
-        <Loading className="mt-8" />
+        <Kopf lead={leadNeu} />
+        <Notice className="mt-8">Für {regelJahr} gibt es noch kein Regelwerk mit Steuerschlüsseln. Bitte oben ein anderes Jahr wählen.</Notice>
       </>
     )
   }
   if (!stammdaten.data) {
     return (
       <>
-        {kopf}
+        <Kopf lead={leadNeu} />
         <Notice kind="error" className="mt-8">
           {errorText(stammdaten.error, 'Die Stammdaten konnten nicht geladen werden. Bitte die Seite neu laden.')}
         </Notice>
@@ -182,152 +150,239 @@ function NeueBuchung() {
     )
   }
 
+  const hinweise: ReactNode[] = hinweis ? [hinweis] : []
+  if (search.vorlage && vorlage.data) {
+    const { bezeichnung, buchung, steuerschluesselBekannt } = vorlage.data
+    hinweise.push(
+      `Aus der Vorlage „${bezeichnung}“${buchung.leistungsdatum ? `, für die Leistung bis ${formatDate(buchung.leistungsdatum)}` : ''}. Betrag und Datum bitte mit dem Beleg vergleichen und die Belegnummer ergänzen; ein anderer Betrag wird beim Tippen neu aufgeteilt.`,
+    )
+    if (!steuerschluesselBekannt) {
+      hinweise.push(`Den Steuerschlüssel der Vorlage gibt es im Regelwerk ${regelJahr} nicht. Bitte einen wählen; der Betrag wird dann aufgeteilt.`)
+    }
+  } else if (search.vorlage) {
+    hinweise.push(
+      vorlage.error instanceof ApiError && vorlage.error.status === 404
+        ? 'Diese Vorlage gibt es nicht (mehr). Das Formular beginnt leer.'
+        : `${errorText(vorlage.error, 'Die Vorlage ließ sich nicht laden.')} Das Formular beginnt leer.`,
+    )
+  }
+  const belegWartet = beleg.data?.zustand === 'Offen'
+  if (search.beleg && !beleg.data) hinweise.push('Diesen Beleg gibt es nicht (mehr). Das Formular beginnt ohne ihn.')
+  if (beleg.data?.zustand === 'Zugeordnet' && beleg.data.buchungId) {
+    hinweise.push(
+      <>
+        Dieser Beleg gehört schon zu einer Buchung; das Formular beginnt deshalb ohne ihn.{' '}
+        <Link to="/m/$mandantId/buchungen/$buchungId" params={{ mandantId, buchungId: beleg.data.buchungId }}>
+          Zur Buchung
+        </Link>
+      </>,
+    )
+  }
+  if (beleg.data?.zustand === 'Verworfen') hinweise.push('Dieser Beleg ist verworfen; das Formular beginnt deshalb ohne ihn. In der Belegprüfung lässt er sich wiederherstellen.')
+
   const art = search.art ?? 'Ausgabe'
-  const vorlage = search.vorlage ? vorlagen.data?.find((entry) => entry.id === search.vorlage) : undefined
-  const belegDaten = beleg.data
-  const status = belegDaten && eingang.data ? belegStatus(belegDaten, eingang.data) : undefined
-  // A Beleg can be booked from here while it waits in the Belegprüfung, or with the Vorgang that carries it.
-  const belegFrei = belegDaten !== undefined && (offenerVorgang !== undefined || status === 'ZuPruefen')
+  return (
+    <NeueBuchungFormular
+      start={vorlage.data ? eingabeAusVorlage(vorlage.data) : leereEingabe(art)}
+      ausVorlage={vorlage.data !== undefined}
+      startBelege={belegWartet && beleg.data ? [beleg.data.id] : []}
+      stammdaten={stammdaten.data}
+      regelJahr={regelJahr}
+      hinweise={hinweise}
+    />
+  )
+}
 
-  const start: BuchungEingabe = folge
-    ? folge.eingabe
-    : offenerVorgang
-      ? { ...offenerVorgang.vorschlag, belegId: offenerVorgang.belegId }
-      : vorlage
-        ? eingabeAusVorlage(vorlage, heute, vorlage.erwartetBrutto, search.leistungsdatum)
-        : belegDaten && belegFrei
-          ? eingabeAusBeleg(belegDaten, art)
-          : leereEingabe(art)
-  const sicherheit = belegDaten && belegFrei && !folge ? sicherheitAusErkannt(belegDaten.erkannteFelder, start.positionen.length) : undefined
+function NeueBuchungFormular({
+  start,
+  ausVorlage,
+  startBelege,
+  stammdaten,
+  regelJahr,
+  hinweise,
+}: {
+  start: BuchungEingabe
+  ausVorlage: boolean
+  startBelege: string[]
+  stammdaten: NonNullable<ReturnType<typeof useEchteStammdaten>['data']>
+  regelJahr: number
+  hinweise: ReactNode[]
+}) {
+  const mandantId = useMandantId()
+  const search = prototypRoutes.buchungNeu.useSearch()
+  const navigate = useNavigate()
+  const toast = useToast()
+  const zurListe = useZurListe()
+  const meldezeitraeume = useGemeldeteZeitraeume(mandantId, [jahrVon(heuteEcht()), regelJahr])
+  const create = useCreateBuchung(mandantId)
+  const zuruecknehmen = useBuchungZuruecknehmen(mandantId)
 
-  const hinweise: ReactNode[] = []
-  if (search.vorlage && !vorlage) hinweise.push('Diese Vorlage gibt es nicht (mehr). Das Formular beginnt leer.')
-  if (vorlage && !folge) {
-    hinweise.push(
-      search.leistungsdatum
-        ? `Aus der Vorlage „${vorlage.bezeichnung}“, für die Leistung bis ${formatDate(search.leistungsdatum)}. Betrag und Datum bitte mit dem Beleg vergleichen und die Belegnummer ergänzen.`
-        : `Aus der Vorlage „${vorlage.bezeichnung}“. Betrag und Datum bitte mit dem Beleg vergleichen und die Belegnummer ergänzen.`,
-    )
-  }
-  if (search.vorgang && !offenerVorgang) {
-    hinweise.push(
-      vorgang?.buchungId ? (
-        <>
-          Dieser Vorgang ist schon gebucht.{' '}
-          <Link to="/m/$mandantId/buchungen/$buchungId" params={{ mandantId, buchungId: vorgang.buchungId }}>
-            Zur Buchung
-          </Link>
-        </>
-      ) : vorgang ? (
-        'Dieser Vorgang wurde im Eingang abgelehnt. Das Formular beginnt deshalb leer.'
-      ) : (
-        'Diesen Vorgang gibt es nicht (mehr). Das Formular beginnt leer.'
-      ),
-    )
-  }
-  if (search.beleg && !belegDaten) hinweise.push('Diesen Beleg gibt es nicht (mehr). Das Formular beginnt leer.')
-  if (search.beleg && belegDaten && !belegFrei) {
-    hinweise.push(
-      status === 'Gebucht' && belegDaten.buchungId ? (
-        <>
-          Dieser Beleg ist schon gebucht.{' '}
-          <Link to="/m/$mandantId/buchungen/$buchungId" params={{ mandantId, buchungId: belegDaten.buchungId }}>
-            Zur Buchung
-          </Link>
-        </>
-      ) : status === 'ImEingang' ? (
-        <>
-          Dieser Beleg wartet schon im Eingang und wird dort bestätigt. <Link to="/m/$mandantId/eingang" params={{ mandantId }}>Zum Eingang</Link>
-        </>
-      ) : (
-        'Dieser Beleg ist verworfen. Das Formular beginnt deshalb ohne ihn.'
-      ),
-    )
-  }
+  // After „Speichern und nächste erfassen“ the next form starts from what stays the same, without Belege.
+  const [folge, setFolge] = useState<{ nummer: number; eingabe: BuchungEingabe } | null>(null)
+  const [belegIds, setBelegIds] = useState<string[]>(startBelege)
 
   function partnerName(eingabe: BuchungEingabe) {
-    return stammdaten.data?.partner.find((entry) => entry.id === eingabe.partnerId)?.name ?? ''
+    return stammdaten.partner.find((entry) => entry.id === eingabe.partnerId)?.name ?? ''
   }
 
-  async function speichern(eingabe: BuchungEingabe, weise: SpeicherWeise) {
-    const text = `${eingabe.art} gespeichert: ${partnerName(eingabe)}, ${formatEuro(summeBuchung(eingabe).brutto)}.`
-
-    if (offenerVorgang) {
-      // Saving completes the Vorgang: it is confirmed with what the form holds.
-      const rueckgaengig = await confirm.mutateAsync({ vorgangIds: [offenerVorgang.id], geaendert: { [offenerVorgang.id]: eingabe } })
-      toast({ text: `„${offenerVorgang.titel}“ ist gebucht.`, undo: () => void undoEingang.mutateAsync(rueckgaengig).catch((error: unknown) => toast({ text: errorText(error) })) })
-      await navigate({ to: '/m/$mandantId/eingang', params: { mandantId } })
-      return
-    }
-
-    // A file chosen here becomes the Beleg of the Buchung; from then on that Beleg shows it.
-    const datei = belegDaten ? null : lokal.abgeben()
-    let buchung: Buchung
-    try {
-      buchung = await create.mutateAsync({ eingabe, datei: datei ?? undefined })
-    } catch (error) {
-      lokal.zuruecknehmen()
-      throw error
-    }
-    lokal.waehlen(null)
-    toast({ text, undo: () => void undo.mutateAsync({ aktion: 'Gebucht', buchungId: buchung.id }).catch((error: unknown) => toast({ text: errorText(error) })) })
+  async function speichern(eingabe: BuchungEingabe, weise: SpeicherWeise, { trotzdemSpeichern }: { trotzdemSpeichern: boolean }) {
+    const gespeichert = await create.mutateAsync(zuApiEingabe(eingabe, { trotzdemSpeichern, belegIds }))
+    const belege = gespeichert.belegIds.length
+    toast({
+      text: `${eingabe.art} gespeichert: ${partnerName(eingabe)}, ${formatEuro(summeBuchung(zuBuchung(gespeichert)).brutto)}${belege === 1 ? ', mit Beleg' : belege > 1 ? `, mit ${belege} Belegen` : ''}.`,
+      undo: () => void zuruecknehmen(gespeichert).catch((error: unknown) => toast({ text: errorText(error) })),
+    })
 
     if (weise === 'weiter') {
+      setBelegIds([])
       if (search.vorlage || search.beleg) await navigate({ to: '/m/$mandantId/buchungen/neu', params: { mandantId }, search: { art: eingabe.art }, replace: true })
       else setFolge((vorher) => ({ nummer: (vorher?.nummer ?? 0) + 1, eingabe: naechsteEingabe(eingabe) }))
       return
     }
-    zurListe(buchung)
+    zurListe(zuBuchung(gespeichert))
   }
 
-  const mitBeleg = belegDaten !== undefined || lokal.datei !== null
-  const inhalt = (
-    <>
-      {kopf}
-      {hinweise.length > 0 ? (
+  const mitBeleg = belegIds.length > 0
+  return (
+    <WidePage wide={mitBeleg}>
+      <Kopf lead={leadNeu} />
+      {hinweise.length > 0 && !folge ? (
         <div className="mt-6 grid gap-2">
-          {hinweise.map((hinweis, index) => (
-            <Notice key={index}>{hinweis}</Notice>
+          {hinweise.map((text, index) => (
+            <Notice key={index}>{text}</Notice>
           ))}
         </div>
       ) : null}
       <div className="mt-8">
         <SplitView
           ratio={mitBeleg ? '1:1' : '2:3'}
-          first={
-            belegDaten && belegFrei ? (
-              <BelegBereich art="beleg" beleg={belegDaten} />
-            ) : offenerVorgang ? (
-              <p className="text-ink-muted">Dieser Vorgang kam ohne Beleg. Kommt er nach, lässt er sich in der Buchung zuordnen.</p>
-            ) : (
-              <BelegBereich art="neu" datei={lokal.datei} onDatei={lokal.waehlen} />
-            )
-          }
+          first={<BelegeDerBuchung key={folge?.nummer ?? 0} art="neu" mandantId={mandantId} belegIds={belegIds} onBelegIdsChange={setBelegIds} />}
           second={
             <BuchungForm
               key={folge?.nummer ?? 0}
-              initial={start}
-              stammdaten={stammdaten.data}
-              sicherheit={sicherheit}
+              initial={folge ? folge.eingabe : start}
+              stammdaten={stammdaten}
+              regelwerkJahr={regelJahr}
+              betraegeLautBeleg={!ausVorlage || folge !== null}
               meldezeitraeume={meldezeitraeume}
+              istbesteuerung
               autoFocus
-              submitLabel={offenerVorgang ? 'Buchen' : 'Speichern'}
-              weiterLabel={offenerVorgang ? undefined : 'Speichern und nächste erfassen'}
+              dublettenHinweise={{ mandantId }}
+              submitLabel="Speichern"
+              weiterLabel="Speichern und nächste erfassen"
               onSubmit={speichern}
-              onCancel={() =>
-                void (offenerVorgang
-                  ? navigate({ to: '/m/$mandantId/eingang', params: { mandantId }, search: { vorgang: offenerVorgang.id } })
-                  : navigate({ to: '/m/$mandantId/buchungen', params: { mandantId } }))
-              }
+              onCancel={() => void navigate({ to: '/m/$mandantId/buchungen', params: { mandantId } })}
             />
           }
         />
       </div>
-    </>
+    </WidePage>
   )
-  return <WidePage wide={mitBeleg}>{inhalt}</WidePage>
 }
 
+// --- From the Eingang ---------------------------------------------------------------------------
+
+/** Opens an open Vorschlag of the Eingang; one that is confirmed, rejected or gone starts an empty form with a hint. */
+function AusDemEingang({ vorgangId }: { vorgangId: string }) {
+  const mandantId = useMandantId()
+  const vorschlag = useQuery({ ...vorschlagQuery(mandantId, vorgangId), retry: false })
+
+  if (vorschlag.isPending) return <Laedt lead={leadNeu} eingang={vorgangId} />
+  if (vorschlag.data) return <VorschlagBestaetigen vorschlag={vorschlag.data} />
+
+  const hinweis =
+    vorschlag.error instanceof ApiError && vorschlag.error.status === 404 ? (
+      <>
+        Dieser Vorschlag wartet nicht mehr im Eingang: Er ist schon bestätigt oder abgelehnt. Das Formular beginnt leer.{' '}
+        <Link to="/m/$mandantId/eingang" params={{ mandantId }}>
+          Zum Eingang
+        </Link>
+      </>
+    ) : (
+      `${errorText(vorschlag.error, 'Der Vorschlag ließ sich nicht laden.')} Das Formular beginnt leer.`
+    )
+  return <NeueBuchung hinweis={hinweis} />
+}
+
+/**
+ * A Vorschlag of the Eingang in the full form, with its Belege beside it. Saving confirms it with
+ * what the form holds, checked by the server like any Buchung entered by hand; afterwards the
+ * Eingang shows the next one, and „Rückgängig“ makes it a Vorschlag again.
+ */
+function VorschlagBestaetigen({ vorschlag }: { vorschlag: VorschlagView }) {
+  const mandantId = useMandantId()
+  const navigate = useNavigate()
+  const toast = useToast()
+  const buchung = vorschlag.buchung
+  const start = zuBuchung(buchung)
+  const regelJahr = jahrVon(buchung.stichtag)
+  const stammdaten = useEchteStammdaten(mandantId, regelJahr)
+  const meldezeitraeume = useGemeldeteZeitraeume(mandantId, [jahrVon(heuteEcht()), regelJahr])
+  const belege = useQuery(belegeDerBuchungQuery(mandantId, buchung.id))
+  const confirm = useConfirmVorschlaege(mandantId)
+  const unconfirm = useUnconfirmVorschlaege(mandantId)
+
+  const lead = `Vorschlag ${buchung.belegnummer} von ${buchung.partnerName}, mit allen Feldern. Gespeichert ist er gebucht.`
+  if (stammdaten.isPending) return <Laedt lead={lead} eingang={buchung.id} />
+  if (!stammdaten.data) {
+    return (
+      <>
+        <Kopf lead={lead} eingang={buchung.id} />
+        <Notice kind="error" className="mt-8">
+          {errorText(stammdaten.error, 'Die Stammdaten konnten nicht geladen werden. Bitte die Seite neu laden.')}
+        </Notice>
+      </>
+    )
+  }
+
+  async function bestaetigen(eingabe: BuchungEingabe, _weise: SpeicherWeise, { trotzdemSpeichern }: { trotzdemSpeichern: boolean }) {
+    let gebucht: ApiBuchungView[]
+    try {
+      gebucht = await confirm.mutateAsync([{ id: buchung.id, version: buchung.version, buchung: zuApiEingabe(eingabe), trotzdemSpeichern }])
+    } catch (error) {
+      // The form shows the refusal at its fields; the sentence per Vorschlag would say it twice.
+      throw ohneVorschlagSaetze(error)
+    }
+    toast({
+      text: `${eingabe.art} gebucht: ${buchung.partnerName}, ${formatEuro(summeBuchung(eingabe).brutto)}.`,
+      undo: () =>
+        void unconfirm.mutateAsync(gebucht.map((entry) => ({ id: entry.id, version: entry.version }))).catch((error: unknown) => toast({ text: errorText(error) })),
+    })
+    await navigate({ to: '/m/$mandantId/eingang', params: { mandantId } })
+  }
+
+  const mitBeleg = (belege.data?.length ?? 0) > 0
+  return (
+    <WidePage wide={mitBeleg}>
+      <Kopf lead={lead} eingang={buchung.id} />
+      {buchung.gesperrt ? (
+        <Notice kind="warning" className="mt-6">
+          {gesperrtText(buchung)} Bitte das Datum prüfen, oder den Beleg auf der Seite „UVA“ als Nachtrag erfassen.
+        </Notice>
+      ) : null}
+      <div className="mt-8">
+        <SplitView
+          ratio={mitBeleg ? '1:1' : '2:3'}
+          first={<BelegeDerBuchung art="bestehend" mandantId={mandantId} buchungId={buchung.id} />}
+          second={
+            <BuchungForm
+              initial={start}
+              stammdaten={stammdaten.data}
+              regelwerkJahr={regelJahr}
+              meldezeitraeume={meldezeitraeume}
+              istbesteuerung
+              autoFocus
+              dublettenHinweise={{ mandantId, ausserBuchungId: buchung.id }}
+              submitLabel="Bestätigen und buchen"
+              onSubmit={bestaetigen}
+              onCancel={() => void navigate({ to: '/m/$mandantId/eingang', params: { mandantId }, search: { vorgang: buchung.id } })}
+            />
+          }
+        />
+      </div>
+    </WidePage>
+  )
+}
 // --- Existing -----------------------------------------------------------------------------------
 
 function BestehendeBuchung({ buchungId }: { buchungId: string }) {
@@ -338,23 +393,22 @@ function BestehendeBuchung({ buchungId }: { buchungId: string }) {
   const zurListe = useZurListe()
   const statusHinweis = useRef<HTMLDivElement>(null)
   const [stornoOffen, setStornoOffen] = useState(false)
-  const [belegFokus, setBelegFokus] = useState(false)
+  // The version of the last save, until the reloaded Buchung brings it.
+  const [gespeicherteVersion, setGespeicherteVersion] = useState<number | null>(null)
 
-  const buchungAbfrage = useQuery({ ...buchungQuery(mandantId, buchungId), retry: false })
-  const buchung = buchungAbfrage.data
-  const stammdaten = useQuery(prototypStammdatenQuery(mandantId))
-  const jahrDerBuchung = buchung ? jahrVon(stichtag(buchung)) : jahr
-  const meldezeitraeume = useMeldezeitraeume(mandantId, [jahrDerBuchung, jahrVon(heute)])
-  const beleg = useQuery({ ...belegQuery(mandantId, buchung?.belegId ?? ''), enabled: Boolean(buchung?.belegId) })
-  const zuPruefen = useQuery({ ...belegpruefungQuery(mandantId), enabled: buchung !== undefined && !buchung.belegId })
+  const abfrage = useQuery({ ...buchungQuery(mandantId, buchungId), retry: false })
+  const belege = useQuery(belegeDerBuchungQuery(mandantId, buchungId))
+  const buchung = abfrage.data ? zuBuchung(abfrage.data) : undefined
+  const jahrDerBuchung = buchung ? jahrVon(buchung.stichtag) : jahr
+  const stammdaten = useEchteStammdaten(mandantId, jahrDerBuchung)
+  const meldezeitraeume = useGemeldeteZeitraeume(mandantId, [jahrDerBuchung, jahrVon(heuteEcht())])
   const update = useUpdateBuchung(mandantId)
   const storno = useStornoBuchung(mandantId)
-  const attach = useAttachBeleg(mandantId)
-  const undo = useUndo(mandantId)
+  const zuruecknehmen = useBuchungZuruecknehmen(mandantId)
 
-  if (buchungAbfrage.error instanceof ApiError && buchungAbfrage.error.status === 404) return <NotFoundPage />
+  if (abfrage.error instanceof ApiError && abfrage.error.status === 404) return <NotFoundPage />
 
-  if (buchungAbfrage.isPending || stammdaten.isPending) {
+  if (abfrage.isPending || stammdaten.isPending) {
     return (
       <>
         <ZurueckZu />
@@ -369,49 +423,51 @@ function BestehendeBuchung({ buchungId }: { buchungId: string }) {
         <ZurueckZu />
         <PageHeader title="Buchung" />
         <Notice kind="error" className="mt-8">
-          {errorText(buchungAbfrage.error ?? stammdaten.error, 'Die Buchung konnte nicht geladen werden. Bitte die Seite neu laden.')}
+          {errorText(abfrage.error ?? stammdaten.error, 'Die Buchung konnte nicht geladen werden. Bitte die Seite neu laden.')}
         </Notice>
       </>
     )
   }
 
-  const partner = stammdaten.data.partner.find((entry) => entry.id === buchung.partnerId)
   const { storniertDurch, original } = buchung
-  const zeitraum = meldezeitraeume.find((entry) => entry.id === meldezeitraumIdVon(stichtag(buchung)))
-  const gesperrt = buchung.status === 'Gemeldet' || buchung.status === 'Festgeschrieben'
-  const nurAnsehen = gesperrt || Boolean(buchung.stornoVonId) || Boolean(storniertDurch)
-  const stornierbar = !buchung.stornoVonId && !storniertDurch
+  const gemeldet = meldezeitraeume.find((entry) => entry.bezeichnung === buchung.gemeldetIn)
+  // A Buchung of a yearly transfer is changed or taken back where it came from; once reported, a Storno corrects it.
+  const uebernahme = buchung.jahresuebernahme
+  const nurAnsehen = buchung.gesperrt || Boolean(buchung.stornoVonId) || Boolean(storniertDurch) || Boolean(uebernahme)
+  const stornierbar = !buchung.stornoVonId && !storniertDurch && buchung.status !== 'Vorschlag' && (!uebernahme || buchung.gesperrt)
   const titel = buchung.stornoVonId ? `Storno ${buchung.belegnummer}` : `${buchung.art} ${buchung.belegnummer}`
+  const version = gespeicherteVersion !== null && gespeicherteVersion > buchung.version ? gespeicherteVersion : buchung.version
+  const mitBeleg = (belege.data?.length ?? 0) > 0
 
   async function aendern(eingabe: BuchungEingabe) {
-    await update.mutateAsync({ buchungId, eingabe })
+    const gespeichert = await update.mutateAsync({ id: buchungId, eingabe: zuApiEingabe(eingabe, { version }) })
+    setGespeicherteVersion(gespeichert.version)
     toast({ text: 'Änderungen gespeichert.' })
   }
 
   async function stornieren(begruendung?: string) {
-    const gegenbuchung = await storno.mutateAsync({ buchungId, begruendung })
+    const gegenbuchung = await storno.mutateAsync({ id: buchungId, begruendung })
     setStornoOffen(false)
-    const quartal = meldezeitraeume.find((entry) => entry.id === meldezeitraumIdVon(stichtag(gegenbuchung)))
-    toast({ text: `Storniert. Die Gegenbuchung steht im ${quartal?.bezeichnung ?? 'laufenden Quartal'}.` })
+    const stichtag = gegenbuchung.stichtag
+    const quartal = `${Math.floor((Number(stichtag.slice(5, 7)) - 1) / 3) + 1}. Quartal ${jahrVon(stichtag)}`
+    toast({
+      text: `Storniert. Die Gegenbuchung steht im ${quartal}.`,
+      undo: () => void zuruecknehmen(gegenbuchung).catch((error: unknown) => toast({ text: errorText(error) })),
+    })
     // The button that opened the dialog is gone; the notice that says what happened takes the focus.
     fokusDanach(() => statusHinweis.current?.focus())
   }
 
-  async function zuordnen(belegId: string) {
-    await attach.mutateAsync({ buchungId, belegId })
-    toast({
-      text: 'Beleg zugeordnet.',
-      undo: () => void undo.mutateAsync({ aktion: 'Zugeordnet', buchungId, belegId }).catch((error: unknown) => toast({ text: errorText(error) })),
-    })
-    // The choice disappears; the document that replaces it takes the focus.
-    setBelegFokus(true)
-  }
+  const sperrText =
+    buchung.status === 'Festgeschrieben'
+      ? 'Mit der Jahreserklärung festgeschrieben. Deshalb lässt sie sich nicht mehr ändern; Korrekturen laufen als Storno.'
+      : `In der UVA für das ${buchung.gemeldetIn ?? 'Quartal'} gemeldet${gemeldet?.gemeldetAm ? ` (am ${formatDate(gemeldet.gemeldetAm)})` : ''}. Deshalb lässt sie sich nicht mehr ändern; Korrekturen laufen als Storno. Belege lassen sich weiter zuordnen.`
 
-  const inhalt = (
-    <>
+  return (
+    <WidePage wide={mitBeleg}>
       <ZurueckZu />
       <PageHeader
-        title={partner?.name ?? titel}
+        title={buchung.partnerName || titel}
         lead={
           <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
             <StatusBadge status={buchung.status} />
@@ -424,11 +480,21 @@ function BestehendeBuchung({ buchungId }: { buchungId: string }) {
       />
 
       <div ref={statusHinweis} tabIndex={-1} className="mt-6 grid gap-2 empty:hidden">
-        {gesperrt ? (
+        {buchung.gesperrt ? <Notice>{sperrText}</Notice> : null}
+        {uebernahme && !buchung.gesperrt ? (
           <Notice>
-            {buchung.status === 'Gemeldet'
-              ? `In der UVA für das ${zeitraum?.bezeichnung ?? 'Quartal'} gemeldet${zeitraum?.gemeldetAm ? ` (am ${formatDate(zeitraum.gemeldetAm)})` : ''}. Deshalb lässt sie sich nicht mehr ändern; Korrekturen laufen als Storno.`
-              : 'Mit der Jahreserklärung festgeschrieben. Deshalb lässt sie sich nicht mehr ändern; Korrekturen laufen als Storno.'}
+            Aus {uebernahme.art === 'Fahrtenliste' ? `der Fahrtenliste ${uebernahme.jahr}` : `der Berechnung „Eigenverbrauch ${uebernahme.jahr}“`} übernommen. Deshalb lässt sie sich
+            hier nicht ändern;{' '}
+            {uebernahme.art === 'Fahrtenliste' ? (
+              <Link to="/m/$mandantId/fahrten" params={{ mandantId }} search={{ jahr: uebernahme.jahr }}>
+                auf der Seite „Fahrten“
+              </Link>
+            ) : (
+              <Link to="/m/$mandantId/eigenverbrauch" params={{ mandantId }} search={{ jahr: uebernahme.jahr }}>
+                auf der Seite „Eigenverbrauch“
+              </Link>
+            )}{' '}
+            lässt sich die Übernahme zurücknehmen, solange die Buchung nicht gemeldet ist.
           </Notice>
         ) : null}
         {original ? (
@@ -449,24 +515,22 @@ function BestehendeBuchung({ buchungId }: { buchungId: string }) {
             . Die Buchung bleibt stehen, zählt zusammen mit dem Storno aber nicht mehr.
           </Notice>
         ) : null}
+        {/* While the Buchung can be changed, the form says it next to the dates. */}
+        {buchung.nachgeholtIn && nurAnsehen ? (
+          <Notice>
+            Nachgeholt aus dem {buchung.nachgeholtAus} (schon gemeldet): Die Vorsteuer zählt im {buchung.nachgeholtIn}. In der Liste der Buchungen steht
+            sie in diesem Zeitraum.
+          </Notice>
+        ) : null}
+        {buchung.stichtagVorlaeufig && !buchung.stornoVonId ? (
+          <Notice>Noch nicht bezahlt: In welches Quartal die Buchung fällt, entscheidet erst das Zahlungsdatum.</Notice>
+        ) : null}
       </div>
 
       <div className="mt-8">
         <SplitView
-          ratio={buchung.belegId ? '1:1' : '2:3'}
-          first={
-            buchung.belegId ? (
-              beleg.data ? (
-                <BelegBereich art="beleg" beleg={beleg.data} fokus={belegFokus} />
-              ) : (
-                <Loading>Beleg wird geladen …</Loading>
-              )
-            ) : buchung.stornoVonId ? (
-              <p className="text-ink-muted">Ein Storno hat keinen eigenen Beleg; er gehört zur ursprünglichen Buchung.</p>
-            ) : (
-              <BelegBereich art="zuordnen" belege={zuPruefen.data} onZuordnen={zuordnen} />
-            )
-          }
+          ratio={mitBeleg ? '1:1' : '2:3'}
+          first={<BelegeDerBuchung art="bestehend" mandantId={mandantId} buchungId={buchungId} storno={Boolean(buchung.stornoVonId)} />}
           second={
             nurAnsehen ? (
               <BuchungForm readOnly initial={buchung} stammdaten={stammdaten.data} />
@@ -474,8 +538,11 @@ function BestehendeBuchung({ buchungId }: { buchungId: string }) {
               <BuchungForm
                 initial={buchung}
                 stammdaten={stammdaten.data}
+                regelwerkJahr={jahrDerBuchung}
                 meldezeitraeume={meldezeitraeume}
+                istbesteuerung
                 nurWennGeaendert
+                dublettenHinweise={{ mandantId, ausserBuchungId: buchungId }}
                 submitLabel="Änderungen speichern"
                 onSubmit={aendern}
                 cancelLabel="Zur Liste"
@@ -487,7 +554,6 @@ function BestehendeBuchung({ buchungId }: { buchungId: string }) {
       </div>
 
       {stornoOffen ? <StornoDialog titel={titel} onClose={() => setStornoOffen(false)} onStorno={stornieren} /> : null}
-    </>
+    </WidePage>
   )
-  return <WidePage wide={Boolean(buchung.belegId)}>{inhalt}</WidePage>
 }

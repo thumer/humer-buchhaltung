@@ -223,6 +223,110 @@ public sealed class OperationsTests
         Assert.IsNull(withCode, $"A log line contains the code: {withCode?[..Math.Min(withCode.Length, 160)]}");
     }
 
+    /// <summary>
+    /// Uploading, the same file again, a refused file, showing and saving it, the hints about
+    /// Buchungen entered twice: names and contents of Belege pass through the server, but the log
+    /// carries identifiers only.
+    /// </summary>
+    [TestMethod]
+    public async Task Logs_ContainNeitherNamesNorContentsOfBelege()
+    {
+        var (adminClient, _) = await s_factory.SignInNewUserAsync(isAdmin: true);
+        using var admin = adminClient;
+        var (memberClient, member) = await s_factory.SignInNewUserAsync();
+        using var memberHttp = memberClient;
+        using var create = await admin.PostAsJsonAsync("/api/admin/mandanten", new { name = "Mandant für das Protokoll", type = "Personengemeinschaft" });
+        var mandantId = (await create.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("id").GetGuid();
+        using var assign = await admin.PutAsJsonAsync($"/api/admin/mandanten/{mandantId}/users", new { userIds = new[] { member.Id } });
+        var path = $"/api/mandanten/{mandantId}";
+        const string FileName = "Rechnung Klarissa Beispielfrau.pdf";
+        const string Content = "Inhalt-nur-in-der-Datei";
+        const string Belegnummer = "RE-Klarissa-Nummer";
+
+        using var upload = await BelegeTests.UploadAsync(memberHttp, path, TestFiles.Pdf(Content), FileName);
+        var beleg = (await upload.Content.ReadFromJsonAsync<BelegeTests.UploadBody>())!.Beleg;
+        using var again = await BelegeTests.UploadAsync(memberHttp, path, TestFiles.Pdf(Content), "Kopie von Klarissa.pdf");
+        using var refused = await BelegeTests.UploadAsync(memberHttp, path, TestFiles.Program(), "Programm von Klarissa.pdf");
+        using var file = await memberHttp.GetAsync($"{path}/belege/{beleg.Id}/file");
+        using var download = await memberHttp.GetAsync($"{path}/belege/{beleg.Id}/file?download=true");
+        using var hints = await memberHttp.PostAsJsonAsync($"{path}/belege/duplicate-hints", new { geschaeftspartnerId = Guid.NewGuid(), belegnummer = Belegnummer });
+        using var discard = await memberHttp.PostAsync($"{path}/belege/{beleg.Id}/discard", null);
+
+        Assert.AreEqual(HttpStatusCode.OK, upload.StatusCode);
+        Assert.AreEqual(HttpStatusCode.OK, again.StatusCode);
+        Assert.AreEqual(HttpStatusCode.UnsupportedMediaType, refused.StatusCode);
+        Assert.AreEqual(HttpStatusCode.OK, file.StatusCode);
+        Assert.AreEqual(HttpStatusCode.OK, hints.StatusCode);
+        Assert.AreEqual(HttpStatusCode.OK, discard.StatusCode);
+        var lines = s_logs.Lines.ToArray();
+        Assert.IsTrue(lines.Any(line => line.Contains(beleg.Id.ToString(), StringComparison.Ordinal)), "The log names the Beleg by its identifier.");
+        foreach (var secret in new[] { FileName, "Klarissa", "Beispielfrau", Content, Belegnummer })
+        {
+            var leaked = lines.FirstOrDefault(line => line.Contains(secret, StringComparison.OrdinalIgnoreCase));
+            Assert.IsNull(leaked, $"A log line contains something it must not: {leaked?[..Math.Min(leaked.Length, 160)]}");
+        }
+    }
+
+    /// <summary>
+    /// A file far above the limit of the upload is stopped by the server itself while it arrives:
+    /// 413, and no error in the log. Needs Kestrel; signs in by hand, because the session cookie of
+    /// real operation is sent over HTTPS only and this test server speaks HTTP.
+    /// </summary>
+    [TestMethod]
+    public async Task OversizedUpload_Is413_AndNoErrorInTheLog()
+    {
+        var logs = new CapturingLoggerProvider();
+        await using var factory = new ApiFactory
+        {
+            Environment = "Production",
+            ConfigureTestServices = services => services.AddLogging(logging => logging.AddProvider(logs)),
+        };
+        await factory.InitializeOnKestrelAsync();
+        var email = ApiFactory.NewEmail();
+        var (key, _) = await factory.CreateUserWithSecondFactorAsync(email);
+        var user = (await factory.FindUserAsync(email))!;
+        Guid mandantId;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var administration = scope.ServiceProvider.GetRequiredService<HumerBuchhaltung.Application.Mandanten.IMandantAdministrationService>();
+            mandantId = (await administration.CreateAsync(new("Mandant mit großer Datei", HumerBuchhaltung.Domain.Mandanten.MandantType.Personengemeinschaft), CancellationToken.None)).Mandant!.Id;
+            await administration.SetUsersAsync(mandantId, [user.Id], CancellationToken.None);
+        }
+
+        using var probe = factory.CreateClient();
+        using var client = new HttpClient(new SocketsHttpHandler { UseCookies = false }) { BaseAddress = probe.BaseAddress };
+        client.DefaultRequestHeaders.Add(ApiFactory.ClientHeader, "web");
+        using var login = await ApiFactory.LoginAsync(client, email, ApiFactory.GoodPassword);
+        using var codeRequest = new HttpRequestMessage(HttpMethod.Post, "/api/auth/login/code")
+        {
+            Content = JsonContent.Create(new { code = Totp.Compute(key), useRecoveryCode = false, rememberMe = false, rememberDevice = false }),
+        };
+        codeRequest.Headers.Add("Cookie", Cookies(login));
+        using var code = await client.SendAsync(codeRequest);
+        Assert.AreEqual(HttpStatusCode.OK, code.StatusCode, "The test user could not sign in.");
+
+        // The file itself is stopped by the service at 25 MB; a field in front of it reaches the limit of the server.
+        using var form = new MultipartFormDataContent
+        {
+            { new ByteArrayContent(new byte[27 * 1024 * 1024]), "padding" },
+            { new ByteArrayContent(TestFiles.Pdf("hinter dem Riesenfeld")), "file", "Riesenscan.pdf" },
+        };
+        using var upload = new HttpRequestMessage(HttpMethod.Post, $"/api/mandanten/{mandantId}/belege") { Content = form };
+        upload.Headers.Add("Cookie", Cookies(code));
+        upload.Headers.ExpectContinue = true;
+        using var response = await client.SendAsync(upload);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+
+        Assert.AreEqual(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+        Assert.AreEqual("Zu groß", problem?.Title);
+        var error = logs.Lines.FirstOrDefault(line =>
+            line.Contains("unhandled exception", StringComparison.OrdinalIgnoreCase) || line.Contains(nameof(BadHttpRequestException), StringComparison.Ordinal));
+        Assert.IsNull(error, $"Logged as an error: {error?[..Math.Min(error.Length, 160)]}");
+
+        static string Cookies(HttpResponseMessage response) =>
+            string.Join("; ", response.Headers.GetValues("Set-Cookie").Select(cookie => cookie.Split(';')[0]));
+    }
+
     private static async Task<string> CreateBackupTokenAsync(ApiFactory factory)
     {
         await using var scope = factory.Services.CreateAsyncScope();
