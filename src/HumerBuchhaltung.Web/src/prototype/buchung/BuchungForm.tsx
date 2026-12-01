@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
+import { Link, useParams } from '@tanstack/react-router'
 import { Plus } from 'lucide-react'
 import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Controller, FormProvider, useFieldArray, useForm, useWatch, type FieldErrors, type FieldPath } from 'react-hook-form'
@@ -9,6 +9,8 @@ import { einordnungQuery, istDoppelterBeleg, type BuchungEinordnung } from '../.
 import { ApiError } from '../../api/client.ts'
 import { errorText } from '../../api/queries.ts'
 import { betraegeQuery } from '../../api/regelwerke.ts'
+import { stammdatenQuery } from '../../api/stammdaten.ts'
+import { ohneVorsteuerabzugAm } from '../../app/bereiche.ts'
 import { Button, TextButton } from '../../ui/Button.tsx'
 import { Notice } from '../../ui/Feedback.tsx'
 import { Disclosure } from '../../ui/Disclosure.tsx'
@@ -196,6 +198,12 @@ function Formular({
   const partnerName = useWatch({ control, name: 'partnerName' })
   const belegnummer = useWatch({ control, name: 'belegnummer' })
   const alleWerte = useWatch({ control, name: 'positionen' })
+
+  // A Kleinunternehmer deducts no Vorsteuer: the positions say that the tax is part of the expense. The profile of the
+  // day the server counts by: payment, else performance, else the Beleg.
+  const mandantIdHier = useParams({ strict: false }).mandantId
+  const profile = useQuery({ ...stammdatenQuery(mandantIdHier ?? '', 'steuerprofile'), enabled: mandantIdHier !== undefined })
+  const ohneVorsteuerabzug = art === 'Ausgabe' && ohneVorsteuerabzugAm(profile.data ?? [], zahlungsdatum || leistungsdatum || belegdatum || '')
 
   // The amounts from the server, asked once typing pauses; meanwhile the last answer stays.
   const anfrage = useVerzoegert(betragsEingaben(alleWerte, betragsart), 200)
@@ -669,6 +677,7 @@ function Formular({
                 anzahl={positionen.fields.length}
                 stammdaten={stammdaten}
                 betraege={jePosition?.[index]}
+                ohneVorsteuerabzug={ohneVorsteuerabzug}
                 sicherheit={sicherheit}
                 bearbeitet={bearbeitet}
                 onBearbeitet={bearbeite}

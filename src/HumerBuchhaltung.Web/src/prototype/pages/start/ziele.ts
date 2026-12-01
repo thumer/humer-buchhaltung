@@ -13,6 +13,12 @@ export type Ziel =
   /** The UVA of a period, in the year it belongs to (a deadline can lie in the year before the chosen one). */
   | { seite: 'uva'; zeitraum: string; jahr: number }
   | { seite: 'belegAufnehmen' }
+  /** The Vermittlungsfälle; with `abrechnen` „Abrechnen“ opens with the orders waiting for their invoice ticked. */
+  | { seite: 'vermittlung'; abrechnen?: boolean }
+  /** One invoice or draft, on the page of the invoices. */
+  | { seite: 'rechnung'; rechnungId: string }
+  /** The invoices of the chosen year, drafts and open ones on top. */
+  | { seite: 'rechnungen' }
 
 /** Returns the function that opens a Ziel, through the typed routes and search parameters. */
 export function useGeheZu(): (ziel: Ziel) => void {
@@ -42,6 +48,16 @@ export function useGeheZu(): (ziel: Ziel) => void {
         return
       case 'belegAufnehmen':
         void navigate({ to: '/m/$mandantId/beleg-aufnehmen', params })
+        return
+      case 'vermittlung':
+        void navigate({ to: '/m/$mandantId/vermittlungsfaelle', params, search: ziel.abrechnen ? { abrechnen: true } : {} })
+        return
+      // The pages of the invoices belong to the invoices; they are reached by their address.
+      case 'rechnung':
+        void navigate({ to: `/m/${mandantId}/rechnungen/${ziel.rechnungId}` } as never)
+        return
+      case 'rechnungen':
+        void navigate({ to: `/m/${mandantId}/rechnungen` } as never)
         return
     }
   }

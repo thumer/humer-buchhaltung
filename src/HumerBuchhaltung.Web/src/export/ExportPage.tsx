@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ApiError } from '../api/client.ts'
 import { exportPfad, herunterladen, jahresmappeHerunterladen, jahresmappeUmfangQuery, type ExportArt, type Heruntergeladen, type JahresmappeUmfang } from '../api/export.ts'
 import { uvaJahrQuery } from '../api/uva.ts'
+import { useBereiche } from '../app/bereiche.ts'
 import { useJahr, useMandantId } from '../app/mandantContext.ts'
 import { Button, TextButton } from '../ui/Button.tsx'
 import { ChoiceCards } from '../ui/ChoiceCards.tsx'
@@ -84,7 +85,14 @@ function Export({ mandantId, jahr }: { mandantId: string; jahr: number }) {
   const umfang = useQuery({ ...jahresmappeUmfangQuery(mandantId, jahr), retry: false })
   const uva = useQuery({ ...uvaJahrQuery(mandantId, jahr), enabled: art === 'uva' })
   const zeitraeume = (uva.data?.zeitraeume ?? []).filter((periode) => periode.lage !== 'Kommend')
-  const gewaehlt = wahlen.find((wahl) => wahl.art === art)!
+  // Without UVA in the year (a Kleinunternehmer) there is no UVA to export, and the workbook has none.
+  const mitUva = useBereiche(mandantId, jahr).uva
+  const angeboten = mitUva
+    ? wahlen
+    : wahlen
+        .filter((wahl) => wahl.art !== 'uva')
+        .map((wahl) => (wahl.art === 'excel' ? { ...wahl, text: 'Übersicht, Einnahmen-Ausgaben-Rechnung und Anlagenverzeichnis im Aufbau der bisherigen Mappen.' } : wahl))
+  const gewaehlt = angeboten.find((wahl) => wahl.art === art) ?? angeboten[0]!
   const zeitraumGewaehlt = zeitraum || zeitraeume.at(-1)?.kennung || ''
   const laedt = zustand.stand === 'laedt'
 
@@ -163,7 +171,7 @@ function Export({ mandantId, jahr }: { mandantId: string; jahr: number }) {
           value={art}
           disabled={laedt}
           onChange={setArt}
-          options={wahlen.map((wahl) => ({
+          options={angeboten.map((wahl) => ({
             value: wahl.art,
             title: wahl.titel,
             description: (

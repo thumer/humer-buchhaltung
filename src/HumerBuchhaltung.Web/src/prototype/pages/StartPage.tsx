@@ -9,7 +9,7 @@ import { Loading, Notice } from '../../ui/Feedback.tsx'
 import { Progress, Stat } from '../../ui/Figures.tsx'
 import { formatCount, formatDate } from '../../ui/format.ts'
 import { Amount, Card, PageHeader, RowButton, RowList, RowTitle, Section } from '../../ui/Layout.tsx'
-import { fristKurz, fristZiel, naechsterSchritt, type Schritt } from './start/naechsterSchritt.ts'
+import { fristKurz, fristZiel, kleinunternehmerFolge, naechsterSchritt, type Schritt } from './start/naechsterSchritt.ts'
 import { NaechsterSchrittCard } from './start/NaechsterSchrittCard.tsx'
 import { useGeheZu } from './start/ziele.ts'
 
@@ -82,8 +82,14 @@ function AusserdemOffen({ punkte, schritt }: { punkte: OffenePunkte; schritt: Sc
   const zeigeEingang = punkte.eingang.anzahl > 0 && schritt.art !== 'Eingang'
   const zeigeBelege = punkte.belege.anzahl > 0 && schritt.art !== 'Belege'
   const zeigeOhneBeleg = punkte.ohneBeleg.anzahl > 0 && schritt.art !== 'OhneBeleg'
+  const { rechnungen, entwuerfe, abrechnen, kleinunternehmer } = punkte
+  const zeigeAbrechnen = abrechnen.anzahl > 0 && schritt.art !== 'Abrechnen'
+  const zeigeRechnungen = rechnungen.anzahl > 0 && schritt.art !== 'Ueberfaellig'
+  const zeigeEntwuerfe = entwuerfe.anzahl > 0 && schritt.art !== 'Entwurf'
+  // The counter speaks once it nears the limit; below that it stays on the page of the invoices.
+  const zeigeGrenze = kleinunternehmer !== null && kleinunternehmer.stufe !== 'ImRahmen' && schritt.art !== 'Kleinunternehmer'
 
-  if (!zeigeEingang && !zeigeBelege && !zeigeOhneBeleg && fehlend.length === 0) {
+  if (!zeigeEingang && !zeigeBelege && !zeigeOhneBeleg && fehlend.length === 0 && !zeigeAbrechnen && !zeigeRechnungen && !zeigeEntwuerfe && !zeigeGrenze) {
     return null
   }
 
@@ -100,6 +106,49 @@ function AusserdemOffen({ punkte, schritt }: { punkte: OffenePunkte; schritt: Sc
           <RowButton onClick={() => gehe({ seite: 'belege' })}>
             <RowTitle title="Belege zu prüfen" sub="Hochgeladen, aber noch keiner Buchung zugeordnet" />
             <Anzahl n={punkte.belege.anzahl} />
+          </RowButton>
+        ) : null}
+        {zeigeGrenze && kleinunternehmer ? (
+          <RowButton onClick={() => gehe({ seite: 'rechnungen' })}>
+            <RowTitle
+              title={kleinunternehmer.stufe === 'Ueberschritten' ? `Kleinunternehmergrenze ${kleinunternehmer.jahr} überschritten` : `Kleinunternehmergrenze ${kleinunternehmer.jahr} rückt näher`}
+              sub={kleinunternehmerFolge(kleinunternehmer)}
+            />
+            <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-faint" />
+          </RowButton>
+        ) : null}
+        {zeigeRechnungen ? (
+          <RowButton onClick={() => gehe(rechnungen.ueberfaellig === 1 && rechnungen.anzahl === 1 && rechnungen.aelteste ? { seite: 'rechnung', rechnungId: rechnungen.aelteste.id } : { seite: 'rechnungen' })}>
+            <RowTitle
+              title={rechnungen.ueberfaellig > 0 ? `Offene Rechnungen, ${rechnungen.ueberfaellig} davon überfällig` : 'Offene Rechnungen'}
+              sub={
+                <>
+                  {rechnungen.anzahl === 1 ? 'Über ' : 'Zusammen '}
+                  <Amount value={rechnungen.summe} />. Ausgestellt, das Geld ist noch nicht da.
+                </>
+              }
+            />
+            <Anzahl n={rechnungen.anzahl} />
+          </RowButton>
+        ) : null}
+        {zeigeAbrechnen ? (
+          <RowButton onClick={() => gehe({ seite: 'vermittlung', abrechnen: true })}>
+            <RowTitle
+              title="Aufträge warten auf die Rechnung"
+              sub={
+                <>
+                  {abrechnen.anzahl === 1 ? null : 'Zusammen '}
+                  <Amount value={abrechnen.provision} /> Provision. Abrechnen macht daraus einen Rechnungsentwurf.
+                </>
+              }
+            />
+            <Anzahl n={abrechnen.anzahl} />
+          </RowButton>
+        ) : null}
+        {zeigeEntwuerfe ? (
+          <RowButton onClick={() => gehe(entwuerfe.einzigerId ? { seite: 'rechnung', rechnungId: entwuerfe.einzigerId } : { seite: 'rechnungen' })}>
+            <RowTitle title="Rechnungsentwürfe" sub="Noch nicht ausgestellt: ohne Nummer und nicht gebucht" />
+            <Anzahl n={entwuerfe.anzahl} />
           </RowButton>
         ) : null}
         {zeigeOhneBeleg ? (
