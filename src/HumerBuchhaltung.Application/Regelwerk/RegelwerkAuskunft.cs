@@ -27,15 +27,20 @@ public sealed record AuswertungszeileInfo(string Code, BuchungArt Art, string La
 /// <summary>A general kind of cost that is not entered at all, with the German hint why.</summary>
 public sealed record KostenartInfo(string Code, string Label, string Hinweis);
 
+/// <summary>A value of a rule set carried forward unverified, with the German sentence the application shows (<see cref="VorlaeufigerPunkt"/>).</summary>
+public sealed record VorlaeufigInfo(RegelwerkBereich Bereich, string Text);
+
 /// <summary>
 /// The rule set of a year as far as the forms need it: the Steuerschlüssel in the order of the pickers,
-/// the lines of the Einnahmen-Ausgaben-Rechnung and the kinds of cost that are not entered.
+/// the lines of the Einnahmen-Ausgaben-Rechnung, the kinds of cost that are not entered, and what of it is still
+/// provisional (empty when everything is enacted and checked).
 /// </summary>
 public sealed record RegelwerkInfo(
     int Jahr,
     IReadOnlyList<SteuerschluesselInfo> Steuerschluessel,
     IReadOnlyList<AuswertungszeileInfo> Auswertungszeilen,
-    IReadOnlyList<KostenartInfo> NichtAnsetzbareKostenarten);
+    IReadOnlyList<KostenartInfo> NichtAnsetzbareKostenarten,
+    IReadOnlyList<VorlaeufigInfo> Vorlaeufig);
 
 /// <summary>Answers from the rule sets for the forms, so that the web app keeps no copy of its own.</summary>
 public static class RegelwerkAuskunft
@@ -62,7 +67,14 @@ public static class RegelwerkAuskunft
                     key.NurFuerUmsatzsteuer)),
             ],
             [.. regelwerk.Gliederung.Zeilen.Select(zeile => new AuswertungszeileInfo(zeile.Code, Art(zeile.Kind), zeile.Label, zeile.Explanation))],
-            [.. regelwerk.NichtAnsetzbareKostenarten.Select(kostenart => new KostenartInfo(kostenart.Code, kostenart.Label, kostenart.Hint))]);
+            [.. regelwerk.NichtAnsetzbareKostenarten.Select(kostenart => new KostenartInfo(kostenart.Code, kostenart.Label, kostenart.Hint))],
+            Vorlaeufig(regelwerk.Jahr));
+
+    /// <summary>The provisional points of the year, of one part of the application or all; empty for a year without rule set.</summary>
+    public static IReadOnlyList<VorlaeufigInfo> Vorlaeufig(int jahr, RegelwerkBereich? bereich = null) =>
+        Regelwerke.Exists(jahr)
+            ? [.. Regelwerke.ForJahr(jahr).Vorlaeufig.Where(punkt => bereich is null || punkt.Bereich == bereich).Select(punkt => new VorlaeufigInfo(punkt.Bereich, punkt.Text))]
+            : [];
 
     private static BuchungArt Art(KategorieKind kind) => kind == KategorieKind.Einnahme ? BuchungArt.Einnahme : BuchungArt.Ausgabe;
 }

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using HumerBuchhaltung.Domain.Regelwerk;
 using HumerBuchhaltung.Infrastructure.Identity;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -433,7 +434,7 @@ public sealed class RechnungenTests
 
         Assert.AreEqual((55_000m, 60_500m, 1_234.56m, 100m), (stand.GetProperty("umsatzgrenze").GetDecimal(), stand.GetProperty("toleranzgrenze").GetDecimal(), stand.GetProperty("umsatz").GetDecimal(), stand.GetProperty("imEntwurf").GetDecimal()));
         Assert.AreEqual(("ImRahmen", "Kleinunternehmer"), (stand.GetProperty("stufe").GetString(), stand.GetProperty("umsatzsteuer").GetString()));
-        using var ohneRegelwerk = await books.Client.GetAsync($"{books.Rechnungen}/kleinunternehmer?jahr=2027");
+        using var ohneRegelwerk = await books.Client.GetAsync($"{books.Rechnungen}/kleinunternehmer?jahr={Regelwerke.ErstesJahrOhne}");
         Assert.AreEqual(HttpStatusCode.UnprocessableEntity, ohneRegelwerk.StatusCode);
     }
 

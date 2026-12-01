@@ -7,14 +7,16 @@ namespace HumerBuchhaltung.Domain.Tests.Regelwerk;
 public sealed class RegelwerkeTests
 {
     [TestMethod]
-    public void Jahre_Contain2025And2026()
+    public void Jahre_Contain2025To2027_WithoutGaps_AndTheNextMissingYearIsTheOneAfterTheLast()
     {
-        CollectionAssert.AreEqual(new[] { 2025, 2026 }, Regelwerke.Jahre.ToArray());
+        CollectionAssert.AreEqual(new[] { 2025, 2026, 2027 }, Regelwerke.Jahre.ToArray());
+        Assert.AreEqual(2028, Regelwerke.ErstesJahrOhne);
     }
 
     [TestMethod]
     [DataRow(2025)]
     [DataRow(2026)]
+    [DataRow(2027)]
     public void ForJahr_ReturnsTheRuleSetOfThatYear(int jahr)
     {
         var regelwerk = Regelwerke.ForJahr(jahr);
@@ -25,9 +27,11 @@ public sealed class RegelwerkeTests
 
     [TestMethod]
     [DataRow(2024)]
-    [DataRow(2027)]
+    [DataRow(0)]
     public void ForJahr_FailsClearlyForAYearWithoutRuleSet(int jahr)
     {
+        // 0 stands for the first year after the last rule set, whichever that is when the test runs.
+        jahr = jahr == 0 ? Regelwerke.ErstesJahrOhne : jahr;
         var exception = Assert.ThrowsExactly<RegelwerkNotFoundException>(() => Regelwerke.ForJahr(jahr));
 
         Assert.AreEqual(jahr, exception.Jahr);
@@ -44,6 +48,7 @@ public sealed class RegelwerkeTests
     [TestMethod]
     [DataRow(2025)]
     [DataRow(2026)]
+    [DataRow(2027)]
     public void UvaFormular_ListsTheKennzahlenInTheOrderOfTheForm(int jahr)
     {
         var nummern = Regelwerke.ForJahr(jahr).Uva.Kennzahlen.Select(kennzahl => kennzahl.Nummer).ToArray();
@@ -65,6 +70,16 @@ public sealed class RegelwerkeTests
     [DataRow(2026, "029", UvaKennzahlRole.BemessungsgrundlageMitSteuer)]
     [DataRow(2026, "060", UvaKennzahlRole.Vorsteuer)]
     [DataRow(2026, "095", UvaKennzahlRole.Ergebnis)]
+    [DataRow(2027, "000", UvaKennzahlRole.Bemessungsgrundlage)]
+    [DataRow(2027, "001", UvaKennzahlRole.Bemessungsgrundlage)]
+    [DataRow(2027, "021", UvaKennzahlRole.Bemessungsgrundlage)]
+    [DataRow(2027, "022", UvaKennzahlRole.BemessungsgrundlageMitSteuer)]
+    [DataRow(2027, "029", UvaKennzahlRole.BemessungsgrundlageMitSteuer)]
+    [DataRow(2027, "070", UvaKennzahlRole.Bemessungsgrundlage)]
+    [DataRow(2027, "072", UvaKennzahlRole.BemessungsgrundlageMitSteuer)]
+    [DataRow(2027, "060", UvaKennzahlRole.Vorsteuer)]
+    [DataRow(2027, "065", UvaKennzahlRole.Vorsteuer)]
+    [DataRow(2027, "095", UvaKennzahlRole.Ergebnis)]
     public void UvaKennzahl_HasItsRoleAndGermanWording(int jahr, string nummer, UvaKennzahlRole role)
     {
         var kennzahl = Regelwerke.ForJahr(jahr).Uva.Get(nummer);

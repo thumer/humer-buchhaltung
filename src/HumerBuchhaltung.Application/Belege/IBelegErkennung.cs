@@ -47,6 +47,12 @@ public enum BelegErkennungProblem
 
     /// <summary>The service refused the request for another reason (permissions, analyzer missing); an administrator has to look.</summary>
     Abgelehnt,
+
+    /// <summary>
+    /// The model defaults of the resource (which deployment serves which model) could not be read or
+    /// set, so no analyzer can be created; an administrator has to look (role, deployment names).
+    /// </summary>
+    StandardwerteNichtGesetzt,
 }
 
 /// <summary>The result, or why there is none.</summary>
