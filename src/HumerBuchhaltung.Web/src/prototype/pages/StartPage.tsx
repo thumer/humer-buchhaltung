@@ -182,25 +182,33 @@ function AusserdemOffen({ punkte, schritt }: { punkte: OffenePunkte; schritt: Sc
 
 /**
  * „Grenzen im Blick“: the limits that decide how the business is taxed and insured, one calm line each – the
- * Kleinunternehmer counter of the invoices' service, and the SVS limit of the server (not wired yet, see below). Each
+ * Kleinunternehmer counter of the invoices' service, and the limits of the GSVG exemption (`punkte.gsvg`). Each
  * line says the level, the amounts and what follows, in the server's figures; a line leads to where the figures stand.
  * When a limit is the next step already, its line is not repeated.
  */
 function Grenzen({ punkte, schritt }: { punkte: OffenePunkte; schritt: Schritt }) {
   const gehe = useGeheZu()
   const zaehler = schritt.art === 'Kleinunternehmer' ? null : punkte.kleinunternehmer
-  // SVS limit: the server adds its part to „Was ist zu tun?“ (levels for income and turnover, amounts, a sentence).
-  // Its line goes here, beside the counter, once those fields are on the branch – TODO wire `punkte.svs`.
-  if (!zaehler) return null
+  // The SVS limit of the server: only with an exemption period in the year, and not repeated when it is the next step.
+  const gsvg = schritt.art === 'Sozialversicherung' || !punkte.gsvg?.stufe ? null : punkte.gsvg
+  if (!zaehler && !gsvg) return null
 
-  const stufe = { ImRahmen: 'im Rahmen', NaehertSich: 'rückt näher', Ueberschritten: 'überschritten' }[zaehler.stufe]
+  const stufen = { ImRahmen: 'im Rahmen', NaehertSich: 'rückt näher', Ueberschritten: 'überschritten' } as const
   return (
     <Section title="Grenzen im Blick">
       <RowList>
-        <RowButton onClick={() => gehe({ seite: 'rechnungen' })}>
-          <RowTitle title={`Kleinunternehmergrenze ${zaehler.jahr}: ${stufe}`} sub={kleinunternehmerFolge(zaehler)} />
-          <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-faint" />
-        </RowButton>
+        {zaehler ? (
+          <RowButton onClick={() => gehe({ seite: 'rechnungen' })}>
+            <RowTitle title={`Kleinunternehmergrenze ${zaehler.jahr}: ${stufen[zaehler.stufe]}`} sub={kleinunternehmerFolge(zaehler)} />
+            <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-faint" />
+          </RowButton>
+        ) : null}
+        {gsvg?.stufe ? (
+          <RowButton onClick={() => gehe({ seite: 'rechnungen' })}>
+            <RowTitle title={`Ausnahme von der Pflichtversicherung ${gsvg.jahr}: ${stufen[gsvg.stufe]}`} sub={gsvg.hinweis} />
+            <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-faint" />
+          </RowButton>
+        ) : null}
       </RowList>
     </Section>
   )

@@ -37,8 +37,9 @@ export interface GsvgAusnahmeData {
   note: string | null
 }
 
+/** Under the key of the invoices, so that every change of an invoice reads the counter anew, like the Kleinunternehmer counter. */
 export const gsvgKeys = {
-  stand: (mandantId: string, jahr: number) => ['mandanten', mandantId, 'gsvg-ausnahme', jahr] as const,
+  stand: (mandantId: string, jahr: number) => ['mandanten', mandantId, 'rechnungen', 'gsvg-ausnahme', jahr] as const,
 }
 
 /** The counter beside the Kleinunternehmer counter; 422 for a year without rule set. */

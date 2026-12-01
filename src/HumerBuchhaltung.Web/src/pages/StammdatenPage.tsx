@@ -74,7 +74,12 @@ export function StammdatenPage() {
       </nav>
 
       {section === 'allgemein' ? <GeneralSection mandantId={mandantId} /> : null}
-      {section === 'steuer' ? <RecordSection mandantId={mandantId} resource={resources.steuerprofile} /> : null}
+      {section === 'steuer' ? (
+        <>
+          <RecordSection mandantId={mandantId} resource={resources.steuerprofile} />
+          <RecordSection mandantId={mandantId} resource={resources.gsvgAusnahmen} />
+        </>
+      ) : null}
       {section === 'personen' ? (
         <>
           <RecordSection mandantId={mandantId} resource={resources.personen} />

@@ -107,6 +107,22 @@ export function naechsterSchritt(punkte: OffenePunkte): Schritt {
       break
     }
 
+    case 'Sozialversicherung': {
+      const gsvg = punkte.gsvg
+      if (gsvg?.stufe && gsvg.hinweis) {
+        return {
+          art: 'Sozialversicherung',
+          titel:
+            gsvg.stufe === 'Ueberschritten'
+              ? `Die Grenze der Ausnahme von der Pflichtversicherung ${gsvg.jahr} ist überschritten`
+              : `Die Grenze der Ausnahme von der Pflichtversicherung ${gsvg.jahr} rückt näher`,
+          text: gsvg.hinweis,
+          aktion: { label: 'Rechnungen öffnen', ziel: { seite: 'rechnungen' } },
+        }
+      }
+      break
+    }
+
     case 'Ueberfaellig': {
       const { ueberfaellig, summeUeberfaellig, aelteste } = punkte.rechnungen
       if (aelteste) {

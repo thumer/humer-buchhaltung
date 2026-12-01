@@ -202,6 +202,21 @@ export const steuerprofile: ResourceDef = {
   badges: (data) => (data['verzichtAufKleinunternehmerbefreiung'] ? ['Verzicht auf Kleinunternehmerbefreiung'] : []),
 }
 
+export const gsvgAusnahmen: ResourceDef = {
+  path: 'gsvg-ausnahmen',
+  title: 'Ausnahme von der Pflichtversicherung',
+  singular: 'Ausnahme',
+  newLabel: 'Neue Ausnahme',
+  lead: 'Ausnahme von der Kranken- und Pensionsversicherung nach § 4 Abs. 1 Z 7 GSVG (bei der SVS beantragt). Sie gilt nur, solange Einkünfte und Umsatz im Jahr unter den Grenzen bleiben; die Rechnungsseite zeigt den Stand.',
+  emptyText: 'Keine Ausnahme erfasst.',
+  fields: [
+    { name: 'von', label: 'Ausgenommen ab', kind: 'date', required: true },
+    { name: 'bis', label: 'Ausgenommen bis', kind: 'date', hint: 'Leer, solange die Ausnahme gilt.' },
+    note,
+  ],
+  label: (data) => (data['bis'] ? `${formatDate(text(data['von']))} bis ${formatDate(text(data['bis']))}` : `Ab ${formatDate(text(data['von']))}`),
+}
+
 export const bankkonten: ResourceDef = {
   path: 'bankkonten',
   title: 'Bankkonten',
