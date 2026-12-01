@@ -12,6 +12,7 @@ import {
   FileInput,
   FileSearch,
   FolderCog,
+  Handshake,
   History,
   Home,
   HousePlug,
@@ -200,6 +201,13 @@ function MandantNavItems({ mandantId, onNavigate }: { mandantId: string; onNavig
             Belege
           </Link>
         </NavItem>
+        {bereiche.vermittlung ? (
+          <NavItem icon={<Handshake />} onNavigate={onNavigate}>
+            <Link to="/m/$mandantId/vermittlungsfaelle" params={{ mandantId }}>
+              Vermittlungsfälle
+            </Link>
+          </NavItem>
+        ) : null}
       </ul>
 
       {auswertungen ? (

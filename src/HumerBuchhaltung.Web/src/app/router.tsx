@@ -38,6 +38,8 @@ import {
   validateUvaSuche,
 } from '../prototype/search.ts'
 import { UebernahmePage } from '../uebernahme/UebernahmePage.tsx'
+import { validateVermittlungsfaelleSuche } from '../vermittlung/suche.ts'
+import { VermittlungsfaellePage } from '../vermittlung/VermittlungsfaellePage.tsx'
 import { AppShell, ErrorPage, NotFoundPage } from './AppShell.tsx'
 import { lastMandant, parseJahr } from './mandantContext.ts'
 
@@ -99,6 +101,7 @@ const workPages = [
   createRoute({ getParentRoute: () => mandantRoute, path: 'eigenverbrauch', component: EigenverbrauchPage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'export', component: ExportPage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'uebernahme', component: UebernahmePage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'vermittlungsfaelle', validateSearch: validateVermittlungsfaelleSuche, component: VermittlungsfaellePage }),
 ] as const
 
 const stammdatenIndexRoute = createRoute({
