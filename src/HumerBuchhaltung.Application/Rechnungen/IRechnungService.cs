@@ -39,7 +39,8 @@ public sealed record RechnungVerweis(Guid Id, RechnungArt Art, string? Nummer, D
 /// An invoice as the screens read it. On a draft <see cref="Pflichtangaben"/> lists what is missing before it can be issued
 /// (each blocking one keeps it from being issued) and <see cref="NaechsteNummer"/> the number it would get if issued today;
 /// its amounts are those it would have today. <see cref="UeberfaelligTage"/> counts the days since <see cref="FaelligAm"/>
-/// while it is open. <see cref="ZahlungZuruecknehmbar"/> says whether a confirmed payment can still be taken back (its
+/// while it is open. <see cref="Befreiungshinweis"/> is the Kleinunternehmer's note as printed, on a draft as it would be
+/// printed today. <see cref="ZahlungZuruecknehmbar"/> says whether a confirmed payment can still be taken back (its
 /// period is not reported, nothing is festgeschrieben).
 /// </summary>
 public sealed record RechnungView(
@@ -237,13 +238,20 @@ public interface IRechnungService
 
     Task<RechnungView?> GetAsync(Guid id, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// One invoice; a draft as if issued on <paramref name="datum"/> (today without it): the findings and the number of that
+    /// day and year, for an invoice dated back, such as one of 30 December issued on 2 January.
+    /// </summary>
+    Task<RechnungView?> GetAsync(Guid id, DateOnly? datum, CancellationToken cancellationToken);
+
     Task<RechnungResult<RechnungView>> CreateAsync(RechnungEingabe eingabe, CancellationToken cancellationToken);
 
     /// <summary>
-    /// The draft as it would be with <paramref name="eingabe"/> today, without storing anything: its lines completed (a case
-    /// line from its case), its figures, what it still lacks and the number it would get. For the form while a person types.
+    /// The draft as it would be with <paramref name="eingabe"/> if issued on <paramref name="datum"/> (today without it),
+    /// without storing anything: its lines completed (a case line from its case), its figures, what it still lacks and the
+    /// number it would get. For the form while a person types.
     /// </summary>
-    Task<RechnungResult<RechnungView>> VorschauAsync(RechnungEingabe eingabe, CancellationToken cancellationToken);
+    Task<RechnungResult<RechnungView>> VorschauAsync(RechnungEingabe eingabe, DateOnly? datum, CancellationToken cancellationToken);
 
     Task<RechnungResult<RechnungView>> UpdateAsync(Guid id, RechnungEingabe eingabe, CancellationToken cancellationToken);
 

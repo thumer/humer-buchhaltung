@@ -29,9 +29,9 @@ public sealed class RechnungenController(IRechnungService rechnungen) : MandantS
     }
 
     [HttpGet("{id:guid}", Name = "GetRechnung")]
-    [EndpointSummary("Returns one invoice; a draft with its figures as of today, the number it would get and what it still lacks.")]
-    public async Task<Results<Ok<RechnungView>, ProblemHttpResult>> GetAsync(Guid id, CancellationToken cancellationToken) =>
-        await rechnungen.GetAsync(id, cancellationToken) is { } rechnung ? TypedResults.Ok(rechnung) : Unbekannt();
+    [EndpointSummary("Returns one invoice; a draft as if issued on datum (default today): its figures, the number it would get and what it still lacks.")]
+    public async Task<Results<Ok<RechnungView>, ProblemHttpResult>> GetAsync(Guid id, [FromQuery] DateOnly? datum, CancellationToken cancellationToken) =>
+        await rechnungen.GetAsync(id, datum, cancellationToken) is { } rechnung ? TypedResults.Ok(rechnung) : Unbekannt();
 
     [HttpPost(Name = "CreateRechnung")]
     [EndpointSummary("Creates a draft; lines with a Vermittlungsfall take its commission and order details.")]
@@ -40,9 +40,9 @@ public sealed class RechnungenController(IRechnungService rechnungen) : MandantS
 
     /// <remarks>A POST because the draft travels in the body; nothing is stored.</remarks>
     [HttpPost("vorschau", Name = "PreviewRechnung")]
-    [EndpointSummary("Shows a draft as it would be with the input today: lines, figures, what it lacks and its number; stores nothing.")]
-    public async Task<Results<Ok<RechnungView>, ValidationProblem, ProblemHttpResult>> VorschauAsync([FromBody] RechnungEingabe eingabe, CancellationToken cancellationToken) =>
-        RechnungAnswers.From(await rechnungen.VorschauAsync(eingabe, cancellationToken));
+    [EndpointSummary("Shows a draft as it would be with the input if issued on datum (default today): lines, figures, what it lacks and its number; stores nothing.")]
+    public async Task<Results<Ok<RechnungView>, ValidationProblem, ProblemHttpResult>> VorschauAsync([FromBody] RechnungEingabe eingabe, [FromQuery] DateOnly? datum, CancellationToken cancellationToken) =>
+        RechnungAnswers.From(await rechnungen.VorschauAsync(eingabe, datum, cancellationToken));
 
     [HttpPut("{id:guid}", Name = "UpdateRechnung")]
     [EndpointSummary("Changes a draft based on the version read; an issued invoice never changes.")]

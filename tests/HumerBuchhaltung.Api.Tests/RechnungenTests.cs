@@ -508,6 +508,7 @@ public sealed class RechnungenTests
         Assert.AreEqual(("Entwurf", "2026-001"), (vorschau.GetProperty("status").GetString(), vorschau.GetProperty("naechsteNummer").GetString()));
         Assert.AreEqual((600.00m, "AB-118", 151.00m), (zeilen[0].GetProperty("netto").GetDecimal(), zeilen[0].GetProperty("auftragsnummer").GetString(), zeilen[1].GetProperty("netto").GetDecimal()));
         Assert.AreEqual(751.00m, vorschau.GetProperty("summeBrutto").GetDecimal());
+        Assert.AreEqual("Umsatzsteuerfrei aufgrund der Kleinunternehmerregelung gemäß § 6 Abs. 1 Z 27 UStG.", vorschau.GetProperty("befreiungshinweis").GetString(), "The note as it will print.");
         Assert.AreEqual("Leistungszeitraum", vorschau.GetProperty("pflichtangaben").EnumerateArray().Single().GetProperty("code").GetString(), "Only the service period is missing.");
 
         // Nothing was stored: no draft in the list, the case named by no draft.
@@ -518,6 +519,31 @@ public sealed class RechnungenTests
         using var falsch = await books.Client.PostAsJsonAsync($"{books.Rechnungen}/vorschau", new { leistungVon = "2026-11-30", leistungBis = "2026-11-01" });
         Assert.AreEqual(HttpStatusCode.BadRequest, falsch.StatusCode);
         StringAssert.Contains(await falsch.Content.ReadAsStringAsync(), "leistungBis");
+    }
+
+    [TestMethod]
+    public async Task Entwurf_ShownForAnotherInvoiceDate_HasTheNumberAndFindingsOfThatDay()
+    {
+        using var books = await NewBooksAsync();
+        using var fremd = await NewBooksAsync("Fremde Vermittlung");
+        var entwurf = await EntwurfFreiAsync(books, 300m);
+        var pfad = $"{books.Rechnungen}/{entwurf.GetProperty("id").GetGuid()}";
+
+        // Dated back into the year before the first Steuerprofil: its own number range, and no profile that day.
+        var vorjahr = await books.Client.GetFromJsonAsync<JsonElement>($"{pfad}?datum=2025-12-30");
+        Assert.AreEqual("2025-001", vorjahr.GetProperty("naechsteNummer").GetString());
+        Assert.Contains("KeinSteuerprofil", vorjahr.GetProperty("pflichtangaben").EnumerateArray().Select(befund => befund.GetProperty("code").GetString()).ToList());
+
+        // Without a date as of today; the preview takes the same date.
+        Assert.AreEqual("2026-001", (await books.Client.GetFromJsonAsync<JsonElement>(pfad)).GetProperty("naechsteNummer").GetString());
+        var vorschau = await PostOkAsync(books.Client, $"{books.Rechnungen}/vorschau?datum=2025-12-30", new { geschaeftspartnerId = books.Anlagenbau, leistungBis = "2025-12-30" });
+        Assert.AreEqual("2025-001", vorschau.GetProperty("naechsteNummer").GetString());
+
+        // A date that is no date is refused; the other Mandant does not see the draft at any date.
+        using var falsch = await books.Client.GetAsync($"{pfad}?datum=30.12.2025");
+        Assert.AreEqual(HttpStatusCode.BadRequest, falsch.StatusCode);
+        using var fremderBlick = await fremd.Client.GetAsync($"{fremd.Rechnungen}/{entwurf.GetProperty("id").GetGuid()}?datum=2025-12-30");
+        Assert.AreEqual(HttpStatusCode.NotFound, fremderBlick.StatusCode);
     }
 
     [TestMethod]
