@@ -189,7 +189,7 @@ public sealed class UvaTests
         var q3 = await GetOkAsync(books.Client, $"{books.Uva}/2026-Q3");
 
         CollectionAssert.AreEqual(
-            new[] { "000", "001", "021", "022", "029", "070", "072", "060", "065", "095" },
+            new[] { "000", "001", "021", "022", "029", "070", "072", "060", "065", "067", "090", "095" },
             q3.GetProperty("kennzahlen").EnumerateArray().Select(kennzahl => kennzahl.GetProperty("nummer").GetString()).ToArray(),
             "All Kennzahlen of the form, in its order.");
         Assert.AreEqual(674.16m, Betrag(q3, "000"));
@@ -232,7 +232,7 @@ public sealed class UvaTests
 
         Assert.AreEqual(112.37m, Betrag(q4, "000"), "The September credit note paid in October counts in Q4 under Istbesteuerung.");
         Assert.AreEqual(112.37m, Betrag(q4, "021"));
-        Assert.AreEqual(-52.00m, Betrag(q4, "060"), "The Storno takes the Vorsteuer back in October.");
+        Assert.AreEqual((0m, 52.00m), (Betrag(q4, "060"), Betrag(q4, "067")), "The Storno takes the Vorsteuer back in October; alone in the quarter it is a correction in 067.");
         Assert.AreEqual(52.00m, Betrag(q4, "095"));
         Assert.AreEqual("Zahllast", q4.GetProperty("ergebnis").GetProperty("art").GetString());
         var stornoPosten = Kennzahl(q4.GetProperty("kennzahlen"), "060").GetProperty("posten").EnumerateArray().Single();
@@ -361,7 +361,7 @@ public sealed class UvaTests
         Assert.AreEqual(-101.00m, meldung.Ergebnis);
         Assert.AreEqual("Regelwerk 2026", meldung.Regelwerk);
         CollectionAssert.AreEqual(
-            new[] { "000: 674.16", "001: 0.00", "021: 444.16", "022: 150.00 (Steuer 30.00)", "029: 80.00 (Steuer 8.00)", "070: 0.00", "072: 0.00 (Steuer 0.00)", "060: 139.00", "065: 0.00", "095: -101.00" },
+            new[] { "000: 674.16", "001: 0.00", "021: 444.16", "022: 150.00 (Steuer 30.00)", "029: 80.00 (Steuer 8.00)", "070: 0.00", "072: 0.00 (Steuer 0.00)", "060: 139.00", "065: 0.00", "067: 0.00", "090: 0.00", "095: -101.00" },
             meldung.Kennzahlen.Select(wert => wert.ToString()).ToArray());
 
         var buchungen = await context.Set<Buchung>().AsNoTracking().Where(buchung => buchung.MandantId == books.MandantId).ToListAsync();
@@ -422,7 +422,7 @@ public sealed class UvaTests
         Assert.AreEqual("3. Quartal 2026", spaet.GetProperty("nachgeholtAus").GetString());
         Assert.AreEqual("2026-09-22", spaet.GetProperty("stichtag").GetString());
         Assert.IsFalse(spaet.GetProperty("gesperrt").GetBoolean(), "Its period is the open Q4.");
-        Assert.AreEqual(-52.00m + 10.00m, Betrag(q4, "060"), "The Storno of October and the caught-up Vorsteuer.");
+        Assert.AreEqual((0m, 42.00m), (Betrag(q4, "060"), Betrag(q4, "067")), "The Storno of October and the caught-up Vorsteuer, netted; negative in total, so in 067.");
         var posten = Kennzahl(q4.GetProperty("kennzahlen"), "060").GetProperty("posten").EnumerateArray().Single(entry => entry.GetProperty("belegnummer").GetString() == "RE-2026-0246");
         Assert.AreEqual("2026-09-22", posten.GetProperty("datum").GetString(), "With its real day of payment.");
         Assert.AreEqual("3. Quartal 2026", posten.GetProperty("nachgeholtAus").GetString());
@@ -680,11 +680,18 @@ public sealed class UvaTests
         Assert.Contains("3. Quartal 2026", (await ErrorsAsync(b, HttpStatusCode.Conflict))["datum"][0]);
         Assert.IsFalse(q3.GetProperty("zeitraum").GetProperty("abweichung").GetBoolean(), "Nothing slipped into the reported quarter.");
         Assert.AreEqual(("2026-11-20", "2026-Q4"), (storno.GetProperty("stichtag").GetString(), storno.GetProperty("zeitraum").GetString()));
-        Assert.AreEqual(-200.00m, Betrag(q4, "070"));
-        Assert.AreEqual(-200.00m, Betrag(q4, "072"));
-        Assert.AreEqual(-40.00m, Steuer(q4, "072"));
-        Assert.AreEqual(-40.00m, Betrag(q4, "065"));
+        // The Storno alone makes the figures of the Erwerb negative: reported as zero, the Erwerbsteuer as a correction in 090
+        // and its Vorsteuer in 067 (BMF, Entgeltsänderungen in der UVA: „bei den innergemeinschaftlichen Erwerben … analog“).
+        Assert.AreEqual((0m, -200.00m), (Betrag(q4, "070"), Kennzahl(q4.GetProperty("kennzahlen"), "070").GetProperty("rechnerischBetrag").GetDecimal()));
+        Assert.AreEqual((0m, (decimal?)0m), (Betrag(q4, "072"), Steuer(q4, "072")));
+        Assert.AreEqual(-40.00m, Kennzahl(q4.GetProperty("kennzahlen"), "072").GetProperty("rechnerischSteuer").GetDecimal());
+        Assert.AreEqual(-40.00m, Betrag(q4, "090"));
+        Assert.AreEqual((0m, 40.00m), (Betrag(q4, "065"), Betrag(q4, "067")));
         Assert.AreEqual(0m, Betrag(q4, "095"), "The Erwerbsteuer and its Vorsteuer cancel each other out also in the Storno.");
+        var hinweise = q4.GetProperty("hinweise").EnumerateArray().Select(hinweis => hinweis.GetString()!).ToList();
+        Assert.IsTrue(hinweise.Any(hinweis => hinweis.StartsWith("Kennzahl 072 ist in diesem Zeitraum rechnerisch negativ", StringComparison.Ordinal) && hinweis.Contains("Kennzahl 090", StringComparison.Ordinal)));
+        Assert.IsTrue(hinweise.Any(hinweis => hinweis.Contains("(Kennzahl 065) ist in diesem Zeitraum rechnerisch negativ", StringComparison.Ordinal) && hinweis.Contains("Kennzahl 067 mit Plus", StringComparison.Ordinal)));
+        Assert.AreEqual(UvaHinweiseGrundlage, hinweise[^1], "The reading and its source, once.");
     }
 
     [TestMethod]
@@ -854,6 +861,58 @@ public sealed class UvaTests
         Assert.AreEqual(new DateOnly(2026, 12, 10), perioden.Stichtag(mit).Tag, "With its keys: the invoice, not the payment in January.");
     }
 
+    [TestMethod]
+    public async Task NegativeBemessungsgrundlage_IsShownAsZeroWithItsFigure_AnOldReportShowsNoDifference_AndTheExcelCheckAgrees()
+    {
+        // Arrange: a feed-in credit of June is cancelled in July; nothing else in Q3. The report of Q3 was stored before the
+        // rule existed, with 000 and 021 negative as the application then showed them.
+        using var books = await NewBooksAsync();
+        var gutschrift = await PostOkAsync(books.Client, books.Buchungen, Eingabe(books, "Einnahme", "GS-2026-0601", "2026-06-05", "2026-06-12", "2026-05-31", Position(books.Einnahme, "Einspeisung Mai 2026", "RC", 112.37m, 0m)));
+        var storno = await PostOkAsync(books.Client, $"{books.Buchungen}/{gutschrift.GetProperty("id").GetGuid()}/storno", new { datum = "2026-07-08", begruendung = "Doppelt gutgeschrieben" });
+        await using (var context = StandaloneAppDbContext.Create(s_factory.ConnectionString))
+        {
+            var alt = UvaMeldung.Create(
+                Guid.CreateVersion7(), books.MandantId, 2026, MeldezeitraumArt.Quartal, 3, new DateOnly(2026, 10, 12),
+                [
+                    new("000", -112.37m), new("001", 0m), new("021", -112.37m), new("022", 0m, 0m), new("029", 0m, 0m),
+                    new("070", 0m), new("072", 0m, 0m), new("060", 0m), new("065", 0m), new("095", 0m),
+                ],
+                0m,
+                "Regelwerk 2026",
+                new Confirmation(books.User.Id, new DateTimeOffset(2026, 10, 12, 9, 0, 0, TimeSpan.Zero)));
+            context.Add(alt);
+            var gespeichert = await context.Set<Buchung>().IgnoreQueryFilters().SingleAsync(buchung => buchung.Id == storno.GetProperty("id").GetGuid() && buchung.MandantId == books.MandantId);
+            gespeichert.MarkGemeldet(alt.Id);
+            await context.SaveChangesAsync();
+        }
+
+        // Act
+        var q3 = await GetOkAsync(books.Client, $"{books.Uva}/2026-Q3");
+        using var excel = await books.Client.GetAsync($"{books.Path}/export/excel?jahr=2026");
+        using var mappe = await ExportTests.WorkbookAsync(excel);
+
+        // Assert: today's figures report 000 and 021 as zero, with what they are by their items and a hint.
+        var kz021 = Kennzahl(q3.GetProperty("kennzahlen"), "021");
+        Assert.AreEqual((0m, -112.37m), (kz021.GetProperty("betrag").GetDecimal(), kz021.GetProperty("rechnerischBetrag").GetDecimal()));
+        Assert.HasCount(1, kz021.GetProperty("posten").EnumerateArray().ToList(), "The item stays visible.");
+        Assert.AreEqual(0m, Betrag(q3, "090"), "Without tax there is nothing to correct.");
+        var hinweise = q3.GetProperty("hinweise").EnumerateArray().Select(hinweis => hinweis.GetString()!).ToList();
+        Assert.IsTrue(hinweise.Any(hinweis => hinweis.StartsWith("Kennzahl 021 ist in diesem Zeitraum rechnerisch negativ (−112,37 €)", StringComparison.Ordinal) && hinweis.Contains("auf die Zahlung wirkt sich das nicht aus", StringComparison.Ordinal)));
+        Assert.AreEqual((0m, -112.37m), (Betrag(q3, "000"), Kennzahl(q3.GetProperty("kennzahlen"), "000").GetProperty("rechnerischBetrag").GetDecimal()));
+
+        // The old report stays as stored and shows no difference that is only the new way of writing it.
+        Assert.AreEqual(-112.37m, Betrag(q3, "021", "gemeldet"));
+        Assert.IsFalse(q3.GetProperty("zeitraum").GetProperty("abweichung").GetBoolean());
+        Assert.IsEmpty(q3.GetProperty("abweichungen").EnumerateArray().ToList());
+
+        // In Excel, the items below zero against a reported figure: the check stays at zero for the old report as well.
+        var blatt = mappe.Worksheet("UVA 3. Quartal");
+        var zeile000 = blatt.RowsUsed().First(row => row.Cell(1).GetString() == "000");
+        Assert.AreEqual((-112.37m, 0m), (Math.Round(zeile000.Cell(7).GetValue<decimal>(), 2), Math.Round(zeile000.Cell(8).GetValue<decimal>(), 2)), "Excel computes in binary floating point.");
+    }
+
+    private static string UvaHinweiseGrundlage => Application.Uva.UvaHinweise.Grundlage;
+
     private static async Task<JsonElement> PutOkAsync(Books books, Guid id, object body)
     {
         using var response = await books.Client.PutAsJsonAsync($"{books.Buchungen}/{id}", body);
@@ -1011,7 +1070,7 @@ public sealed class UvaTests
 
         // Assert: the Storno takes the 2.400 out of Kennzahl 000 in Q4 2026, as USt0 put it in; Q1 2025 stays as reported.
         Assert.AreEqual("2026-11-20", storno.GetProperty("stichtag").GetString());
-        Assert.AreEqual(-2_400.00m, Betrag(q4, "000"));
+        Assert.AreEqual((0m, -2_400.00m), (Betrag(q4, "000"), Kennzahl(q4.GetProperty("kennzahlen"), "000").GetProperty("rechnerischBetrag").GetDecimal()), "Negative without tax: reported as zero, nothing to correct.");
         Assert.AreEqual(0m, Betrag(q4, "095"));
         Assert.IsFalse(q1.GetProperty("zeitraum").GetProperty("abweichung").GetBoolean());
         Assert.AreEqual(2_400.00m, Betrag(q1, "000", "gemeldet"));

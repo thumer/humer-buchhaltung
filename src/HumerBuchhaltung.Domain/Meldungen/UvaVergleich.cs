@@ -34,14 +34,16 @@ public static class UvaVergleich
 
     /// <summary>
     /// The Kennzahlen whose amount or tax differs, in the order of today's form, followed by those only
-    /// the report has. Empty when today's data give exactly what was reported.
+    /// the report has. Empty when today's data give exactly what was reported. Both sides are read by the same rule: a report
+    /// stored before negative Bemessungsgrundlagen were reported as zero (with their tax in 090) is read that way too, so it
+    /// shows no difference that is only the way of writing it.
     /// </summary>
     public static IReadOnlyList<UvaKennzahlAbweichung> Compare(UvaMeldung gemeldet, UvaAuswertung heute)
     {
         ArgumentNullException.ThrowIfNull(gemeldet);
         ArgumentNullException.ThrowIfNull(heute);
-        var reported = gemeldet.Kennzahlen.ToDictionary(wert => wert.Kennzahl, StringComparer.Ordinal);
         var today = heute.Kennzahlen.ToDictionary(wert => wert.Nummer, StringComparer.Ordinal);
+        var reported = WieHeuteGelesen(gemeldet.Kennzahlen, today);
         var order = heute.Kennzahlen.Select(wert => wert.Nummer)
             .Concat(gemeldet.Kennzahlen.Select(wert => wert.Kennzahl).Where(nummer => !today.ContainsKey(nummer)));
 
@@ -60,6 +62,25 @@ public static class UvaVergleich
         return abweichungen;
     }
 
+    /// <summary>
+    /// The figures of a report as today's form reads them by the rules for negative totals (<see cref="NegativeBetraege"/>):
+    /// figures stored before those rules read as they would be reported now; figures stored with them stay as they are.
+    /// </summary>
+    private static Dictionary<string, UvaKennzahlWert> WieHeuteGelesen(IReadOnlyList<UvaKennzahlWert> gespeichert, Dictionary<string, Regelwerk.UvaKennzahlWert> today)
+    {
+        var reported = gespeichert.ToDictionary(wert => wert.Kennzahl, StringComparer.Ordinal);
+        var imFormular = today.Values
+            .Select(heute => reported.TryGetValue(heute.Nummer, out var wert)
+                ? new Regelwerk.UvaKennzahlWert(heute.Kennzahl, wert.Betrag, wert.Steuer, [], [])
+                : new Regelwerk.UvaKennzahlWert(heute.Kennzahl, 0m, heute.Kennzahl.HasSteuerColumn ? 0m : null, [], []))
+            .ToList();
+        foreach (var wert in NegativeBetraege.Anwenden(imFormular))
+        {
+            reported[wert.Nummer] = new UvaKennzahlWert(wert.Nummer, wert.Amount, wert.Steuer);
+        }
+
+        return reported;
+    }
     /// <summary>The kind of period a report stores for a Voranmeldungszeitraum.</summary>
     public static MeldezeitraumArt ArtOf(Voranmeldungszeitraum zeitraum)
     {

@@ -129,19 +129,22 @@ internal static class RegelwerkBausteine
         "021",
         UvaKennzahlRole.Bemessungsgrundlage,
         "Abzüglich Umsätze mit Übergang der Steuerschuld",
-        "Einnahmen, für die der Abnehmer die Umsatzsteuer schuldet, hier die Gutschriften für den gelieferten Strom.");
+        "Einnahmen, für die der Abnehmer die Umsatzsteuer schuldet, hier die Gutschriften für den gelieferten Strom.")
+    { TeilVon = "000" };
 
     public static UvaKennzahl Kz022() => new(
         "022",
         UvaKennzahlRole.BemessungsgrundlageMitSteuer,
         "Davon zu versteuern mit 20 % (Normalsteuersatz)",
-        "Einnahmen mit 20 % Umsatzsteuer ohne die Steuer; daneben steht die Umsatzsteuer darauf.");
+        "Einnahmen mit 20 % Umsatzsteuer ohne die Steuer; daneben steht die Umsatzsteuer darauf.")
+    { TeilVon = "000" };
 
     public static UvaKennzahl Kz029() => new(
         "029",
         UvaKennzahlRole.BemessungsgrundlageMitSteuer,
         "Davon zu versteuern mit 10 % (ermäßigter Steuersatz)",
-        "Einnahmen mit 10 % Umsatzsteuer ohne die Steuer; daneben steht die Umsatzsteuer darauf.");
+        "Einnahmen mit 10 % Umsatzsteuer ohne die Steuer; daneben steht die Umsatzsteuer darauf.")
+    { TeilVon = "000" };
 
     public static UvaKennzahl Kz060() => new(
         "060",
@@ -159,13 +162,34 @@ internal static class RegelwerkBausteine
         "072",
         UvaKennzahlRole.BemessungsgrundlageMitSteuer,
         "Davon zu versteuern mit 20 % (innergemeinschaftlicher Erwerb)",
-        "Die Erwerbe zu 20 % netto; daneben steht die Erwerbsteuer darauf, die ihr schuldet.");
+        "Die Erwerbe zu 20 % netto; daneben steht die Erwerbsteuer darauf, die ihr schuldet.")
+    { TeilVon = "070" };
 
     public static UvaKennzahl Kz065() => new(
         "065",
         UvaKennzahlRole.Vorsteuer,
         "Vorsteuern aus dem innergemeinschaftlichen Erwerb",
         "Dieselbe Erwerbsteuer, als Vorsteuer wieder abgezogen, ohne Privatanteile.");
+
+    /// <summary>
+    /// Kennzahl 067, the correction of the Vorsteuer („Berichtigung gemäß § 16“): where the Vorsteuer of a Kennzahl is negative
+    /// in a period, the Kennzahl is reported as zero and the amount here with the sign turned (see <see cref="NegativeBetraege"/>).
+    /// </summary>
+    public static UvaKennzahl Kz067() => new(
+        "067",
+        UvaKennzahlRole.VorsteuerBerichtigung,
+        "Berichtigung gemäß § 16",
+        "Ist die Vorsteuer einer Kennzahl im Zeitraum insgesamt negativ, etwa durch die Gutschrift eines Lieferanten, wird dort Null gemeldet und der Betrag hier mit Plus: Er verringert die Vorsteuer.");
+
+    /// <summary>
+    /// Kennzahl 090, the correction of the Umsatzsteuer: where the Bemessungsgrundlage of a Kennzahl is negative in a period,
+    /// the Kennzahl is reported as zero and the negative tax here (see <see cref="NegativeBetraege"/>).
+    /// </summary>
+    public static UvaKennzahl Kz090() => new(
+        "090",
+        UvaKennzahlRole.UmsatzsteuerBerichtigung,
+        "Sonstige Berichtigungen",
+        "Ist die Bemessungsgrundlage einer Kennzahl im Zeitraum negativ, wird dort Null gemeldet und die negative Steuer hier, mit Minus.");
 
     public static UvaKennzahl Kz095() => new(
         "095",

@@ -156,8 +156,9 @@ function Zeitraum({ zeitraum: ausListe, heute }: { zeitraum: UvaZeitraum; heute:
         </p>
       </div>
 
-      {/* Calmly, before the figures: what of the rule set of the year is still provisional (the form of the year not yet published). */}
-      {uva.data?.vorlaeufig?.map((text) => (
+      {/* Calmly, before the figures: what of the rule set of the year is still provisional (the form of the year not yet
+          published), and how a negative figure of the period is reported or that it needs to be clarified. */}
+      {[...(uva.data?.vorlaeufig ?? []), ...(uva.data?.hinweise ?? [])].map((text) => (
         <Notice key={text} className="mt-6">
           {text}
         </Notice>
