@@ -431,19 +431,22 @@ internal static class ExcelMappe
             {
                 blatt.Formel(7, $"={probe}");
 
-                // A negative Bemessungsgrundlage is reported as zero (Ausfüllhilfe U 30a): items below zero against a figure of
-                // zero agree. A report stored before that rule kept the negative figure, which the plain difference checks.
-                blatt.Formel(8, kennzahl.Rolle is UvaKennzahlRole.Bemessungsgrundlage or UvaKennzahlRole.BemessungsgrundlageMitSteuer
-                    ? $"=IF(AND(D{blatt.Zeile}=0,G{blatt.Zeile}<0),0,D{blatt.Zeile}-G{blatt.Zeile})"
+                // Where a negative total is reported other than its items add up to (NegativeBetraege), the items are checked
+                // against the figure as calculated; the line below says what is reported instead.
+                blatt.Formel(8, kennzahl.RechnerischBetrag is { } berechnet
+                    ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"={berechnet}-G{blatt.Zeile}")
                     : $"=D{blatt.Zeile}-G{blatt.Zeile}");
             }
 
             blatt.Weiter();
             if (kennzahl.RechnerischBetrag is { } rechnerisch)
             {
-                blatt.Info(kennzahl.RechnerischSteuer is { } steuerRechnerisch
-                    ? $"rechnerisch {ExportText.Betrag(rechnerisch)}, Steuer {ExportText.Betrag(steuerRechnerisch)}: gemeldet wird Null, die Steuer als Berichtigung in Kennzahl 090"
-                    : $"rechnerisch {ExportText.Betrag(rechnerisch)}: gemeldet wird Null", 2);
+                blatt.Info(
+                    kennzahl.Rolle == UvaKennzahlRole.Vorsteuer ? $"rechnerisch {ExportText.Betrag(rechnerisch)}: gemeldet wird Null, der Betrag mit Plus als Berichtigung in Kennzahl 067"
+                    : kennzahl.Betrag != 0m ? $"rechnerisch {ExportText.Betrag(rechnerisch)}: gemeldet wird {ExportText.Betrag(kennzahl.Betrag)}, so weit die Kennzahlen darunter die Entgeltsänderungen aufnehmen"
+                    : kennzahl.RechnerischSteuer is { } steuerRechnerisch ? $"rechnerisch {ExportText.Betrag(rechnerisch)}, Steuer {ExportText.Betrag(steuerRechnerisch)}: gemeldet wird Null, die Steuer als Berichtigung in Kennzahl 090"
+                    : $"rechnerisch {ExportText.Betrag(rechnerisch)}: gemeldet wird Null",
+                    2);
             }
         }
 
@@ -650,7 +653,8 @@ internal static class ExcelMappe
                 if (periode.Summen.TryGetValue(kennzahl.Nummer, out var summe))
                 {
                     var was = kennzahl.Rolle == UvaKennzahlRole.Vorsteuer ? "Vorsteuer" : "Einnahmen netto";
-                    Kennzahl($"UVA {bezeichnung}: {was} (Kz {kennzahl.Nummer})", kennzahl.Betrag, periode.Blatt.Verweis(summe));
+                    // The items add up to the figure as calculated; where a negative total is reported otherwise, the sheet says so.
+                    Kennzahl($"UVA {bezeichnung}: {was} (Kz {kennzahl.Nummer})", kennzahl.RechnerischBetrag ?? kennzahl.Betrag, periode.Blatt.Verweis(summe));
                 }
             }
         }

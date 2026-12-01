@@ -19,10 +19,17 @@ public enum UvaKennzahlRole
     Ergebnis,
 
     /// <summary>
-    /// The correction of the Umsatzsteuer (090): calculated, never assigned by a key. It takes the tax of a Bemessungsgrundlage
-    /// whose total in the period is negative (<see cref="UvaCalculator"/>) and adds to the result like an Umsatzsteuer.
+    /// The correction of the Umsatzsteuer (090, „Sonstige Berichtigungen“): calculated, never assigned by a key. It takes the
+    /// tax of a Bemessungsgrundlage whose total in the period is negative (<see cref="NegativeBetraege"/>); a minus lowers the result.
     /// </summary>
-    Berichtigung,
+    UmsatzsteuerBerichtigung,
+
+    /// <summary>
+    /// The correction of the Vorsteuer (067, „Berichtigung gemäß § 16“): calculated, never assigned by a key. It takes a
+    /// Vorsteuer Kennzahl whose total in the period is negative, with the sign turned (<see cref="NegativeBetraege"/>); a plus
+    /// raises the result, as the Vorsteuer it stands for is lower.
+    /// </summary>
+    VorsteuerBerichtigung,
 }
 
 /// <summary>One Kennzahl of the Umsatzsteuervoranmeldung (form U 30) of a year, as FinanzOnline shows it.</summary>
@@ -54,6 +61,16 @@ public sealed record UvaKennzahl
 
     /// <summary>One German sentence what goes into this Kennzahl.</summary>
     public string Explanation { get; }
+
+    /// <summary>
+    /// The Kennzahl whose total this one is a part of: 021, 022 and 029 are parts of 000, 072 of 070. When a part is negative
+    /// and reported as zero, the whole takes the changes of the Entgelt only as far as the part absorbs them
+    /// (<see cref="NegativeBetraege"/>).
+    /// </summary>
+    public string? TeilVon { get; init; }
+
+    /// <summary>Whether a correction (090, 067) that carries a negative figure or a sign of its own.</summary>
+    public bool IstBerichtigung => Role is UvaKennzahlRole.UmsatzsteuerBerichtigung or UvaKennzahlRole.VorsteuerBerichtigung;
 
     /// <summary>Whether FinanzOnline shows the Umsatzsteuer on the amount in a column next to it.</summary>
     public bool HasSteuerColumn => Role == UvaKennzahlRole.BemessungsgrundlageMitSteuer;

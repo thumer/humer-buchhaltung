@@ -8,20 +8,7 @@ namespace HumerBuchhaltung.Domain.Regelwerk;
 /// figure is the sum of the rounded amounts its positions add, and Kennzahl 095 is the sum of what
 /// each position adds to Umsatzsteuer minus Vorsteuer. A position of a Storno whose original was booked in another year
 /// is read with the key of that year (<see cref="UvaPosition.SchluesselJahr"/>); its Kennzahlen must exist in this form.
-/// <para>
-/// <b>A negative Bemessungsgrundlage</b> (<see cref="AufNullSetzen"/>): the Ausfüllhilfe zur Umsatzsteuervoranmeldung (U 30a)
-/// für 2026, Version vom 20.08.2025 (https://formulare.bmf.gv.at/service/formulare/inter-Steuern/pdfd/2026/U30a.pdf), says
-/// under „Kennzahlen 000, 067 und 090“: „Ergibt sich rechnerisch bei einer Kennzahl eine negative Bemessungsgrundlage, so ist
-/// bei dieser Kennzahl der Wert Null einzutragen und der negative Betrag als Berichtigung des Steuerbetrages zu erfassen. Für
-/// die Berichtigung von Vorsteuer steht die Kennzahl 067, für die Berichtigung von Umsatzsteuer die Kennzahl 090 zur
-/// Verfügung.“ Only that is built: the total of the period counts (Entgeltsänderungen and Stornos net inside a Kennzahl,
-/// as the same text says they belong into the Kennzahl), and only Kennzahlen that are a Bemessungsgrundlage. Their tax is an
-/// Umsatzsteuer or Erwerbsteuer, so it goes into 090; 067 is not needed. A Vorsteuer Kennzahl (060, 065) has no
-/// Bemessungsgrundlage in the form, and the text says nothing about a negative total there: it stays as it is
-/// (the screen asks to clarify it). A negative base without tax (000, 001, 021, 070) is reported as zero with nothing to
-/// correct; the text does not say where it is netted, so nowhere (an open question). Kennzahl 095 never changes: the tax
-/// moves from the column of its Kennzahl into 090, which counts the same way.
-/// </para>
+/// A negative total of a Kennzahl is reported by <see cref="NegativeBetraege"/>.
 /// </summary>
 internal static class UvaCalculator
 {
@@ -91,42 +78,7 @@ internal static class UvaCalculator
                 taxes[kennzahl.Nummer]))
             .ToList();
 
-        return new UvaAuswertung(regelwerk.Jahr, AufNullSetzen(values), UvaErgebnis.FromKennzahl095(Sum(result)));
-    }
-
-    /// <summary>
-    /// A Bemessungsgrundlage whose total is negative is reported as zero, its tax (if it has a tax column) as a correction in
-    /// the Kennzahl with the role <see cref="UvaKennzahlRole.Berichtigung"/> (090), whose items are the tax items moved. The
-    /// items of the zeroed Kennzahl stay with it; <see cref="UvaKennzahlWert.RechnerischBetrag"/> keeps what it was. A form
-    /// without such a Kennzahl (only built in tests) is left as calculated.
-    /// </summary>
-    private static List<UvaKennzahlWert> AufNullSetzen(List<UvaKennzahlWert> values)
-    {
-        var berichtigung = values.FindIndex(wert => wert.Kennzahl.Role == UvaKennzahlRole.Berichtigung);
-        if (berichtigung < 0)
-        {
-            return values;
-        }
-
-        var verschoben = new List<UvaPosten>();
-        for (var index = 0; index < values.Count; index++)
-        {
-            var wert = values[index];
-            if (wert.Kennzahl.Role is UvaKennzahlRole.Bemessungsgrundlage or UvaKennzahlRole.BemessungsgrundlageMitSteuer && wert.Amount < 0m)
-            {
-                verschoben.AddRange(wert.SteuerPosten);
-                values[index] = wert with
-                {
-                    Amount = 0m,
-                    Steuer = wert.Steuer is null ? null : 0m,
-                    RechnerischBetrag = wert.Amount,
-                    RechnerischSteuer = wert.Steuer,
-                };
-            }
-        }
-
-        values[berichtigung] = values[berichtigung] with { Amount = Sum(verschoben), Posten = [.. verschoben] };
-        return values;
+        return new UvaAuswertung(regelwerk.Jahr, NegativeBetraege.Anwenden(values), UvaErgebnis.FromKennzahl095(Sum(result)));
     }
 
     private static (decimal Net, decimal Umsatzsteuer) Check(Steuerschluessel key, UvaPosition position)

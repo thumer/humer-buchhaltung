@@ -307,10 +307,9 @@ internal sealed class UvaService(AppDbContext context, MandantScope scope, IActo
                 List<UvaPostenView> posten = [.. (heuteWert?.Posten ?? []).Where(posten => Gemeldet(posten.BuchungId))];
                 List<UvaPostenView> steuerPosten = [.. (heuteWert?.SteuerPosten ?? []).Where(posten => Gemeldet(posten.BuchungId))];
 
-                // Reported as zero although its reported items are below zero: a negative Bemessungsgrundlage (U 30a).
-                var aufNull = wert.Betrag == 0m
-                    && kennzahl?.Role is UvaKennzahlRole.Bemessungsgrundlage or UvaKennzahlRole.BemessungsgrundlageMitSteuer
-                    && posten.Sum(entry => entry.Betrag) < 0m;
+                // Reported other than its reported items add up to: a negative total reported by the rules for it (NegativeBetraege).
+                var aufNull = kennzahl?.Role is UvaKennzahlRole.Bemessungsgrundlage or UvaKennzahlRole.BemessungsgrundlageMitSteuer or UvaKennzahlRole.Vorsteuer
+                    && posten.Sum(entry => entry.Betrag) != wert.Betrag;
                 gemeldet.Add(new UvaKennzahlView(
                     wert.Kennzahl,
                     kennzahl?.Role ?? UvaKennzahlRole.Bemessungsgrundlage,

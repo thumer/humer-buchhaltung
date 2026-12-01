@@ -63,39 +63,24 @@ public static class UvaVergleich
     }
 
     /// <summary>
-    /// The figures of a report as today's form reads them: a Bemessungsgrundlage stored negative (before this rule existed)
-    /// counts as zero, its tax as part of the correction 090. Reports stored with the rule are unchanged by it.
+    /// The figures of a report as today's form reads them by the rules for negative totals (<see cref="NegativeBetraege"/>):
+    /// figures stored before those rules read as they would be reported now; figures stored with them stay as they are.
     /// </summary>
     private static Dictionary<string, UvaKennzahlWert> WieHeuteGelesen(IReadOnlyList<UvaKennzahlWert> gespeichert, Dictionary<string, Regelwerk.UvaKennzahlWert> today)
     {
         var reported = gespeichert.ToDictionary(wert => wert.Kennzahl, StringComparer.Ordinal);
-        var berichtigung = today.Values.FirstOrDefault(wert => wert.Kennzahl.Role == UvaKennzahlRole.Berichtigung)?.Nummer;
-        if (berichtigung is null)
+        var imFormular = today.Values
+            .Select(heute => reported.TryGetValue(heute.Nummer, out var wert)
+                ? new Regelwerk.UvaKennzahlWert(heute.Kennzahl, wert.Betrag, wert.Steuer, [], [])
+                : new Regelwerk.UvaKennzahlWert(heute.Kennzahl, 0m, heute.Kennzahl.HasSteuerColumn ? 0m : null, [], []))
+            .ToList();
+        foreach (var wert in NegativeBetraege.Anwenden(imFormular))
         {
-            return reported;
-        }
-
-        var korrektur = 0m;
-        foreach (var wert in gespeichert)
-        {
-            if (wert.Betrag < 0m
-                && today.TryGetValue(wert.Kennzahl, out var heute)
-                && heute.Kennzahl.Role is UvaKennzahlRole.Bemessungsgrundlage or UvaKennzahlRole.BemessungsgrundlageMitSteuer)
-            {
-                korrektur += wert.Steuer ?? 0m;
-                reported[wert.Kennzahl] = new UvaKennzahlWert(wert.Kennzahl, 0m, wert.Steuer is null ? null : 0m);
-            }
-        }
-
-        if (korrektur != 0m)
-        {
-            var bisher = reported.GetValueOrDefault(berichtigung)?.Betrag ?? 0m;
-            reported[berichtigung] = new UvaKennzahlWert(berichtigung, bisher + korrektur, null);
+            reported[wert.Nummer] = new UvaKennzahlWert(wert.Nummer, wert.Amount, wert.Steuer);
         }
 
         return reported;
     }
-
     /// <summary>The kind of period a report stores for a Voranmeldungszeitraum.</summary>
     public static MeldezeitraumArt ArtOf(Voranmeldungszeitraum zeitraum)
     {

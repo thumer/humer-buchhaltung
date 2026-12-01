@@ -4,17 +4,16 @@ using HumerBuchhaltung.Domain.Regelwerk;
 namespace HumerBuchhaltung.Application.Uva;
 
 /// <summary>
-/// What the UVA page and the exports say about a negative figure, in German, from the figures of a period. A rule of the
-/// application: the calculation is the Fachkern's (<c>UvaCalculator</c>), this only says it in words.
-/// <list type="bullet">
-/// <item>A Bemessungsgrundlage negative in the period is reported as zero; with a tax column its tax is in Kennzahl 090
-/// (Ausfüllhilfe U 30a 2026, Version vom 20.08.2025). Without a tax column nothing is corrected, and the Ausfüllhilfe does not
-/// say where the amount counts instead: it is said so, as a question for the tax adviser.</item>
-/// <item>A negative Vorsteuer (060, 065) stays as it is; the Ausfüllhilfe says nothing about it, so the page asks to clarify.</item>
-/// </list>
+/// What the UVA page and the exports say where a figure is reported other than its items add up to, in German. A rule of the
+/// application: the calculation is the Fachkern's (<c>NegativeBetraege</c>), this only says it in words, and names the
+/// source once.
 /// </summary>
 public static class UvaHinweise
 {
+    /// <summary>The reading used and where it is written, said once below the figures it concerns.</summary>
+    public const string Grundlage =
+        "So verlangt es das Finanzministerium für Entgeltsänderungen in der UVA: Gutschriften und Stornos werden in ihrer Kennzahl verrechnet; bleibt eine Kennzahl im Zeitraum negativ, wird dort Null gemeldet und der Betrag als Berichtigung in Kennzahl 090 (Umsatzsteuer) oder 067 (Vorsteuer) erfasst (BMF, „Entgeltsänderungen in der Umsatzsteuervoranmeldung“). Die Zahllast ändert sich dadurch nicht.";
+
     private static readonly CultureInfo Deutsch = CultureInfo.GetCultureInfo("de-DE");
 
     public static IReadOnlyList<string> Fuer(IEnumerable<UvaKennzahlView> kennzahlen)
@@ -23,16 +22,27 @@ public static class UvaHinweise
         var hinweise = new List<string>();
         foreach (var kennzahl in kennzahlen)
         {
-            if (kennzahl.RechnerischBetrag is { } betrag)
+            if (kennzahl.RechnerischBetrag is not { } rechnerisch)
             {
-                hinweise.Add(kennzahl.RechnerischSteuer is { } steuer
-                    ? $"Kennzahl {kennzahl.Nummer} ist in diesem Zeitraum rechnerisch negativ ({Euro(betrag)}, Steuer {Euro(steuer)}). Gemeldet wird dort Null; die Steuer steht als Berichtigung in Kennzahl 090, wie es die Ausfüllhilfe zur U 30 verlangt. Die Zahllast ändert sich dadurch nicht."
-                    : $"Kennzahl {kennzahl.Nummer} ist in diesem Zeitraum rechnerisch negativ ({Euro(betrag)}). Gemeldet wird dort Null; ohne Steuer gibt es nichts zu berichtigen, und der Betrag wird in diesem Zeitraum nicht gemeldet. Wo er stattdessen zählt, sagt die Ausfüllhilfe nicht – bitte mit der Steuerberatung klären.");
+                continue;
             }
-            else if (kennzahl.Rolle == UvaKennzahlRole.Vorsteuer && kennzahl.Betrag < 0m)
+
+            hinweise.Add((kennzahl.Rolle, kennzahl.Betrag, kennzahl.RechnerischSteuer) switch
             {
-                hinweise.Add($"{kennzahl.Label} (Kennzahl {kennzahl.Nummer}) ist in diesem Zeitraum negativ ({Euro(kennzahl.Betrag)}). Wie das zu melden ist, bitte mit dem Finanzamt oder der Steuerberatung klären; hier steht der Betrag, wie er sich ergibt.");
-            }
+                (UvaKennzahlRole.Vorsteuer, _, _) =>
+                    $"{kennzahl.Label} (Kennzahl {kennzahl.Nummer}) ist in diesem Zeitraum rechnerisch negativ ({Euro(rechnerisch)}). Gemeldet wird dort Null und der Betrag als Berichtigung in Kennzahl 067 mit Plus ({Euro(-rechnerisch)}).",
+                (_, 0m, { } steuer) =>
+                    $"Kennzahl {kennzahl.Nummer} ist in diesem Zeitraum rechnerisch negativ ({Euro(rechnerisch)}, Steuer {Euro(steuer)}). Gemeldet wird dort Null und die Steuer als Berichtigung in Kennzahl 090.",
+                (_, 0m, null) =>
+                    $"Kennzahl {kennzahl.Nummer} ist in diesem Zeitraum rechnerisch negativ ({Euro(rechnerisch)}). Gemeldet wird dort Null; ohne Steuer gibt es nichts zu berichtigen, und auf die Zahlung wirkt sich das nicht aus.",
+                _ =>
+                    $"Kennzahl {kennzahl.Nummer} ergibt rechnerisch {Euro(rechnerisch)}; gemeldet wird {Euro(kennzahl.Betrag)}: Sie nimmt die Entgeltsänderungen nur so weit auf, wie die Kennzahlen darunter sie aufnehmen.",
+            });
+        }
+
+        if (hinweise.Count > 0)
+        {
+            hinweise.Add(Grundlage);
         }
 
         return hinweise;
