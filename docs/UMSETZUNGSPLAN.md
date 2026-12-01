@@ -1,6 +1,6 @@
 # Humer Buchhaltung – Umsetzungsplan Stufe 0 und 1
 
-Stand 30.11.2026 · abgestimmt, Stufe 0 umgesetzt und in Betrieb.
+Stand 01.12.2026 · Stufe 0 und Stufe 1 umgesetzt und in Betrieb (Stufe 1 ausgerollt am 01.12.2026). Stufe 2 – Ausgangsrechnungen und der zweite Mandant – entsteht auf dem Zweig `stufe-2` und kommt erst nach Durchsicht auf `main`.
 
 ## Stand der Umsetzung
 
