@@ -119,6 +119,7 @@ Vermittlungsfälle (`…/vermittlungsfaelle`):
 | `PUT /{id}` | ändern (mit `version`; abgerechnet nur die Notiz) |
 | `DELETE /{id}?version=` | löschen, solange nichts ihn abrechnet und kein Entwurf ihn nennt |
 | `POST /provision` | Provisionsrechner: `{ auftragssumme, provisionssatzProzent, provisionBetrag? }` → `{ berechnet, betrag, ueberschrieben }`, speichert nichts |
+| `GET /gutschriften?auftraggeberId=` | Einnahmen des Auftraggebers, die als seine Gutschrift taugen (dieselbe Regel wie beim Zuordnen), neueste zuerst, mit Bruttobetrag und Zahl der Fälle, die sie schon abrechnen |
 | `PUT /gutschrift` | Gutschrift zuordnen: `{ buchungId, fallIds }` |
 | `DELETE /{id}/gutschrift?version=` | Gutschrift lösen |
 
