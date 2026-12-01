@@ -57,25 +57,57 @@ export function PositionZeile({
     onWeiter(index)
   }
 
-  const steuer = regelbesteuerung ? (
-    <SelectField label="Steuersatz" error={fehler('steuerschluessel')} {...register(`positionen.${index}.steuerschluessel`)}>
-      {/* Empty: the server's default, 20 %. */}
-      <option value="">20 % Umsatzsteuer</option>
-      {steuersaetze
-        .filter((satz) => satz.value !== 'USt20')
-        .map((satz) => (
-          <option key={satz.value} value={satz.value}>
-            {satz.label}
-          </option>
-        ))}
-    </SelectField>
-  ) : null
+  // A stored key that does not belong to the offered ones (KU under Regelbesteuerung, a rate as Kleinunternehmer)
+  // stays as stored and is flagged; it is never quietly replaced.
+  const gespeicherterSchluessel = position.steuerschluessel
+  const angeboten = regelbesteuerung ? steuersaetze.map((satz) => satz.value as string) : ['KU']
+  const fremderSchluessel = gespeicherterSchluessel !== '' && !angeboten.includes(gespeicherterSchluessel)
+  const steuer =
+    regelbesteuerung || fremderSchluessel ? (
+      <SelectField
+        label="Steuersatz"
+        error={fehler('steuerschluessel')}
+        hint={
+          fremderSchluessel
+            ? regelbesteuerung
+              ? `Gespeichert ist „${gespeicherterSchluessel}“; das passt nicht zur Regelbesteuerung. Bitte einen Steuersatz wählen.`
+              : `Gespeichert ist „${gespeicherterSchluessel}“; als Kleinunternehmer wird keine Umsatzsteuer verrechnet. Bitte „keine Umsatzsteuer“ wählen.`
+            : undefined
+        }
+        {...register(`positionen.${index}.steuerschluessel`)}
+      >
+        {regelbesteuerung ? (
+          <>
+            {/* Empty, for a new line: the server's default, 20 %. */}
+            {gespeicherterSchluessel === '' ? <option value="">20 % Umsatzsteuer (Vorgabe)</option> : null}
+            {steuersaetze
+              // While empty, the default stands for 20 %; it is not offered twice.
+              .filter((satz) => !(gespeicherterSchluessel === '' && satz.value === 'USt20'))
+              .map((satz) => (
+                <option key={satz.value} value={satz.value}>
+                  {satz.label}
+                </option>
+              ))}
+          </>
+        ) : (
+          <option value="KU">Keine Umsatzsteuer (Kleinunternehmer)</option>
+        )}
+        {fremderSchluessel ? <option value={gespeicherterSchluessel}>{gespeicherterSchluessel} (gespeichert, passt nicht)</option> : null}
+      </SelectField>
+    ) : null
+
+  const kategorieGespeichert = position.kategorieId
+  const kategorieFremd = kategorieGespeichert !== '' && !kategorien.some((option) => option.id === kategorieGespeichert)
 
   const kategorie = (
     <SelectField
       label="Kategorie"
       error={fehler('kategorieId')}
-      hint="Unter dieser Kategorie wird die Einnahme gebucht."
+      hint={
+        kategorieFremd
+          ? `Gespeichert ist „${vorschau?.kategorieName ?? 'eine andere Kategorie'}“; sie ist keine Einnahmen-Kategorie in Verwendung. Bitte eine andere wählen.`
+          : 'Unter dieser Kategorie wird die Einnahme gebucht.'
+      }
       {...register(`positionen.${index}.kategorieId`)}
     >
       <option value="">{standardKategorie ? `Vorgabe: ${standardKategorie.name}` : 'Bitte wählen'}</option>
@@ -84,6 +116,7 @@ export function PositionZeile({
           {option.name}
         </option>
       ))}
+      {kategorieFremd ? <option value={kategorieGespeichert}>{vorschau?.kategorieName ?? 'Gespeicherte Kategorie'} (passt nicht)</option> : null}
     </SelectField>
   )
 
@@ -121,7 +154,10 @@ export function PositionZeile({
                 .join(' ')}
             </p>
             {vorschau && provisionRechnung(vorschau) ? <p className="tabular-nums">{provisionRechnung(vorschau)}</p> : null}
-            {fall?.provisionUeberschrieben ? <p className="text-sm text-ink-muted">Die Provision ist beim Fall von Hand festgesetzt.</p> : null}
+            {/* The case says so while the line itself does not tell yet (older answers). */}
+            {fall?.provisionUeberschrieben && vorschau?.provisionUeberschrieben === undefined ? (
+              <p className="text-sm text-ink-muted">Die Provision ist beim Fall von Hand festgesetzt.</p>
+            ) : null}
           </div>
           <TextField
             label="Text auf der Rechnung"

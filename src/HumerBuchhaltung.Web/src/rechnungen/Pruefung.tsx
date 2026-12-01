@@ -14,60 +14,66 @@ import { zielVon } from './texte.ts'
 export function Summen({
   rechnung,
   jahr,
+  rechnet = false,
   className,
 }: {
   rechnung: Pick<RechnungView, 'umsatzsteuer' | 'jeSteuersatz' | 'summeNetto' | 'summeUmsatzsteuer' | 'summeBrutto' | 'befreiungshinweis'>
   jahr?: number
+  /** The figures are those of the input before; the server is asked about what is typed now. */
+  rechnet?: boolean
   className?: string
 }) {
   const regel = rechnung.umsatzsteuer === 'Regelbesteuerung'
   return (
-    <div className={cx('grid gap-3 rounded-card bg-sunken px-5 py-4', className)} aria-live="polite">
-      {rechnung.summeBrutto === null ? (
-        <>
-          <dl className="flex items-baseline justify-between gap-4">
-            <dt className="text-ink-muted">Summe netto</dt>
-            <dd className="text-lg">
-              <Amount value={rechnung.summeNetto} />
-            </dd>
-          </dl>
-          <p className="text-sm text-ink-muted">Umsatzsteuer und Gesamtbetrag zeigen sich, sobald es das Regelwerk {jahr ? `für ${jahr} ` : ''}gibt.</p>
-        </>
-      ) : (
-        <>
-          {regel ? (
-            <dl className="grid gap-1.5">
-              {rechnung.jeSteuersatz.map((satz) => (
-                <div key={satz.steuersatzProzent} className="grid gap-1.5">
-                  <div className="flex items-baseline justify-between gap-4">
-                    <dt className="text-ink-muted">Netto {formatPercent(satz.steuersatzProzent)}</dt>
-                    <dd>
-                      <Amount value={satz.netto} />
-                    </dd>
-                  </div>
-                  <div className="flex items-baseline justify-between gap-4">
-                    <dt className="text-ink-muted">Umsatzsteuer {formatPercent(satz.steuersatzProzent)}</dt>
-                    <dd>
-                      <Amount value={satz.umsatzsteuer} />
-                    </dd>
-                  </div>
-                </div>
-              ))}
+    <div className={cx('relative grid gap-3 rounded-card bg-sunken px-5 py-4', className)} aria-live="polite" aria-busy={rechnet}>
+      {rechnet ? <p className="text-sm font-semibold text-ink-muted">Wird berechnet … Die Beträge unten gelten noch für die vorige Eingabe.</p> : null}
+      <div className={cx('grid gap-3 transition-opacity', rechnet && 'opacity-40')}>
+        {rechnung.summeBrutto === null ? (
+          <>
+            <dl className="flex items-baseline justify-between gap-4">
+              <dt className="text-ink-muted">Summe netto</dt>
+              <dd className="text-lg">
+                <Amount value={rechnung.summeNetto} />
+              </dd>
             </dl>
-          ) : null}
-          <dl className={cx('flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1', regel && 'border-t border-line-strong pt-3')}>
-            <dt className="text-[0.9375rem] text-ink-muted">{regel ? 'Gesamtbetrag brutto' : 'Gesamtbetrag'}</dt>
-            <dd>
-              <Amount value={rechnung.summeBrutto} emphasis />
-            </dd>
-          </dl>
-          {rechnung.befreiungshinweis ? (
-            <p className="text-sm">
-              <span className="text-ink-muted">Auf der Rechnung steht: </span>„{rechnung.befreiungshinweis}“
-            </p>
-          ) : null}
-        </>
-      )}
+            <p className="text-sm text-ink-muted">Umsatzsteuer und Gesamtbetrag zeigen sich, sobald es das Regelwerk {jahr ? `für ${jahr} ` : ''}gibt.</p>
+          </>
+        ) : (
+          <>
+            {regel ? (
+              <dl className="grid gap-1.5">
+                {rechnung.jeSteuersatz.map((satz) => (
+                  <div key={satz.steuersatzProzent} className="grid gap-1.5">
+                    <div className="flex items-baseline justify-between gap-4">
+                      <dt className="text-ink-muted">Netto {formatPercent(satz.steuersatzProzent)}</dt>
+                      <dd>
+                        <Amount value={satz.netto} />
+                      </dd>
+                    </div>
+                    <div className="flex items-baseline justify-between gap-4">
+                      <dt className="text-ink-muted">Umsatzsteuer {formatPercent(satz.steuersatzProzent)}</dt>
+                      <dd>
+                        <Amount value={satz.umsatzsteuer} />
+                      </dd>
+                    </div>
+                  </div>
+                ))}
+              </dl>
+            ) : null}
+            <dl className={cx('flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1', regel && 'border-t border-line-strong pt-3')}>
+              <dt className="text-[0.9375rem] text-ink-muted">{regel ? 'Gesamtbetrag brutto' : 'Gesamtbetrag'}</dt>
+              <dd>
+                <Amount value={rechnung.summeBrutto} emphasis />
+              </dd>
+            </dl>
+            {rechnung.befreiungshinweis ? (
+              <p className="text-sm">
+                <span className="text-ink-muted">Auf der Rechnung steht: </span>„{rechnung.befreiungshinweis}“
+              </p>
+            ) : null}
+          </>
+        )}
+      </div>
     </div>
   )
 }
@@ -92,7 +98,9 @@ export function VorDemAusstellen({
   onFeld: (feld: string) => void
 }) {
   const befunde = rechnung?.pflichtangaben ?? []
-  const fehlt = befunde.filter((befund) => befund.blockiert)
+  // The Kleinunternehmer limit blocks only until it is confirmed once when issuing.
+  const zuBestaetigen = befunde.filter((befund) => befund.blockiert && befund.field === 'grenzeBestaetigt')
+  const fehlt = befunde.filter((befund) => befund.blockiert && befund.field !== 'grenzeBestaetigt')
   const hinweise = befunde.filter((befund) => !befund.blockiert)
 
   return (
@@ -125,6 +133,16 @@ export function VorDemAusstellen({
               </ul>
             </div>
           )}
+          {zuBestaetigen.length > 0 ? (
+            <div className="grid gap-2">
+              <p className="text-ink-muted">Beim Ausstellen einmal zu bestätigen:</p>
+              <ul className="grid gap-3">
+                {zuBestaetigen.map((befund, stelle) => (
+                  <Befund key={`${befund.code}-${stelle}`} mandantId={mandantId} befund={befund} position={undefined} onFeld={onFeld} />
+                ))}
+              </ul>
+            </div>
+          ) : null}
           {hinweise.length > 0 ? (
             <div className="grid gap-2">
               <p className="text-ink-muted">Hinweise, die das Ausstellen nicht aufhalten:</p>

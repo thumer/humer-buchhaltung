@@ -1,9 +1,8 @@
-import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { Download, ExternalLink, FileText } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { errorText } from '../api/queries.ts'
-import { rechnungPdfUrl, rechnungQuery, useZahlungZuruecknehmen, useZahlung, type RechnungView } from '../api/rechnungen.ts'
+import { rechnungPdfUrl, useZahlungZuruecknehmen, useZahlung, type RechnungView } from '../api/rechnungen.ts'
 import { PdfRahmen } from '../belege/BelegAnzeige.tsx'
 import { Button, buttonLook } from '../ui/Button.tsx'
 import { Notice } from '../ui/Feedback.tsx'
@@ -11,12 +10,12 @@ import { formatDate, formatDateTime } from '../ui/format.ts'
 import { Amount, PageHeader, RowTitle } from '../ui/Layout.tsx'
 import { useMediaQuery } from '../ui/useMediaQuery.ts'
 import { useToast } from '../ui/Toast.tsx'
-import { ErinnerungDialog, StornoDialog, ZahlungDialog } from './Aktionen.tsx'
+import { ErinnerungDialog, StornoDialog, UebernahmeZuruecknehmenDialog, ZahlungDialog } from './Aktionen.tsx'
 import { Summen } from './Pruefung.tsx'
 import { StandBadge } from './RechnungenPage.tsx'
 import { positionKurz, provisionRechnung, rechnungTitel, zeitraum } from './texte.ts'
 
-type Offen = 'zahlung' | 'storno' | 'korrektur' | 'erinnerung' | null
+type Offen = 'zahlung' | 'storno' | 'korrektur' | 'erinnerung' | 'uebernahme' | null
 
 /**
  * An issued invoice as it is: its PDF, its state and what happened to it, and the steps that are
@@ -35,16 +34,12 @@ export function RechnungAnsicht({ mandantId, rechnung, geradeAusgestellt }: { ma
   const istRechnung = rechnung.art === 'Rechnung'
   const offenZuZahlen = istRechnung && rechnung.status === 'Ausgestellt'
   const stornierbar = istRechnung && (rechnung.status === 'Ausgestellt' || rechnung.status === 'Bezahlt')
-  // A Stornorechnung is „paid“ when the money of a paid invoice went back; only then is there anything to confirm.
-  const original = useQuery({
-    ...rechnungQuery(mandantId, rechnung.stornoVon?.id ?? ''),
-    enabled: rechnung.art === 'Stornorechnung' && rechnung.stornoVon !== null,
-  })
-  const rueckzahlungOffen = rechnung.art === 'Stornorechnung' && rechnung.status === 'Ausgestellt' && original.data?.bezahltAm != null
+  // A Stornorechnung is „paid“ when the money of a paid invoice went back; the server says when that is still to confirm.
+  const rueckzahlungOffen = rechnung.art === 'Stornorechnung' && rechnung.rueckzahlungMoeglich
   const titel = rechnungTitel(rechnung)
   const pdfName = `${titel}.pdf`
-  // An invoice taken over without its PDF has none, until one is laid to its Buchung (the view does not tell which).
-  const ohnePdf = rechnung.uebernommen && rechnung.belegId === null
+  const ohnePdf = !rechnung.hatPdf
+  const zuruecknehmbareUebernahme = rechnung.uebernommen && rechnung.status !== 'Storniert'
 
   const herunterladen = (variant: 'primary' | 'secondary') => (
     <a href={rechnungPdfUrl(mandantId, rechnung.id, { download: true })} download className={buttonLook({ variant })}>
@@ -133,10 +128,29 @@ export function RechnungAnsicht({ mandantId, rechnung, geradeAusgestellt }: { ma
         </Notice>
       ) : null}
 
+      {rueckzahlungOffen ? (
+        <Notice kind="warning" className="mt-4">
+          Die aufgehobene Rechnung {rechnung.stornoVon?.nummer ?? ''} war schon bezahlt. Geht das Geld an den Kunden zurück, hier „Zurückgezahlt am …“ mit dem
+          Tag der Rückzahlung bestätigen. Gilt es für eine korrigierte Rechnung mit gleichem Betrag, beim Ausstellen der Korrektur „Zahlung übertragen“ wählen –
+          dann ist hier nichts zu tun.
+        </Notice>
+      ) : null}
+
+      {rechnung.nachtragIn ? (
+        <Notice className="mt-4">
+          Die Zahlung liegt im schon gemeldeten Zeitraum {rechnung.nachtragIn} und ist dort als Nachtrag erfasst. Die UVA dieses Zeitraums braucht deshalb eine
+          Berichtigung:{' '}
+          <Link to="/m/$mandantId/uva" params={{ mandantId }}>
+            zur UVA
+          </Link>
+          .
+        </Notice>
+      ) : null}
+
       <div className="mt-8 grid items-start gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         {ohnePdf ? (
           <Notice>
-            Für diese übernommene Rechnung ist kein PDF abgelegt. Es lässt sich bei ihrer Buchung als Beleg ablegen
+            Zu dieser Rechnung ist kein PDF abgelegt. Es lässt sich bei ihrer Buchung als Beleg ablegen
             {rechnung.buchungId ? (
               <>
                 {': '}
@@ -279,7 +293,9 @@ export function RechnungAnsicht({ mandantId, rechnung, geradeAusgestellt }: { ma
                 <Schritt
                   erklaerung={
                     rechnung.zahlungZuruecknehmbar
-                      ? 'Falsch bestätigt? Die Zahlung lässt sich zurücknehmen, solange ihr Zeitraum nicht gemeldet ist.'
+                      ? rechnung.nachtragIn
+                        ? 'Falsch bestätigt? Die Zahlung lässt sich zurücknehmen, bis die Berichtigung gemeldet ist.'
+                        : 'Falsch bestätigt? Die Zahlung lässt sich zurücknehmen, solange ihr Zeitraum nicht gemeldet ist.'
                       : 'Die Zahlung lässt sich nicht mehr zurücknehmen: Ihr Zeitraum ist gemeldet oder das Jahr festgeschrieben.'
                   }
                 >
@@ -310,6 +326,11 @@ export function RechnungAnsicht({ mandantId, rechnung, geradeAusgestellt }: { ma
                     <Button onClick={() => setOffen('korrektur')}>Korrigieren …</Button>
                   </Schritt>
                 </>
+              ) : null}
+              {zuruecknehmbareUebernahme ? (
+                <Schritt erklaerung="Irrtümlich übernommen? Die Übernahme lässt sich zurücknehmen, solange im Jahr keine Rechnung nach ihr ausgestellt und ihre Buchung nicht gemeldet ist.">
+                  <Button onClick={() => setOffen('uebernahme')}>Übernahme zurücknehmen …</Button>
+                </Schritt>
               ) : null}
               {rechnung.status === 'Storniert' ? <p className="text-ink-muted">Diese Rechnung ist storniert; mit ihr geschieht nichts mehr.</p> : null}
             </div>
@@ -352,7 +373,15 @@ export function RechnungAnsicht({ mandantId, rechnung, geradeAusgestellt }: { ma
           onErledigt={(ergebnis) => {
             setOffen(null)
             toast({
-              text: `Stornorechnung ${ergebnis.stornorechnung.nummer} ausgestellt.${ergebnis.korrektur ? ' Der neue Entwurf ist offen.' : ''}`,
+              text: `Stornorechnung ${ergebnis.stornorechnung.nummer} ausgestellt.${
+                ergebnis.korrektur
+                  ? ergebnis.rueckzahlungOffen
+                    ? ' Der neue Entwurf ist offen; beim Ausstellen fragt er, ob die Zahlung übertragen wird.'
+                    : ' Der neue Entwurf ist offen.'
+                  : ergebnis.rueckzahlungOffen
+                    ? ' Die Rechnung war bezahlt: Die Stornorechnung sagt, was jetzt zu tun ist.'
+                    : ''
+              }`,
             })
             const ziel = ergebnis.korrektur ?? ergebnis.stornorechnung
             void navigate({
@@ -363,6 +392,19 @@ export function RechnungAnsicht({ mandantId, rechnung, geradeAusgestellt }: { ma
                 ausgestellt: ergebnis.korrektur ? undefined : true,
               }),
             })
+          }}
+        />
+      ) : null}
+
+      {offen === 'uebernahme' ? (
+        <UebernahmeZuruecknehmenDialog
+          mandantId={mandantId}
+          rechnung={rechnung}
+          onClose={() => setOffen(null)}
+          onErledigt={() => {
+            setOffen(null)
+            toast({ text: `Übernahme der Rechnung ${rechnung.nummer ?? ''} zurückgenommen.` })
+            void navigate({ to: '/m/$mandantId/rechnungen', params: { mandantId }, search: (vorher) => ({ jahr: vorher.jahr }) })
           }}
         />
       ) : null}

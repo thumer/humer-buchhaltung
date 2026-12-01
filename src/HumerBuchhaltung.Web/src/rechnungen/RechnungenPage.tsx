@@ -62,7 +62,8 @@ export function RechnungenPage() {
       params: { mandantId, rechnungId: rechnung.id },
     })
 
-  const ueberfaellige = offen.data?.rechnungen.filter((rechnung) => (rechnung.ueberfaelligTage ?? 0) > 0) ?? []
+  // The server's count once its answer has it; until then the overdue invoices it listed are counted.
+  const anzahlUeberfaellig = offen.data?.anzahlUeberfaellig ?? offen.data?.rechnungen.filter((rechnung) => (rechnung.ueberfaelligTage ?? 0) > 0).length ?? 0
 
   return (
     <>
@@ -101,10 +102,10 @@ export function RechnungenPage() {
             />
             <Stat
               label="Überfällig"
-              value={ueberfaellige.length}
-              tone={ueberfaellige.length > 0 ? 'danger' : 'neutral'}
+              value={anzahlUeberfaellig}
+              tone={anzahlUeberfaellig > 0 ? 'danger' : 'neutral'}
               sub={
-                ueberfaellige.length === 0 ? (
+                anzahlUeberfaellig === 0 ? (
                   'Nichts ist über die Zahlungsfrist.'
                 ) : (
                   <>
@@ -112,7 +113,7 @@ export function RechnungenPage() {
                   </>
                 )
               }
-              onOpen={ueberfaellige.length > 0 ? () => setStand('ueberfaellig') : undefined}
+              onOpen={anzahlUeberfaellig > 0 ? () => setStand('ueberfaellig') : undefined}
               openHint="Überfällige Rechnungen anzeigen"
             />
           </>

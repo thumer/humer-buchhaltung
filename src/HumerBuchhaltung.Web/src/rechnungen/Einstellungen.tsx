@@ -49,6 +49,8 @@ export function RechnungseinstellungenSection({ mandantId }: { mandantId: string
   const kategorien = useQuery(stammdatenQuery(mandantId, 'kategorien'))
   const konten = useQuery(stammdatenQuery(mandantId, 'bankkonten'))
   const fehler = einstellungen.error ?? kategorien.error ?? konten.error
+  // Kept here, above the form that starts over with the stored values, so that the message stays on screen.
+  const [gespeichert, setGespeichert] = useState(false)
   return (
     <Section title="Rechnungen" lead="Wie Rechnungen nummeriert werden, wann sie fällig sind und was auf jeder steht.">
       {einstellungen.isPending || kategorien.isPending || konten.isPending ? (
@@ -56,16 +58,17 @@ export function RechnungseinstellungenSection({ mandantId }: { mandantId: string
       ) : fehler || !einstellungen.data ? (
         <Notice kind="error">{errorText(fehler)}</Notice>
       ) : (
-        <Card className="p-5">
+        <Card className="grid gap-5 p-5">
+          {gespeichert ? <Notice kind="success">Einstellungen gespeichert. Sie gelten für die nächsten Rechnungen.</Notice> : null}
           {/* Starts over with what the server stored, so that „unchanged“ is measured against it. */}
-          <Formular key={JSON.stringify(einstellungen.data)} mandantId={mandantId} daten={einstellungen.data} />
+          <Formular key={JSON.stringify(einstellungen.data)} mandantId={mandantId} daten={einstellungen.data} onGespeichert={setGespeichert} />
         </Card>
       )}
     </Section>
   )
 }
 
-function Formular({ mandantId, daten }: { mandantId: string; daten: Rechnungseinstellungen }) {
+function Formular({ mandantId, daten, onGespeichert }: { mandantId: string; daten: Rechnungseinstellungen; onGespeichert: (gespeichert: boolean) => void }) {
   const kategorien = useQuery(stammdatenQuery(mandantId, 'kategorien'))
   const konten = useQuery(stammdatenQuery(mandantId, 'bankkonten'))
   const save = useSaveRechnungseinstellungen(mandantId)
@@ -73,11 +76,11 @@ function Formular({ mandantId, daten }: { mandantId: string; daten: Rechnungsein
     defaultValues: werteAus(daten),
     resolver: zodResolver(schema),
   })
-  const [gespeichert, setGespeichert] = useState(false)
   const [fehlschlag, setFehlschlag] = useState<string | null>(null)
   const jahr = new Date().getFullYear()
 
-  // The next number as the server would write it with what is typed now; nothing is stored.
+  // The next number as the server would write it with what is typed now; nothing is stored. The server offers
+  // this only as GET, so the typed pattern (plain text, never personal data) travels in the query.
   const muster = useWatch({ control, name: 'nummernmuster' })
   const stellen = useWatch({ control, name: 'mindeststellen' })
   const frage = useVerzoegert({ muster: muster.trim(), stellen }, 300)
@@ -98,7 +101,7 @@ function Formular({ mandantId, daten }: { mandantId: string; daten: Rechnungsein
   const aktiveKonten = (konten.data ?? []).filter((konto) => konto.data['isActive'] !== false || konto.id === daten.bankkontoId)
 
   const senden = handleSubmit(async (werte) => {
-    setGespeichert(false)
+    onGespeichert(false)
     setFehlschlag(null)
     try {
       await save.mutateAsync({
@@ -109,7 +112,7 @@ function Formular({ mandantId, daten }: { mandantId: string; daten: Rechnungsein
         bankkontoId: werte.bankkontoId || null,
         schlusstext: werte.schlusstext.trim() || null,
       })
-      setGespeichert(true)
+      onGespeichert(true)
     } catch (error) {
       if (error instanceof ApiError && Object.keys(error.fieldErrors).length > 0) {
         for (const [feld, saetze] of Object.entries(error.fieldErrors)) {
@@ -124,7 +127,6 @@ function Formular({ mandantId, daten }: { mandantId: string; daten: Rechnungsein
 
   return (
     <form noValidate onSubmit={(event) => void senden(event)} className="grid gap-5">
-      {gespeichert ? <Notice kind="success">Einstellungen gespeichert. Sie gelten für die nächsten Rechnungen.</Notice> : null}
       <div className="grid items-start gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <TextField
           label="Muster der Nummern"

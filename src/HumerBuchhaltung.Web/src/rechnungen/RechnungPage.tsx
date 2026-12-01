@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { getRouteApi, Link } from '@tanstack/react-router'
 import { ChevronLeft } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { ApiError } from '../api/client.ts'
 import { errorText } from '../api/queries.ts'
 import { rechnungQuery, rechnungseinstellungenQuery } from '../api/rechnungen.ts'
@@ -11,30 +11,20 @@ import { Loading, Notice } from '../ui/Feedback.tsx'
 import { PageHeader } from '../ui/Layout.tsx'
 import { EntwurfForm } from './EntwurfForm.tsx'
 import { RechnungAnsicht } from './RechnungAnsicht.tsx'
-import { istDatum } from './texte.ts'
-
 const rechnungRoute = getRouteApi('/m/$mandantId/rechnungen/$rechnungId')
-const neuRoute = getRouteApi('/m/$mandantId/rechnungen/neu')
 
-/** Invoice date and due date of a draft, from the address: they are not stored with it. */
-export function validateEntwurfSuche(search: Record<string, unknown>): {
-  datum?: string
-  faellig?: string
-} {
-  const datum = typeof search['datum'] === 'string' && istDatum(search['datum']) ? search['datum'] : undefined
-  const faellig = typeof search['faellig'] === 'string' && istDatum(search['faellig']) ? search['faellig'] : undefined
-  return { datum, faellig }
+/** A new draft has nothing in the address: its dates are kept with the draft itself. */
+export function validateEntwurfSuche(): Record<string, never> {
+  return {}
 }
 
-export function validateRechnungSuche(search: Record<string, unknown>): {
-  datum?: string
-  faellig?: string
-  ausgestellt?: boolean
-} {
-  return {
-    ...validateEntwurfSuche(search),
-    ausgestellt: search['ausgestellt'] === true || search['ausgestellt'] === 'true' ? true : undefined,
-  }
+/**
+ * `ausgestellt`: the invoice was just issued (its notice shows once); `ausstellen`: the new draft just saved is to be
+ * issued, its confirmation opens at once. Both leave the address once read.
+ */
+export function validateRechnungSuche(search: Record<string, unknown>): { ausgestellt?: boolean; ausstellen?: boolean } {
+  const ja = (wert: unknown) => (wert === true || wert === 'true' ? true : undefined)
+  return { ausgestellt: ja(search['ausgestellt']), ausstellen: ja(search['ausstellen']) }
 }
 
 /** The way back to the list, above every page of an invoice. */
@@ -67,7 +57,6 @@ function useGrundlagen(mandantId: string) {
 
 export function NeueRechnungPage() {
   const mandantId = useMandantId()
-  const suche = neuRoute.useSearch()
   const grundlagen = useGrundlagen(mandantId)
   return (
     <>
@@ -80,7 +69,7 @@ export function NeueRechnungPage() {
           {errorText(grundlagen.error)}
         </Notice>
       ) : (
-        <EntwurfForm mandantId={mandantId} entwurf={null} startDatum={suche.datum} startFaellig={suche.faellig} />
+        <EntwurfForm mandantId={mandantId} entwurf={null} />
       )}
     </>
   )
@@ -93,6 +82,26 @@ export function RechnungPage() {
   const suche = rechnungRoute.useSearch()
   const rechnung = useQuery(rechnungQuery(mandantId, rechnungId))
   const grundlagen = useGrundlagen(mandantId)
+  const navigate = rechnungRoute.useNavigate()
+  // Read once when the page opens; the address forgets them, so that a reload or a link does not repeat them.
+  // Per invoice: moving to another invoice (a Stornorechnung just issued) starts anew; a flag arriving later for the
+  // same invoice (the draft on screen was just issued) is taken too.
+  const [merker, setMerker] = useState({ id: rechnungId, ausgestellt: false, ausstellen: false })
+  const andere = merker.id !== rechnungId
+  const jetzt = {
+    id: rechnungId,
+    ausgestellt: (!andere && merker.ausgestellt) || suche.ausgestellt === true,
+    ausstellen: (!andere && merker.ausstellen) || suche.ausstellen === true,
+  }
+  if (andere || jetzt.ausgestellt !== merker.ausgestellt || jetzt.ausstellen !== merker.ausstellen) setMerker(jetzt)
+  const geradeAusgestellt = jetzt.ausgestellt
+  const sofortAusstellen = jetzt.ausstellen
+  const adresseAufraeumen = useCallback(() => {
+    void navigate({ to: '.', search: (vorher) => ({ jahr: vorher.jahr }), replace: true })
+  }, [navigate])
+  useEffect(() => {
+    if (suche.ausgestellt) adresseAufraeumen()
+  }, [suche.ausgestellt, adresseAufraeumen])
 
   if (rechnung.isPending || (rechnung.data?.status === 'Entwurf' && grundlagen.pending)) {
     return (
@@ -110,7 +119,7 @@ export function RechnungPage() {
         <PageHeader title="Rechnung" />
         <Notice kind="error" className="mt-6">
           {rechnung.error instanceof ApiError && rechnung.error.status === 404
-            ? 'Diese Rechnung gibt es in diesem Mandanten nicht (mehr). Ein gelöschter Entwurf ist weg; ausgestellte Rechnungen bleiben immer.'
+            ? 'Diese Rechnung gibt es in diesem Mandanten nicht (mehr). Ein gelöschter Entwurf oder eine zurückgenommene Übernahme ist weg; ausgestellte Rechnungen bleiben immer.'
             : `Die Rechnung konnte nicht geladen werden. ${errorText(rechnung.error)}`}
         </Notice>
       </>
@@ -128,7 +137,7 @@ export function RechnungPage() {
             {errorText(grundlagen.error)}
           </Notice>
         ) : (
-          <EntwurfForm key={daten.id} mandantId={mandantId} entwurf={daten} startDatum={suche.datum} startFaellig={suche.faellig} />
+          <EntwurfForm key={daten.id} mandantId={mandantId} entwurf={daten} sofortAusstellen={sofortAusstellen} onSofortAusstellenGelesen={adresseAufraeumen} />
         )}
       </>
     )
@@ -137,7 +146,7 @@ export function RechnungPage() {
   return (
     <>
       <ZurListe />
-      <RechnungAnsicht mandantId={mandantId} rechnung={daten} geradeAusgestellt={suche.ausgestellt === true} />
+      <RechnungAnsicht mandantId={mandantId} rechnung={daten} geradeAusgestellt={geradeAusgestellt} />
     </>
   )
 }

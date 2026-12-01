@@ -27,6 +27,10 @@ export interface EntwurfWerte {
   betreff: string
   text: string
   positionen: PositionWerte[]
+  /** Kept with the draft; '' means today when it is issued. */
+  rechnungsdatum: string
+  /** Kept with the draft; '' means the server's proposal (invoice date + payment term). */
+  faelligAm: string
 }
 
 const text = (max: number, name: string) => z.string().max(max, `Bitte höchstens ${max} Zeichen für ${name}.`)
@@ -53,10 +57,16 @@ export const entwurfSchema = z
     betreff: text(200, 'den Betreff'),
     text: text(2000, 'den Text'),
     positionen: z.array(positionSchema).max(100, 'Eine Rechnung hat höchstens 100 Positionen.'),
+    rechnungsdatum: z.string(),
+    faelligAm: z.string(),
   })
   .refine((werte) => !werte.leistungVon || !werte.leistungBis || werte.leistungVon <= werte.leistungBis, {
     path: ['leistungBis'],
     message: 'Das Ende des Leistungszeitraums liegt vor seinem Beginn.',
+  })
+  .refine((werte) => !werte.rechnungsdatum || !werte.faelligAm || werte.rechnungsdatum <= werte.faelligAm, {
+    path: ['faelligAm'],
+    message: 'Fällig wird eine Rechnung frühestens an ihrem Datum.',
   })
 
 export const leerePosition = (): PositionWerte => ({
@@ -125,12 +135,18 @@ export function zuEingabe(werte: EntwurfWerte): {
       betreff: oderNull(werte.betreff),
       text: oderNull(werte.text),
       positionen,
+      rechnungsdatum: oderNull(werte.rechnungsdatum),
+      faelligAm: oderNull(werte.faelligAm),
     },
     index,
   }
 }
 
-export function werteAus(rechnung: RechnungView | null, standardKategorieId: string | null = null): EntwurfWerte {
+/**
+ * The form's values of a draft, exactly as stored: a Steuerschlüssel or Kategorie that does not fit (any more) stays
+ * and is flagged at its field, never quietly replaced by a default.
+ */
+export function werteAus(rechnung: RechnungView | null): EntwurfWerte {
   if (!rechnung)
     return {
       geschaeftspartnerId: '',
@@ -139,6 +155,8 @@ export function werteAus(rechnung: RechnungView | null, standardKategorieId: str
       betreff: '',
       text: '',
       positionen: [leerePosition()],
+      rechnungsdatum: '',
+      faelligAm: '',
     }
   return {
     geschaeftspartnerId: rechnung.empfaenger.geschaeftspartnerId ?? '',
@@ -146,6 +164,8 @@ export function werteAus(rechnung: RechnungView | null, standardKategorieId: str
     leistungBis: rechnung.leistungBis ?? '',
     betreff: rechnung.betreff ?? '',
     text: rechnung.text ?? '',
+    rechnungsdatum: rechnung.rechnungsdatum ?? '',
+    faelligAm: rechnung.faelligAm ?? '',
     positionen:
       rechnung.positionen.length === 0
         ? [leerePosition()]
@@ -155,9 +175,8 @@ export function werteAus(rechnung: RechnungView | null, standardKategorieId: str
             menge: position.vermittlungsfallId ? '' : String(position.menge).replace('.', ','),
             einheit: position.einheit ?? '',
             einzelpreis: position.vermittlungsfallId ? null : position.einzelpreis,
-            // The defaults stay empty, so that they follow the Steuerprofil (KU, else 20 %).
-            steuerschluessel: position.steuerschluessel === 'KU' || position.steuerschluessel === 'USt20' ? '' : (position.steuerschluessel ?? ''),
-            kategorieId: position.kategorieId === standardKategorieId ? '' : (position.kategorieId ?? ''),
+            steuerschluessel: position.steuerschluessel ?? '',
+            kategorieId: position.kategorieId ?? '',
           })),
   }
 }
@@ -176,7 +195,7 @@ export function formFeld(feld: string, index: readonly number[]): string | undef
       ? `positionen.${stelle}.${name}`
       : undefined
   }
-  return ['geschaeftspartnerId', 'leistungVon', 'leistungBis', 'betreff', 'text', 'positionen'].includes(feld) ? feld : undefined
+  return ['geschaeftspartnerId', 'leistungVon', 'leistungBis', 'betreff', 'text', 'positionen', 'rechnungsdatum', 'faelligAm'].includes(feld) ? feld : undefined
 }
 
 /** The line of the form a field of the server belongs to, for „Position 2: …“. */

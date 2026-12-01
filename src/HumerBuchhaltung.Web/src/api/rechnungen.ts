@@ -62,6 +62,11 @@ export interface RechnungPositionView {
   auftragsnummer: string | null
   auftragssumme: number | null
   provisionssatzProzent: number | null
+  /**
+   * On a commission line: the amount was set by hand at the case, not order sum × rate. Announced by the server, not
+   * yet on every branch: undefined means unknown, and then no equation is shown.
+   */
+  provisionUeberschrieben?: boolean
   netto: number
   /** null on a draft whose year has no rule set. */
   steuersatzProzent: number | null
@@ -173,6 +178,10 @@ export interface AusstellenEingabe {
   rechnungsdatum: string | null
   faelligAm: string | null
   version: number
+  /** Issue without Umsatzsteuer although the Kleinunternehmer limit (with tolerance, or the year before) is exceeded. */
+  grenzeBestaetigt?: boolean
+  /** On the correction of a paid invoice: its payment counts for this one (same gross amount only). */
+  zahlungUebertragen?: boolean
 }
 
 export interface ZahlungEingabe {
@@ -192,6 +201,8 @@ export interface StornoErgebnis {
   stornorechnung: RechnungView
   original: RechnungView
   korrektur: RechnungView | null
+  /** The cancelled invoice was paid: the money goes back (confirm on the Stornorechnung) or over to the correction. */
+  rueckzahlungOffen?: boolean
 }
 
 export interface UebernahmeEingabe {
@@ -207,12 +218,18 @@ export interface UebernahmeEingabe {
   bezahltAm: string | null
   zahlungsweg: RechnungZahlungsweg | null
   belegId: string | null
+  /** The number is right although it is not the next of the year (asked once after `erwarteteNummer`). */
+  nummerBestaetigt?: boolean
+  /** An Einnahme booked already (e.g. from the take-over of the Quartalsmappen): it becomes the invoice's Buchung. */
+  buchungId?: string | null
 }
 
 export interface OffeneRechnungen {
   rechnungen: RechnungView[]
   summe: number
   summeUeberfaellig: number
+  /** Announced by the server; until it is there the page counts the overdue invoices of the list. */
+  anzahlUeberfaellig?: number
 }
 
 export interface NummerVorschau {
@@ -412,6 +429,16 @@ export function useStorno(mandantId: string) {
 
 export function useUebernehmen(mandantId: string) {
   return useRechnungMutation(mandantId, (eingabe: UebernahmeEingabe) => api<RechnungView>(`${base(mandantId)}/uebernahme`, { body: eingabe }))
+}
+
+/**
+ * Takes a mistaken take-over back: its own Buchung goes with it, an adopted Buchung stays, its PDF waits in the
+ * Belegprüfung again. Refused (409) once an invoice was issued after it or its Buchung is reported.
+ */
+export function useUebernahmeZuruecknehmen(mandantId: string) {
+  return useRechnungMutation(mandantId, ({ id, version }: { id: string; version: number }) =>
+    api<RechnungView>(`${base(mandantId)}/${id}/uebernahme?version=${version}`, { method: 'DELETE' }),
+  )
 }
 
 /** Writes the reminder as a PDF and saves it; the day is noted on the invoices, so they reload. */
