@@ -43,6 +43,8 @@ export interface Regelwerk {
   steuerschluessel: SteuerschluesselInfo[]
   auswertungszeilen: AuswertungszeileInfo[]
   nichtAnsetzbareKostenarten: KostenartInfo[]
+  /** Values carried forward unverified because what applies to the year was not yet published; empty when none. */
+  vorlaeufig: { bereich: 'Uva' | 'EinnahmenAusgaben' | 'Fahrten' | 'Anlagen'; text: string }[]
 }
 
 /** All rule sets, oldest first. They change only with a new release, so they are fetched once. */

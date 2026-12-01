@@ -142,7 +142,8 @@ public sealed record UvaNochOffen(
 /// <see cref="Meldungen"/> holds the chain of reports (first report, then Berichtigungen),
 /// <see cref="Gemeldet"/> the figures that count now with the items of the reported Buchungen, and
 /// <see cref="Abweichungen"/> where today's data differ; <see cref="Nachtraege"/> are Buchungen of the
-/// period that are part of no report yet.
+/// period that are part of no report yet. <see cref="Vorlaeufig"/> says calmly what of the rule set of the year is still
+/// provisional for the UVA (the form of the year not published yet); empty when nothing is.
 /// </summary>
 public sealed record UvaAuswertungView(
     UvaZeitraumView Zeitraum,
@@ -154,7 +155,8 @@ public sealed record UvaAuswertungView(
     IReadOnlyList<UvaKennzahlView> Gemeldet,
     IReadOnlyList<UvaAbweichungView> Abweichungen,
     IReadOnlyList<UvaPostenView> Nachtraege,
-    UvaNochOffen NochOffen);
+    UvaNochOffen NochOffen,
+    IReadOnlyList<string>? Vorlaeufig = null);
 
 /// <summary>
 /// Marking a period as reported. <see cref="GemeldetAm"/> is the day it was filed in FinanzOnline, at the earliest the day

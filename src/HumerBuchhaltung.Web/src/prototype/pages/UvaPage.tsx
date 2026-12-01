@@ -156,6 +156,13 @@ function Zeitraum({ zeitraum: ausListe, heute }: { zeitraum: UvaZeitraum; heute:
         </p>
       </div>
 
+      {/* Calmly, before the figures: what of the rule set of the year is still provisional (the form of the year not yet published). */}
+      {uva.data?.vorlaeufig?.map((text) => (
+        <Notice key={text} className="mt-6">
+          {text}
+        </Notice>
+      ))}
+
       {uva.isPending ? (
         <Loading className="mt-8">Werte werden berechnet …</Loading>
       ) : uva.error ? (

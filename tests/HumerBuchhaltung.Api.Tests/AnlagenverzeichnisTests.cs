@@ -192,14 +192,15 @@ public sealed class AnlagenverzeichnisTests
         using var _ = client;
         var gut = await CreateAsync(client, path, Speicher());
 
-        using var ohneRegelwerk = await client.GetAsync($"{path}/wirtschaftsgueter?jahr=2027");
-        using var planOhneRegelwerk = await client.GetAsync($"{path}/wirtschaftsgueter/{gut.Id}?jahr=2027");
+        var ohne = HumerBuchhaltung.Domain.Regelwerk.Regelwerke.ErstesJahrOhne;
+        using var ohneRegelwerk = await client.GetAsync($"{path}/wirtschaftsgueter?jahr={ohne}");
+        using var planOhneRegelwerk = await client.GetAsync($"{path}/wirtschaftsgueter/{gut.Id}?jahr={ohne}");
         using var ohneJahr = await client.GetAsync($"{path}/wirtschaftsgueter");
         using var unsinnig = await client.GetAsync($"{path}/wirtschaftsgueter?jahr=1999");
 
         var problem = await ProblemAsync(ohneRegelwerk, HttpStatusCode.UnprocessableEntity);
         Assert.AreEqual("Kein Regelwerk", problem.Title);
-        Assert.Contains("2027", problem.Detail!);
+        Assert.Contains($"{ohne}", problem.Detail!);
         Assert.AreEqual("Kein Regelwerk", (await ProblemAsync(planOhneRegelwerk, HttpStatusCode.UnprocessableEntity)).Title);
         Assert.Contains("zwischen 2000 und 2100", (await ErrorsAsync(ohneJahr))["jahr"][0]);
         Assert.IsTrue((await ErrorsAsync(unsinnig)).ContainsKey("jahr"));

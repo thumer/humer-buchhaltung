@@ -544,8 +544,9 @@ public sealed class ExportTests
 
         using var ohneJahr = await books.Client.GetAsync(books.Export("excel"));
         using var unsinnig = await books.Client.GetAsync(books.Export("pdf/einnahmen-ausgaben?jahr=1999"));
-        using var ohneRegelwerk = await books.Client.GetAsync(books.Export("jahresmappe?jahr=2027"));
-        using var umfangOhneRegelwerk = await books.Client.GetAsync(books.Export("jahresmappe/umfang?jahr=2027"));
+        var ohne = HumerBuchhaltung.Domain.Regelwerk.Regelwerke.ErstesJahrOhne;
+        using var ohneRegelwerk = await books.Client.GetAsync(books.Export($"jahresmappe?jahr={ohne}"));
+        using var umfangOhneRegelwerk = await books.Client.GetAsync(books.Export($"jahresmappe/umfang?jahr={ohne}"));
         using var ohneZeitraum = await books.Client.GetAsync(books.Export("pdf/uva?jahr=2026"));
         using var falscherZeitraum = await books.Client.GetAsync(books.Export("pdf/uva?jahr=2026&zeitraum=2026-Q5"));
         using var anderesJahr = await books.Client.GetAsync(books.Export("pdf/uva?jahr=2026&zeitraum=2025-Q4"));
@@ -553,7 +554,7 @@ public sealed class ExportTests
         Assert.AreEqual(HttpStatusCode.BadRequest, ohneJahr.StatusCode);
         Assert.AreEqual(HttpStatusCode.BadRequest, unsinnig.StatusCode);
         Assert.AreEqual(HttpStatusCode.UnprocessableEntity, ohneRegelwerk.StatusCode);
-        Assert.Contains("2027", await ohneRegelwerk.Content.ReadAsStringAsync());
+        Assert.Contains($"{ohne}", await ohneRegelwerk.Content.ReadAsStringAsync());
         Assert.AreEqual(HttpStatusCode.UnprocessableEntity, umfangOhneRegelwerk.StatusCode);
         Assert.AreEqual(HttpStatusCode.BadRequest, ohneZeitraum.StatusCode);
         Assert.AreEqual(HttpStatusCode.NotFound, falscherZeitraum.StatusCode);
@@ -807,7 +808,7 @@ public sealed class ExportTests
     private static async Task<EinnahmenAusgabenView> RechnungAsync(Books books) =>
         (await books.Client.GetFromJsonAsync<EinnahmenAusgabenView>($"{books.Path}/einnahmen-ausgaben?jahr=2026", Json))!;
 
-    private static async Task<XLWorkbook> WorkbookAsync(HttpResponseMessage response, string? contentType = null, string? fileName = null)
+    internal static async Task<XLWorkbook> WorkbookAsync(HttpResponseMessage response, string? contentType = null, string? fileName = null)
     {
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, await response.Content.ReadAsStringAsync());
         if (contentType is not null)
@@ -823,7 +824,7 @@ public sealed class ExportTests
         return new XLWorkbook(new MemoryStream(await response.Content.ReadAsByteArrayAsync()));
     }
 
-    private static async Task<string> PdfTextAsync(HttpResponseMessage response, string fileName)
+    internal static async Task<string> PdfTextAsync(HttpResponseMessage response, string fileName)
     {
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, await response.Content.ReadAsStringAsync());
         Assert.AreEqual("application/pdf", response.Content.Headers.ContentType?.MediaType);
