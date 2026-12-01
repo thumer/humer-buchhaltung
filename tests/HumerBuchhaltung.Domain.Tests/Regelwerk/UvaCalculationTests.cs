@@ -129,7 +129,7 @@ public sealed class UvaCalculationTests
     {
         var uva = Regelwerke.ForJahr(2026).CalculateUva([]);
 
-        Assert.HasCount(10, uva.Kennzahlen);
+        Assert.HasCount(11, uva.Kennzahlen);
         Assert.IsTrue(uva.Kennzahlen.All(wert => wert.Amount == 0m));
         Assert.AreEqual("Zahllast 0,00 €", uva.Ergebnis.Display);
     }
@@ -241,8 +241,10 @@ public sealed class UvaCalculationTests
         // Act
         var uva = Regelwerke.ForJahr(2026).CalculateUva([storno]);
 
-        // Assert: the original went into 000 only; the Storno takes it out of 000 in 2026 and touches nothing else.
-        Assert.AreEqual(-2_400.00m, uva.Get("000").Amount);
+        // Assert: the original went into 000 only; the Storno takes it out of 000 in 2026 and touches nothing else. Alone in
+        // its period it makes 000 negative, which is reported as zero (no tax, so nothing in 090).
+        Assert.AreEqual((0m, -2_400.00m), (uva.Get("000").Amount, uva.Get("000").RechnerischBetrag));
+        Assert.AreEqual(0m, uva.Get("090").Amount);
         Assert.AreEqual(0m, uva.Get("022").Amount);
         Assert.AreEqual(0m, uva.Get("095").Amount);
     }

@@ -236,7 +236,8 @@ internal sealed class UebernahmeService(
         // is the period its Vorsteuer was caught up in.
         var buchungen = daten.Gebucht.Where(entry => zeitraum.Contains(entry.Stichtag.PeriodenTag)).Select(entry => entry.Buchung).ToList();
         var auswertung = await uva.GetAsync(zeitraum.Kennung, cancellationToken);
-        decimal? Kennzahl(string kz) => auswertung?.Kennzahlen.FirstOrDefault(kennzahl => kennzahl.Nummer == kz)?.Betrag;
+        // The figure as calculated: the workbook knows nothing of a negative Bemessungsgrundlage reported as zero (U 30a).
+        decimal? Kennzahl(string kz) => auswertung?.Kennzahlen.FirstOrDefault(kennzahl => kennzahl.Nummer == kz) is { } wert ? wert.RechnerischBetrag ?? wert.Betrag : null;
 
         var einnahmen = buchungen.Where(buchung => buchung.Art == BuchungArt.Einnahme).SelectMany(buchung => buchung.Positionen).Sum(position => position.Netto);
         var ausgaben = buchungen.Where(buchung => buchung.Art == BuchungArt.Ausgabe).SelectMany(buchung => buchung.Positionen).ToList();

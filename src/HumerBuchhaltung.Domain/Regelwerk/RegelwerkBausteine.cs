@@ -167,6 +167,16 @@ internal static class RegelwerkBausteine
         "Vorsteuern aus dem innergemeinschaftlichen Erwerb",
         "Dieselbe Erwerbsteuer, als Vorsteuer wieder abgezogen, ohne Privatanteile.");
 
+    /// <summary>
+    /// Kennzahl 090, the correction of the Umsatzsteuer: where the Bemessungsgrundlage of a Kennzahl is negative in a period,
+    /// the Kennzahl is reported as zero and the negative tax here (U 30a 2026, see <see cref="UvaCalculator"/>).
+    /// </summary>
+    public static UvaKennzahl Kz090() => new(
+        "090",
+        UvaKennzahlRole.Berichtigung,
+        "Sonstige Berichtigungen",
+        "Ist die Bemessungsgrundlage einer Kennzahl im Zeitraum negativ, wird dort Null gemeldet und die negative Steuer hier.");
+
     public static UvaKennzahl Kz095() => new(
         "095",
         UvaKennzahlRole.Ergebnis,

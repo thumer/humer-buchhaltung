@@ -45,7 +45,7 @@ internal static class Regelwerk2025
             VSt0(),
             IGE20(),
         ],
-        new UvaFormular([Kz000(), Kz001(), Kz021(), Kz022(), Kz029(), Kz070(), Kz072(), Kz060(), Kz065(), Kz095()]),
+        new UvaFormular([Kz000(), Kz001(), Kz021(), Kz022(), Kz029(), Kz070(), Kz072(), Kz060(), Kz065(), Kz090(), Kz095()]),
         new EinnahmenAusgabenGliederung(Auswertungszeilen()),
         NichtAnsetzbareKostenarten(),
         new Kilometergeld(ratePerKm: 0.50m, mitfahrerSurchargePerKm: 0.15m, maxKmPerJahr: 30_000),

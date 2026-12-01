@@ -53,7 +53,7 @@ public sealed class RegelwerkeTests
     {
         var nummern = Regelwerke.ForJahr(jahr).Uva.Kennzahlen.Select(kennzahl => kennzahl.Nummer).ToArray();
 
-        CollectionAssert.AreEqual(new[] { "000", "001", "021", "022", "029", "070", "072", "060", "065", "095" }, nummern);
+        CollectionAssert.AreEqual(new[] { "000", "001", "021", "022", "029", "070", "072", "060", "065", "090", "095" }, nummern);
     }
 
     [TestMethod]

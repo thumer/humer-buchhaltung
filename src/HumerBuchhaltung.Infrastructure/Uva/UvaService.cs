@@ -290,7 +290,7 @@ internal sealed class UvaService(AppDbContext context, MandantScope scope, IActo
         bool Gemeldet(Guid buchungId) => meldungJe.GetValueOrDefault(buchungId) is { } id && gemeldeteIds.Contains(id);
 
         List<UvaKennzahlView> kennzahlen = berechnung.Auswertung is { } auswertung
-            ? [.. auswertung.Kennzahlen.Select(wert => KennzahlView(wert.Kennzahl, wert.Amount, wert.Steuer, Posten(berechnung, wert.Posten), Posten(berechnung, wert.SteuerPosten)))]
+            ? [.. auswertung.Kennzahlen.Select(wert => KennzahlView(wert.Kennzahl, wert.Amount, wert.Steuer, Posten(berechnung, wert.Posten), Posten(berechnung, wert.SteuerPosten)) with { RechnerischBetrag = wert.RechnerischBetrag, RechnerischSteuer = wert.RechnerischSteuer })]
             : [];
 
         var gemeldet = new List<UvaKennzahlView>();
@@ -304,6 +304,13 @@ internal sealed class UvaService(AppDbContext context, MandantScope scope, IActo
             {
                 var kennzahl = formular.TryGet(wert.Kennzahl, out var found) ? found : null;
                 var heuteWert = heuteJe.GetValueOrDefault(wert.Kennzahl);
+                List<UvaPostenView> posten = [.. (heuteWert?.Posten ?? []).Where(posten => Gemeldet(posten.BuchungId))];
+                List<UvaPostenView> steuerPosten = [.. (heuteWert?.SteuerPosten ?? []).Where(posten => Gemeldet(posten.BuchungId))];
+
+                // Reported as zero although its reported items are below zero: a negative Bemessungsgrundlage (U 30a).
+                var aufNull = wert.Betrag == 0m
+                    && kennzahl?.Role is UvaKennzahlRole.Bemessungsgrundlage or UvaKennzahlRole.BemessungsgrundlageMitSteuer
+                    && posten.Sum(entry => entry.Betrag) < 0m;
                 gemeldet.Add(new UvaKennzahlView(
                     wert.Kennzahl,
                     kennzahl?.Role ?? UvaKennzahlRole.Bemessungsgrundlage,
@@ -311,8 +318,10 @@ internal sealed class UvaService(AppDbContext context, MandantScope scope, IActo
                     kennzahl?.Explanation ?? string.Empty,
                     wert.Betrag,
                     wert.Steuer,
-                    [.. (heuteWert?.Posten ?? []).Where(posten => Gemeldet(posten.BuchungId))],
-                    [.. (heuteWert?.SteuerPosten ?? []).Where(posten => Gemeldet(posten.BuchungId))]));
+                    posten,
+                    steuerPosten,
+                    aufNull ? posten.Sum(entry => entry.Betrag) : null,
+                    aufNull && wert.Steuer is not null ? steuerPosten.Sum(entry => entry.Betrag) : null));
             }
 
             foreach (var abweichung in UvaVergleich.Compare(kette[^1], heuteAuswertung))
@@ -345,7 +354,8 @@ internal sealed class UvaService(AppDbContext context, MandantScope scope, IActo
             abweichungen,
             nachtraege,
             NochOffen(zeitraum, berechnung),
-            [.. RegelwerkAuskunft.Vorlaeufig(zeitraum.Jahr, RegelwerkBereich.Uva).Select(punkt => punkt.Text)]);
+            [.. RegelwerkAuskunft.Vorlaeufig(zeitraum.Jahr, RegelwerkBereich.Uva).Select(punkt => punkt.Text)],
+            UvaHinweise.Fuer(kennzahlen));
     }
 
     private static UvaNochOffen NochOffen(Voranmeldungszeitraum zeitraum, Berechnung berechnung)

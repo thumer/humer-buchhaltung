@@ -25,7 +25,7 @@ public sealed class UvaVergleichTests
         var snapshot = UvaVergleich.Snapshot(auswertung).Select(wert => wert.ToString()).ToArray();
 
         CollectionAssert.AreEqual(
-            new[] { "000: 150.00", "001: 0.00", "021: 0.00", "022: 150.00 (Steuer 30.00)", "029: 0.00 (Steuer 0.00)", "070: 0.00", "072: 0.00 (Steuer 0.00)", "060: 76.00", "065: 0.00", "095: -46.00" },
+            new[] { "000: 150.00", "001: 0.00", "021: 0.00", "022: 150.00 (Steuer 30.00)", "029: 0.00 (Steuer 0.00)", "070: 0.00", "072: 0.00 (Steuer 0.00)", "060: 76.00", "065: 0.00", "090: 0.00", "095: -46.00" },
             snapshot);
     }
 

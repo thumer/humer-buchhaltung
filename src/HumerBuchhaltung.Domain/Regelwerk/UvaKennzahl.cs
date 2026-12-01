@@ -17,6 +17,12 @@ public enum UvaKennzahlRole
 
     /// <summary>Umsatzsteuer minus Vorsteuer (095). Exactly one per form; calculated, never assigned.</summary>
     Ergebnis,
+
+    /// <summary>
+    /// The correction of the Umsatzsteuer (090): calculated, never assigned by a key. It takes the tax of a Bemessungsgrundlage
+    /// whose total in the period is negative (<see cref="UvaCalculator"/>) and adds to the result like an Umsatzsteuer.
+    /// </summary>
+    Berichtigung,
 }
 
 /// <summary>One Kennzahl of the Umsatzsteuervoranmeldung (form U 30) of a year, as FinanzOnline shows it.</summary>

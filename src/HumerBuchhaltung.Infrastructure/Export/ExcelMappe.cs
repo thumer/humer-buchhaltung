@@ -320,8 +320,8 @@ internal static class ExcelMappe
             blatt.Warnung("Achtung: Die Buchungen ergeben heute andere Zahlen als gemeldet. Die Unterschiede stehen unten unter „Abweichungen“.");
         }
 
-        // Calmly, as information: what of the rule set of the year is still provisional.
-        foreach (var punkt in periode.Vorlaeufig ?? [])
+        // Calmly, as information: what of the rule set of the year is still provisional, and how a negative figure is reported.
+        foreach (var punkt in (periode.Vorlaeufig ?? []).Concat(periode.Hinweise ?? []))
         {
             blatt.Info(punkt);
         }
@@ -430,10 +430,21 @@ internal static class ExcelMappe
             if (summen.TryGetValue(kennzahl.Nummer, out var probe))
             {
                 blatt.Formel(7, $"={probe}");
-                blatt.Formel(8, $"=D{blatt.Zeile}-G{blatt.Zeile}");
+
+                // A negative Bemessungsgrundlage is reported as zero (Ausfüllhilfe U 30a): items below zero against a figure of
+                // zero agree. A report stored before that rule kept the negative figure, which the plain difference checks.
+                blatt.Formel(8, kennzahl.Rolle is UvaKennzahlRole.Bemessungsgrundlage or UvaKennzahlRole.BemessungsgrundlageMitSteuer
+                    ? $"=IF(AND(D{blatt.Zeile}=0,G{blatt.Zeile}<0),0,D{blatt.Zeile}-G{blatt.Zeile})"
+                    : $"=D{blatt.Zeile}-G{blatt.Zeile}");
             }
 
             blatt.Weiter();
+            if (kennzahl.RechnerischBetrag is { } rechnerisch)
+            {
+                blatt.Info(kennzahl.RechnerischSteuer is { } steuerRechnerisch
+                    ? $"rechnerisch {ExportText.Betrag(rechnerisch)}, Steuer {ExportText.Betrag(steuerRechnerisch)}: gemeldet wird Null, die Steuer als Berichtigung in Kennzahl 090"
+                    : $"rechnerisch {ExportText.Betrag(rechnerisch)}: gemeldet wird Null", 2);
+            }
         }
 
         var ergebnis = periode.Zeitraum.Gemeldet?.Ergebnis ?? periode.Ergebnis;

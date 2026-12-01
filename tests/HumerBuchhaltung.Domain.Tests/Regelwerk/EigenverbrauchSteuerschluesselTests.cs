@@ -58,7 +58,7 @@ public sealed class EigenverbrauchSteuerschluesselTests
         Assert.AreEqual(477.30m, uva.Get("022").Amount);
         Assert.AreEqual(95.46m, uva.Get("022").Steuer);
         Assert.AreEqual(95.46m, uva.Get("095").Amount);
-        CollectionAssert.AreEqual(new[] { "000", "001", "021", "022", "029", "070", "072", "060", "065", "095" }, uva.Kennzahlen.Select(wert => wert.Nummer).ToArray());
+        CollectionAssert.AreEqual(new[] { "000", "001", "021", "022", "029", "070", "072", "060", "065", "090", "095" }, uva.Kennzahlen.Select(wert => wert.Nummer).ToArray());
     }
 
     [TestMethod]

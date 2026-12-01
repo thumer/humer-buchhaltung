@@ -5,16 +5,23 @@ public sealed record UvaPosten(Guid PositionId, decimal Amount);
 
 /// <summary>
 /// The figure of one Kennzahl with its derivation: <see cref="Posten"/> add up to <see cref="Amount"/>,
-/// <see cref="SteuerPosten"/> to <see cref="Steuer"/>.
+/// <see cref="SteuerPosten"/> to <see cref="Steuer"/> – except for a Bemessungsgrundlage whose total was negative and is
+/// reported as zero: then the items add up to <see cref="RechnerischBetrag"/> and <see cref="RechnerischSteuer"/>, the
+/// figure as calculated, and the tax went into the correction (090).
 /// </summary>
 public sealed record UvaKennzahlWert(
     UvaKennzahl Kennzahl,
     decimal Amount,
     decimal? Steuer,
     IReadOnlyList<UvaPosten> Posten,
-    IReadOnlyList<UvaPosten> SteuerPosten)
+    IReadOnlyList<UvaPosten> SteuerPosten,
+    decimal? RechnerischBetrag = null,
+    decimal? RechnerischSteuer = null)
 {
     public string Nummer => Kennzahl.Nummer;
+
+    /// <summary>A negative Bemessungsgrundlage reported as zero (<see cref="RechnerischBetrag"/> is what it was).</summary>
+    public bool AufNullGesetzt => RechnerischBetrag is not null;
 }
 
 /// <summary>
