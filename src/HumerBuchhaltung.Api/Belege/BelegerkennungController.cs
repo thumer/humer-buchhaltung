@@ -87,6 +87,10 @@ public sealed class BelegerkennungController(IBelegerkennungService erkennung) :
                 statusCode: StatusCodes.Status424FailedDependency,
                 title: "Belegerkennung abgelehnt",
                 detail: "Die Belegerkennung hat die Anfrage abgelehnt. Bitte der Verwaltung Bescheid geben; bis dahin die Angaben vom Original übernehmen."),
+            BelegErkennungProblem.StandardwerteNichtGesetzt => TypedResults.Problem(
+                statusCode: StatusCodes.Status424FailedDependency,
+                title: "Belegerkennung nicht fertig eingerichtet",
+                detail: "Die Belegerkennung ist nicht fertig eingerichtet: Die Zuordnung der Modelle in der Azure-Ressource ließ sich nicht setzen. Bitte der Verwaltung Bescheid geben (Protokoll: „model defaults … could not be set“); bis dahin die Angaben vom Original übernehmen."),
             _ => TypedResults.Problem(
                 statusCode: StatusCodes.Status424FailedDependency,
                 title: "Belegerkennung nicht erreichbar",

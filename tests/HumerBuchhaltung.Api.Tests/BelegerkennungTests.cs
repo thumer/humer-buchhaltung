@@ -266,6 +266,7 @@ public sealed class BelegerkennungTests
     [DataRow(BelegErkennungProblem.FormatNichtUnterstuetzt, HttpStatusCode.UnprocessableEntity, "nicht lesen")]
     [DataRow(BelegErkennungProblem.ZuVieleSeiten, HttpStatusCode.UnprocessableEntity, "mehr Seiten")]
     [DataRow(BelegErkennungProblem.Abgelehnt, HttpStatusCode.FailedDependency, "Verwaltung")]
+    [DataRow(BelegErkennungProblem.StandardwerteNichtGesetzt, HttpStatusCode.FailedDependency, "Zuordnung der Modelle")]
     public async Task Erkennen_ServiceProblem_AnswersWithASentence_AndKeepsNothing(BelegErkennungProblem problem, HttpStatusCode status, string sentence)
     {
         using var work = await NewWorkspaceAsync();
