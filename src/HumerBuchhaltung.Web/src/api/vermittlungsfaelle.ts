@@ -265,3 +265,8 @@ export function useAbrechnen(mandantId: string) {
     }),
   )
 }
+
+/** A case can go on an invoice once its order is given, its commission known and nothing settles it yet. */
+export function istAbrechenbar(fall: VermittlungsfallView): boolean {
+  return fall.status === 'AuftragErteilt' && fall.provision !== null && fall.gutschrift === null && fall.rechnung === null
+}

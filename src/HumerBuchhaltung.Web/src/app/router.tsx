@@ -37,6 +37,10 @@ import {
   validateEingangSuche,
   validateUvaSuche,
 } from '../prototype/search.ts'
+import { NeueRechnungPage, RechnungPage, validateEntwurfSuche, validateRechnungSuche } from '../rechnungen/RechnungPage.tsx'
+import { RechnungenPage } from '../rechnungen/RechnungenPage.tsx'
+import { validateRechnungenSuche } from '../rechnungen/texte.ts'
+import { UebernehmenPage as RechnungUebernehmenPage } from '../rechnungen/UebernehmenPage.tsx'
 import { UebernahmePage } from '../uebernahme/UebernahmePage.tsx'
 import { validateVermittlungsfaelleSuche } from '../vermittlung/suche.ts'
 import { VermittlungsfaellePage } from '../vermittlung/VermittlungsfaellePage.tsx'
@@ -102,6 +106,10 @@ const workPages = [
   createRoute({ getParentRoute: () => mandantRoute, path: 'export', component: ExportPage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'uebernahme', component: UebernahmePage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'vermittlungsfaelle', validateSearch: validateVermittlungsfaelleSuche, component: VermittlungsfaellePage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'rechnungen', validateSearch: validateRechnungenSuche, component: RechnungenPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'rechnungen/neu', validateSearch: validateEntwurfSuche, component: NeueRechnungPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'rechnungen/uebernehmen', component: RechnungUebernehmenPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'rechnungen/$rechnungId', validateSearch: validateRechnungSuche, component: RechnungPage }),
 ] as const
 
 const stammdatenIndexRoute = createRoute({

@@ -15,6 +15,8 @@ export interface Bereiche {
   uva: boolean
   /** The Mandant runs a business in the year: Einnahmen-Ausgaben-Rechnung, Anlagen, Fahrten, Export. */
   betrieb: boolean
+  /** The Mandant has a Gewinnermittlung in the year: it writes invoices. */
+  rechnungen: boolean
   /** A Standort exists, whose household meter the Eigenverbrauch is about. */
   eigenverbrauch: boolean
   /**
@@ -25,7 +27,7 @@ export interface Bereiche {
 }
 
 /** Until the Stammdaten are known everything shows, so the menu does not jump for the usual case. */
-const alle: Bereiche = { uva: true, betrieb: true, eigenverbrauch: true, vermittlung: false }
+const alle: Bereiche = { uva: true, betrieb: true, rechnungen: true, eigenverbrauch: true, vermittlung: false }
 
 /** The Steuerprofile in force during the year: the one valid on 1 January and every one starting later in the year. */
 export function profileImJahr(profile: readonly StoredRecord[], jahr: number): StoredRecord[] {
@@ -59,7 +61,7 @@ export function bereicheVon(mandant: Mandant, profile: readonly StoredRecord[], 
   const imJahr = profileImJahr(profile, jahr)
   const uva = imJahr.some((profil) => profil.data['uvaZeitraum'] !== 'Keiner')
   const betrieb = profile.length === 0 ? mandant.type !== 'Privatperson' : imJahr.some((profil) => profil.data['gewinnermittlung'] !== 'Keine')
-  return { uva, betrieb, eigenverbrauch: betrieb && standorte.length > 0, vermittlung: hatFaelle || (betrieb && mandant.type === 'Einzelunternehmen') }
+  return { uva, betrieb, rechnungen: betrieb, eigenverbrauch: betrieb && standorte.length > 0, vermittlung: hatFaelle || (betrieb && mandant.type === 'Einzelunternehmen') }
 }
 
 export function useBereiche(mandantId: string, jahr: number): Bereiche {

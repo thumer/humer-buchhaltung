@@ -94,8 +94,9 @@ Rechnungen (`…/rechnungen`):
 | Methode und Pfad | Zweck |
 |---|---|
 | `GET ?jahr=2026` | Rechnungen des Jahres (nach Nummer oder Datum), neueste zuerst, und alle Entwürfe |
-| `GET /{id}` | eine Rechnung; Entwurf mit Beträgen von heute, `naechsteNummer`, `pflichtangaben` |
+| `GET /{id}?datum=` | eine Rechnung; Entwurf mit Beträgen, `naechsteNummer`, `pflichtangaben` und `befreiungshinweis`, wie sie am Rechnungsdatum `datum` wären (ohne: heute) |
 | `POST` | Entwurf anlegen (`RechnungEingabe`) |
+| `POST /vorschau?datum=` | Entwurf, wie er mit dieser Eingabe am Rechnungsdatum `datum` (ohne: heute) wäre (`RechnungEingabe`): Positionen, Beträge, `pflichtangaben`, `naechsteNummer`; speichert nichts. Für das Formular beim Tippen |
 | `PUT /{id}` | Entwurf ändern (mit `version`) |
 | `DELETE /{id}?version=` | Entwurf löschen |
 | `POST /{id}/ausstellen` | ausstellen: `{ rechnungsdatum?, faelligAm?, version }` |
@@ -105,7 +106,7 @@ Rechnungen (`…/rechnungen`):
 | `GET /{id}/pdf?download=true` | PDF der Rechnung (inline oder zum Speichern) |
 | `POST /uebernahme` | Rechnung von außerhalb übernehmen (`RechnungUebernahmeEingabe`; PDF vorher über `POST …/belege` hochladen und dessen `id` als `belegId` mitgeben) |
 | `GET /offen` | offene Rechnungen, früheste Fälligkeit zuerst, mit `ueberfaelligTage`, `summe`, `summeUeberfaellig` |
-| `GET /naechste-nummer?jahr=` | Vorschau der nächsten Nummer und das Muster |
+| `GET /naechste-nummer?jahr=&muster=&mindeststellen=` | Vorschau der nächsten Nummer und das Muster; mit `muster`/`mindeststellen` so, wie sie mit dem gerade getippten Muster aussähe (speichert nichts, ungültiges Muster → 400 je Feld) |
 | `POST /zahlungserinnerung` | `{ geschaeftspartnerId, rechnungIds? }` → PDF (Datei), vermerkt den Tag |
 | `GET /kleinunternehmer?jahr=` | Zähler der Kleinunternehmergrenze; 422 ohne Regelwerk |
 

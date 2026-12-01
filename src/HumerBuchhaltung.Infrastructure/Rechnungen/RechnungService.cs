@@ -76,11 +76,13 @@ internal sealed class RechnungService(
         return await ViewsAsync(geordnet, cancellationToken);
     }
 
-    public async Task<RechnungView?> GetAsync(Guid id, CancellationToken cancellationToken)
+    public Task<RechnungView?> GetAsync(Guid id, CancellationToken cancellationToken) => GetAsync(id, null, cancellationToken);
+
+    public async Task<RechnungView?> GetAsync(Guid id, DateOnly? datum, CancellationToken cancellationToken)
     {
         _ = MandantId;
         var rechnung = await context.Set<Rechnung>().AsNoTracking().SingleOrDefaultAsync(candidate => candidate.Id == id, cancellationToken);
-        return rechnung is null ? null : (await ViewsAsync([rechnung], cancellationToken))[0];
+        return rechnung is null ? null : (await ViewsAsync([rechnung], cancellationToken, datum))[0];
     }
 
     public async Task<OffeneRechnungen> OffeneAsync(CancellationToken cancellationToken)
@@ -96,7 +98,7 @@ internal sealed class RechnungService(
             views.Where(view => view.UeberfaelligTage > 0).Sum(view => view.SummeBrutto ?? 0m));
     }
 
-    public async Task<NummerVorschau?> NaechsteNummerAsync(int jahr, CancellationToken cancellationToken)
+    public async Task<RechnungResult<NummerVorschau>?> NaechsteNummerAsync(int jahr, string? muster, int? mindeststellen, CancellationToken cancellationToken)
     {
         _ = MandantId;
         if (jahr is < 2000 or > 2100)
@@ -105,8 +107,21 @@ internal sealed class RechnungService(
         }
 
         var kreis = (await GrundlagenAsync(cancellationToken)).Nummernkreis;
+        if (muster is not null || mindeststellen is not null)
+        {
+            // A pattern being typed in the settings: the next number as it would be written with it; nothing is stored.
+            var probeMuster = muster ?? kreis.Muster;
+            var probeStellen = mindeststellen ?? kreis.Mindeststellen;
+            if (Nummernkreis.Pruefen("nummernmuster", probeMuster, probeStellen) is { Count: > 0 } errors)
+            {
+                return RechnungResult<NummerVorschau>.Invalid(errors);
+            }
+
+            kreis = new Nummernkreis(probeMuster.Trim(), probeStellen);
+        }
+
         var nummer = await NaechsteAsync(kreis, jahr, cancellationToken);
-        return new NummerVorschau(jahr, nummer.Text, kreis.Muster, kreis.Mindeststellen);
+        return RechnungResult<NummerVorschau>.Ok(new NummerVorschau(jahr, nummer.Text, kreis.Muster, kreis.Mindeststellen));
     }
 
     public async Task<RechnungDatei?> PdfAsync(Guid id, CancellationToken cancellationToken)
@@ -204,6 +219,21 @@ internal sealed class RechnungService(
         context.Add(rechnung);
         await context.SaveChangesAsync(cancellationToken);
         return RechnungResult<RechnungView>.Ok((await ViewsAsync([rechnung], cancellationToken))[0]);
+    }
+
+    public async Task<RechnungResult<RechnungView>> VorschauAsync(RechnungEingabe eingabe, DateOnly? datum, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(eingabe);
+        var mandantId = MandantId;
+        var (data, errors) = await EingabeAsync(eingabe.GeschaeftspartnerId, eingabe.LeistungVon, eingabe.LeistungBis, eingabe.Betreff, eingabe.Text, eingabe.Positionen, cancellationToken);
+        if (errors.Count > 0)
+        {
+            return RechnungResult<RechnungView>.Invalid(errors);
+        }
+
+        // Never added to the context: the draft is shown as it would be, nothing is stored.
+        var entwurf = Rechnung.Entwurf(Guid.CreateVersion7(), mandantId, data, time.GetUtcNow());
+        return RechnungResult<RechnungView>.Ok((await ViewsAsync([entwurf], cancellationToken, datum))[0]);
     }
 
     public async Task<RechnungResult<RechnungView>> UpdateAsync(Guid id, RechnungEingabe eingabe, CancellationToken cancellationToken)
@@ -1164,7 +1194,8 @@ internal sealed class RechnungService(
 
     // --- Views ------------------------------------------------------------------------------------------------------------
 
-    private async Task<List<RechnungView>> ViewsAsync(IReadOnlyList<Rechnung> rechnungen, CancellationToken cancellationToken)
+    /// <param name="datum">The invoice date a draft is shown for: its findings, figures and number as if issued that day; today without it.</param>
+    private async Task<List<RechnungView>> ViewsAsync(IReadOnlyList<Rechnung> rechnungen, CancellationToken cancellationToken, DateOnly? datum = null)
     {
         if (rechnungen.Count == 0)
         {
@@ -1195,19 +1226,21 @@ internal sealed class RechnungService(
             gesperrt = [.. (await BuchungViews.ToViewsAsync(context, gebucht, perioden, cancellationToken)).Where(view => view.Gesperrt).Select(view => view.Id)];
         }
 
-        var vorschauNummern = new Dictionary<int, string>();
-        if (rechnungen.Any(rechnung => rechnung.IsEntwurf))
+        var stichtag = datum ?? heute;
+        string? vorschau = null;
+        if (rechnungen.Any(rechnung => rechnung.IsEntwurf) && stichtag.Year is >= 2000 and <= 2100)
         {
-            vorschauNummern[heute.Year] = (await NaechsteAsync(grundlagen.Nummernkreis, heute.Year, cancellationToken)).Text;
+            vorschau = (await NaechsteAsync(grundlagen.Nummernkreis, stichtag.Year, cancellationToken)).Text;
         }
 
-        return [.. rechnungen.Select(rechnung => View(rechnung, grundlagen, heute, verweise, storniertDurch, namen, gesperrt, vorschauNummern.GetValueOrDefault(heute.Year)))];
+        return [.. rechnungen.Select(rechnung => View(rechnung, grundlagen, heute, stichtag, verweise, storniertDurch, namen, gesperrt, vorschau))];
     }
 
     private static RechnungView View(
         Rechnung rechnung,
         Grundlagen grundlagen,
         DateOnly heute,
+        DateOnly stichtag,
         Dictionary<Guid, RechnungVerweis> verweise,
         Dictionary<Guid, RechnungVerweis> storniertDurch,
         Dictionary<Guid, string> namen,
@@ -1220,13 +1253,17 @@ internal sealed class RechnungService(
         Rechnungsbetraege? betraege;
         IReadOnlyList<PflichtangabeView> befunde = [];
         var status = rechnung.Umsatzsteuer;
+        var befreiungshinweis = rechnung.Befreiungshinweis;
         if (rechnung.IsEntwurf)
         {
-            var vorbereitung = Vorbereiten(rechnung.ToData(), grundlagen, heute, rechnung.Id);
+            var vorbereitung = Vorbereiten(rechnung.ToData(), grundlagen, stichtag, rechnung.Id);
             daten = vorbereitung.Daten.Positionen ?? [];
             betraege = vorbereitung.Betraege;
             befunde = [.. vorbereitung.Pflichtangaben.Select(PflichtangabeTexte.View)];
             status = vorbereitung.Status;
+
+            // The note a Kleinunternehmer's invoice would carry if issued today, so that the form shows it as it will print.
+            befreiungshinweis = status == UmsatzsteuerStatus.Kleinunternehmer ? vorbereitung.Regelwerk?.Rechnungen?.Kleinunternehmer.Befreiungshinweis : null;
             empfaenger = new RechnungEmpfaengerView(partner?.Id, partner?.Name, partner?.AddressAddition, partner?.Street, partner?.PostalCode, partner?.City, partner?.Country, partner?.Uid);
         }
         else
@@ -1274,7 +1311,7 @@ internal sealed class RechnungService(
             rechnung.Text,
             empfaenger,
             status,
-            rechnung.Befreiungshinweis,
+            befreiungshinweis,
             positionen,
             [.. (betraege?.JeSteuersatz ?? []).Select(satz => new RechnungSteuersatzView(satz.SteuersatzProzent, satz.Netto, satz.Umsatzsteuer, satz.Brutto))],
             positionen.Sum(position => position.Netto),

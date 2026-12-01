@@ -29,14 +29,20 @@ public sealed class RechnungenController(IRechnungService rechnungen) : MandantS
     }
 
     [HttpGet("{id:guid}", Name = "GetRechnung")]
-    [EndpointSummary("Returns one invoice; a draft with its figures as of today, the number it would get and what it still lacks.")]
-    public async Task<Results<Ok<RechnungView>, ProblemHttpResult>> GetAsync(Guid id, CancellationToken cancellationToken) =>
-        await rechnungen.GetAsync(id, cancellationToken) is { } rechnung ? TypedResults.Ok(rechnung) : Unbekannt();
+    [EndpointSummary("Returns one invoice; a draft as if issued on datum (default today): its figures, the number it would get and what it still lacks.")]
+    public async Task<Results<Ok<RechnungView>, ProblemHttpResult>> GetAsync(Guid id, [FromQuery] DateOnly? datum, CancellationToken cancellationToken) =>
+        await rechnungen.GetAsync(id, datum, cancellationToken) is { } rechnung ? TypedResults.Ok(rechnung) : Unbekannt();
 
     [HttpPost(Name = "CreateRechnung")]
     [EndpointSummary("Creates a draft; lines with a Vermittlungsfall take its commission and order details.")]
     public async Task<Results<Ok<RechnungView>, ValidationProblem, ProblemHttpResult>> CreateAsync([FromBody] RechnungEingabe eingabe, CancellationToken cancellationToken) =>
         RechnungAnswers.From(await rechnungen.CreateAsync(eingabe, cancellationToken));
+
+    /// <remarks>A POST because the draft travels in the body; nothing is stored.</remarks>
+    [HttpPost("vorschau", Name = "PreviewRechnung")]
+    [EndpointSummary("Shows a draft as it would be with the input if issued on datum (default today): lines, figures, what it lacks and its number; stores nothing.")]
+    public async Task<Results<Ok<RechnungView>, ValidationProblem, ProblemHttpResult>> VorschauAsync([FromBody] RechnungEingabe eingabe, [FromQuery] DateOnly? datum, CancellationToken cancellationToken) =>
+        RechnungAnswers.From(await rechnungen.VorschauAsync(eingabe, datum, cancellationToken));
 
     [HttpPut("{id:guid}", Name = "UpdateRechnung")]
     [EndpointSummary("Changes a draft based on the version read; an issued invoice never changes.")]
@@ -93,17 +99,24 @@ public sealed class RechnungenController(IRechnungService rechnungen) : MandantS
         TypedResults.Ok(await rechnungen.OffeneAsync(cancellationToken));
 
     [HttpGet("naechste-nummer", Name = "GetNaechsteRechnungsnummer")]
-    [EndpointSummary("Returns the number the next invoice of a year would get, and the pattern of the numbers.")]
-    public async Task<Results<Ok<NummerVorschau>, ValidationProblem>> NaechsteNummerAsync([FromQuery] int? jahr, CancellationToken cancellationToken)
+    [EndpointSummary("Returns the number the next invoice of a year would get, and the pattern of the numbers; optionally with a pattern being typed.")]
+    public async Task<Results<Ok<NummerVorschau>, ValidationProblem, ProblemHttpResult>> NaechsteNummerAsync(
+        [FromQuery] int? jahr,
+        [FromQuery] string? muster,
+        [FromQuery] int? mindeststellen,
+        CancellationToken cancellationToken)
     {
         if (jahr is not { } year)
         {
             return InvalidInput.Field("jahr", "Bitte ein Jahr angeben.");
         }
 
-        return await rechnungen.NaechsteNummerAsync(year, cancellationToken) is { } vorschau
-            ? TypedResults.Ok(vorschau)
-            : InvalidInput.Field("jahr", "Bitte ein Jahr zwischen 2000 und 2100 angeben.");
+        if (await rechnungen.NaechsteNummerAsync(year, muster, mindeststellen, cancellationToken) is not { } result)
+        {
+            return InvalidInput.Field("jahr", "Bitte ein Jahr zwischen 2000 und 2100 angeben.");
+        }
+
+        return RechnungAnswers.From(result);
     }
 
     /// <remarks>A POST because it notes the day of the reminder on the invoices.</remarks>
