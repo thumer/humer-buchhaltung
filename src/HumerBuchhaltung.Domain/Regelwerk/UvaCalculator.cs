@@ -8,6 +8,7 @@ namespace HumerBuchhaltung.Domain.Regelwerk;
 /// figure is the sum of the rounded amounts its positions add, and Kennzahl 095 is the sum of what
 /// each position adds to Umsatzsteuer minus Vorsteuer. A position of a Storno whose original was booked in another year
 /// is read with the key of that year (<see cref="UvaPosition.SchluesselJahr"/>); its Kennzahlen must exist in this form.
+/// A negative total of a Kennzahl is reported by <see cref="NegativeBetraege"/>.
 /// </summary>
 internal static class UvaCalculator
 {
@@ -83,7 +84,7 @@ internal static class UvaCalculator
                 taxes[kennzahl.Nummer]))
             .ToList();
 
-        return new UvaAuswertung(regelwerk.Jahr, values, UvaErgebnis.FromKennzahl095(Sum(result)));
+        return new UvaAuswertung(regelwerk.Jahr, NegativeBetraege.Anwenden(values), UvaErgebnis.FromKennzahl095(Sum(result)));
     }
 
     private static (decimal Net, decimal Umsatzsteuer) Check(Steuerschluessel key, UvaPosition position)

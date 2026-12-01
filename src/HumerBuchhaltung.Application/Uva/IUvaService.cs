@@ -97,7 +97,8 @@ public sealed record UvaPostenView(Guid BuchungId, int PositionNr, DateOnly Datu
 
 /// <summary>
 /// One Kennzahl of the form with its figure, the tax beside it where the form has that column,
-/// and the items each of the two consists of.
+/// and the items each of the two consists of. <see cref="RechnerischBetrag"/> and <see cref="RechnerischSteuer"/>: a
+/// Bemessungsgrundlage negative in the period, reported as zero; the items add up to these.
 /// </summary>
 public sealed record UvaKennzahlView(
     string Nummer,
@@ -107,7 +108,9 @@ public sealed record UvaKennzahlView(
     decimal Betrag,
     decimal? Steuer,
     IReadOnlyList<UvaPostenView> Posten,
-    IReadOnlyList<UvaPostenView> SteuerPosten);
+    IReadOnlyList<UvaPostenView> SteuerPosten,
+    decimal? RechnerischBetrag = null,
+    decimal? RechnerischSteuer = null);
 
 /// <summary>
 /// A Kennzahl whose figure from today's data differs from the one reported, with the difference
@@ -143,7 +146,8 @@ public sealed record UvaNochOffen(
 /// <see cref="Gemeldet"/> the figures that count now with the items of the reported Buchungen, and
 /// <see cref="Abweichungen"/> where today's data differ; <see cref="Nachtraege"/> are Buchungen of the
 /// period that are part of no report yet. <see cref="Vorlaeufig"/> says calmly what of the rule set of the year is still
-/// provisional for the UVA (the form of the year not published yet); empty when nothing is.
+/// provisional for the UVA (the form of the year not published yet); empty when nothing is. <see cref="Hinweise"/> says
+/// where a negative figure is reported differently or needs to be clarified (<see cref="UvaHinweise"/>).
 /// </summary>
 public sealed record UvaAuswertungView(
     UvaZeitraumView Zeitraum,
@@ -156,7 +160,8 @@ public sealed record UvaAuswertungView(
     IReadOnlyList<UvaAbweichungView> Abweichungen,
     IReadOnlyList<UvaPostenView> Nachtraege,
     UvaNochOffen NochOffen,
-    IReadOnlyList<string>? Vorlaeufig = null);
+    IReadOnlyList<string>? Vorlaeufig = null,
+    IReadOnlyList<string>? Hinweise = null);
 
 /// <summary>
 /// Marking a period as reported. <see cref="GemeldetAm"/> is the day it was filed in FinanzOnline, at the earliest the day

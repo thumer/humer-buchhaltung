@@ -206,8 +206,10 @@ internal static class PdfAuswertungen
                         ? $"{Stand(zeitraum)}, erfasst von {gemeldet.ErfasstVon} am {Zeitpunkt(BuchungenQuery.InAustria(gemeldet.ErfasstAm))}. Die Zahlen sind die gemeldeten."
                         : $"{Stand(zeitraum)}. Die Zahlen ergeben sich aus den Buchungen zum Zeitpunkt des Exports.",
 
-                    // Calmly, beside the figures: what of the rule set of the year is still provisional.
+                    // Calmly, beside the figures: what of the rule set of the year is still provisional, and how a negative
+                    // figure is reported.
                     .. periode.Vorlaeufig ?? [],
+                    .. periode.Hinweise ?? [],
                 ]);
 
             if (zeitraum.Abweichung)

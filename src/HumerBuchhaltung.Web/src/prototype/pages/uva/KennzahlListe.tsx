@@ -5,7 +5,7 @@ import { cx } from '../../../ui/cx.ts'
 import { CheckField } from '../../../ui/Field.tsx'
 import { Progress } from '../../../ui/Figures.tsx'
 import { Kbd, keyShortcuts, useHotkey } from '../../../ui/Keyboard.tsx'
-import { formatCount } from '../../../ui/format.ts'
+import { formatCount, formatEuro } from '../../../ui/format.ts'
 import { Amount } from '../../../ui/Layout.tsx'
 import { useToast } from '../../../ui/Toast.tsx'
 import type { UvaKennzahl } from '../../../api/uva.ts'
@@ -206,7 +206,10 @@ function KennzahlZeile({
             </span>
             <span className="sr-only">, Einzelposten anzeigen</span>
           </button>
-          {nummer === '095' && betrag < 0 ? <span className="text-sm font-semibold">Mit Minuszeichen eintragen</span> : null}
+          {(nummer === '095' || kennzahl.rolle === 'UmsatzsteuerBerichtigung' || kennzahl.rolle === 'VorsteuerBerichtigung') && betrag < 0 ? (
+            <span className="text-sm font-semibold">Mit Minuszeichen eintragen</span>
+          ) : null}
+          {kennzahl.rechnerischBetrag != null ? <span className="text-sm text-ink-muted">rechnerisch {formatEuro(kennzahl.rechnerischBetrag)}</span> : null}
           {mitSteuer ? (
             <button type="button" onClick={onSteuerOpen} className="group -mx-2 flex items-center gap-1 rounded-control px-2 py-1 text-sm text-ink-muted hover:bg-sunken">
               Steuer daneben <Amount value={steuer ?? 0} className="text-base font-semibold text-ink" />
@@ -265,8 +268,13 @@ function LeereZeile({ kennzahl, onOpen }: { kennzahl: UvaKennzahl; onOpen: () =>
       </div>
       <div className="grid justify-items-end gap-0.5 text-right">
         <span className="font-semibold text-ink-muted">Feld leer lassen</span>
-        {/* A Storno and its original in the same period add up to zero; their items can still be seen. */}
-        {kennzahl.posten.length > 0 ? (
+        {/* Negative in the period: reported as zero (Ausfüllhilfe U 30a); the items stay to be seen. */}
+        {kennzahl.rechnerischBetrag != null ? (
+          <TextButton onClick={onOpen} className="text-sm">
+            rechnerisch {formatEuro(kennzahl.rechnerischBetrag)}
+            <span className="sr-only"> – Kennzahl {kennzahl.nummer}, Einzelposten anzeigen</span>
+          </TextButton>
+        ) : /* A Storno and its original in the same period add up to zero; their items can still be seen. */ kennzahl.posten.length > 0 ? (
           <TextButton onClick={onOpen} className="text-sm">
             {formatCount(kennzahl.posten.length, 'Posten ergibt', 'Posten ergeben')} zusammen 0
             <span className="sr-only"> – Kennzahl {kennzahl.nummer}</span>
