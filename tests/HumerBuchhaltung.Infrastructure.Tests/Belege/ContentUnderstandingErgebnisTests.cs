@@ -122,6 +122,23 @@ public sealed class ContentUnderstandingErgebnisTests
     }
 
     [TestMethod]
+    public void Lesen_SeveralContents_ReadsTheFirst_AndCountsThem()
+    {
+        var beleg = Read("""{ "status": "Succeeded", "result": { "contents": [ { "fields": { "DocumentNumber": { "type": "string", "valueString": "A-1" } } }, { "fields": { "DocumentNumber": { "type": "string", "valueString": "B-2" } } } ] } }""");
+
+        Assert.AreEqual("A-1", beleg.Belegnummer!.Wert);
+        Assert.AreEqual(2, beleg.AnzahlDokumente);
+    }
+
+    [TestMethod]
+    public void Lesen_SupplierCreditNote_IsReadAsSuch()
+    {
+        var beleg = Read("""{ "status": "Succeeded", "result": { "contents": [ { "fields": { "DocumentType": { "type": "string", "valueString": "Lieferantengutschrift", "confidence": 0.9 } } } ] } }""");
+
+        Assert.AreEqual(ErkannteBelegart.Lieferantengutschrift, beleg.Belegart!.Wert);
+    }
+
+    [TestMethod]
     public void Lesen_AnswerWithoutContents_IsAResultWithNothingFound()
     {
         var beleg = Read("""{ "status": "Succeeded", "result": { "contents": [] } }""");

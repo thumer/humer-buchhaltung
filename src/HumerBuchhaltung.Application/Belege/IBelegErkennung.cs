@@ -39,6 +39,12 @@ public enum BelegErkennungProblem
     /// <summary>The document has more pages than one recognition reads.</summary>
     ZuVieleSeiten,
 
+    /// <summary>The file is larger than recognition takes (<see cref="BelegerkennungRegeln.MaxBytes"/>).</summary>
+    ZuGross,
+
+    /// <summary>A kind of file the service does not read (WebP); refused before anything is sent.</summary>
+    DateiartNichtUnterstuetzt,
+
     /// <summary>The service refused the request for another reason (permissions, analyzer missing); an administrator has to look.</summary>
     Abgelehnt,
 }
@@ -66,6 +72,13 @@ public enum ErkannteBelegart
     /// <summary>A till receipt, usually paid in cash or by card on the spot.</summary>
     Kassenbon,
 
+    /// <summary>
+    /// A credit note of a supplier: a Rechnungskorrektur, a credit for returned goods, the credit of an
+    /// annual settlement. It reduces an Ausgabe and is booked as one with negative amounts.
+    /// </summary>
+    Lieferantengutschrift,
+
+    /// <summary>No document to book: a reminder, a delivery note, an offer, a bank statement.</summary>
     Sonstiges,
 }
 
@@ -98,7 +111,14 @@ public sealed record ErkannterBeleg
     /// <summary>Which service and model read it, for the record.</summary>
     public required string Quelle { get; init; }
 
+    /// <summary>The pages the service read.</summary>
     public int? Seiten { get; init; }
+
+    /// <summary>The pages the file has, as far as known before sending; more than <see cref="Seiten"/> means not all were read.</summary>
+    public int? SeitenDerDatei { get; init; }
+
+    /// <summary>How many documents the service found in the file; only the first is read.</summary>
+    public int? AnzahlDokumente { get; init; }
 
     public Erkannt<ErkannteBelegart>? Belegart { get; init; }
 

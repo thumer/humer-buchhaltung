@@ -15,10 +15,11 @@
         "type": "string",
         "method": "classify",
         "description": "Art des Belegs.",
-        "enum": ["Rechnung", "Gutschrift", "Kassenbon", "Sonstiges"],
+        "enum": ["Rechnung", "Gutschrift", "Lieferantengutschrift", "Kassenbon", "Sonstiges"],
         "enumDescriptions": {
           "Rechnung": "Rechnung: Der Aussteller liefert oder leistet und verlangt Bezahlung.",
-          "Gutschrift": "Gutschrift im Sinn des § 11 Abs. 7 UStG: Der Abnehmer stellt sie aus und rechnet ab, was er bekommen hat, etwa eingespeisten Strom. Auch ‚Abrechnung‘ oder ‚Einspeisegutschrift‘.",
+          "Gutschrift": "Gutschrift im Sinn des § 11 Abs. 7 UStG: Der Abnehmer stellt sie aus und rechnet ab, was er vom Empfänger bekommen hat, etwa eingespeisten Strom. Auch ‚Abrechnung‘ oder ‚Einspeisegutschrift‘. Nicht die Gutschrift eines Lieferanten.",
+          "Lieferantengutschrift": "Gutschrift eines Lieferanten oder Dienstleisters an den Empfänger: Rechnungskorrektur, Storno- oder Gutschriftsrechnung, Guthaben aus einer Jahresabrechnung, Rückvergütung. Mindert eine Ausgabe.",
           "Kassenbon": "Kassenbon oder Kassenbeleg eines Geschäfts, an der Kassa bezahlt.",
           "Sonstiges": "Alles andere, etwa Mahnung, Lieferschein, Kontoauszug, Angebot."
         }

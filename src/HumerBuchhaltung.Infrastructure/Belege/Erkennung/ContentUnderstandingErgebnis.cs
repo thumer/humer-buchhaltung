@@ -35,10 +35,16 @@ internal static class ContentUnderstandingErgebnis
             ? last - first + 1
             : null;
 
+        // Several contents: the service split the file into several documents; only the first is read here.
+        int? dokumente = result.ValueKind == JsonValueKind.Object && result.TryGetProperty("contents", out var alle) && alle.ValueKind == JsonValueKind.Array
+            ? alle.GetArrayLength()
+            : null;
+
         return new ErkannterBeleg
         {
             Quelle = quelle,
             Seiten = seiten,
+            AnzahlDokumente = dokumente,
             Belegart = Belegart(Field(fields, "DocumentType")) ?? (Field(fields, "InvoiceId") is not null ? new Erkannt<ErkannteBelegart>(ErkannteBelegart.Rechnung) : null),
             AusstellerName = Text(Field(fields, "IssuerName", "VendorName")),
             AusstellerUid = Text(Field(fields, "IssuerTaxId", "VendorTaxId")),

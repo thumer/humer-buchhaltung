@@ -72,6 +72,9 @@ public enum BelegErkennungFehler
     /// <summary>A Vorschlag of an earlier recognition waits in the Eingang; recognising again replaces it only on request.</summary>
     VorschlagVorhanden,
 
+    /// <summary>The Beleg was read already and its result is kept; reading again is charged again, so only on request.</summary>
+    SchonGelesen,
+
     /// <summary>A recognition of this Mandant is running; one at a time.</summary>
     Laeuft,
 

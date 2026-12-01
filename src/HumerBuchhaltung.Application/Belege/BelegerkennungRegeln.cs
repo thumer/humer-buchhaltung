@@ -54,6 +54,15 @@ public static class BelegerkennungRegeln
     public const double SicherAb = 0.9;
     public const double MittelAb = 0.7;
 
+    /// <summary>
+    /// The largest file recognition reads: below the 25 MB of an upload, because the document goes
+    /// inline as Base64 (a third larger) and is held in memory while the request runs.
+    /// </summary>
+    public const long MaxBytes = 15L * 1024 * 1024;
+
+    /// <summary>The kinds of file the service documents as supported, among those the Belege take (not WebP).</summary>
+    public static readonly IReadOnlySet<string> UnterstuetzteDateiarten = new HashSet<string>(StringComparer.Ordinal) { "application/pdf", "image/jpeg", "image/png" };
+
     private static readonly NumberFormatInfo Euro = new() { NumberDecimalSeparator = ",", NumberGroupSeparator = ".", NumberGroupSizes = [3] };
 
     private static readonly string[] Rechtsformen = ["gmbh", "ag", "kg", "og", "eu", "e u", "gesbr", "gesmbh", "co", "mbh", "se", "ltd", "inc"];
@@ -144,6 +153,10 @@ public static class BelegerkennungRegeln
         private readonly List<NichtGefundenesFeld> _nichtGefunden = [];
         private readonly List<string> _hinweise = [];
         private readonly List<string> _fehlt = [];
+        private readonly HashSet<string> _genannt = new(StringComparer.Ordinal);
+
+        /// <summary>A credit of a supplier: the amounts are booked negative.</summary>
+        private bool _negativ;
 
         public BelegErkennungVorbereitung Run()
         {
@@ -168,10 +181,27 @@ public static class BelegerkennungRegeln
                 _nichtGefunden.Add(new NichtGefundenesFeld("leistungsdatum", "Leistungsdatum oder -zeitraum", null));
             }
 
-            // As the form starts: a receipt or a photo is paid in cash on the day, anything else from the bank.
-            var bar = beleg.Belegart?.Wert == ErkannteBelegart.Kassenbon || (beleg.Belegart is null && kontext.BelegHerkunft == Herkunft.Foto);
+            // Payment is never read, only assumed, and marked so: cash on the day only for a recognised till
+            // receipt, otherwise the bank without a date (paid is what the bank says). A photo alone says nothing.
+            var bar = beleg.Belegart?.Wert == ErkannteBelegart.Kassenbon;
             var zahlungsweg = bar ? Zahlungsweg.Bar : Zahlungsweg.Bank;
             DateOnly? zahlungsdatum = bar ? belegdatum : null;
+            Merke("zahlungsweg", "Zahlungsweg", bar ? "Bar (angenommen: Kassenbon)" : "Bank (angenommen)", null, null);
+            if (zahlungsdatum is { } bezahlt)
+            {
+                // Under Istbesteuerung this day decides the period: it has to be looked at.
+                Merke("zahlungsdatum", "Zahlungsdatum", $"{Datum(bezahlt)} (angenommen: am Belegdatum bezahlt)", null, null);
+            }
+
+            if (beleg.AnzahlDokumente is > 1)
+            {
+                _hinweise.Add($"Die Datei enthält vermutlich mehrere Dokumente ({beleg.AnzahlDokumente}); gelesen wurde nur das erste. Bitte jedes Dokument als eigenen Beleg ablegen.");
+            }
+
+            if (beleg.SeitenDerDatei is { } seitenDerDatei && beleg.Seiten is { } gelesen && seitenDerDatei > gelesen)
+            {
+                _hinweise.Add($"Die Datei hat {seitenDerDatei} Seiten, gelesen wurden {gelesen}. Stehen Angaben auf den übrigen Seiten, bitte von dort übernehmen.");
+            }
 
             if (beleg.Waehrung is { } waehrung && !string.Equals(waehrung.Wert.Trim(), "EUR", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(waehrung.Wert))
             {
@@ -184,6 +214,7 @@ public static class BelegerkennungRegeln
             var positionen = Positionen(art, partner, kategorie, regelwerk);
             var anlage = Anlage();
             Informativ();
+            Sicherheiten();
 
             var buchung = new BuchungData(art, partner?.Id, belegnummer, belegdatum, leistungsdatum, zahlungsdatum, zahlungsweg, anlage, null, positionen);
             return new BelegErkennungVorbereitung(buchung, [.. _felder], [.. _nichtGefunden], [.. _hinweise.Distinct()], [.. _fehlt.Distinct()]);
@@ -202,9 +233,40 @@ public static class BelegerkennungRegeln
             BuchungArt art;
             string text;
             Erkannt<string>? name, uid, mandantSeite;
-            if (beleg.Belegart?.Wert == ErkannteBelegart.Gutschrift && !mandantIstAussteller)
+            ErkennungsSicherheit? hoechstens = null;
+            var belegart = beleg.Belegart?.Wert;
+            if (belegart == ErkannteBelegart.Sonstiges)
             {
-                (art, text, name, uid, mandantSeite) = (BuchungArt.Einnahme, "Einnahme (Gutschrift des Abnehmers)", beleg.AusstellerName, beleg.AusstellerUid, beleg.EmpfaengerUid);
+                // A reminder, a delivery note, an offer or a bank statement proves no Buchung of its own.
+                (art, text, name, uid, mandantSeite) = (BuchungArt.Ausgabe, "Kein Beleg für eine Buchung?", beleg.AusstellerName, beleg.AusstellerUid, beleg.EmpfaengerUid);
+                hoechstens = ErkennungsSicherheit.Niedrig;
+                _fehlt.Add("Belegart");
+                _hinweise.Add("Das ist vermutlich kein Beleg für eine Buchung (etwa eine Mahnung, ein Lieferschein, ein Angebot oder ein Kontoauszug). Gebucht wird er nur, wenn eine Person ihn so erfasst; sonst „verwerfen“.");
+            }
+            else if (belegart == ErkannteBelegart.Lieferantengutschrift && !mandantIstAussteller)
+            {
+                // A credit of a supplier reduces an Ausgabe: an Ausgabe with negative amounts.
+                (art, text, name, uid, mandantSeite) = (BuchungArt.Ausgabe, "Ausgabe mit Minusbetrag (Gutschrift des Lieferanten)", beleg.AusstellerName, beleg.AusstellerUid, beleg.EmpfaengerUid);
+                _negativ = true;
+                _hinweise.Add("Gutschrift eines Lieferanten: als Ausgabe mit Minusbeträgen vorbereitet. Bitte mit der ursprünglichen Rechnung vergleichen.");
+            }
+            else if (belegart == ErkannteBelegart.Gutschrift && !mandantIstAussteller)
+            {
+                // Self-billing (the customer issues it, an Einnahme) only when the document or the partner says so.
+                var (aussteller, _) = FindePartner(beleg.AusstellerName, beleg.AusstellerUid);
+                var ueblichEinnahme = aussteller?.DefaultKategorieId is { } id && kontext.Kategorien.Any(kategorie => kategorie.Id == id && kategorie.Kind == KategorieKind.Einnahme);
+                (art, name, uid, mandantSeite) = (BuchungArt.Einnahme, beleg.AusstellerName, beleg.AusstellerUid, beleg.EmpfaengerUid);
+                if (beleg.UebergangSteuerschuld?.Wert == true || ueblichEinnahme)
+                {
+                    text = "Einnahme (Gutschrift des Abnehmers)";
+                }
+                else
+                {
+                    text = "Gutschrift – Einnahme oder Ausgabe?";
+                    hoechstens = ErkennungsSicherheit.Mittel;
+                    _fehlt.Add("Art");
+                    _hinweise.Add("Gutschrift: Ob sie ein Abnehmer ausgestellt hat (Einnahme, etwa für eingespeisten Strom) oder ein Lieferant (Ausgabe mit Minusbetrag), ist nicht sicher. Bitte die Art wählen.");
+                }
             }
             else if (mandantIstAussteller)
             {
@@ -212,10 +274,10 @@ public static class BelegerkennungRegeln
             }
             else
             {
-                (art, text, name, uid, mandantSeite) = (BuchungArt.Ausgabe, beleg.Belegart?.Wert == ErkannteBelegart.Kassenbon ? "Ausgabe (Kassenbon)" : "Ausgabe", beleg.AusstellerName, beleg.AusstellerUid, beleg.EmpfaengerUid);
+                (art, text, name, uid, mandantSeite) = (BuchungArt.Ausgabe, belegart == ErkannteBelegart.Kassenbon ? "Ausgabe (Kassenbon)" : "Ausgabe", beleg.AusstellerName, beleg.AusstellerUid, beleg.EmpfaengerUid);
             }
 
-            Merke("art", "Art", text, beleg.Belegart?.Konfidenz, beleg.Belegart?.Stelle);
+            Merke("art", "Art", text, beleg.Belegart?.Konfidenz, beleg.Belegart?.Stelle, hoechstens);
             return (art, name, uid, mandantSeite);
         }
 
@@ -230,32 +292,32 @@ public static class BelegerkennungRegeln
             }
         }
 
-        private ErkennungsPartner? Partner(Erkannt<string>? name, Erkannt<string>? uid)
+        /// <summary>The one partner of the Mandant with this UID, else with this normalised name; null when none or several fit.</summary>
+        private (ErkennungsPartner? Partner, Erkannt<string>? Quelle) FindePartner(Erkannt<string>? name, Erkannt<string>? uid)
         {
             var gelesenUid = KompakteUid(uid?.Wert);
-            var gelesenName = NormalisierterName(name?.Wert);
-            ErkennungsPartner? found = null;
-            Erkannt<string>? quelle = null;
             if (gelesenUid is not null)
             {
                 var byUid = kontext.Partner.Where(partner => KompakteUid(partner.Uid) == gelesenUid).ToList();
                 if (byUid.Count == 1)
                 {
-                    (found, quelle) = (byUid[0], uid);
+                    return (byUid[0], uid);
                 }
             }
 
-            if (found is null && gelesenName is not null)
+            var gelesenName = NormalisierterName(name?.Wert);
+            var byName = gelesenName is null ? [] : kontext.Partner.Where(partner => NormalisierterName(partner.Name) == gelesenName).ToList();
+            return byName.Count == 1 ? (byName[0], name) : (null, null);
+        }
+
+        private ErkennungsPartner? Partner(Erkannt<string>? name, Erkannt<string>? uid)
+        {
+            var gelesenUid = KompakteUid(uid?.Wert);
+            var gelesenName = NormalisierterName(name?.Wert);
+            var (found, quelle) = FindePartner(name, uid);
+            if (found is null && gelesenName is not null && kontext.Partner.Count(partner => NormalisierterName(partner.Name) == gelesenName) > 1)
             {
-                var byName = kontext.Partner.Where(partner => NormalisierterName(partner.Name) == gelesenName).ToList();
-                if (byName.Count == 1)
-                {
-                    (found, quelle) = (byName[0], name);
-                }
-                else if (byName.Count > 1)
-                {
-                    _hinweise.Add($"Mehrere Geschäftspartner heißen wie „{name!.Wert.Trim()}“; bitte den richtigen wählen.");
-                }
+                _hinweise.Add($"Mehrere Geschäftspartner heißen wie „{name!.Wert.Trim()}“; bitte den richtigen wählen.");
             }
 
             if (found is not null)
@@ -387,6 +449,12 @@ public static class BelegerkennungRegeln
                 var gruppe = gruppen[index];
                 var prefix = $"positionen.{index}";
                 var (netto, umsatzsteuer, brutto) = Betraege(gruppe, prefix, regelwerk, kind);
+                if (_negativ)
+                {
+                    // Printed as positive amounts, booked as a reduction.
+                    (netto, umsatzsteuer, brutto) = (Negativ(netto), Negativ(umsatzsteuer), Negativ(brutto));
+                }
+
                 var schluessel = netto is null || umsatzsteuer is null ? null : Schluessel(gruppe, prefix, netto.Value, umsatzsteuer.Value, kind, regelwerk, partner);
                 var bezeichnung = Bezeichnung(gruppe, gruppen.Count);
                 if (bezeichnung is not null)
@@ -401,14 +469,24 @@ public static class BelegerkennungRegeln
             if (beleg.SummeBrutto is { } summe && result.All(position => position.Brutto is not null))
             {
                 var gesamt = result.Sum(position => position.Brutto!.Value);
-                if (gesamt != MoneyRounding.ToCents(summe.Wert))
+                var laut = MoneyRounding.ToCents(summe.Wert);
+                if (_negativ)
                 {
-                    _hinweise.Add($"Die Positionen ergeben {Betrag(gesamt)}, der Beleg nennt als Gesamtbetrag {Betrag(summe.Wert)}. Bitte die Beträge mit dem Original vergleichen.");
+                    laut = -Math.Abs(laut);
+                }
+
+                if (gesamt != laut)
+                {
+                    // Something was read wrong or left out: no Vorschlag; the form here says what does not add up.
+                    _fehlt.Add("Beträge");
+                    _hinweise.Add($"Die Positionen ergeben {Betrag(gesamt)}, der Beleg nennt als Gesamtbetrag {Betrag(laut)}. Bitte die Beträge mit dem Original vergleichen.");
                 }
             }
 
             return result;
         }
+
+        private static decimal? Negativ(decimal? betrag) => betrag is { } wert ? -Math.Abs(wert) : null;
 
         private List<Gruppe> Gruppen()
         {
@@ -506,7 +584,7 @@ public static class BelegerkennungRegeln
                     u = 0;
                 }
                 else if (n is not null && gruppe.Satz is { } satz && regelwerk is not null
-                         && regelwerk.SteuerschluesselFor(kind).FirstOrDefault(key => key.RatePercent == satz) is { } key)
+                         && SteuerschluesselWahl.Waehlbar(regelwerk, kind).FirstOrDefault(key => key.RatePercent == satz) is { } key)
                 {
                     u = key.CalculateUmsatzsteuer(n.Value);
                     _hinweise.Add($"Die Umsatzsteuer steht nicht auf dem Beleg; {Betrag(u.Value)} sind aus {Prozent(satz)} gerechnet. Bitte mit dem Original vergleichen.");
@@ -553,7 +631,7 @@ public static class BelegerkennungRegeln
                 return null;
             }
 
-            Steuerschluessel? key;
+            Steuerschluessel? key = null;
             if (umsatzsteuer != 0)
             {
                 var treffer = SteuerschluesselWahl.NachBetraegen(regelwerk, kind, netto, umsatzsteuer, gruppe.Satz);
@@ -568,9 +646,11 @@ public static class BelegerkennungRegeln
                     });
                 }
             }
-            else
+            ErkennungsSicherheit? hoechstens = null;
+            var ausUeblichem = false;
+            if (umsatzsteuer == 0)
             {
-                key = OhneUmsatzsteuer(kind, regelwerk);
+                (key, hoechstens, ausUeblichem) = OhneUmsatzsteuer(kind, regelwerk, partner);
             }
 
             if (key is null)
@@ -581,8 +661,8 @@ public static class BelegerkennungRegeln
             }
 
             var konfidenz = umsatzsteuer == 0 ? beleg.UebergangSteuerschuld?.Konfidenz ?? gruppe.SatzKonfidenz : Schwaecher(gruppe.Umsatzsteuer?.Konfidenz, gruppe.Netto?.Konfidenz ?? gruppe.Brutto?.Konfidenz);
-            Merke($"{prefix}.steuerschluessel", "Steuerschlüssel", key.Label, konfidenz, umsatzsteuer == 0 ? beleg.UebergangSteuerschuld?.Stelle : gruppe.Umsatzsteuer?.Stelle);
-            if (partner?.DefaultSteuerschluessel is { Length: > 0 } ueblich && ueblich != key.Code)
+            Merke($"{prefix}.steuerschluessel", "Steuerschlüssel", key.Label, konfidenz, umsatzsteuer == 0 ? beleg.UebergangSteuerschuld?.Stelle : gruppe.Umsatzsteuer?.Stelle, hoechstens);
+            if (!ausUeblichem && partner?.DefaultSteuerschluessel is { Length: > 0 } ueblich && ueblich != key.Code)
             {
                 _hinweise.Add($"Nach den Beträgen passt „{key.Label}“; bei {partner.Name} ist sonst {ueblich} üblich. Bitte prüfen.");
             }
@@ -590,36 +670,86 @@ public static class BelegerkennungRegeln
             return key.Code;
         }
 
-        /// <summary>The key for a position without Umsatzsteuer, where the document says enough to choose one safely.</summary>
-        private Steuerschluessel? OhneUmsatzsteuer(KategorieKind kind, Jahresregelwerk regelwerk)
+        /// <summary>
+        /// The key for a position without Umsatzsteuer, where the document or the partner says enough to
+        /// choose one: the Übergang der Steuerschuld for an Einnahme, the partner's usual zero-tax key of
+        /// the year, or for a domestic Ausgabe the key without Vorsteuer. A key taken from the partner and
+        /// not from the document counts as „to be checked“. Where the document and the usual key disagree,
+        /// or the supplier is abroad, it stays empty with a sentence why.
+        /// </summary>
+        private (Steuerschluessel? Key, ErkennungsSicherheit? Hoechstens, bool AusUeblichem) OhneUmsatzsteuer(KategorieKind kind, Jahresregelwerk regelwerk, ErkennungsPartner? partner)
         {
             var uebergang = beleg.UebergangSteuerschuld?.Wert == true;
+            Steuerschluessel? ueblich = null;
+            if (partner?.DefaultSteuerschluessel is { Length: > 0 } code && regelwerk.TryGetSteuerschluessel(code, out var found) && found.Kind == kind && found.NurFuerZeile is null)
+            {
+                ueblich = found;
+            }
+
             if (kind == KategorieKind.Einnahme)
             {
                 if (uebergang && regelwerk.TryGetSteuerschluessel("RC", out var rc))
                 {
-                    return rc;
+                    return (rc, null, false);
                 }
 
-                _hinweise.Add("Auf dem Beleg steht keine Umsatzsteuer und kein Hinweis auf den Übergang der Steuerschuld; bitte den Steuerschlüssel wählen.");
-                return null;
+                if (ueblich is { RatePercent: 0 })
+                {
+                    _hinweise.Add($"Keine Umsatzsteuer auf dem Beleg; übernommen ist der bei {partner!.Name} übliche Schlüssel „{ueblich.Label}“. Bitte prüfen.");
+                    return (ueblich, ErkennungsSicherheit.Mittel, true);
+                }
+
+                _hinweise.Add(ueblich is null
+                    ? "Auf dem Beleg steht keine Umsatzsteuer und kein Hinweis auf den Übergang der Steuerschuld; bitte den Steuerschlüssel wählen."
+                    : $"Auf dem Beleg steht keine Umsatzsteuer, bei {partner!.Name} ist sonst „{ueblich.Label}“ üblich. Bitte den Steuerschlüssel wählen.");
+                return (null, null, false);
             }
 
             if (uebergang)
             {
                 _hinweise.Add($"Der Beleg sagt, dass die Steuerschuld auf den Empfänger übergeht. Für eine solche Ausgabe hat das Regelwerk {regelwerk.Jahr} keinen Steuerschlüssel; bitte mit der Steuerberatung klären, wie sie zu buchen ist.");
-                return null;
+                return (null, null, false);
             }
 
             var lieferantUid = KompakteUid(beleg.AusstellerUid?.Wert);
             if (lieferantUid is not null && !lieferantUid.StartsWith("AT", StringComparison.Ordinal))
             {
-                _hinweise.Add($"Rechnung aus dem Ausland ({lieferantUid}) ohne Umsatzsteuer: Möglicherweise schuldet dieser Betrieb die Umsatzsteuer (Reverse Charge). Bitte den Steuerschlüssel selbst wählen und im Zweifel die Steuerberatung fragen.");
-                return null;
+                if (!IstEuUid(lieferantUid))
+                {
+                    _hinweise.Add($"Rechnung aus einem Land außerhalb der EU ({lieferantUid}) ohne Umsatzsteuer: Ob Einfuhrumsatzsteuer oder der Übergang der Steuerschuld gilt, bitte mit der Steuerberatung klären und den Steuerschlüssel selbst wählen.");
+                    return (null, null, false);
+                }
+
+                if (ueblich is { IsInnergemeinschaftlicherErwerb: true })
+                {
+                    _hinweise.Add($"Rechnung aus einem anderen EU-Land ({lieferantUid}) ohne Umsatzsteuer: als „{ueblich.Label}“ vorbereitet, wie bei {partner!.Name} üblich. Bitte prüfen.");
+                    return (ueblich, ErkennungsSicherheit.Mittel, true);
+                }
+
+                _hinweise.Add($"Rechnung aus einem anderen EU-Land ({lieferantUid}) ohne Umsatzsteuer: vermutlich Innergemeinschaftlicher Erwerb 20 % (Erwerbsteuer und Vorsteuer in der UVA). Bitte den Steuerschlüssel wählen.");
+                return (null, null, false);
             }
 
-            return regelwerk.SteuerschluesselFor(kind).FirstOrDefault(key => key.RatePercent == 0 && !key.AllowsVorsteuerabzug);
+            if (ueblich is not null)
+            {
+                if (ueblich.RatePercent == 0)
+                {
+                    // The partner's usual zero-tax key fits a document without tax.
+                    return (ueblich, ueblich.IsInnergemeinschaftlicherErwerb ? ErkennungsSicherheit.Mittel : null, true);
+                }
+
+                _hinweise.Add($"Auf dem Beleg steht keine Umsatzsteuer, bei {partner!.Name} ist sonst „{ueblich.Label}“ üblich. Bitte den Steuerschlüssel wählen.");
+                return (null, null, false);
+            }
+
+            return (SteuerschluesselWahl.Waehlbar(regelwerk, kind).FirstOrDefault(key => key.RatePercent == 0 && !key.AllowsVorsteuerabzug), null, false);
         }
+
+        private static readonly string[] EuLaender =
+            ["BE", "BG", "CY", "CZ", "DE", "DK", "EE", "EL", "ES", "FI", "FR", "HR", "HU", "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PL", "PT", "RO", "SE", "SI", "SK", "XI"];
+
+        /// <summary>A UID of another member state (by its prefix; Northern Ireland as XI).</summary>
+        private static bool IstEuUid(string uid) => uid.Length > 2 && EuLaender.Contains(uid[..2], StringComparer.Ordinal);
 
         private static string? Bezeichnung(Gruppe gruppe, int anzahl)
         {
@@ -693,10 +823,54 @@ public static class BelegerkennungRegeln
             }
         }
 
-        private void Merke(string feld, string label, string? text, double? konfidenz, ErkannteStelle? stelle)
+        /// <summary>
+        /// Keeps a read field. <paramref name="hoechstens"/> caps how sure it counts when the value is not
+        /// what was read but what the rules made of it (an assumed key, an art that is in doubt); such a
+        /// field is explained by its own hint and not named again by <see cref="Sicherheiten"/>.
+        /// </summary>
+        private void Merke(string feld, string label, string? text, double? konfidenz, ErkannteStelle? stelle, ErkennungsSicherheit? hoechstens = null)
         {
+            var sicherheit = Sicherheit(konfidenz);
+            if (hoechstens is { } cap && (int)cap > (int)sicherheit)
+            {
+                sicherheit = cap;
+            }
+
+            if (hoechstens is not null)
+            {
+                _genannt.Add(feld);
+            }
+
             _felder.RemoveAll(entry => entry.Feld == feld);
-            _felder.Add(new ErkanntesBuchungsfeld(feld, label, text, Sicherheit(konfidenz), konfidenz, stelle));
+            _felder.Add(new ErkanntesBuchungsfeld(feld, label, text, sicherheit, konfidenz, stelle));
+        }
+
+        /// <summary>
+        /// What the confidence of the fields that feed the Buchung means for the Vorschlag: a field read
+        /// with low confidence holds it back (the values stay for the form here, the field marked); a field
+        /// to be checked – read with medium confidence, delivered without one, or assumed – is named in a
+        /// hint, so the Vorschlag needs a look in the Eingang and is never confirmed in bulk. A missing
+        /// confidence is no reason to hold anything back: the service may simply not deliver one.
+        /// </summary>
+        private void Sicherheiten()
+        {
+            var tragend = _felder
+                .Where(feld => feld.Feld is not ("iban" or "zahlungsreferenz" or "zahlungsweg")
+                               && !feld.Feld.EndsWith(".bezeichnung", StringComparison.Ordinal)
+                               && !_genannt.Contains(feld.Feld))
+                .ToList();
+            var unsicher = tragend.Where(feld => feld.Sicherheit == ErkennungsSicherheit.Niedrig).Select(feld => feld.Label).Distinct().ToList();
+            var pruefen = tragend.Where(feld => feld.Sicherheit == ErkennungsSicherheit.Mittel).Select(feld => feld.Label).Distinct().ToList();
+            if (unsicher.Count > 0)
+            {
+                _fehlt.Add($"sicher erkannte Angaben ({string.Join(", ", unsicher)})");
+                _hinweise.Add($"Unsicher erkannt: {string.Join(", ", unsicher)}. Bitte mit dem Original vergleichen und hier buchen.");
+            }
+
+            if (pruefen.Count > 0)
+            {
+                _hinweise.Add($"Bitte mit dem Original vergleichen: {string.Join(", ", pruefen)}.");
+            }
         }
     }
 }
