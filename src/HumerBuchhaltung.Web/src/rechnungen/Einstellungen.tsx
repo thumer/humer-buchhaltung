@@ -45,12 +45,16 @@ const werteAus = (daten: Rechnungseinstellungen): Werte => ({
 /** How the Mandant writes its invoices, in the Stammdaten: number pattern with the next number, payment term, defaults. */
 export function RechnungseinstellungenSection({ mandantId }: { mandantId: string }) {
   const einstellungen = useQuery(rechnungseinstellungenQuery(mandantId))
+  // The choices must be there before the form starts, or the stored Kategorie and account would find no option.
+  const kategorien = useQuery(stammdatenQuery(mandantId, 'kategorien'))
+  const konten = useQuery(stammdatenQuery(mandantId, 'bankkonten'))
+  const fehler = einstellungen.error ?? kategorien.error ?? konten.error
   return (
     <Section title="Rechnungen" lead="Wie Rechnungen nummeriert werden, wann sie fällig sind und was auf jeder steht.">
-      {einstellungen.isPending ? (
+      {einstellungen.isPending || kategorien.isPending || konten.isPending ? (
         <Loading />
-      ) : einstellungen.isError ? (
-        <Notice kind="error">{errorText(einstellungen.error)}</Notice>
+      ) : fehler || !einstellungen.data ? (
+        <Notice kind="error">{errorText(fehler)}</Notice>
       ) : (
         <Card className="p-5">
           {/* Starts over with what the server stored, so that „unchanged“ is measured against it. */}

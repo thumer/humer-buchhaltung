@@ -43,6 +43,8 @@ export function RechnungAnsicht({ mandantId, rechnung, geradeAusgestellt }: { ma
   const rueckzahlungOffen = rechnung.art === 'Stornorechnung' && rechnung.status === 'Ausgestellt' && original.data?.bezahltAm != null
   const titel = rechnungTitel(rechnung)
   const pdfName = `${titel}.pdf`
+  // An invoice taken over without its PDF has none, until one is laid to its Buchung (the view does not tell which).
+  const ohnePdf = rechnung.uebernommen && rechnung.belegId === null
 
   const herunterladen = (variant: 'primary' | 'secondary') => (
     <a href={rechnungPdfUrl(mandantId, rechnung.id, { download: true })} download className={buttonLook({ variant })}>
@@ -113,10 +115,10 @@ export function RechnungAnsicht({ mandantId, rechnung, geradeAusgestellt }: { ma
         actions={
           zahlungZuerst ? (
             <>
-              {herunterladen('secondary')}
+              {ohnePdf ? null : herunterladen('secondary')}
               {zahlungKnopf('primary')}
             </>
-          ) : (
+          ) : ohnePdf ? undefined : (
             herunterladen('primary')
           )
         }
@@ -132,30 +134,45 @@ export function RechnungAnsicht({ mandantId, rechnung, geradeAusgestellt }: { ma
       ) : null}
 
       <div className="mt-8 grid items-start gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <div className="grid min-w-0 gap-3">
-          <div className="flex flex-wrap gap-2">
-            <a href={rechnungPdfUrl(mandantId, rechnung.id)} target="_blank" rel="noopener" className={buttonLook({ size: 'sm' })}>
-              <ExternalLink aria-hidden="true" className="size-4" />
-              In neuem Tab öffnen
-            </a>
+        {ohnePdf ? (
+          <Notice>
+            Für diese übernommene Rechnung ist kein PDF abgelegt. Es lässt sich bei ihrer Buchung als Beleg ablegen
+            {rechnung.buchungId ? (
+              <>
+                {': '}
+                <Link to="/m/$mandantId/buchungen/$buchungId" params={{ mandantId, buchungId: rechnung.buchungId }}>
+                  Buchung ansehen
+                </Link>
+              </>
+            ) : null}
+            .
+          </Notice>
+        ) : (
+          <div className="grid min-w-0 gap-3">
+            <div className="flex flex-wrap gap-2">
+              <a href={rechnungPdfUrl(mandantId, rechnung.id)} target="_blank" rel="noopener" className={buttonLook({ size: 'sm' })}>
+                <ExternalLink aria-hidden="true" className="size-4" />
+                In neuem Tab öffnen
+              </a>
+            </div>
+            {pdfImRahmen ? (
+              <PdfRahmen url={rechnungPdfUrl(mandantId, rechnung.id)} name={pdfName} hoehe="h-[min(85dvh,60rem)]" />
+            ) : (
+              <a
+                href={rechnungPdfUrl(mandantId, rechnung.id)}
+                target="_blank"
+                rel="noopener"
+                className="flex items-center gap-3 rounded-card border border-line bg-surface px-4 py-4 text-ink no-underline hover:bg-sunken"
+              >
+                <FileText aria-hidden="true" className="size-8 shrink-0 text-accent" />
+                <span className="grid min-w-0">
+                  <span className="truncate font-semibold">{pdfName}</span>
+                  <span className="text-sm text-ink-muted">PDF in neuem Tab öffnen</span>
+                </span>
+              </a>
+            )}
           </div>
-          {pdfImRahmen ? (
-            <PdfRahmen url={rechnungPdfUrl(mandantId, rechnung.id)} name={pdfName} hoehe="h-[min(85dvh,60rem)]" />
-          ) : (
-            <a
-              href={rechnungPdfUrl(mandantId, rechnung.id)}
-              target="_blank"
-              rel="noopener"
-              className="flex items-center gap-3 rounded-card border border-line bg-surface px-4 py-4 text-ink no-underline hover:bg-sunken"
-            >
-              <FileText aria-hidden="true" className="size-8 shrink-0 text-accent" />
-              <span className="grid min-w-0">
-                <span className="truncate font-semibold">{pdfName}</span>
-                <span className="text-sm text-ink-muted">PDF in neuem Tab öffnen</span>
-              </span>
-            </a>
-          )}
-        </div>
+        )}
 
         <div className="grid gap-6">
           <section aria-labelledby="rechnung-stand" className="grid gap-3">
