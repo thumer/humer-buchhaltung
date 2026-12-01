@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using HumerBuchhaltung.Application.Buchhaltung;
 using HumerBuchhaltung.Domain.Buchhaltung;
+using HumerBuchhaltung.Domain.Eigenverbrauch;
 using HumerBuchhaltung.Domain.Meldungen;
 using HumerBuchhaltung.Infrastructure.Identity;
 using HumerBuchhaltung.Infrastructure.Persistence;
@@ -258,7 +259,7 @@ public sealed class EigenverbrauchTests
         Assert.AreEqual(books.Kategorie, leer.GetProperty("kategorien")[0].GetProperty("id").GetGuid());
         Assert.AreEqual(books.Beteiligte, leer.GetProperty("vorgeschlagenerPartnerId").GetGuid(), "Its usual Kategorie is the Eigenverbrauch.");
         CollectionAssert.AreEqual(new[] { "EVUSt20" }, leer.GetProperty("steuerschluessel").EnumerateArray().Select(key => key.GetProperty("code").GetString()).ToArray());
-        Assert.Contains("Zehntelcent", leer.GetProperty("rundungsregel").GetString()!);
+        Assert.AreEqual(EigenverbrauchRechner.RundungsregelEigenerWert, leer.GetProperty("rundungsregel").GetString(), "The own value counts as entered; only the amount is rounded.");
 
         Assert.IsTrue(erste.GetProperty("angelegt").GetBoolean());
         Assert.AreEqual(1, Version(erste));

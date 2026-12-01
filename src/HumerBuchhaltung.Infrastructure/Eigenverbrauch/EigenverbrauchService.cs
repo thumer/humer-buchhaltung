@@ -687,7 +687,7 @@ internal sealed class EigenverbrauchService(
 
         // As it stands: valued with its own value, else with the purchase price of its invoices.
         var preis = record.Methode == Bewertungsmethode.EigenerWert
-            ? record.EigenerWert is { } wert ? Math.Round(wert.Cent / 100m, EigenverbrauchRechner.PreisNachkommastellen, MidpointRounding.AwayFromZero) : (decimal?)null
+            ? record.EigenerWert?.Cent / 100m
             : EigenverbrauchRechner.Preis([.. record.Rechnungszeilen.Select(zeile => EigenverbrauchRechner.Anteil(zeile.ToSnapshot(partnerNamen.GetValueOrDefault(zeile.LieferantId)), jahr))]).Gerundet;
         return new EigenverbrauchVorjahr(
             jahr,
@@ -716,7 +716,7 @@ internal sealed class EigenverbrauchService(
             record?.Version ?? 0,
             einstellungen,
             berechnung,
-            berechnung.Rundungsregel ?? EigenverbrauchRechner.Rundungsregel,
+            berechnung.Rundungsregel ?? EigenverbrauchRechner.RundungsregelFuer(berechnung.Methode),
             record is { IsUebernommen: true } ? await UebernahmeViewAsync(record, cancellationToken) : null,
             standorte,
             [.. partnerNamen.Select(entry => new EigenverbrauchAuswahl(entry.Key, entry.Value)).OrderBy(entry => entry.Name, StringComparer.CurrentCultureIgnoreCase)],

@@ -83,8 +83,8 @@ export function HerleitungDialog({ daten, was, onClose }: { daten: Eigenverbrauc
             ? b.methode === 'EigenerWert'
               ? `${b.bewertung ?? ''} ${daten.rundungsregel}`
               : `Zukaufspreis: alle Rechnungen des Jahres zusammen, über einen Wechsel des Lieferanten hinweg. Eine Rechnung, die über das Jahr hinausreicht, zählt mit ihren Tagen im Jahr. ${daten.rundungsregel}`
-            : b.betragMitExaktemPreis !== null
-              ? `Mit dem ungerundeten Preis wären es ${formatEuro(b.betragMitExaktemPreis)} netto. ${daten.rundungsregel}`
+            : b.methode === 'Durchschnittspreis' && b.betragMitExaktemPreis !== null && b.betragMitExaktemPreis !== ergebnis?.betragNetto
+              ?`Mit dem ungerundeten Preis wären es ${formatEuro(b.betragMitExaktemPreis)} netto. ${daten.rundungsregel}`
               : daten.rundungsregel}
       </p>
       <DialogActions>

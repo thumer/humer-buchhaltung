@@ -135,10 +135,14 @@ public static class EigenverbrauchAnhangInhalt
                 new("Eigener Wert je kWh", [
                         new("Wert", $"{EigenverbrauchRechner.Cent(eigener.Cent / 100m)} je kWh"),
                         new("Quelle", eigener.Quelle),
-                        new("Gerundet", $"{EigenverbrauchRechner.Cent(ergebnis.Durchschnittspreis)} je kWh"),
+
+                        // A transfer made before the own value counted as entered kept the value rounded to a tenth of a cent.
+                        .. ergebnis.Durchschnittspreis != eigener.Cent / 100m
+                            ? new[] { new AnhangWert("Gerundet", $"{EigenverbrauchRechner.Cent(ergebnis.Durchschnittspreis)} je kWh") }
+                            : [],
                     ],
                     null,
-                    [EigenverbrauchRechner.Rundungsregel, .. exakt]),
+                    [b.Rundungsregel ?? EigenverbrauchRechner.RundungsregelEigenerWert, .. exakt]),
             }
             : [
                 new("Rechnungen des Stromlieferanten", [], rechnungenTabelle, [anteilig]),

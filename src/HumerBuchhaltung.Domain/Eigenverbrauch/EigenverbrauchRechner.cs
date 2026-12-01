@@ -20,21 +20,33 @@ namespace HumerBuchhaltung.Domain.Eigenverbrauch;
 /// line's own price is kept and only its weight changes. It assumes an even consumption over the line's days, which
 /// matters only for that weight.</item>
 /// <item><b>Purchase price</b>: Σ cost ÷ Σ kWh of what counts, across a change of supplier or tariff, kept to six decimals.</item>
-/// <item><b>Amount</b>: kWh × the price of the valuation rounded by <see cref="Rundungsregel"/> (from the unrounded value,
-/// never rounded twice), rounded once to the cent; Umsatzsteuer on it by the stated treatment; gross = net + Umsatzsteuer.
-/// The amount with the unrounded price is shown for information.</item>
+/// <item><b>Amount</b>: kWh × the price of the valuation, rounded once to the cent; Umsatzsteuer on it by the stated
+/// treatment; gross = net + Umsatzsteuer. The purchase price is rounded first by <see cref="Rundungsregel"/> (from the
+/// unrounded quotient, never rounded twice), and the amount with the unrounded price is shown for information. An own
+/// value counts exactly as entered (<see cref="RundungsregelEigenerWert"/>): it is the family's figure, a feed-in tariff
+/// with two decimals in Cent would otherwise be cut.</item>
 /// <item><b>Findings</b> (requirement N-14): hints at the place they concern, never refusals – see the bands below. Those
 /// about the invoices against the Zukauf count only when the invoices give the price.</item>
 /// </list>
 /// </summary>
 public static class EigenverbrauchRechner
 {
-    /// <summary>The price per kWh is rounded to three decimals in euro, a tenth of a cent per kWh (5,9 Cent).</summary>
+    /// <summary>The purchase price per kWh is rounded to three decimals in euro, a tenth of a cent per kWh (5,9 Cent).</summary>
     public const int PreisNachkommastellen = 3;
 
+    /// <summary>The rounding of the purchase price (<see cref="Bewertungsmethode.Durchschnittspreis"/>).</summary>
     public const string Rundungsregel =
-        "Der Preis je kWh – der eigene Wert oder der Zukaufspreis (Summe der Energiekosten netto ÷ Summe der kWh) – wird kaufmännisch " +
-        "auf drei Nachkommastellen in Euro gerundet, also auf eine Zehntelcent je kWh. Der Betrag ist kWh × gerundeter Preis, einmal kaufmännisch auf Cent gerundet.";
+        "Der Zukaufspreis je kWh (Summe der Energiekosten netto ÷ Summe der kWh) wird kaufmännisch auf drei Nachkommastellen in Euro " +
+        "gerundet, also auf eine Zehntelcent je kWh. Der Betrag ist kWh × gerundeter Preis, einmal kaufmännisch auf Cent gerundet.";
+
+    /// <summary>The rounding with an own value (<see cref="Bewertungsmethode.EigenerWert"/>): none but the amount's.</summary>
+    public const string RundungsregelEigenerWert =
+        "Der eigene Wert je kWh gilt so, wie er eingetragen ist (bis zu drei Nachkommastellen in Cent). Der Betrag ist kWh × Wert, " +
+        "einmal kaufmännisch auf Cent gerundet.";
+
+    /// <summary>The rounding rule in words for a valuation.</summary>
+    public static string RundungsregelFuer(Bewertungsmethode methode) =>
+        methode == Bewertungsmethode.EigenerWert ? RundungsregelEigenerWert : Rundungsregel;
 
     /// <summary>The words every valuation is named with: the choice is the family's, the tax adviser has the last word.</summary>
     public const string BewertungHinweis = "gewählte Bewertung, mit dem Steuerberater klären";
@@ -79,6 +91,9 @@ public static class EigenverbrauchRechner
 
     private static readonly CultureInfo Deutsch = CultureInfo.GetCultureInfo("de-DE");
 
+    /// <summary>Days a source may leave out at the start or end of the year: a meter read a few days off the turn.</summary>
+    private const int AbdeckungSpielraum = 7;
+
     public static EigenverbrauchBerechnung Berechnen(EigenverbrauchGrundlagen grundlagen)
     {
         ArgumentNullException.ThrowIfNull(grundlagen);
@@ -87,6 +102,8 @@ public static class EigenverbrauchRechner
         var fehlt = new List<EigenverbrauchFehlt>();
 
         var mengen = Enum.GetValues<EigenverbrauchMenge>().Select(menge => Stand(menge, grundlagen.Quellen)).ToList();
+        var laeuftNoch = grundlagen.Heute <= new DateOnly(jahr, 12, 31);
+        var nochNichtBisJahresende = new List<EigenverbrauchMengeStand>();
         var zukauf = mengen[(int)EigenverbrauchMenge.Zukauf].Kwh;
         var erzeugung = mengen[(int)EigenverbrauchMenge.Erzeugung].Kwh;
         var verkauf = mengen[(int)EigenverbrauchMenge.Verkauf].Kwh;
@@ -106,7 +123,12 @@ public static class EigenverbrauchRechner
                     befunde.Add(abweichung);
                 }
 
-                if (Abdeckung(stand, jahr) is { } abdeckung)
+                if (laeuftNoch && FehltNurAmEnde(stand, jahr))
+                {
+                    // While the year runs, a source up to now is what there is: said once, calmly, below.
+                    nochNichtBisJahresende.Add(stand);
+                }
+                else if (Abdeckung(stand, jahr) is { } abdeckung)
                 {
                     befunde.Add(abdeckung);
                 }
@@ -133,8 +155,9 @@ public static class EigenverbrauchRechner
         var rechnungen = grundlagen.Rechnungszeilen.OrderBy(zeile => zeile.Von).ThenBy(zeile => zeile.Id).Select(zeile => Anteil(zeile, jahr)).ToList();
         var preis = Preis(rechnungen);
         var eigenerWert = grundlagen.Methode == Bewertungsmethode.EigenerWert ? grundlagen.EigenerWert : null;
+        // An own value counts as entered; only the computed purchase price is rounded to a tenth of a cent.
         var (bewertungExakt, bewertungGerundet) = grundlagen.Methode == Bewertungsmethode.EigenerWert
-            ? (eigenerWert?.Cent / 100m, eigenerWert is { } wert ? Math.Round(wert.Cent / 100m, PreisNachkommastellen, MidpointRounding.AwayFromZero) : (decimal?)null)
+            ? (eigenerWert?.Cent / 100m, eigenerWert?.Cent / 100m)
             : (preis.Exakt, preis.Gerundet);
         if (grundlagen.Methode == Bewertungsmethode.EigenerWert)
         {
@@ -159,12 +182,19 @@ public static class EigenverbrauchRechner
                 $"Die Einstellungen nennen den Steuerschlüssel „{grundlagen.Steuerschluessel}“, den es im Regelwerk {Jahr(jahr)} für den Eigenverbrauch nicht gibt. Bitte in den Einstellungen die Umsatzsteuer neu wählen; bis dahin gibt es kein Ergebnis."));
         }
 
-        if (grundlagen.Heute <= new DateOnly(jahr, 12, 31))
+        if (laeuftNoch)
         {
             // The Einnahme counts on 31.12.: before that day it would be booked on a day still to come.
             fehlt.Add(EigenverbrauchFehlt.JahrLaeuftNoch);
             befunde.Add(new(EigenverbrauchBefundCode.JahrLaeuftNoch, EigenverbrauchBefundStufe.Information, EigenverbrauchBereich.Ergebnis,
                 $"Das Jahr {Jahr(jahr)} läuft noch. Übernommen wird der Eigenverbrauch ab dem 1. Jänner {Jahr(jahr + 1)}, wenn alle Mengen des Jahres feststehen; bis dahin zeigt die Seite den Stand."));
+            if (nochNichtBisJahresende.Count > 0)
+            {
+                var namen = nochNichtBisJahresende.Select(stand => Name(stand.Menge)).ToList();
+                var bis = nochNichtBisJahresende.Max(stand => stand.Quellen.First(quelle => quelle.Gewaehlt).Bis!.Value);
+                befunde.Add(new(EigenverbrauchBefundCode.QuelleDecktJahrNichtAb, EigenverbrauchBefundStufe.Information, EigenverbrauchBereich.Ergebnis,
+                    $"{Aufzaehlung(namen)}: Stand bis {Tag(bis)}. Nach dem Jahresende bitte die Mengen des ganzen Jahres eintragen."));
+            }
         }
 
         var (leistung, ertrag) = Erzeugung(grundlagen, erzeugung, befunde);
@@ -190,16 +220,15 @@ public static class EigenverbrauchRechner
                 : 0m;
             ergebnis = new EigenverbrauchErgebnis(kwh, bewertungGerundet.Value, netto, umsatzsteuer, netto + umsatzsteuer);
             mitExaktemPreis = MoneyRounding.ToCents(kwh * bewertungExakt!.Value);
-            var was = grundlagen.Methode == Bewertungsmethode.EigenerWert ? "Wert" : "Zukaufspreis";
-            if (mitExaktemPreis != netto)
+            if (grundlagen.Methode == Bewertungsmethode.Durchschnittspreis && mitExaktemPreis != netto)
             {
                 befunde.Add(new(EigenverbrauchBefundCode.ExakterPreis, EigenverbrauchBefundStufe.Information, EigenverbrauchBereich.Ergebnis,
-                    $"Mit dem ungerundeten {was} von {Cent(bewertungExakt.Value)} wären es {Euro(mitExaktemPreis.Value)} statt {Euro(netto)} netto."));
+                    $"Mit dem ungerundeten Zukaufspreis von {Cent(bewertungExakt.Value)} wären es {Euro(mitExaktemPreis.Value)} statt {Euro(netto)} netto."));
             }
-            else if (bewertungExakt != bewertungGerundet)
+            else if (grundlagen.Methode == Bewertungsmethode.Durchschnittspreis && bewertungExakt != bewertungGerundet)
             {
                 befunde.Add(new(EigenverbrauchBefundCode.ExakterPreis, EigenverbrauchBefundStufe.Information, EigenverbrauchBereich.Ergebnis,
-                    $"Mit dem ungerundeten {was} von {Cent(bewertungExakt.Value)} ergibt sich derselbe Betrag."));
+                    $"Mit dem ungerundeten Zukaufspreis von {Cent(bewertungExakt.Value)} ergibt sich derselbe Betrag."));
             }
 
             if (grundlagen.Methode == Bewertungsmethode.EigenerWert && preis.Gerundet is { } zukaufspreis)
@@ -227,7 +256,7 @@ public static class EigenverbrauchRechner
             mitExaktemPreis,
             fehlt,
             [.. befunde.OrderBy(befund => befund.Bereich).ThenByDescending(befund => befund.Stufe)],
-            Rundungsregel,
+            RundungsregelFuer(grundlagen.Methode),
             grundlagen.Methode,
             eigenerWert,
             mitZukaufspreis,
@@ -597,7 +626,7 @@ public static class EigenverbrauchRechner
     private static EigenverbrauchBefund? Abdeckung(EigenverbrauchMengeStand stand, int jahr)
     {
         var gewaehlt = stand.Quellen.First(quelle => quelle.Gewaehlt);
-        const int Spielraum = 7;
+        const int Spielraum = AbdeckungSpielraum;
         var fehltAmAnfang = gewaehlt.Von is { } von ? von.DayNumber - new DateOnly(jahr, 1, 1).DayNumber : 0;
         var fehltAmEnde = gewaehlt.Bis is { } bis ? new DateOnly(jahr, 12, 31).DayNumber - bis.DayNumber : 0;
         if (fehltAmAnfang <= Spielraum && fehltAmEnde <= Spielraum)
@@ -610,6 +639,17 @@ public static class EigenverbrauchRechner
             $"Die gewählte Quelle für {Name(stand.Menge, mitArtikel: true)} gilt für {Zeitraum(gewaehlt.Von ?? new DateOnly(jahr, 1, 1), gewaehlt.Bis ?? new DateOnly(jahr, 12, 31))}; " +
             $"zum ganzen Jahr {Jahr(jahr)} fehlen {fehlend.ToString(CultureInfo.InvariantCulture)} Tage. Gezählt wird die Menge, wie sie eingetragen ist – stimmt sie für das ganze Jahr?");
     }
+
+    /// <summary>The chosen source starts with the year (within the leeway) and ends before its end: what a running year has.</summary>
+    private static bool FehltNurAmEnde(EigenverbrauchMengeStand stand, int jahr)
+    {
+        var gewaehlt = stand.Quellen.First(quelle => quelle.Gewaehlt);
+        var anfangOk = gewaehlt.Von is not { } von || von.DayNumber - new DateOnly(jahr, 1, 1).DayNumber <= AbdeckungSpielraum;
+        return anfangOk && gewaehlt.Bis is { } bis && new DateOnly(jahr, 12, 31).DayNumber - bis.DayNumber > AbdeckungSpielraum;
+    }
+
+    private static string Aufzaehlung(IReadOnlyList<string> teile) =>
+        teile.Count == 1 ? teile[0] : $"{string.Join(", ", teile.Take(teile.Count - 1))} und {teile[^1]}";
 
     private static string Tag(DateOnly tag) => tag.ToString("dd.MM.yyyy", Deutsch);
 

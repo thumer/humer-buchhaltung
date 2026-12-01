@@ -196,7 +196,7 @@ function Formular({ mandantId, standortId, daten }: { mandantId: string; standor
           ) : null}
           <TextField
             label="Wert je kWh in Cent"
-            hint="Netto, bis zu drei Nachkommastellen. Gerechnet wird mit dem Wert auf eine Zehntelcent gerundet."
+            hint="Netto, bis zu drei Nachkommastellen. Gerechnet wird mit dem Wert, wie er eingetragen ist; nur der Betrag wird auf Cent gerundet."
             inputMode="decimal"
             autoComplete="off"
             error={errors.eigenerWertCent?.message}
