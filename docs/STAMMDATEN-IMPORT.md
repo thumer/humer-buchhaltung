@@ -73,6 +73,7 @@ Alle Felder dieses Abschnitts sind freiwillig. Eine Datei ohne sie wird genau so
 | `geschaeftspartner[]` | `key` | Schlüssel, über den eine Vorlage auf den Partner verweist. | keiner |
 | `geschaeftspartner[].data` | `defaultSteuerschluessel` | Steuerschlüssel, der bei neuen Buchungen vorgeschlagen wird. | keiner |
 | Mandant | `vorlagen` | Regelmäßig erwartete Buchungen; daraus entsteht die Liste „Fehlt noch“. | keine |
+| Mandant | `gsvgAusnahmen` | Zeiträume der Ausnahme von der Pflichtversicherung nach § 4 Abs. 1 Z 7 GSVG: `[ { "von": "2026-09-01", "bis": null, "note": null } ]`; je `von` nur einmal. | keine (keine Ausnahme) |
 
 ### Schlüssel
 

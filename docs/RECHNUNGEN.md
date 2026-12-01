@@ -51,6 +51,23 @@ Neue oder geänderte Formen (alle neuen Felder sind optional; was bisher ging, g
 
 Im PDF stehen Satz und „%“ mit geschütztem Leerzeichen („Provision 2,5 %“ bricht nicht vor „%“).
 
+**Zweite Runde für die Bildschirme** (nach der Durchsicht der Seiten):
+
+| Feld oder Pfad | Wo | Bedeutung | Beispiel |
+|---|---|---|---|
+| `positionen[].provisionVonHand` | liest: `RechnungView` (Entwurf, Vorschau, ausgestellt) | Provisionszeile, deren Betrag nicht Auftragssumme × Satz ist (von Hand festgesetzt oder Angabe fehlt): keine Gleichung zeigen. Das PDF schreibt dann „Auftrag … · Auftragssumme … · Provision laut Vereinbarung“ ohne Satz | `"provisionVonHand": true` |
+| `faelligAmVorschlag` | liest: Entwurf und `POST …/rechnungen/vorschau` | Fälligkeit, die das Ausstellen nähme: gespeichertes `faelligAm`, sonst Tag des Entwurfs (`?datum=`, gespeichertes `rechnungsdatum`, heute) + Zahlungsziel. Das Formular rechnet nichts | `"faelligAmVorschlag": "2026-12-29"` |
+| `anzahlUeberfaellig` | liest: `GET …/rechnungen/offen` | wie viele der offenen Rechnungen überfällig sind (neben `summeUeberfaellig`) | `"anzahlUeberfaellig": 1` |
+| `abrechenbar` | liest: `VermittlungsfallView` | der Fall kann jetzt auf eine Rechnung (Auftrag mit Provision und Auftraggeber, nichts rechnet ihn ab; eine stornierte Gutschrift zählt nicht). Er wartet auf „Abrechnen“, wenn außerdem `entwuerfe` leer ist – so zählt die Startseite | `"abrechenbar": true` |
+| `GET …/vermittlungsfaelle/gutschriften?auftraggeberId=` | liest | jetzt `{ kandidaten, weitere }`: höchstens 100, neueste zuerst in fester Reihenfolge; `weitere: true`, wenn es ältere gibt („weitere über die Buchungsliste“). `gutschriftenQuery` in `api/vermittlungsfaelle.ts` liefert weiter die Liste, `gutschriftenAntwortQuery` das Ganze | `{ "kandidaten": [ … ], "weitere": false }` |
+| `GET …/vermittlungsfaelle/vorhanden` | liest | ob der Mandant überhaupt Fälle hat, für das Menü statt aller Fälle; nichts von einem Fall reist mit | `{ "vorhanden": true }` |
+| `ohneVorsteuerabzug` | liest: `POST …/buchungen/einordnung` | an diesen Daten zieht der Mandant keine Vorsteuer ab (Kleinunternehmer oder kein Unternehmer am Zahlungstag, sonst Leistungs-, sonst Belegdatum): eine Ausgabe zählt mit Umsatzsteuer. Dieselbe Regel wie Einnahmen-Ausgaben-Rechnung und UVA; ersetzt `ohneVorsteuerabzugAm` im Browser | `"ohneVorsteuerabzug": true` |
+| `gsvg`, `naechsterSchritt: "Sozialversicherung"` | liest: `GET …/offene-punkte?jahr=` | Zähler der Ausnahme von der Pflichtversicherung (siehe unten), nur mit einem Ausnahmezeitraum im Jahr; der nächste Schritt, wenn eine Grenze überschritten ist (vor überfälligen Rechnungen) oder nahe kommt (nach den Entwürfen) | `"gsvg": { "stufe": "NaehertSich", … }` |
+| `…/gsvg-ausnahmen` | Stammdaten wie die Steuerprofile: `GET`, `POST`, `PUT /{id}`, `DELETE /{id}` | Zeiträume der Ausnahme: `von` (Pflicht), `bis` (leer = läuft), `note`; `bis` vor `von` → 400 | `{ "von": "2026-09-01", "bis": null, "note": null }` |
+| `GET …/gsvg-ausnahmen/stand?jahr=` | liest | Zähler: `ausgenommen`, `ausgenommenAb`/`ausgenommenBis`, `einkuenfte` und `umsatz` je `{ betrag, grenze, warngrenze, bisZurGrenze, stufe }`, `stufe` (die schlechtere), `hinweis` (Satz, was zu tun ist), `umfang` (nur dieser Mandant), `vorlaeufig`; ohne Ausnahme im Jahr nur `ausgenommen: false`; 422 ohne Regelwerk | `{ "ausgenommen": true, "stufe": "Ueberschritten", "hinweis": "Die Einkünfte von … liegen über der Grenze: …" }` |
+
+Startseite: Die Kleinunternehmerzahlen werden nur noch für einen Kleinunternehmer gerechnet (das Steuerprofil wird zuerst gelesen), die Entwürfe gezählt statt geladen.
+
 Außerdem: Die Buchung einer Provisionszeile heißt in den Büchern „Vermittlungsprovision <Projekt>, Auftrag <Nummer>“ – Name und Ort des Endkunden stehen nur auf der Rechnung und ihrem PDF. Stornorechnung-PDF und Zahlungserinnerung drucken die Angaben des Ausstellers so, wie sie **heute** in den Stammdaten stehen (das Rechnungs-PDF selbst bleibt, wie es ausgestellt wurde).
 
 Gebaut für zwei Mandanten:
@@ -136,6 +153,27 @@ Kleinunternehmer dürfen seit 2025 immer die vereinfachte Rechnung nach § 11 Ab
 - Beim Ausstellen einer Kleinunternehmer-Rechnung: ab 80 % ein Hinweis, über der Grenze (in der Toleranz) ein Hinweis „im nächsten Jahr keine Befreiung“; übersteigt diese Rechnung Grenze samt Toleranz (oder lag das Vorjahr darüber), braucht das Ausstellen ohne Umsatzsteuer eine ausdrückliche Bestätigung (`grenzeBestaetigt`). Rechtlich endet die Befreiung mit genau diesem Umsatz in voller Höhe, frühere Umsätze des Jahres bleiben befreit (UStR 2000 Rz 996, Beispiel 2). Richtig ist dann, zuerst das Steuerprofil ab dem Tag dieser Leistung auf Regelbesteuerung zu ändern; die Bestätigung ist für einen Zähler, der zu hoch ist.
 - Stufen: `ImRahmen` (unter 80 %), `NaehertSich` (ab 80 % = 44.000 €), `Ueberschritten` (über 55.000 €); `folge`: `Keine`, `EndetMitJahresende`, `EndetSofort`; dazu Vorjahr, Tag des Überschreitens, Summe der Entwürfe (zählt noch nicht).
 
+### Ausnahme von der Pflichtversicherung (GSVG)
+
+Wer als kleiner Selbständiger von der Kranken- und Pensionsversicherung nach dem GSVG ausgenommen ist (§ 4 Abs. 1 Z 7 GSVG, bei der SVS „Kleinunternehmerregelung“; die Unfallversicherung bleibt), bleibt es nur, solange im **Kalenderjahr** beides gilt:
+
+- **Einkünfte** aus der selbständigen Tätigkeit höchstens das Zwölffache des Betrags nach § 25 Abs. 4 GSVG, also der Geringfügigkeitsgrenze nach § 5 Abs. 2 ASVG: 2025 und 2026 12 × 551,10 € = **6.613,20 €**.
+- **Umsätze** aus sämtlichen unternehmerischen Tätigkeiten höchstens die Umsatzgrenze des § 6 Abs. 1 Z 27 UStG: seit 2025 **55.000 €**.
+
+Stellt sich nach dem Jahr heraus, dass das nicht zutraf, fällt die Ausnahme für dieses Jahr rückwirkend weg und die Beiträge werden nachträglich vorgeschrieben (§ 4 Abs. 1 Z 7 GSVG, zweiter Satz; SVS). Eine maßgebliche Änderung ist innerhalb eines Monats zu melden (§ 18 GSVG). Die SVS prüft nach dem Einkommen- und Umsatzsteuerbescheid.
+
+So bildet es die Anwendung ab:
+
+- Die Zeiträume stehen in den Stammdaten (`…/gsvg-ausnahmen`: ab, optional bis, Notiz), eigene Datensatzart neben dem Steuerprofil, weil es um Sozialversicherung geht, nicht um Steuer; mit Änderungsprotokoll und eigener Tabelle (Migration `AddGsvgAusnahmen`, nur hinzufügend). Beobachtet wird jedes Jahr, das ein Zeitraum berührt – die Grenzen sind Jahresgrenzen.
+- Die Grenzen stehen im Regelwerk jedes Jahres (`GsvgAusnahme`); 2027 ist die Einkunftsgrenze **vorläufig** (6.613,20 € fortgeschrieben): Die Geringfügigkeitsgrenze 2027 soll laut Budgetbegleitgesetz 2027–2028 bei 551,10 € bleiben, ist aber am 1.12.2026 noch nicht kundgemacht, und die SVS nennt noch keinen Wert.
+- **Einkünfte** = Ergebnis der Einnahmen-Ausgaben-Rechnung **nach Grundfreibetrag** (die Zahl, die ihre Seite als „Ergebnis nach Grundfreibetrag“ zeigt). Angenommen, nicht belegt: Die SVS nimmt die Einkünfte laut Einkommensteuerbescheid, und dort ist der Gewinnfreibetrag schon abgezogen; ein investitionsbedingter Gewinnfreibetrag und Hinzurechnungen bleiben außer Acht.
+- **Umsatz** = der Umsatz des Kleinunternehmer-Zählers (alle bestätigten Einnahmen brutto nach dem Tag der Leistung, Stornos abgezogen, ohne „EVohneUSt“). Angenommen: dieselbe Zählung wie die Umsatzsteuer, auf die das GSVG verweist; die 10-%-Toleranz der Umsatzsteuer gilt hier **nicht** – über 55.000 € ist überschritten.
+- Stufen je Zahl: `ImRahmen` (unter 80 %), `NaehertSich` (ab 80 %, bis zur Grenze einschließlich), `Ueberschritten` (darüber); die schlechtere zählt. Der `hinweis` sagt bei „überschritten“: Ausnahme fällt für das Jahr rückwirkend weg, Beiträge kommen nachträglich, **innerhalb eines Monats der SVS melden**.
+- Gezählt wird **nur dieser Mandant**. Die Grenzen gelten je Person über alle selbständigen Tätigkeiten; das sagt der Zähler immer dazu (`umfang`).
+- Demo: „Bernd Beispiel Vermittlung“ ist ab 1.9.2026 ausgenommen.
+
+Von der Familie oder der Steuerberatung zu bestätigen: Einkünfte nach (nicht vor) dem Grundfreibetrag; ob SV-Beiträge eines Teiljahres mit Pflichtversicherung hinzuzurechnen sind; Umsatz brutto wie bei der Umsatzsteuer und ohne Toleranz; dass es keine weiteren selbständigen Einkünfte oder Umsätze der Person gibt; Beginn der Ausnahme (rückwirkend ab 1. Jänner des Antragsjahres, oder ab dem Monat nach dem Antrag, wenn im Jahr schon Leistungen der Kranken- oder Pensionsversicherung bezogen wurden – in der Demo 1.9.2026).
+
 ### Einnahmen-Ausgaben-Rechnung eines Kleinunternehmers
 
 Ausgaben zählen brutto, wenn das Steuerprofil am Zahlungstag „Kleinunternehmer“ (oder „kein Unternehmer“) sagt: Die Umsatzsteuer ist dann Teil der Ausgabe. Solche Positionen gehen nie in die Vorsteuer (Kennzahl 060/065), auch wenn sie mit `VSt20` gebucht sind. In der Einnahmen-Ausgaben-Rechnung tragen sie den Hinweis „brutto angesetzt: keine Vorsteuer als Kleinunternehmer“.
@@ -170,14 +208,17 @@ Vermittlungsfälle (`…/vermittlungsfaelle`):
 |---|---|
 | `GET ?status=&auftraggeberId=&ohneEntwurf=` | Fälle, neueste zuerst; mit `ohneEntwurf=true` nur die, die kein Entwurf nennt |
 | `GET /summen` | Anzahl und Provision je Stand (`beraten`, `auftragErteilt`, `abgerechnet`, `bezahlt`) |
+| `GET /vorhanden` | `{ vorhanden }`: ob es überhaupt Fälle gibt (für das Menü) |
 | `GET /{id}` | ein Fall mit Provision, Rechnung oder Gutschrift und den Entwürfen, die ihn nennen |
 | `POST` | Fall anlegen (`VermittlungsfallEingabe`) |
 | `PUT /{id}` | ändern (mit `version`; abgerechnet nur die Notiz) |
 | `DELETE /{id}?version=` | löschen, solange nichts ihn abrechnet und kein Entwurf ihn nennt |
 | `POST /provision` | Provisionsrechner: `{ auftragssumme, provisionssatzProzent, provisionBetrag? }` → `{ berechnet, betrag, ueberschrieben }`, speichert nichts |
-| `GET /gutschriften?auftraggeberId=` | Einnahmen des Auftraggebers, die als seine Gutschrift taugen (dieselbe Regel wie beim Zuordnen), neueste zuerst, mit Bruttobetrag und Zahl der Fälle, die sie schon abrechnen |
+| `GET /gutschriften?auftraggeberId=` | `{ kandidaten, weitere }`: Einnahmen des Auftraggebers, die als seine Gutschrift taugen (dieselbe Regel wie beim Zuordnen), höchstens 100, neueste zuerst, mit Bruttobetrag und Zahl der Fälle, die sie schon abrechnen; `weitere`, wenn es ältere gibt |
 | `PUT /gutschrift` | Gutschrift zuordnen: `{ buchungId, fallIds }` |
 | `DELETE /{id}/gutschrift?version=` | Gutschrift lösen |
+
+Ausnahme von der Pflichtversicherung (`…/gsvg-ausnahmen`): `GET`, `POST`, `PUT /{id}`, `DELETE /{id}` wie bei den Steuerprofilen (`{ von, bis?, note? }`); `GET /stand?jahr=` liefert den Zähler (siehe „Ausnahme von der Pflichtversicherung (GSVG)“), 422 ohne Regelwerk.
 
 Einstellungen (`…/stammdaten/rechnungen`): `GET` liefert `{ nummernmuster, mindeststellen, zahlungszielTage, kategorieId, bankkontoId, schlusstext }` (Vorgaben, solange nichts gespeichert ist); `PUT` ändert die genannten Felder, die anderen bleiben.
 
@@ -192,7 +233,7 @@ Fehler kommen wie überall: 400 mit Sätzen je Feld (`errors`, Feldnamen wie `po
 - **Ausgestellte Rechnung:** PDF-Vorschau (`/pdf`), Herunterladen, „Bezahlt am“ mit Zahlungsweg (bei Kleinunternehmer meist privates Konto: Zahlungsweg Bank), Zahlung zurücknehmen (nur wenn `zahlungZuruecknehmbar`), „Stornieren“ mit Auswahl „gleich neuen Entwurf anlegen“. Bei einer bezahlten Rechnung (`rueckzahlungOffen`) im Storno-Dialog sagen: **„Die Rechnung ist schon bezahlt. Geht das Geld an den Kunden zurück, bei der Stornorechnung ‚bezahlt am‘ mit dem Tag der Rückzahlung bestätigen. Bleibt es für eine korrigierte Rechnung mit gleichem Betrag, ‚gleich neuen Entwurf anlegen‘ wählen und beim Ausstellen ‚Zahlung übertragen‘ ankreuzen.“** Liegt die Zahlung als Nachtrag in einem gemeldeten Zeitraum (`nachtragIn`), darauf hinweisen und zur UVA-Seite führen.
 - **Offene Rechnungen:** fällig am / überfällig seit, Summen; je Kunde „Zahlungserinnerung“ (lädt das PDF), letzter Erinnerungstag sichtbar.
 - **Vermittlungsfälle:** Liste nach Status, Provisionsrechner im Formular (Betrag beim Tippen über `POST /provision`, „von Hand festgesetzt“ sichtbar markiert), „Abrechnen“ legt einen Entwurf mit den gewählten Fällen eines Auftraggebers an, „Gutschrift zuordnen“ mit Auswahl einer Einnahme-Buchung des Auftraggebers. Endkunden nie in Adressen (keine Namen in URL oder Abfrage).
-- **Kleinunternehmer:** Balken Umsatz gegen 55.000 € mit Warnstufe ab 44.000 €, Toleranz bis 60.500 €, Vorjahr, Hinweis auf Hilfsgeschäfte; sichtbar auf der Rechnungsseite des Kleinunternehmers.
+- **Kleinunternehmer:** Balken Umsatz gegen 55.000 € mit Warnstufe ab 44.000 €, Toleranz bis 60.500 €, Vorjahr, Hinweis auf Hilfsgeschäfte; sichtbar auf der Rechnungsseite des Kleinunternehmers. Daneben, nur mit Ausnahmezeitraum im Jahr, der Zähler der Ausnahme von der Pflichtversicherung (`…/gsvg-ausnahmen/stand`): zwei Balken (Einkünfte gegen 6.613,20 €, Umsatz gegen 55.000 €), der `hinweis` als Satz, `umfang` klein darunter, `vorlaeufig` wenn gesetzt. Die Zeiträume pflegt man unter Stammdaten wie die Steuerprofile.
 - **Stammdaten → Rechnungen:** Muster mit Vorschau (`GET /naechste-nummer`), Mindeststellen, Zahlungsziel, Kategorie, Bankkonto, Schlusstext.
 - **Übernahme:** Formular wie ein Entwurf mit Nummer, Datum, bezahlt am und PDF-Upload (zuerst Beleg hochladen, dann übernehmen); Wahl „Einnahme ist schon gebucht“ (Einnahmen dieses Kunden aus der Buchungsliste); bei `erwarteteNummer` einmal nachfragen; „Übernahme zurücknehmen“ an der übernommenen Rechnung.
 
