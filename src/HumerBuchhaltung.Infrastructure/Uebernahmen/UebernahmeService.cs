@@ -47,6 +47,9 @@ internal sealed class UebernahmeService(
     private const int UniqueConstraintViolation = 2627;
     private const string Zeilensumme = "Summe der Zeilen";
 
+    /// <summary>How long a hand-in waits for another one of the same Mandant and year; below the command timeout.</summary>
+    private const int SperreWartezeitMs = 15_000;
+
     private static readonly CultureInfo Austrian = CultureInfo.GetCultureInfo("de-AT");
 
     private Guid MandantId =>
@@ -118,6 +121,9 @@ internal sealed class UebernahmeService(
 
         var datei = eingabe.Datei!;
         var jahr = datei.Jahr!.Value;
+
+        // Read before the comparison: whatever is handed in after this point makes the comparison stale.
+        var stand = await StandAsync(jahr, cancellationToken);
         var abgleich = await AbgleichAsync(datei, cancellationToken);
         var stamm = await StammAsync(cancellationToken);
         var fehler = new List<UebernahmeFehler>();
@@ -154,7 +160,7 @@ internal sealed class UebernahmeService(
         try
         {
             outcome = await context.Database.CreateExecutionStrategy().ExecuteAsync(() =>
-                HandInAsync(mandantId, datei, abgleich, new Schritte(neu, erneut, ersetzt, verschoben), plan, durch, cancellationToken));
+                HandInAsync(mandantId, stand, datei, abgleich, new Schritte(neu, erneut, ersetzt, verschoben), plan, durch, cancellationToken));
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -348,9 +354,13 @@ internal sealed class UebernahmeService(
         return new UebernahmeVergleichsZeile(bedeutung, bezeichnung, mappe?.Wert, mappe is null ? null : mappe.Zelle ?? Zeilensumme, buchungen, kennzahl, uvaWert, stimmt, differenz);
     }
 
-    /// <summary>Partners, Vorschläge, replacements, moved rows and the record of the takeover, in one transaction; the refusal, or the result when all is stored.</summary>
+    /// <summary>
+    /// Partners, Vorschläge, replacements, moved rows and the record of the takeover, in one transaction; the refusal, or the
+    /// result when all is stored. <paramref name="stand"/> is the state of the year <paramref name="abgleich"/> was made against.
+    /// </summary>
     private async Task<UebernahmeResult> HandInAsync(
         Guid mandantId,
+        int stand,
         UebernahmeDatei datei,
         Abgleich abgleich,
         Schritte schritte,
@@ -361,6 +371,13 @@ internal sealed class UebernahmeService(
         context.ChangeTracker.Clear();
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
         var jahr = datei.Jahr!.Value;
+
+        // One hand-in per Mandant and year at a time. The one that waited finds the year changed and is refused: its
+        // comparison would take the rows just handed in for rows no longer in the workbook and move them out of the way.
+        if (!await SperrenAsync(mandantId, jahr, cancellationToken) || await StandAsync(jahr, cancellationToken) != stand)
+        {
+            return UebernahmeResult.Failed(UebernahmeFailure.Concurrent);
+        }
 
         // New partners first: the Vorschläge refer to them.
         var partnerIds = new Dictionary<string, Guid>(plan.PartnerIds, StringComparer.Ordinal);
@@ -653,6 +670,28 @@ internal sealed class UebernahmeService(
         return ids.Count == 0
             ? []
             : await context.Set<Buchung>().AsNoTracking().Where(buchung => ids.Contains(buchung.Id)).ToDictionaryAsync(buchung => buchung.Id, buchung => buchung.Belegnummer, cancellationToken);
+    }
+
+    /// <summary>
+    /// The state of the year's takeover: every hand-in that changes its rows stores a record of the takeover, and records are
+    /// never removed, so their number changes with every hand-in.
+    /// </summary>
+    private Task<int> StandAsync(int jahr, CancellationToken cancellationToken) =>
+        context.Set<Uebernahme>().CountAsync(uebernahme => uebernahme.Jahr == jahr, cancellationToken);
+
+    /// <summary>
+    /// Takes the lock on the takeover of this Mandant and year, held until the transaction ends. False when another
+    /// hand-in holds it for longer than a request should wait.
+    /// </summary>
+    private async Task<bool> SperrenAsync(Guid mandantId, int jahr, CancellationToken cancellationToken)
+    {
+        var resource = string.Create(CultureInfo.InvariantCulture, $"uebernahme/{mandantId:N}/{jahr}");
+        var granted = await context.Database.SqlQuery<int>($"""
+            DECLARE @granted int;
+            EXEC @granted = sp_getapplock @Resource = {resource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = {SperreWartezeitMs};
+            SELECT @granted AS Value;
+            """).ToListAsync(cancellationToken);
+        return granted.Single() >= 0;
     }
 
     /// <summary>Whether the newest takeover of the year was this very file: then a hand-in without rows stores nothing.</summary>

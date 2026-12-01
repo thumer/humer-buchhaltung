@@ -587,7 +587,15 @@ public sealed class ExportTests
     [TestMethod]
     public async Task DemoMode_SonnenstromExportsACompleteYear_WithItsBelegeWithoutBuchung()
     {
-        await using var factory = ApiFactory.Demo();
+        // The demo Belege arrive on the day the demo database is filled: today is fixed in 2026, the year exported.
+        await using var factory = new ApiFactory(("App:Mode", "Demo"))
+        {
+            ConfigureTestServices = services =>
+            {
+                services.RemoveAll<TimeProvider>();
+                services.AddSingleton<TimeProvider>(new FixedTime(Now));
+            },
+        };
         await factory.InitializeAsync();
         using var demo = factory.CreateWebClient();
         var own = await demo.GetFromJsonAsync<MandantRow[]>("/api/mandanten");
@@ -609,13 +617,8 @@ public sealed class ExportTests
         Assert.AreEqual(HttpStatusCode.OK, mappe.StatusCode);
         using var archive = new ZipArchive(new MemoryStream(await mappe.Content.ReadAsByteArrayAsync()), ZipArchiveMode.Read);
         Assert.IsTrue(archive.Entries.Any(entry => entry.FullName == "Sonnenstrom Muster GesbR/2026/Belegverzeichnis 2026.xlsx"));
-
-        // The demo Belege arrive on the day the demo database is filled; they belong to 2026 only in 2026.
-        if (DateTime.UtcNow.Year == 2026)
-        {
-            var ohneBuchung = archive.Entries.Where(entry => entry.FullName.StartsWith("Sonnenstrom Muster GesbR/2026/Belege/Ohne Buchung/", StringComparison.Ordinal)).ToList();
-            Assert.HasCount(6, ohneBuchung, "The demo Belege wait in the Belegprüfung; the discarded one stays out.");
-        }
+        var ohneBuchung = archive.Entries.Where(entry => entry.FullName.StartsWith("Sonnenstrom Muster GesbR/2026/Belege/Ohne Buchung/", StringComparison.Ordinal)).ToList();
+        Assert.HasCount(6, ohneBuchung, "The demo Belege wait in the Belegprüfung; the discarded one stays out.");
     }
 
     // --- The books -------------------------------------------------------------------------------
