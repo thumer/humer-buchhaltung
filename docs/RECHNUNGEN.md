@@ -1,6 +1,28 @@
 # Ausgangsrechnungen und Vermittlungsfälle (Stufe 2)
 
-Stand 1.12.2026. Diese Beschreibung ist für alle, die die Oberfläche dazu bauen: Sie sagt, wie es abläuft, welche Regeln der Server prüft, welche Endpunkte es gibt und was die Bildschirme zeigen müssen. Den Code muss dafür niemand lesen.
+Stand 1.12.2026, nach der Durchsicht ergänzt. Diese Beschreibung ist für alle, die die Oberfläche dazu bauen: Sie sagt, wie es abläuft, welche Regeln der Server prüft, welche Endpunkte es gibt und was die Bildschirme zeigen müssen. Den Code muss dafür niemand lesen.
+
+## Änderungen nach der Durchsicht
+
+Neue oder geänderte Formen (alle neuen Felder sind optional; was bisher ging, geht weiter):
+
+| Wo | Was ist neu | Was die Seite tut |
+|---|---|---|
+| `RechnungView` | `nachtragIn` (Text, z. B. „3. Quartal 2026“): die Buchung der Rechnung liegt als Nachtrag in einem gemeldeten Zeitraum und wartet auf dessen Berichtigung | ruhiger Hinweis „Nachtrag für … – auf der Seite UVA berichtigen“ |
+| `RechnungView` | `zahlungUebertragbar` (Entwurf einer Korrektur): die stornierte Rechnung war bezahlt, das Geld wurde nicht zurückgezahlt | beim Ausstellen die Wahl „Zahlung auf diese Rechnung übertragen“ anbieten |
+| `RechnungView.zahlungZuruecknehmbar` | gilt jetzt auch für eine Zahlung, die als Nachtrag erfasst wurde (bis zur Berichtigung), und bei Sollbesteuerung für eine gemeldete Buchung | Knopf „Zahlung zurücknehmen“ danach zeigen |
+| `AusstellenEingabe` | `grenzeBestaetigt` (Kleinunternehmergrenze samt Toleranz überschritten, trotzdem ohne Umsatzsteuer) und `zahlungUebertragen` | Bestätigungsdialog mit dem Text der Meldung; Häkchen bei der Korrektur |
+| `pflichtangaben` | neue Codes `KleinunternehmerNaehertSich`, `KleinunternehmerGrenzeUeberschritten` (Hinweise), `KleinunternehmerToleranzUeberschritten`, `KleinunternehmerVorjahr` (blockierend, bestätigbar; Feld `grenzeBestaetigt`) | wie alle Meldungen mit ihrem `text` zeigen |
+| `RechnungUebernahmeEingabe` | `nummerBestaetigt`; `buchungId` (eine schon gebuchte Einnahme übernehmen statt neu zu buchen) | erste Anfrage ohne Bestätigung; kommt 400 mit `erwarteteNummer`, einmal fragen und mit `nummerBestaetigt: true` wiederholen |
+| neu | `DELETE …/rechnungen/{id}/uebernahme?version=` | übernommene Rechnung zurücknehmen (Vertipper) |
+| `StornoErgebnis` | `rueckzahlungOffen`: die stornierte Rechnung war bezahlt | Text siehe „Was die Bildschirme zeigen müssen“ |
+| `GutschriftVerweis` (am Vermittlungsfall) | `storniert`: die Gutschrift wurde storniert und rechnet nichts mehr ab; der Fall ist wieder offen | Hinweis „Gutschrift storniert – Fall wieder offen“ |
+| `SteuerschluesselInfo` (`GET /api/regelwerke`) | `nurFuerUmsatzsteuer`: „KU“ nur für einen Mandanten, der am Tag der Leistung Kleinunternehmer ist | in den Auswahlen nur dann anbieten |
+| Zahlung | „bezahlt am“ darf vor dem Rechnungsdatum liegen (Zahlung auf den Auftrag) | ruhiger Hinweis, wenn `bezahltAm` < `rechnungsdatum` |
+| Zahlungserinnerung | ohne `rechnungIds` nur die **überfälligen** Rechnungen des Kunden | einzelne noch nicht fällige nur ausdrücklich gewählt |
+| Steuerstatus | zählt jetzt der Tag der Leistung (`leistungBis`, sonst Rechnungsdatum), nicht das Rechnungsdatum | – |
+
+Außerdem: Die Buchung einer Provisionszeile heißt in den Büchern „Vermittlungsprovision <Projekt>, Auftrag <Nummer>“ – Name und Ort des Endkunden stehen nur auf der Rechnung und ihrem PDF. Stornorechnung-PDF und Zahlungserinnerung drucken die Angaben des Ausstellers so, wie sie **heute** in den Stammdaten stehen (das Rechnungs-PDF selbst bleibt, wie es ausgestellt wurde).
 
 Gebaut für zwei Mandanten:
 
@@ -17,13 +39,13 @@ Alles unter `/api/mandanten/{mandantId}/…`; jede Anfrage braucht wie überall 
 2. **Auftrag erteilt:** Auftraggeber (der Anlagenbauer als Geschäftspartner), Auftragsnummer, Auftragsdatum, Auftragssumme netto, Provisionssatz in %. Die Provision rechnet der Server (Auftragssumme × Satz, einmal auf den Cent gerundet). Ein anderer Betrag kann festgesetzt werden; er ist dann als „von Hand“ markiert.
 3. **Rechnungsentwurf:** Kunde, Leistungszeitraum, Betreff, Positionen. Eine Position mit Vermittlungsfall übernimmt Provision, Auftragsnummer, Auftragssumme und Satz aus dem Fall; mehrere Fälle desselben Auftraggebers kommen auf eine Rechnung, je Fall eine Position. Freie Positionen haben Menge, Einheit und Einzelpreis. Der Entwurf hat keine Nummer und lässt sich ändern und löschen. Zum Entwurf liefert der Server, was vor dem Ausstellen noch fehlt (`pflichtangaben`), die Nummer, die er heute bekäme (`naechsteNummer`), und die Beträge, wie sie heute wären.
 4. **Ausstellen:** Eine Person bestätigt. In einem Schritt: nächste Nummer des Jahres, Rechnungsdatum (Vorgabe heute), Fälligkeit (Vorgabe Rechnungsdatum + Zahlungsziel), Einnahme-Buchung (unbezahlt), PDF als Beleg dieser Buchung, die Fälle werden „abgerechnet“. Danach ändert sich an der Rechnung nichts mehr.
-5. **Bezahlt:** „Bezahlt am“ und Zahlungsweg (Bank oder bar) werden bestätigt; der Tag kommt in die Buchung, damit die Einnahmen-Ausgaben-Rechnung ihn nach dem Zufluss zählt und die UVA (Mandant 1) nach der Versteuerungsart. Die Fälle werden „bezahlt“. Zurücknehmen geht, solange der Zeitraum nicht gemeldet und nichts festgeschrieben ist.
+5. **Bezahlt:** „Bezahlt am“ und Zahlungsweg (Bank oder bar) werden bestätigt; der Tag kommt in die Buchung, damit die Einnahmen-Ausgaben-Rechnung ihn nach dem Zufluss zählt und die UVA (Mandant 1) nach der Versteuerungsart. Die Fälle werden „bezahlt“. „Bezahlt am“ darf vor dem Rechnungsdatum liegen (Zahlung auf den Auftrag). Liegt der Tag in einem schon gemeldeten Zeitraum (Istbesteuerung), wird die Zahlung als **Nachtrag dieses Zeitraums an der Buchung der Rechnung selbst** erfasst: Die UVA-Seite zeigt den Unterschied, die Berichtigung meldet ihn. Zurücknehmen geht, solange die Buchung nicht gemeldet (Nachtrag: bis zur Berichtigung) und nichts festgeschrieben ist; bei Sollbesteuerung auch an einer gemeldeten Buchung, weil der Zahlungstag dort keine Kennzahl berührt.
 6. **Korrigieren:** Stornorechnung mit eigener Nummer aus demselben Nummernkreis, mit den negierten Beträgen und Verweis auf die Rechnung; die Rechnung bleibt und heißt „storniert“, ihre Fälle sind wieder frei. Mit „Korrektur“ entsteht zugleich ein neuer Entwurf mit den Angaben der Rechnung.
-7. **Zahlungserinnerung:** Für die offenen Rechnungen eines Kunden ein ruhiges PDF; der Tag wird bei jeder Rechnung vermerkt. Keine Mahngebühren, kein Versand.
+7. **Zahlungserinnerung:** Für die überfälligen Rechnungen eines Kunden (oder die ausdrücklich gewählten offenen) ein ruhiges PDF; der Tag wird bei jeder Rechnung vermerkt. Keine Mahngebühren, kein Versand.
 
 Außerdem:
 
-- **Übernahme** einer Rechnung, die außerhalb geschrieben wurde: Nummer wie gedruckt, Datum, Leistungszeitraum, Kunde, Positionen (oder eine Betragszeile), optional bezahlt am, optional ihr PDF. Sie wird eine ausgestellte (oder bezahlte) Rechnung mit Kennzeichen „übernommen“ und bucht wie eine ausgestellte.
+- **Übernahme** einer Rechnung, die außerhalb geschrieben wurde: Nummer wie gedruckt, Datum, Leistungszeitraum, Kunde, Positionen (oder eine Betragszeile), optional bezahlt am, optional ihr PDF. Sie wird eine ausgestellte (oder bezahlte) Rechnung mit Kennzeichen „übernommen“ und bucht wie eine ausgestellte. Ist die Einnahme schon gebucht (Mandant 1: aus der Übernahme der Quartalsmappen), wird diese Buchung mit `buchungId` übernommen statt eine zweite anzulegen: bestätigte Einnahme dieses Kunden, kein Storno, nicht storniert, zu keiner anderen Rechnung oder Jahresübernahme gehörig, gleicher Bruttobetrag; ihr Zahlungstag gilt. Ist die Nummer nicht die nächste des Jahres, fragt der Server einmal nach (`erwarteteNummer`). Eine irrtümlich übernommene Rechnung lässt sich zurücknehmen, solange im Jahr keine Rechnung nach ihr ausgestellt wurde und ihre Buchung weder gemeldet noch festgeschrieben ist: die eigene Buchung geht mit, eine übernommene Buchung bleibt, das PDF wartet wieder in der Belegprüfung, das Änderungsprotokoll behält alles.
 - **Gutschrift des Anlagenbauers** statt eigener Rechnung: Eine bestätigte Einnahme-Buchung aus dem Eingang (Gutschrift vom Auftraggeber) wird einem oder mehreren Fällen zugeordnet; die Fälle sind dann „abgerechnet“ und „bezahlt“, sobald diese Buchung bezahlt ist. Lösen geht jederzeit.
 
 ## Zustände
@@ -64,7 +86,7 @@ Kleinunternehmer dürfen seit 2025 immer die vereinfachte Rechnung nach § 11 Ab
 
 ### Steuer und Beträge
 
-- Steuerschlüssel je Position nach dem Steuerprofil am Rechnungsdatum: Kleinunternehmer nur `KU` (keine Umsatzsteuer, geht in keine UVA-Kennzahl), Regelbesteuerung `USt20` (Vorgabe) oder `USt10`.
+- Steuerschlüssel je Position nach dem Steuerprofil am Tag der Leistung (`leistungBis`, sonst Rechnungsdatum): Kleinunternehmer nur `KU` (keine Umsatzsteuer, geht in keine UVA-Kennzahl), Regelbesteuerung `USt20` (Vorgabe) oder `USt10`.
 - Netto je Position = Menge × Einzelpreis, auf den Cent; Umsatzsteuer je Position auf den Cent; Summen aus den gerundeten Positionen, je Steuersatz.
 - Kleinunternehmer-Hinweis auf jeder Rechnung: „Umsatzsteuerfrei aufgrund der Kleinunternehmerregelung gemäß § 6 Abs. 1 Z 27 UStG.“ (aus dem Regelwerk des Jahres).
 - Kategorie je Position: Vorgabe aus den Einstellungen; muss eine Einnahmen-Kategorie mit Zeile im Jahr sein (prüft die Buchhaltung).
@@ -73,14 +95,16 @@ Kleinunternehmer dürfen seit 2025 immer die vereinfachte Rechnung nach § 11 Ab
 
 - Ausstellen bucht eine Einnahme: Belegnummer = Rechnungsnummer, Belegdatum = Rechnungsdatum, Leistungsdatum = Ende des Leistungszeitraums, unbezahlt, eine Buchungsposition je Rechnungsposition. Es gelten alle Regeln der Buchhaltung (gemeldete Zeiträume, Regelwerk des Jahres, Dubletten); ihre Ablehnung kommt mit den Feldern der Rechnung zurück.
 - Diese Buchung ist in der Buchungsliste gesperrt (Ändern, Löschen, Storno → 409 „Aus einer Rechnung“) und nennt ihre Rechnung (`rechnung` in der Buchung). Das PDF lässt sich nicht von ihr lösen oder verwerfen.
-- Bezahlt setzt Zahlungstag und -weg der Buchung. Mandant 1 (Istbesteuerung): Liegt der Zahlungstag in einem gemeldeten Zeitraum, lehnt die Buchhaltung ab – dann wie bei jeder Einnahme als Nachtrag über die UVA-Seite klären.
-- Stornorechnung bucht das Storno der Buchhaltung (Spiegel der Einnahme, Belegnummer = Nummer der Stornorechnung, im Zeitraum ihres Datums), unbezahlt. War die Rechnung bezahlt, ist die **Rückzahlung ein eigener Schritt**: an der Stornorechnung „bezahlt am“ (= zurückgezahlt am) bestätigen. War sie nicht bezahlt, heben sich beide auf und gelten in der Einnahmen-Ausgaben-Rechnung nicht als offen.
+- Bezahlt setzt Zahlungstag und -weg der Buchung; in einem gemeldeten Zeitraum als Nachtrag (siehe Ablauf). Ausstellen in einen gemeldeten Zeitraum (Sollbesteuerung, Rechnung im Monat der Leistung, Quartal schon gemeldet) bucht ebenso als Nachtrag. Eine Rechnung, die erst nach dem Monat der Leistung geschrieben wird, verschiebt die Steuer um einen Monat (§ 19 Abs. 2 Z 1 lit. a UStG) und landet so meist im offenen Zeitraum.
+- „KU“ ist nur erlaubt, wenn das Steuerprofil am Tag der Leistung Kleinunternehmer sagt – überall in den Büchern, nicht nur bei Rechnungen.
+- Stornorechnung bucht das Storno der Buchhaltung (Spiegel der Einnahme, Belegnummer = Nummer der Stornorechnung, im Zeitraum ihres Datums), unbezahlt. War die Rechnung bezahlt, gibt es zwei Wege: Das Geld geht zurück – dann an der Stornorechnung „bezahlt am“ (= zurückgezahlt am) bestätigen –, oder es bleibt für die Korrektur: beim Ausstellen der Korrektur „Zahlung übertragen“ (`zahlungUebertragen`, nur bei gleichem Bruttobetrag). Dann gilt die Stornorechnung am Tag des Stornos als beglichen und die neue Rechnung als an diesem Tag bezahlt; die Einnahme bleibt einmal, am Tag der echten Zahlung, und im Zeitraum der Korrektur heben sich −X und +X auf (eine Berichtigung wirkt ab dem Zeitraum der Änderung, § 16 Abs. 1 UStG, UStR 2000 Rz 1533 und 2386). War sie nicht bezahlt, heben sich beide auf und gelten in der Einnahmen-Ausgaben-Rechnung nicht als offen.
 - Teilzahlungen, Skonto und Fremdwährung gibt es nicht: ein Zahlungstag, voller Betrag.
 
 ### Kleinunternehmergrenze (Zähler)
 
 - Ab 2025: 55.000 € **brutto** im Kalenderjahr (und im Vorjahr nicht überschritten), Toleranz 10 % (bis 60.500 € gilt die Befreiung bis Jahresende, darüber endet sie sofort ab dem Umsatz, der sie überschreitet). Gezählt wird nach dem Tag der Leistung (Leistungsdatum, sonst Belegdatum), nicht nach der Zahlung.
-- Der Zähler zählt alle bestätigten Einnahmen des Mandanten brutto, Stornos negativ am Leistungstag des Originals. Hilfsgeschäfte (etwa der Verkauf eines Anlageguts) zählen gesetzlich nicht mit; die Anwendung kann sie nicht erkennen – die Seite soll das dazuschreiben.
+- Der Zähler zählt alle bestätigten Einnahmen des Mandanten brutto, Stornos negativ am Leistungstag des Originals; nicht mit zählt der Eigenverbrauch ohne Umsatzsteuer („EVohneUSt“). Hilfsgeschäfte (etwa der Verkauf eines Anlageguts) und Entschädigungen ohne Leistung zählen gesetzlich nicht mit; die Anwendung kann sie nicht erkennen – die Seite soll das dazuschreiben.
+- Beim Ausstellen einer Kleinunternehmer-Rechnung: ab 80 % ein Hinweis, über der Grenze (in der Toleranz) ein Hinweis „im nächsten Jahr keine Befreiung“; übersteigt diese Rechnung Grenze samt Toleranz (oder lag das Vorjahr darüber), braucht das Ausstellen ohne Umsatzsteuer eine ausdrückliche Bestätigung (`grenzeBestaetigt`). Rechtlich endet die Befreiung mit genau diesem Umsatz in voller Höhe, frühere Umsätze des Jahres bleiben befreit (UStR 2000 Rz 996, Beispiel 2). Richtig ist dann, zuerst das Steuerprofil ab dem Tag dieser Leistung auf Regelbesteuerung zu ändern; die Bestätigung ist für einen Zähler, der zu hoch ist.
 - Stufen: `ImRahmen` (unter 80 %), `NaehertSich` (ab 80 % = 44.000 €), `Ueberschritten` (über 55.000 €); `folge`: `Keine`, `EndetMitJahresende`, `EndetSofort`; dazu Vorjahr, Tag des Überschreitens, Summe der Entwürfe (zählt noch nicht).
 
 ### Einnahmen-Ausgaben-Rechnung eines Kleinunternehmers
@@ -103,7 +127,8 @@ Rechnungen (`…/rechnungen`):
 | `DELETE /{id}/zahlung?version=` | Zahlung zurücknehmen |
 | `POST /{id}/storno` | Stornorechnung: `{ datum?, text?, korrektur, version }` → `{ stornorechnung, original, korrektur? }` |
 | `GET /{id}/pdf?download=true` | PDF der Rechnung (inline oder zum Speichern) |
-| `POST /uebernahme` | Rechnung von außerhalb übernehmen (`RechnungUebernahmeEingabe`; PDF vorher über `POST …/belege` hochladen und dessen `id` als `belegId` mitgeben) |
+| `POST /uebernahme` | Rechnung von außerhalb übernehmen (`RechnungUebernahmeEingabe`; PDF vorher über `POST …/belege` hochladen und dessen `id` als `belegId` mitgeben; `buchungId` für eine schon gebuchte Einnahme; `nummerBestaetigt` nach Rückfrage) |
+| `DELETE /{id}/uebernahme?version=` | eine irrtümlich übernommene Rechnung zurücknehmen |
 | `GET /offen` | offene Rechnungen, früheste Fälligkeit zuerst, mit `ueberfaelligTage`, `summe`, `summeUeberfaellig` |
 | `GET /naechste-nummer?jahr=` | Vorschau der nächsten Nummer und das Muster |
 | `POST /zahlungserinnerung` | `{ geschaeftspartnerId, rechnungIds? }` → PDF (Datei), vermerkt den Tag |
@@ -132,15 +157,17 @@ Fehler kommen wie überall: 400 mit Sätzen je Feld (`errors`, Feldnamen wie `po
 
 - **Rechnungen:** Liste des gewählten Jahres mit Nummer, Datum, Kunde, Betrag, Stand (Entwurf, offen, überfällig seit … Tagen, bezahlt am …, storniert); Entwürfe oben. Eine Hauptaktion je Ansicht: „Neue Rechnung“ in der Liste, „Ausstellen“ im Entwurf, „Bezahlt“ bei einer offenen Rechnung.
 - **Entwurf:** Kunde, Leistungszeitraum, Betreff, Positionen (Fall wählen oder frei), Text; daneben die Summen (je Steuersatz oder der Kleinunternehmer-Hinweis) und die `pflichtangaben` als Liste mit Satz und Weg dorthin; „Ausstellen“ nur ohne blockierende Meldung. Vor dem Ausstellen deutlich sagen: Danach bekommt die Rechnung die Nummer `naechsteNummer` und ist nicht mehr änderbar.
-- **Ausgestellte Rechnung:** PDF-Vorschau (`/pdf`), Herunterladen, „Bezahlt am“ mit Zahlungsweg (bei Kleinunternehmer meist privates Konto: Zahlungsweg Bank), Zahlung zurücknehmen (nur wenn `zahlungZuruecknehmbar`), „Stornieren“ mit Auswahl „gleich neuen Entwurf anlegen“. Bei einer bezahlten Rechnung im Storno-Dialog sagen: **„Die Rückzahlung an den Kunden ist ein eigener Schritt: Wenn das Geld zurückgegangen ist, bei der Stornorechnung ‚bezahlt am‘ bestätigen.“**
+- **Ausgestellte Rechnung:** PDF-Vorschau (`/pdf`), Herunterladen, „Bezahlt am“ mit Zahlungsweg (bei Kleinunternehmer meist privates Konto: Zahlungsweg Bank), Zahlung zurücknehmen (nur wenn `zahlungZuruecknehmbar`), „Stornieren“ mit Auswahl „gleich neuen Entwurf anlegen“. Bei einer bezahlten Rechnung (`rueckzahlungOffen`) im Storno-Dialog sagen: **„Die Rechnung ist schon bezahlt. Geht das Geld an den Kunden zurück, bei der Stornorechnung ‚bezahlt am‘ mit dem Tag der Rückzahlung bestätigen. Bleibt es für eine korrigierte Rechnung mit gleichem Betrag, ‚gleich neuen Entwurf anlegen‘ wählen und beim Ausstellen ‚Zahlung übertragen‘ ankreuzen.“** Liegt die Zahlung als Nachtrag in einem gemeldeten Zeitraum (`nachtragIn`), darauf hinweisen und zur UVA-Seite führen.
 - **Offene Rechnungen:** fällig am / überfällig seit, Summen; je Kunde „Zahlungserinnerung“ (lädt das PDF), letzter Erinnerungstag sichtbar.
 - **Vermittlungsfälle:** Liste nach Status, Provisionsrechner im Formular (Betrag beim Tippen über `POST /provision`, „von Hand festgesetzt“ sichtbar markiert), „Abrechnen“ legt einen Entwurf mit den gewählten Fällen eines Auftraggebers an, „Gutschrift zuordnen“ mit Auswahl einer Einnahme-Buchung des Auftraggebers. Endkunden nie in Adressen (keine Namen in URL oder Abfrage).
 - **Kleinunternehmer:** Balken Umsatz gegen 55.000 € mit Warnstufe ab 44.000 €, Toleranz bis 60.500 €, Vorjahr, Hinweis auf Hilfsgeschäfte; sichtbar auf der Rechnungsseite des Kleinunternehmers.
 - **Stammdaten → Rechnungen:** Muster mit Vorschau (`GET /naechste-nummer`), Mindeststellen, Zahlungsziel, Kategorie, Bankkonto, Schlusstext.
-- **Übernahme:** Formular wie ein Entwurf mit Nummer, Datum, bezahlt am und PDF-Upload (zuerst Beleg hochladen, dann übernehmen).
+- **Übernahme:** Formular wie ein Entwurf mit Nummer, Datum, bezahlt am und PDF-Upload (zuerst Beleg hochladen, dann übernehmen); Wahl „Einnahme ist schon gebucht“ (Einnahmen dieses Kunden aus der Buchungsliste); bei `erwarteteNummer` einmal nachfragen; „Übernahme zurücknehmen“ an der übernommenen Rechnung.
 
 ## Offene Punkte
 
 - **Regelwerk 2027 fehlt.** Rechnungen mit einem Datum in 2027 lassen sich erst ausstellen (und Zahlungen mit einem Tag in 2027 erst bestätigen), wenn es das Regelwerk 2027 gibt. Die ersten echten Rechnungen sind 2027 fällig – das Regelwerk 2027 muss vorher kommen. Für die Kleinunternehmerregelung und § 11 UStG ist nach dem Stand vom 1.12.2026 für 2027 keine Änderung beschlossen.
+- Innergemeinschaftlicher Erwerb eines Kleinunternehmers: Unter der Erwerbsschwelle von 11.000 € (Art. 1 Abs. 4 BMR; UStR 2000 Rz 3626–3629) und ohne Verwendung einer UID schuldet er keine Erwerbsteuer – dann wird die Rechnung des EU-Lieferanten (mit dessen Umsatzsteuer) als gewöhnliche Ausgabe mit „Ohne Vorsteuer“ gebucht, nicht mit `IGE20`. Darüber schuldet er die Erwerbsteuer und darf sie nicht abziehen (Art. 12 Abs. 5 BMR): `IGE20` bucht dann die Erwerbsteuer (Kennzahlen 070/072), die Anwendung zieht sie für einen Kleinunternehmer nicht als Vorsteuer ab (keine 065); eine UVA führt ein Kleinunternehmer aber nicht – den Erwerb meldet dann die Steuerberatung. Selten, nicht weiter gebaut.
+- Anlagen eines Kleinunternehmers: Die nicht abziehbare Umsatzsteuer gehört zu den Anschaffungskosten (§ 6 Z 11 EStG), die Grenze für geringwertige Wirtschaftsgüter gilt brutto (EStR 2000 Rz 740). Die Einnahmen-Ausgaben-Rechnung vergleicht Anschaffungskosten und Buchung und den GWG-Hinweis jetzt brutto; die Anschaffungskosten im Anlagenverzeichnis trägt die Person selbst ein – brutto.
 - Von den Steuerberatern zu bestätigen: Zählung der Kleinunternehmergrenze mit allen Einnahmen (Hilfsgeschäfte nicht erkennbar), Wortlaut des Befreiungshinweises, Vorsteuer einer Ausgabe, die als Kleinunternehmer bezogen und nach dem Wechsel zur Regelbesteuerung bezahlt wird (die Anwendung entscheidet nach dem Zahlungstag).
 - Strukturierte E-Rechnung und E-Mail-Versand sind bewusst nicht gebaut.
