@@ -352,7 +352,7 @@ public sealed class StammdatenTests
         Assert.AreEqual(2025, zeilen[0].GetProperty("jahr").GetInt32(), "Stored by year.");
         Assert.AreEqual("Erloese", zeilen[1].GetProperty("zeile").GetString());
         Assert.Contains("Regelwerk", (await ErrorsAsync(wrongSide))["auswertungszeilen"][0]);
-        Assert.Contains("2025 und 2026", (await ErrorsAsync(noRuleSet))["auswertungszeilen"][0]);
+        Assert.Contains(BuchungenTests.JahreMitRegelwerk(), (await ErrorsAsync(noRuleSet))["auswertungszeilen"][0]);
     }
 
     [TestMethod]
@@ -380,14 +380,19 @@ public sealed class StammdatenTests
         var all = await member.GetFromJsonAsync<JsonElement[]>("/api/regelwerke");
         using var withoutSession = await anonymous.GetAsync("/api/regelwerke");
 
-        CollectionAssert.AreEqual(new[] { 2025, 2026 }, all!.Select(regelwerk => regelwerk.GetProperty("jahr").GetInt32()).ToArray());
-        var jahr2026 = all![1];
+        CollectionAssert.AreEqual(HumerBuchhaltung.Domain.Regelwerk.Regelwerke.Jahre.ToArray(), all!.Select(regelwerk => regelwerk.GetProperty("jahr").GetInt32()).ToArray());
+        var jahr2026 = all!.Single(regelwerk => regelwerk.GetProperty("jahr").GetInt32() == 2026);
+        var jahr2027 = all!.Single(regelwerk => regelwerk.GetProperty("jahr").GetInt32() == 2027);
         var codes = jahr2026.GetProperty("steuerschluessel").EnumerateArray().Select(key => key.GetProperty("code").GetString()).ToArray();
         CollectionAssert.Contains(codes, "RC");
         CollectionAssert.DoesNotContain(codes, "USt0", "The 0 % rate ended in 2025.");
         var erloese = jahr2026.GetProperty("auswertungszeilen").EnumerateArray().First(line => line.GetProperty("code").GetString() == "Erloese");
         Assert.AreEqual(("Einnahme", "Erlöse"), (erloese.GetProperty("art").GetString(), erloese.GetProperty("label").GetString()));
         Assert.AreEqual(2, jahr2026.GetProperty("nichtAnsetzbareKostenarten").GetArrayLength());
+        Assert.AreEqual(0, jahr2026.GetProperty("vorlaeufig").GetArrayLength(), "Everything of 2026 is enacted and checked.");
+        var vorlaeufig = jahr2027.GetProperty("vorlaeufig").EnumerateArray().Single();
+        Assert.AreEqual("Uva", vorlaeufig.GetProperty("bereich").GetString());
+        Assert.Contains("U 30 für 2027", vorlaeufig.GetProperty("text").GetString()!);
         Assert.AreEqual(HttpStatusCode.Unauthorized, withoutSession.StatusCode);
     }
 

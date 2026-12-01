@@ -1,6 +1,7 @@
 using HumerBuchhaltung.Application.Audit;
 using HumerBuchhaltung.Application.Buchhaltung;
 using HumerBuchhaltung.Application.Mandanten;
+using HumerBuchhaltung.Application.Regelwerk;
 using HumerBuchhaltung.Application.Uva;
 using HumerBuchhaltung.Domain.Audit;
 using HumerBuchhaltung.Domain.Buchhaltung;
@@ -343,7 +344,8 @@ internal sealed class UvaService(AppDbContext context, MandantScope scope, IActo
             gemeldet,
             abweichungen,
             nachtraege,
-            NochOffen(zeitraum, berechnung));
+            NochOffen(zeitraum, berechnung),
+            [.. RegelwerkAuskunft.Vorlaeufig(zeitraum.Jahr, RegelwerkBereich.Uva).Select(punkt => punkt.Text)]);
     }
 
     private static UvaNochOffen NochOffen(Voranmeldungszeitraum zeitraum, Berechnung berechnung)

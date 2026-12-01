@@ -128,6 +128,8 @@ export interface UvaAuswertung {
   abweichungen: UvaAbweichung[]
   nachtraege: UvaPosten[]
   nochOffen: UvaNochOffen
+  /** What of the rule set of the year is still provisional for the UVA, as sentences to show; empty when nothing is. */
+  vorlaeufig?: string[] | null
 }
 
 const base = (mandantId: string) => `/mandanten/${mandantId}/uva`

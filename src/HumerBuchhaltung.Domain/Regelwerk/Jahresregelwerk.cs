@@ -97,6 +97,19 @@ public sealed class Jahresregelwerk
     /// </summary>
     public Rechnungsregeln? Rechnungen { get; }
 
+    /// <summary>
+    /// The values of this rule set that are carried forward unverified, because what applies to the year was not yet
+    /// published when it was built; empty when every value is enacted and checked. The application says them where they
+    /// matter (<see cref="VorlaeufigFuer"/>).
+    /// </summary>
+    public IReadOnlyList<VorlaeufigerPunkt> Vorlaeufig { get; init; } = [];
+
+    /// <summary>Whether a value of the rule set is provisional.</summary>
+    public bool IstVorlaeufig => Vorlaeufig.Count > 0;
+
+    /// <summary>The provisional points of one part of the application, in order.</summary>
+    public IReadOnlyList<VorlaeufigerPunkt> VorlaeufigFuer(RegelwerkBereich bereich) => [.. Vorlaeufig.Where(punkt => punkt.Bereich == bereich)];
+
     public bool TryGetSteuerschluessel(string code, out Steuerschluessel steuerschluessel)
     {
         ArgumentNullException.ThrowIfNull(code);

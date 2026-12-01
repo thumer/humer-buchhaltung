@@ -1,5 +1,6 @@
 using ClosedXML.Excel;
 using HumerBuchhaltung.Application.Auswertung;
+using HumerBuchhaltung.Application.Regelwerk;
 using HumerBuchhaltung.Application.Uva;
 using HumerBuchhaltung.Domain.Auswertung;
 using HumerBuchhaltung.Domain.Regelwerk;
@@ -328,6 +329,12 @@ internal static class ExcelMappe
             blatt.Warnung("Achtung: Die Buchungen ergeben heute andere Zahlen als gemeldet. Die Unterschiede stehen unten unter „Abweichungen“.");
         }
 
+        // Calmly, as information: what of the rule set of the year is still provisional.
+        foreach (var punkt in periode.Vorlaeufig ?? [])
+        {
+            blatt.Info(punkt);
+        }
+
         blatt.Leerzeile();
         var kopfzeile = blatt.Spaltenkopf();
         blatt.Sheet.Column(8).Style.Alignment.WrapText = true;
@@ -613,6 +620,13 @@ internal static class ExcelMappe
         blatt.Leerzeile();
         blatt.Info("Die Zahlen stammen aus der Anwendung zum Zeitpunkt des Exports. Spätere Änderungen in der Anwendung ändern diese Datei nicht.");
         blatt.Info("Summen auf den Blättern sind Formeln über die Posten darüber; die Spalte „Differenz“ zeigt, dass sie die Zahlen der Anwendung ergeben.");
+
+        // Whatever of the rule set of the year is still provisional, said once for the whole Mappe.
+        foreach (var punkt in RegelwerkAuskunft.Vorlaeufig(kopf.Jahr))
+        {
+            blatt.Info(punkt.Text);
+        }
+
         blatt.Leerzeile();
 
         blatt.Abschnitt("Kennzahlen");
