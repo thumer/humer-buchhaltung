@@ -621,8 +621,9 @@ internal static class ExcelMappe
         blatt.Info("Die Zahlen stammen aus der Anwendung zum Zeitpunkt des Exports. Spätere Änderungen in der Anwendung ändern diese Datei nicht.");
         blatt.Info("Summen auf den Blättern sind Formeln über die Posten darüber; die Spalte „Differenz“ zeigt, dass sie die Zahlen der Anwendung ergeben.");
 
-        // Whatever of the rule set of the year is still provisional, said once for the whole Mappe.
-        foreach (var punkt in RegelwerkAuskunft.Vorlaeufig(kopf.Jahr))
+        // Whatever of the rule set of the year is still provisional, said once for the whole Mappe; the GSVG limit is no part of
+        // the books handed to the Steuerberatung.
+        foreach (var punkt in RegelwerkAuskunft.Vorlaeufig(kopf.Jahr).Where(punkt => punkt.Bereich != RegelwerkBereich.Sozialversicherung))
         {
             blatt.Info(punkt.Text);
         }

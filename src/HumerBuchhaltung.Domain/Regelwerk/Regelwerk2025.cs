@@ -56,5 +56,10 @@ internal static class Regelwerk2025
         Abschreibungsregeln.Standard,
         new GeringwertigeWirtschaftsgueter(grenze: 1_000m),
         new GrundfreibetragRegel(Prozent: 15m, HoechstBemessungsgrundlage: 33_000m),
-        RechnungenAb2025());
+        RechnungenAb2025())
+    {
+        // § 4 Abs. 1 Z 7 GSVG: twelve times the Geringfügigkeitsgrenze 2025 (551,10 €), and the Umsatzgrenze of § 6 Abs. 1 Z 27
+        // UStG (55.000 € since 2025); values as the SVS lists them for 2025.
+        GsvgAusnahme = new(Einkuenfte: 6_613.20m, Umsatz: 55_000m),
+    };
 }

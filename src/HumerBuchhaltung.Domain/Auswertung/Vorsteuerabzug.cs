@@ -19,11 +19,31 @@ public enum Vorsteuerabzug
     Teilweise,
 }
 
-/// <summary>The rule behind <see cref="Vorsteuerabzug"/>, the same one each Position follows (<see cref="EinnahmenAusgabenPosition.From(Buchhaltung.Buchung, IReadOnlyList{Steuerprofil})"/>).</summary>
+/// <summary>
+/// The one rule whether the Vorsteuer of a Buchung is deducted, used by the Einnahmen-Ausgaben-Rechnung
+/// (<see cref="EinnahmenAusgabenPosition.From(Buchhaltung.Buchung, IReadOnlyList{Steuerprofil})"/>), the UVA and the hints of
+/// the Buchung form, and behind <see cref="Vorsteuerabzug"/> for a year. The day that decides is the day of payment (before
+/// payment the Leistungsdatum, else the Belegdatum): the day the Einnahmen-Ausgaben-Rechnung counts the Ausgabe, and under
+/// Istbesteuerung the day the UVA would count its Vorsteuer – so a Vorsteuer is either deducted or part of the expense,
+/// never both and never neither.
+/// </summary>
 public static class VorsteuerabzugRegel
 {
     /// <summary>Whether a Mandant with this status deducts Vorsteuer; without a Steuerprofil it counts as deductible.</summary>
     public static bool Abziehbar(UmsatzsteuerStatus? status) => status is not (UmsatzsteuerStatus.Kleinunternehmer or UmsatzsteuerStatus.KeinUnternehmer);
+
+    /// <summary>The day whose Steuerprofil decides: the day of payment, before payment the Leistungsdatum, else the Belegdatum.</summary>
+    public static DateOnly Tag(DateOnly belegdatum, DateOnly? leistungsdatum, DateOnly? zahlungsdatum) => zahlungsdatum ?? leistungsdatum ?? belegdatum;
+
+    /// <summary>
+    /// Whether a Buchung with these dates deducts no Vorsteuer: the Steuerprofil on its <see cref="Tag"/> is that of a
+    /// Kleinunternehmer or of no Unternehmer. An Ausgabe then counts with its Umsatzsteuer, and its Vorsteuer goes into no UVA.
+    /// </summary>
+    public static bool OhneAbzug(IReadOnlyList<Steuerprofil> profile, DateOnly belegdatum, DateOnly? leistungsdatum, DateOnly? zahlungsdatum)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        return !Abziehbar(Steuerprofil.ValidOn(profile, Tag(belegdatum, leistungsdatum, zahlungsdatum))?.Umsatzsteuer);
+    }
 
     /// <summary>
     /// The Steuerprofile in force in <paramref name="jahr"/> – the one valid on 1 January and each one starting later in the

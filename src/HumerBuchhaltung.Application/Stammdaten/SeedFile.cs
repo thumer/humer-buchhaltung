@@ -41,6 +41,7 @@ public sealed record SeedMandant(
     IReadOnlyList<SeedItem<StandortData>>? Standorte,
     IReadOnlyList<SeedAnlage>? Anlagen,
     IReadOnlyList<SeedZaehlpunkt>? Zaehlpunkte,
-    IReadOnlyList<SeedVorlage>? Vorlagen = null);
+    IReadOnlyList<SeedVorlage>? Vorlagen = null,
+    IReadOnlyList<GsvgAusnahmeData>? GsvgAusnahmen = null);
 
 public sealed record SeedFile(IReadOnlyList<SeedMandant>? Mandanten);

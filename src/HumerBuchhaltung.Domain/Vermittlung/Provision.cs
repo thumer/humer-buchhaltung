@@ -39,6 +39,13 @@ public static class Provision
             : new ProvisionErgebnis(berechnet, berechnet, false);
     }
 
+    /// <summary>
+    /// Whether the amount of a commission line is not order sum × rate – set by hand, or without the two figures – so that
+    /// an invoice must not print the equation beside it. A Stornorechnung's negated amount is compared by its value.
+    /// </summary>
+    public static bool VonHand(decimal? auftragssumme, decimal? satzProzent, decimal betrag) =>
+        Ermitteln(auftragssumme, satzProzent, Math.Abs(betrag)).Ueberschrieben;
+
     /// <summary>A rate in percent: 0 to 100 with at most two decimals.</summary>
     public static Checker Satz(this Checker check, string field, decimal? satzProzent)
     {

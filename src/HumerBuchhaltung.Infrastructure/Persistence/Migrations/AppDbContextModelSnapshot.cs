@@ -17,7 +17,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261201080405_AddRechnungen";
+    public override string LastMigrationId => "20261201191440_AddGsvgAusnahmen";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1463,6 +1463,32 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Geschaeftspartner", "core");
             });
 
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Stammdaten.GsvgAusnahme", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateOnly?>("Bis")
+                    .HasColumnType("date");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Note")
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.Property<DateOnly>("Von")
+                    .HasColumnType("date");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId", "Von")
+                    .IsUnique();
+
+                b.ToTable("GsvgAusnahmen", "core");
+            });
+
         modelBuilder.Entity("HumerBuchhaltung.Domain.Stammdaten.Kategorie", b =>
             {
                 b.Property<Guid>("Id")
@@ -2682,6 +2708,15 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("DefaultKategorieId")
                     .OnDelete(DeleteBehavior.Restrict);
 
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Stammdaten.GsvgAusnahme", b =>
+            {
                 b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
                     .WithMany()
                     .HasForeignKey("MandantId")

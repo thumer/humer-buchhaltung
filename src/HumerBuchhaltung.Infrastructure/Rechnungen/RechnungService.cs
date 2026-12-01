@@ -93,10 +93,20 @@ internal sealed class RechnungService(
             .Where(rechnung => rechnung.Art == RechnungArt.Rechnung && rechnung.Status == RechnungStatus.Ausgestellt)
             .ToListAsync(cancellationToken);
         var views = await ViewsAsync([.. offen.OrderBy(rechnung => rechnung.FaelligAm).ThenBy(rechnung => rechnung.Nummer, StringComparer.Ordinal)], cancellationToken);
+        var ueberfaellig = views.Where(view => view.UeberfaelligTage > 0).ToList();
         return new OffeneRechnungen(
             views,
             views.Sum(view => view.SummeBrutto ?? 0m),
-            views.Where(view => view.UeberfaelligTage > 0).Sum(view => view.SummeBrutto ?? 0m));
+            ueberfaellig.Sum(view => view.SummeBrutto ?? 0m),
+            ueberfaellig.Count);
+    }
+
+    public async Task<EntwuerfeZahl> EntwuerfeAsync(CancellationToken cancellationToken)
+    {
+        _ = MandantId;
+        var entwuerfe = context.Set<Rechnung>().IgnoreAutoIncludes().AsNoTracking().Where(rechnung => rechnung.Status == RechnungStatus.Entwurf);
+        var anzahl = await entwuerfe.CountAsync(cancellationToken);
+        return new EntwuerfeZahl(anzahl, anzahl == 1 ? await entwuerfe.Select(rechnung => rechnung.Id).SingleAsync(cancellationToken) : null);
     }
 
     public async Task<RechnungResult<NummerVorschau>?> NaechsteNummerAsync(int jahr, string? muster, int? mindeststellen, CancellationToken cancellationToken)
@@ -157,10 +167,22 @@ internal sealed class RechnungService(
         return new RechnungDatei(Path.ChangeExtension(RechnungPdf.Dateiname(rechnung.Art, rechnung.Nummer!), endung), datei.Beleg.MediaType, datei.Content);
     }
 
-    public async Task<KleinunternehmerView?> KleinunternehmerAsync(int jahr, CancellationToken cancellationToken)
+    public Task<KleinunternehmerView?> KleinunternehmerAsync(int jahr, CancellationToken cancellationToken) =>
+        KleinunternehmerAsync(jahr, nurFuerKleinunternehmer: false, cancellationToken);
+
+    public async Task<KleinunternehmerView?> KleinunternehmerAsync(int jahr, bool nurFuerKleinunternehmer, CancellationToken cancellationToken)
     {
         _ = MandantId;
         if (!Regelwerke.Exists(jahr))
+        {
+            return null;
+        }
+
+        // The status of the year: on today in the current year, else on its last day.
+        var profile = await context.Set<Steuerprofil>().AsNoTracking().ToListAsync(cancellationToken);
+        var stichtag = jahr == Heute.Year ? Heute : new DateOnly(jahr, 12, 31);
+        var status = Steuerprofil.ValidOn(profile, stichtag)?.Umsatzsteuer;
+        if (nurFuerKleinunternehmer && status != UmsatzsteuerStatus.Kleinunternehmer)
         {
             return null;
         }
@@ -169,8 +191,6 @@ internal sealed class RechnungService(
         var umsaetze = await UmsaetzeAsync(jahr, cancellationToken);
         var stand = KleinunternehmerZaehler.Berechnen(jahr, regel, umsaetze);
         var entwuerfe = await context.Set<Rechnung>().AsNoTracking().Where(rechnung => rechnung.Status == RechnungStatus.Entwurf).ToListAsync(cancellationToken);
-        var profile = await context.Set<Steuerprofil>().AsNoTracking().ToListAsync(cancellationToken);
-        var stichtag = jahr == Heute.Year ? Heute : new DateOnly(jahr, 12, 31);
         return new KleinunternehmerView(
             jahr,
             regel.Umsatzgrenze,
@@ -184,7 +204,7 @@ internal sealed class RechnungService(
             stand.BisZurGrenze,
             stand.GrenzeUeberschrittenAm,
             stand.ToleranzUeberschrittenAm,
-            Steuerprofil.ValidOn(profile, stichtag)?.Umsatzsteuer,
+            status,
             entwuerfe.Sum(entwurf => entwurf.Positionen.Sum(position => position.Netto)),
             umsaetze.Count(umsatz => umsatz.Ausfuehrung.Year == jahr));
     }
@@ -1404,8 +1424,17 @@ internal sealed class RechnungService(
             position.Einzelpreis ?? 0m,
             position.Auftragsnummer,
             position.Auftragssumme,
-            position.ProvisionssatzProzent)),
+            position.ProvisionssatzProzent,
+            ProvisionVonHand(position))),
     ];
+
+    /// <summary>
+    /// A commission line whose amount is not order sum × rate (set by hand, or without the two figures): the invoice and its
+    /// PDF then do not show the equation, which would be untrue.
+    /// </summary>
+    private static bool ProvisionVonHand(RechnungPositionData position) =>
+        (position.VermittlungsfallId is not null || position.Auftragssumme is not null || position.ProvisionssatzProzent is not null)
+        && Domain.Vermittlung.Provision.VonHand(position.Auftragssumme, position.ProvisionssatzProzent, (position.Menge ?? 1m) * (position.Einzelpreis ?? 0m));
 
     /// <summary>The Einnahme of an invoice: its number as Belegnummer, its date, the end of the service period, one line per invoice line.</summary>
     /// <remarks>
@@ -1647,7 +1676,8 @@ internal sealed class RechnungService(
                 betrag?.Netto ?? Rechnungsbetraege.NettoAus(position.Menge ?? 1m, position.Einzelpreis ?? 0m),
                 betrag?.SteuersatzProzent,
                 betrag?.Umsatzsteuer,
-                betrag?.Brutto);
+                betrag?.Brutto,
+                ProvisionVonHand(position));
         }).ToList();
 
         var offen = rechnung.Art == RechnungArt.Rechnung && rechnung.Status == RechnungStatus.Ausgestellt;
@@ -1690,6 +1720,7 @@ internal sealed class RechnungService(
             rechnung.BuchungId is { } nachtragId ? zusatz.Nachtrag.GetValueOrDefault(nachtragId) : null,
             rechnung.KorrekturVonId is { } originalId && zusatz.Uebertragbar.Contains(originalId),
             !rechnung.IsEntwurf && (rechnung.BelegId is not null || (rechnung.BuchungId is { } pdfBuchung && zusatz.MitPdf.Contains(pdfBuchung))),
-            rechnung is { Art: RechnungArt.Stornorechnung, Status: RechnungStatus.Ausgestellt, StornoVonId: { } bezahltesOriginal } && zusatz.OriginalBezahlt.Contains(bezahltesOriginal));
+            rechnung is { Art: RechnungArt.Stornorechnung, Status: RechnungStatus.Ausgestellt, StornoVonId: { } bezahltesOriginal } && zusatz.OriginalBezahlt.Contains(bezahltesOriginal),
+            rechnung.IsEntwurf ? rechnung.FaelligAm ?? stichtag.AddDays(grundlagen.Einstellungen.ZahlungszielTage ?? Rechnungseinstellungen.StandardZahlungszielTage) : null);
     }
 }

@@ -121,6 +121,7 @@ public static class DependencyInjection
         services.AddScoped<IUebernahmeService, UebernahmeService>();
         services.AddScoped<IOffenePunkteService, OffenePunkteService>();
         services.AddScoped<IRechnungService, RechnungService>();
+        services.AddScoped<Application.Sozialversicherung.IGsvgAusnahmeService, Sozialversicherung.GsvgAusnahmeService>();
         services.AddScoped<IVermittlungsfallService, VermittlungsfallService>();
         services.AddScoped<JahresdatenLeser>();
         services.AddScoped<IExportService, ExportService>();

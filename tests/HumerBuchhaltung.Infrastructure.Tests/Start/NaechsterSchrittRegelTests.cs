@@ -1,4 +1,5 @@
 using HumerBuchhaltung.Application.Start;
+using HumerBuchhaltung.Domain.Sozialversicherung;
 
 namespace HumerBuchhaltung.Infrastructure.Tests.Start;
 
@@ -42,5 +43,15 @@ public sealed class NaechsterSchrittRegelTests
         Assert.AreEqual(NaechsterSchritt.Abrechnen, NaechsterSchrittRegel.Bestimme(0, 0, null, 1, 1, abrechnen: 2, entwuerfe: 1));
         Assert.AreEqual(NaechsterSchritt.Entwurf, NaechsterSchrittRegel.Bestimme(0, 0, null, 1, 1, entwuerfe: 1));
         Assert.AreEqual(NaechsterSchritt.Fehlend, NaechsterSchrittRegel.Bestimme(0, 0, null, 1, 1), "Without invoices the order stays as it was.");
+    }
+
+    [TestMethod]
+    public void Bestimme_TheGsvgLimit_ExceededBesideTheKleinunternehmerLimit_NearAfterTheDrafts()
+    {
+        Assert.AreEqual(NaechsterSchritt.Kleinunternehmer, NaechsterSchrittRegel.Bestimme(0, 0, null, 0, 0, grenzeUeberschritten: true, gsvg: GsvgStufe.Ueberschritten));
+        Assert.AreEqual(NaechsterSchritt.Sozialversicherung, NaechsterSchrittRegel.Bestimme(0, 0, null, 1, 1, ueberfaellig: 1, abrechnen: 2, entwuerfe: 1, gsvg: GsvgStufe.Ueberschritten), "A report within a month comes before the invoices.");
+        Assert.AreEqual(NaechsterSchritt.Entwurf, NaechsterSchrittRegel.Bestimme(0, 0, null, 1, 1, entwuerfe: 1, gsvg: GsvgStufe.NaehertSich));
+        Assert.AreEqual(NaechsterSchritt.Sozialversicherung, NaechsterSchrittRegel.Bestimme(0, 0, null, 1, 1, gsvg: GsvgStufe.NaehertSich), "Near the limit: before missing Buchungen.");
+        Assert.AreEqual(NaechsterSchritt.Fehlend, NaechsterSchrittRegel.Bestimme(0, 0, null, 1, 1, gsvg: GsvgStufe.ImRahmen));
     }
 }

@@ -173,6 +173,75 @@ public sealed class RechnungenBildschirmTests
         Assert.AreEqual(buchstaben[prozent - 1].StartBaseLine.Y, buchstaben[prozent].StartBaseLine.Y, 0.01);
     }
 
+    [TestMethod]
+    public async Task Provision_SetByHand_PrintsNoEquation_ButTheAgreement()
+    {
+        using var books = await RechnungsBooks.NewAsync(s_factory, Profil.Ku());
+        var vonHand = await books.PostOkAsync(books.Faelle, new { bezeichnung = "PV-Dach Probe", endkunde = "Erika Muster", auftraggeberId = books.Kunde, auftragsnummer = "AB-301", auftragssumme = 20_000m, provisionssatzProzent = 3m, provisionBetrag = 450m, stand = "AuftragErteilt" });
+        var berechnet = await books.FallAsync(10_000m, 2.5m);
+
+        var rechnung = await books.IssueAsync(await books.PostOkAsync(books.Rechnungen, new { geschaeftspartnerId = books.Kunde, leistungBis = "2026-11-30", positionen = new object[] { new { vermittlungsfallId = Id(vonHand) }, new { vermittlungsfallId = Id(berechnet) } } }));
+        var bytes = await books.Client.GetByteArrayAsync($"{books.Rechnungen}/{Id(rechnung)}/pdf");
+        using var document = PdfDocument.Open(bytes);
+        var text = string.Join(' ', document.GetPages().Select(page => string.Join(' ', page.GetWords().Select(word => word.Text))));
+
+        Assert.AreEqual((true, false), (rechnung.GetProperty("positionen")[0].GetProperty("provisionVonHand").GetBoolean(), rechnung.GetProperty("positionen")[1].GetProperty("provisionVonHand").GetBoolean()));
+        Assert.AreEqual(450m, rechnung.GetProperty("positionen")[0].GetProperty("netto").GetDecimal());
+        StringAssert.Contains(text, "Auftrag AB-301 · Auftragssumme 20.000,00 € · Provision laut Vereinbarung");
+        Assert.DoesNotContain("Provision 3", text, "No equation beside an amount set by hand.");
+        StringAssert.Contains(text, "Auftragssumme 10.000,00 €");
+        Assert.IsTrue(vonHand.GetProperty("abrechenbar").GetBoolean() && berechnet.GetProperty("abrechenbar").GetBoolean());
+    }
+
+    [TestMethod]
+    public async Task Faelle_Vorhanden_SaysOnlyWhetherThereAreAny()
+    {
+        using var books = await RechnungsBooks.NewAsync(s_factory, Profil.Ku());
+        var vorher = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Faelle}/vorhanden");
+        var beraten = await books.PostOkAsync(books.Faelle, new { bezeichnung = "Carport Probe", stand = "Beraten" });
+        var nachher = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Faelle}/vorhanden");
+
+        Assert.AreEqual((false, true), (vorher.GetProperty("vorhanden").GetBoolean(), nachher.GetProperty("vorhanden").GetBoolean()));
+        Assert.HasCount(1, nachher.EnumerateObject().ToList(), "Nothing of a case travels with it.");
+        Assert.IsFalse(beraten.GetProperty("abrechenbar").GetBoolean());
+    }
+
+    [TestMethod]
+    public async Task Entwurf_ProposesItsDueDate_AndTheOpenListCountsTheOverdue()
+    {
+        using var books = await RechnungsBooks.NewAsync(s_factory, Profil.Ku());
+        await books.PutOkAsync($"{books.Path}/stammdaten/rechnungen", new { zahlungszielTage = 10 });
+        var ohneDatum = await books.DraftAsync(100m);
+        var mitDatum = await books.PostOkAsync(books.Rechnungen, new { geschaeftspartnerId = books.Kunde, leistungBis = "2026-11-30", positionen = new[] { new { bezeichnung = "Beratung", einzelpreis = 100m } }, rechnungsdatum = "2026-12-01" });
+        var mitFaelligkeit = await books.PostOkAsync(books.Rechnungen, new { geschaeftspartnerId = books.Kunde, leistungBis = "2026-11-30", positionen = new[] { new { bezeichnung = "Beratung", einzelpreis = 100m } }, rechnungsdatum = "2026-12-01", faelligAm = "2026-12-05" });
+        var vorschau = await books.PostOkAsync($"{books.Rechnungen}/vorschau?datum=2026-12-03", new { geschaeftspartnerId = books.Kunde, leistungBis = "2026-11-30" });
+
+        Assert.AreEqual("2026-12-25", ohneDatum.GetProperty("faelligAmVorschlag").GetString(), "Today plus the payment term.");
+        Assert.AreEqual("2026-12-11", mitDatum.GetProperty("faelligAmVorschlag").GetString(), "Its stored day plus the payment term.");
+        Assert.AreEqual("2026-12-05", mitFaelligkeit.GetProperty("faelligAmVorschlag").GetString(), "A stored due date stays.");
+        Assert.AreEqual("2026-12-13", vorschau.GetProperty("faelligAmVorschlag").GetString());
+
+        await books.IssueAsync(mitFaelligkeit);
+        await books.IssueAsync(ohneDatum);
+        var offen = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Rechnungen}/offen");
+        Assert.AreEqual((2, 1, 100m), (offen.GetProperty("rechnungen").GetArrayLength(), offen.GetProperty("anzahlUeberfaellig").GetInt32(), offen.GetProperty("summeUeberfaellig").GetDecimal()));
+    }
+
+    [TestMethod]
+    public async Task Einordnung_SaysWhetherTheVorsteuerIsDeducted_ByTheDayOfPayment()
+    {
+        using var books = await RechnungsBooks.NewAsync(s_factory, Profil.KuBisNovember());
+        async Task<bool> OhneVorsteuerabzug(string belegdatum, string? zahlungsdatum)
+        {
+            var antwort = await books.PostOkAsync($"{books.Path}/buchungen/einordnung", new { art = "Ausgabe", belegdatum, zahlungsdatum });
+            return antwort.GetProperty("ohneVorsteuerabzug").GetBoolean();
+        }
+
+        Assert.IsTrue(await OhneVorsteuerabzug("2026-11-20", null), "Unpaid: the Belegdatum, a Kleinunternehmer then.");
+        Assert.IsFalse(await OhneVorsteuerabzug("2026-11-20", "2026-12-02"), "Paid after the change to Regelbesteuerung.");
+        Assert.IsTrue(await OhneVorsteuerabzug("2026-12-02", "2026-11-28"), "Paid in advance as a Kleinunternehmer.");
+    }
+
     private static (int, decimal) Summe(JsonElement summen, string status) =>
         (summen.GetProperty(status).GetProperty("anzahl").GetInt32(), summen.GetProperty(status).GetProperty("provision").GetDecimal());
 }

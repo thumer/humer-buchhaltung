@@ -66,6 +66,12 @@ public enum NaechsterSchritt
     /// <summary>The Kleinunternehmer limit of the year is exceeded: the exemption ends (see the counter).</summary>
     Kleinunternehmer,
 
+    /// <summary>
+    /// The income or turnover of the year is above a limit of the GSVG exemption (report to the SVS within a month), or – later
+    /// in the order – near it.
+    /// </summary>
+    Sozialversicherung,
+
     /// <summary>An issued invoice is past its due day.</summary>
     Ueberfaellig,
 
@@ -88,7 +94,8 @@ public enum NaechsterSchritt
 /// lies in <see cref="Jahr"/>. <see cref="Heute"/> is today in Austria. The invoices (<see cref="Rechnungen"/>,
 /// <see cref="Entwuerfe"/>) and the cases waiting for one (<see cref="Abrechnen"/>) are those of today, whatever year is
 /// chosen; <see cref="Kleinunternehmer"/> is the counter of <see cref="Jahr"/>, set only for a Kleinunternehmer in a year
-/// with rule set.
+/// with rule set. <see cref="Gsvg"/> is the counter of the exemption from the GSVG pension and health insurance for
+/// <see cref="Jahr"/>, set only when a period of that exemption touches the year.
 /// </summary>
 public sealed record OffenePunkteView(
     int Jahr,
@@ -103,6 +110,7 @@ public sealed record OffenePunkteView(
     RechnungsentwuerfeStand Entwuerfe,
     AbzurechnendeFaelle Abrechnen,
     KleinunternehmerView? Kleinunternehmer,
+    Sozialversicherung.GsvgAusnahmeView? Gsvg,
     NaechsterSchritt NaechsterSchritt);
 
 /// <summary>What is open in the Mandant of the current request, for the start page. Reads only.</summary>

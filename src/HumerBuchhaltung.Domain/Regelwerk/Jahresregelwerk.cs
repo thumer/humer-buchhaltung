@@ -99,6 +99,13 @@ public sealed class Jahresregelwerk
     public Rechnungsregeln Rechnungen { get; }
 
     /// <summary>
+    /// The limits of the exemption of small self-employed persons from the GSVG pension and health insurance
+    /// (§ 4 Abs. 1 Z 7 GSVG). Not a tax rule, but yearly like one; every year carries it (a test checks that), else the
+    /// application cannot watch the exemption in that year.
+    /// </summary>
+    public Sozialversicherung.GsvgAusnahmegrenzen? GsvgAusnahme { get; init; }
+
+    /// <summary>
     /// The values of this rule set that are carried forward unverified, because what applies to the year was not yet
     /// published when it was built; empty when every value is enacted and checked. The application says them where they
     /// matter (<see cref="VorlaeufigFuer"/>).

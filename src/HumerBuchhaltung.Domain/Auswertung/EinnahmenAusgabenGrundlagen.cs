@@ -49,8 +49,7 @@ public sealed record EinnahmenAusgabenPosition(
     {
         ArgumentNullException.ThrowIfNull(buchung);
         ArgumentNullException.ThrowIfNull(profile);
-        var tag = buchung.Zahlungsdatum ?? buchung.Leistungsdatum ?? buchung.Belegdatum;
-        var abziehbar = VorsteuerabzugRegel.Abziehbar(Steuerprofil.ValidOn(profile, tag)?.Umsatzsteuer);
+        var abziehbar = !VorsteuerabzugRegel.OhneAbzug(profile, buchung.Belegdatum, buchung.Leistungsdatum, buchung.Zahlungsdatum);
         return From(buchung).Select(position => position with { VorsteuerAbziehbar = abziehbar });
     }
 

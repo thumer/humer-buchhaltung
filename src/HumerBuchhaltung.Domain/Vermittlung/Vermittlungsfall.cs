@@ -239,6 +239,18 @@ public sealed class Vermittlungsfall : IBuchhaltungsdaten
             ? (bezahlt ? VermittlungsfallStatus.Bezahlt : VermittlungsfallStatus.Abgerechnet)
             : (Stand == VermittlungsfallStand.AuftragErteilt ? VermittlungsfallStatus.AuftragErteilt : VermittlungsfallStatus.Beraten);
 
+    /// <summary>
+    /// Whether the case can go on an invoice now: its order came through with a commission and an Auftraggeber, and neither an
+    /// invoice nor a credit note settles it (a cancelled credit note, <paramref name="gutschriftStorniert"/>, settles nothing).
+    /// A draft that names it does not count against it; whether it waits for „Abrechnen“ is this and no draft naming it.
+    /// </summary>
+    public bool IstAbrechenbar(bool gutschriftStorniert = false) =>
+        RechnungId is null
+        && (GutschriftBuchungId is null || gutschriftStorniert)
+        && Stand == VermittlungsfallStand.AuftragErteilt
+        && Provision.Betrag is not null
+        && AuftraggeberId is not null;
+
     private void EnsureAbrechenbar()
     {
         if (IsAbgerechnet)

@@ -67,6 +67,8 @@ export interface RechnungPositionView {
   steuersatzProzent: number | null
   umsatzsteuer: number | null
   brutto: number | null
+  /** A commission line whose amount is not order sum × rate (set by hand): show no equation, but „Provision laut Vereinbarung“. */
+  provisionVonHand: boolean
 }
 
 export interface RechnungSteuersatz {
@@ -141,6 +143,8 @@ export interface RechnungView {
   hatPdf: boolean
   /** On a Stornorechnung: the original was paid and the refund is still to be confirmed with „bezahlt am“. */
   rueckzahlungMoeglich: boolean
+  /** On a draft: the due date issuing would take (stored, else its day plus the payment term). */
+  faelligAmVorschlag: string | null
 }
 
 export interface RechnungPositionEingabe {
@@ -213,6 +217,7 @@ export interface OffeneRechnungen {
   rechnungen: RechnungView[]
   summe: number
   summeUeberfaellig: number
+  anzahlUeberfaellig: number
 }
 
 export interface NummerVorschau {

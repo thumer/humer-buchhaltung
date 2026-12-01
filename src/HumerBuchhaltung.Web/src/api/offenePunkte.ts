@@ -1,5 +1,6 @@
 import { queryOptions, useQuery } from '@tanstack/react-query'
 import { api } from './client.ts'
+import type { GsvgAusnahmeStand } from './gsvg.ts'
 import type { UvaZeitraum } from './uva.ts'
 import type { FehlendeBuchung } from './vorlagen.ts'
 
@@ -54,7 +55,7 @@ export interface LaufenderZeitraum {
 }
 
 /** What the start page puts first; the server decides by the accepted order (NaechsterSchrittRegel). */
-export type NaechsterSchritt = 'Eingang' | 'Belege' | 'Frist' | 'Kleinunternehmer' | 'Ueberfaellig' | 'Abrechnen' | 'Entwurf' | 'Fehlend' | 'OhneBeleg' | 'Erledigt'
+export type NaechsterSchritt = 'Eingang' | 'Belege' | 'Frist' | 'Kleinunternehmer' | 'Sozialversicherung' | 'Ueberfaellig' | 'Abrechnen' | 'Entwurf' | 'Fehlend' | 'OhneBeleg' | 'Erledigt'
 
 /** The open invoice overdue longest: where „ist seit 7 Tagen fällig“ leads. */
 export interface UeberfaelligeRechnung {
@@ -130,6 +131,8 @@ export interface OffenePunkte {
   abrechnen: AbzurechnendeFaelle
   /** Only for a Kleinunternehmer in a year with rule set. */
   kleinunternehmer: Kleinunternehmerstand | null
+  /** The GSVG exemption counter of the year; only when an exemption period touches it. */
+  gsvg: GsvgAusnahmeStand | null
   naechsterSchritt: NaechsterSchritt
 }
 

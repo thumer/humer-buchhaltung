@@ -57,6 +57,12 @@ internal static class StammdatenModel
             entity.HasIndex(e => new { e.MandantId, e.ValidFrom }).IsUnique();
         });
 
+        builder.Entity<GsvgAusnahme>(entity =>
+        {
+            Table(entity, "GsvgAusnahmen");
+            entity.HasIndex(e => new { e.MandantId, e.Von }).IsUnique();
+        });
+
         builder.Entity<Bankkonto>(entity =>
         {
             Table(entity, "Bankkonten");

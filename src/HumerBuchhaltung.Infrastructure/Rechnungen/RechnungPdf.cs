@@ -34,7 +34,8 @@ internal sealed record RechnungPdfPosition(
     decimal Einzelpreis,
     string? Auftragsnummer,
     decimal? Auftragssumme,
-    decimal? ProvisionssatzProzent);
+    decimal? ProvisionssatzProzent,
+    bool ProvisionVonHand = false);
 
 /// <summary>Everything an invoice or Stornorechnung prints; every figure comes from <see cref="Betraege"/>, the Fachkern's result.</summary>
 internal sealed record RechnungPdfDaten(
@@ -329,14 +330,20 @@ internal static class RechnungPdf
             : $"{ziel}, mit dem Verwendungszweck „Rechnung {daten.Nummer}“.";
     }
 
-    /// <summary>„Auftrag A-77 · Auftragssumme 20.000,00 € · Provision 3 %“ under a commission line.</summary>
+    /// <summary>
+    /// „Auftrag A-77 · Auftragssumme 20.000,00 € · Provision 3 %“ under a commission line. When the amount was agreed apart
+    /// from the rate (<see cref="RechnungPdfPosition.ProvisionVonHand"/>) the rate would make the line read as a wrong sum, so
+    /// it says „Provision laut Vereinbarung“ instead: the installer still finds the order by its number and sum.
+    /// </summary>
     private static string? Auftrag(RechnungPdfPosition position)
     {
         var teile = new[]
         {
             position.Auftragsnummer is { } nummer ? $"Auftrag {nummer}" : null,
             position.Auftragssumme is { } summe ? $"Auftragssumme {Euro(summe)}" : null,
-            position.ProvisionssatzProzent is { } satz ? $"Provision {ProzentFest(satz)}" : null,
+            position.ProvisionVonHand
+                ? (position.Auftragsnummer is not null || position.Auftragssumme is not null ? "Provision laut Vereinbarung" : null)
+                : position.ProvisionssatzProzent is { } satz ? $"Provision {ProzentFest(satz)}" : null,
         }.OfType<string>().ToList();
         return teile.Count == 0 ? null : string.Join(" · ", teile);
     }

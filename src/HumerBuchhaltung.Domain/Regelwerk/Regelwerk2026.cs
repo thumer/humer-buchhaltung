@@ -37,5 +37,10 @@ internal static class Regelwerk2026
         Abschreibungsregeln.Standard,
         new GeringwertigeWirtschaftsgueter(grenze: 1_000m),
         new GrundfreibetragRegel(Prozent: 15m, HoechstBemessungsgrundlage: 33_000m),
-        RechnungenAb2025());
+        RechnungenAb2025())
+    {
+        // § 4 Abs. 1 Z 7 GSVG: the Geringfügigkeitsgrenze stayed at 551,10 € for 2026 (twelve times: 6.613,20 €), the
+        // Umsatzgrenze of § 6 Abs. 1 Z 27 UStG at 55.000 €; the SVS lists both for 2026 (checked on 1 December 2026).
+        GsvgAusnahme = new(Einkuenfte: 6_613.20m, Umsatz: 55_000m),
+    };
 }

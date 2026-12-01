@@ -66,7 +66,8 @@ public sealed class VermittlungStartTests
 
         var liste = await GetOkAsync(books.Client, $"{books.Faelle}/gutschriften?auftraggeberId={books.Anlagenbau}");
 
-        var eintraege = liste.EnumerateArray().ToList();
+        var eintraege = liste.GetProperty("kandidaten").EnumerateArray().ToList();
+        Assert.IsFalse(liste.GetProperty("weitere").GetBoolean());
         CollectionAssert.AreEqual(new[] { "GS-4711", "GS-4650" }, eintraege.Select(entry => entry.GetProperty("belegnummer").GetString()).ToArray(), "Newest first; the invoice's own Buchung, the cancelled one, its Storno and the other partner's are left out.");
         Assert.AreEqual(gutschrift, eintraege[0].GetProperty("buchungId").GetGuid());
         Assert.AreEqual((300m, "2026-12-05", "2026-12-09", 0), (eintraege[0].GetProperty("brutto").GetDecimal(), eintraege[0].GetProperty("belegdatum").GetString(), eintraege[0].GetProperty("zahlungsdatum").GetString(), eintraege[0].GetProperty("faelle").GetInt32()));
@@ -93,7 +94,7 @@ public sealed class VermittlungStartTests
         Assert.AreEqual(HttpStatusCode.BadRequest, ohne.StatusCode);
         StringAssert.Contains(await ohne.Content.ReadAsStringAsync(), "Auftraggeber");
         Assert.AreEqual(HttpStatusCode.NotFound, fremderMandant.StatusCode);
-        Assert.AreEqual(0, fremderPartner.GetArrayLength(), "Through its own address another Mandant finds nothing of this one.");
+        Assert.AreEqual(0, fremderPartner.GetProperty("kandidaten").GetArrayLength(), "Through its own address another Mandant finds nothing of this one.");
         Assert.AreEqual(HttpStatusCode.NotFound, alsAdmin.StatusCode, "The administrator right gives no access to a Mandant's data.");
         Assert.AreEqual(HttpStatusCode.Unauthorized, ohneSitzung.StatusCode);
     }
@@ -195,7 +196,7 @@ public sealed class VermittlungStartTests
         await CreateAsync(client, $"{path}/steuerprofile", regelbesteuerung
             ? new { validFrom = "2026-01-01", gewinnermittlung = "EinnahmenAusgabenRechnung", umsatzsteuer = "Regelbesteuerung", verzichtAufKleinunternehmerbefreiung = true, uvaZeitraum = "Quartal" }
             : new { validFrom = "2026-01-01", gewinnermittlung = "EinnahmenAusgabenRechnung", umsatzsteuer = "Kleinunternehmer", verzichtAufKleinunternehmerbefreiung = false, uvaZeitraum = "Keiner" });
-        var konto = await CreateAsync(client, $"{path}/bankkonten", new { label = "Privatkonto", iban = "AT28 2011 1000 0123 4567", accountHolder = "Bernd Beispiel", isActive = true });
+        var konto = await CreateAsync(client, $"{path}/bankkonten", new { label = "Privatkonto", iban = "AT61 1904 3002 3457 3201", accountHolder = "Bernd Beispiel", isActive = true });
         var provision = await CreateAsync(client, $"{path}/kategorien", new { name = "Provision", kind = "Einnahme", isActive = true, auswertungszeilen = new[] { new { jahr = 2026, zeile = "Erloese" } } });
         var buero = await CreateAsync(client, $"{path}/kategorien", new { name = "Büro", kind = "Ausgabe", isActive = true, auswertungszeilen = new[] { new { jahr = 2026, zeile = "UebrigeAufwendungen" } } });
         var anlagenbau = await CreateAsync(client, $"{path}/geschaeftspartner", new { name = "Anlagenbau Muster GmbH", street = "Industriestraße 3", postalCode = "4600", city = "Wels", country = "AT", isCustomer = true, defaultKategorieId = provision });

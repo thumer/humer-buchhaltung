@@ -11,6 +11,7 @@ const symbole: Record<NaechsterSchritt, LucideIcon> = {
   Belege: FileSearch,
   Frist: CalendarClock,
   Kleinunternehmer: Gauge,
+  Sozialversicherung: Gauge,
   Ueberfaellig: Clock,
   Abrechnen: Handshake,
   Entwurf: FilePen,

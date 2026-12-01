@@ -195,32 +195,43 @@ internal sealed class VermittlungsfallService(AppDbContext context, MandantScope
             : VermittlungsfallResult<ProvisionErgebnis>.Ok(Domain.Vermittlung.Provision.Ermitteln(frage.Auftragssumme, frage.ProvisionssatzProzent, frage.ProvisionBetrag));
     }
 
-    public async Task<IReadOnlyList<GutschriftKandidat>> GutschriftenAsync(Guid auftraggeberId, CancellationToken cancellationToken)
+    public async Task<bool> VorhandenAsync(CancellationToken cancellationToken)
     {
         _ = MandantId;
-        var buchungen = await Gutschriftfaehig(context.Set<Buchung>().AsNoTracking())
+        return await context.Set<Vermittlungsfall>().AnyAsync(cancellationToken);
+    }
+
+    public async Task<GutschriftKandidaten> GutschriftenAsync(Guid auftraggeberId, CancellationToken cancellationToken)
+    {
+        _ = MandantId;
+
+        // A stable order, so that the same ones come first every time; one more than the limit tells whether more exist.
+        var gefunden = await Gutschriftfaehig(context.Set<Buchung>().AsNoTracking())
             .Where(buchung => buchung.GeschaeftspartnerId == auftraggeberId)
             .OrderByDescending(buchung => buchung.Belegdatum)
             .ThenByDescending(buchung => buchung.CreatedAt)
-            .Take(MaxGutschriften)
+            .ThenByDescending(buchung => buchung.Id)
+            .Take(MaxGutschriften + 1)
             .ToListAsync(cancellationToken);
+        var buchungen = gefunden.Take(MaxGutschriften).ToList();
         var ids = buchungen.Select(buchung => buchung.Id).ToList();
         var faelle = await context.Set<Vermittlungsfall>().AsNoTracking()
             .Where(fall => fall.GutschriftBuchungId != null && ids.Contains(fall.GutschriftBuchungId.Value))
             .GroupBy(fall => fall.GutschriftBuchungId!.Value)
             .Select(gruppe => new { BuchungId = gruppe.Key, Anzahl = gruppe.Count() })
             .ToDictionaryAsync(gruppe => gruppe.BuchungId, gruppe => gruppe.Anzahl, cancellationToken);
-        return
-        [
-            .. buchungen.Select(buchung => new GutschriftKandidat(
-                buchung.Id,
-                buchung.Belegnummer,
-                buchung.Belegdatum,
-                buchung.Zahlungsdatum,
-                buchung.Positionen.Sum(position => position.Brutto),
-                buchung.Positionen.FirstOrDefault()?.Bezeichnung,
-                faelle.GetValueOrDefault(buchung.Id))),
-        ];
+        return new GutschriftKandidaten(
+            [
+                .. buchungen.Select(buchung => new GutschriftKandidat(
+                    buchung.Id,
+                    buchung.Belegnummer,
+                    buchung.Belegdatum,
+                    buchung.Zahlungsdatum,
+                    buchung.Positionen.Sum(position => position.Brutto),
+                    buchung.Positionen.FirstOrDefault()?.Bezeichnung,
+                    faelle.GetValueOrDefault(buchung.Id))),
+            ],
+            gefunden.Count > MaxGutschriften);
     }
 
     public async Task<VermittlungsfallResult<IReadOnlyList<VermittlungsfallView>>> GutschriftZuordnenAsync(GutschriftZuordnung zuordnung, CancellationToken cancellationToken)
@@ -448,7 +459,8 @@ internal sealed class VermittlungsfallService(AppDbContext context, MandantScope
                     rechnung is null ? null : new RechnungVerweis(rechnung.Id, rechnung.Art, rechnung.Nummer, rechnung.Rechnungsdatum),
                     [.. entwuerfe[fall.Id]],
                     gutschrift,
-                    fall.Version);
+                    fall.Version,
+                    fall.IstAbrechenbar(gutschrift?.Storniert == true));
             }),
         ];
     }

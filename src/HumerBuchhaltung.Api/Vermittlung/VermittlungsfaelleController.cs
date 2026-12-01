@@ -23,6 +23,11 @@ public sealed class VermittlungsfaelleController(IVermittlungsfallService faelle
     public async Task<Ok<IReadOnlyList<VermittlungsfallView>>> ListAsync([FromQuery] VermittlungsfallStatus? status, [FromQuery] Guid? auftraggeberId, [FromQuery] bool ohneEntwurf, CancellationToken cancellationToken) =>
         TypedResults.Ok(await faelle.ListAsync(status, auftraggeberId, ohneEntwurf, cancellationToken));
 
+    [HttpGet("vorhanden", Name = "AnyVermittlungsfaelle")]
+    [EndpointSummary("Says whether the Mandant has any case, for the menu; nothing of a case is returned.")]
+    public async Task<Ok<VermittlungsfaelleVorhanden>> VorhandenAsync(CancellationToken cancellationToken) =>
+        TypedResults.Ok(new VermittlungsfaelleVorhanden(await faelle.VorhandenAsync(cancellationToken)));
+
     [HttpGet("summen", Name = "SumVermittlungsfaelle")]
     [EndpointSummary("Counts the cases per status and adds up their commission, for the figures above the list.")]
     public async Task<Ok<VermittlungsfaelleSummen>> SummenAsync(CancellationToken cancellationToken) =>
@@ -54,8 +59,8 @@ public sealed class VermittlungsfaelleController(IVermittlungsfallService faelle
         From(faelle.Provision(frage));
 
     [HttpGet("gutschriften", Name = "ListVermittlungsGutschriften")]
-    [EndpointSummary("Lists the confirmed Einnahmen of an Auftraggeber that can settle its cases as its credit note, newest first.")]
-    public async Task<Results<Ok<IReadOnlyList<GutschriftKandidat>>, ValidationProblem>> GutschriftenAsync([FromQuery] Guid? auftraggeberId, CancellationToken cancellationToken)
+    [EndpointSummary("Lists the confirmed Einnahmen of an Auftraggeber that can settle its cases as its credit note, newest first, and whether there are more.")]
+    public async Task<Results<Ok<GutschriftKandidaten>, ValidationProblem>> GutschriftenAsync([FromQuery] Guid? auftraggeberId, CancellationToken cancellationToken)
     {
         if (auftraggeberId is not { } partnerId)
         {

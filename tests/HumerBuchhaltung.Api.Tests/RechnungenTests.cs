@@ -81,7 +81,7 @@ public sealed class RechnungenTests
                      "Vermittlungsprovision PV-Dach", "(Erika Muster,", "Auftrag AB-118", "Auftragssumme 20.000,00 €", "Provision 3 %", "600,00",
                      "Provision 2,5 %", "250,00", "Gesamtbetrag", "850,00 €", "Umsatzsteuerfrei aufgrund der Kleinunternehmerregelung gemäß § 6 Abs. 1 Z 27 UStG.",
                      "Leistungszeitraum", "01.11.2026 –", "30.11.2026", "Rechnungsdatum", "15.12.2026", "Zahlbar bis", "29.12.2026",
-                     "IBAN AT28 2011 1000 0123 4567", "Steuernummer 00 000/0099",
+                     "IBAN AT61 1904 3002 3457 3201", "Steuernummer 00 000/0099",
                  })
         {
             Assert.Contains(expected, text);
@@ -680,7 +680,7 @@ public sealed class RechnungenTests
         await CreateAsync(client, $"{path}/steuerprofile", regelbesteuerung
             ? new { validFrom = "2026-01-01", gewinnermittlung = "EinnahmenAusgabenRechnung", umsatzsteuer = "Regelbesteuerung", verzichtAufKleinunternehmerbefreiung = true, uvaZeitraum = "Quartal" }
             : new { validFrom = "2026-01-01", gewinnermittlung = "EinnahmenAusgabenRechnung", umsatzsteuer = "Kleinunternehmer", verzichtAufKleinunternehmerbefreiung = false, uvaZeitraum = "Keiner" });
-        var konto = await CreateAsync(client, $"{path}/bankkonten", new { label = "Privatkonto", iban = "AT28 2011 1000 0123 4567", accountHolder = "Bernd Beispiel", isActive = true });
+        var konto = await CreateAsync(client, $"{path}/bankkonten", new { label = "Privatkonto", iban = "AT61 1904 3002 3457 3201", accountHolder = "Bernd Beispiel", isActive = true });
         var provision = await CreateAsync(client, $"{path}/kategorien", new { name = "Provision", kind = "Einnahme", isActive = true, auswertungszeilen = new[] { new { jahr = 2026, zeile = "Erloese" } } });
         var anlagenbau = await CreateAsync(client, $"{path}/geschaeftspartner", new
         {

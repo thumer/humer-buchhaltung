@@ -313,7 +313,7 @@ public sealed class RechnungenDurchsichtTests
         var vorher = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/offene-punkte?jahr=2026");
 
         await books.PostOkAsync($"{books.Path}/buchungen/{gutschriftId}/storno", new { });
-        var angeboten = await books.Client.GetFromJsonAsync<JsonElement[]>($"{books.Faelle}/gutschriften?auftraggeberId={books.Kunde}");
+        var angeboten = (await books.Client.GetFromJsonAsync<JsonElement>($"{books.Faelle}/gutschriften?auftraggeberId={books.Kunde}")).GetProperty("kandidaten").EnumerateArray().ToArray();
         var nachher = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/offene-punkte?jahr=2026");
 
         Assert.AreEqual(0, vorher.GetProperty("abrechnen").GetProperty("anzahl").GetInt32());
@@ -394,9 +394,9 @@ public sealed class RechnungenDurchsichtTests
             (HttpMethod.Get, f), (HttpMethod.Get, $"{f}/{fall}"), (HttpMethod.Post, f), (HttpMethod.Put, $"{f}/{fall}"),
             (HttpMethod.Delete, $"{f}/{fall}?version=1"), (HttpMethod.Post, $"{f}/provision"), (HttpMethod.Put, $"{f}/gutschrift"),
             (HttpMethod.Delete, $"{f}/{fall}/gutschrift?version=1"), (HttpMethod.Get, $"{books.Path}/stammdaten/rechnungen"), (HttpMethod.Put, $"{books.Path}/stammdaten/rechnungen"),
-            (HttpMethod.Post, $"{r}/vorschau"), (HttpMethod.Get, $"{f}/gutschriften?auftraggeberId={books.Kunde}"), (HttpMethod.Get, $"{f}/summen"),
+            (HttpMethod.Post, $"{r}/vorschau"), (HttpMethod.Get, $"{f}/gutschriften?auftraggeberId={books.Kunde}"), (HttpMethod.Get, $"{f}/summen"), (HttpMethod.Get, $"{f}/vorhanden"),
         ];
-        Assert.HasCount(29, routen, "Every route of invoices, cases and their settings.");
+        Assert.HasCount(30, routen, "Every route of invoices, cases and their settings.");
 
         var (admin, _) = await s_factory.SignInNewUserAsync(isAdmin: true);
         using var fremd = await RechnungsBooks.NewAsync(s_factory, Profil.Ku(), "Fremde Vermittlung");
@@ -500,7 +500,7 @@ internal sealed record RechnungsBooks(HttpClient Client, string Path, Guid Kunde
             await books.PostOkAsync($"{path}/steuerprofile", profil);
         }
 
-        var konto = await books.PostOkAsync($"{path}/bankkonten", new { label = "Privatkonto", iban = "AT28 2011 1000 0123 4567", isActive = true });
+        var konto = await books.PostOkAsync($"{path}/bankkonten", new { label = "Privatkonto", iban = "AT61 1904 3002 3457 3201", isActive = true });
         var provision = await books.PostOkAsync($"{path}/kategorien", new { name = "Provision", kind = "Einnahme", isActive = true, auswertungszeilen = new[] { new { jahr = 2026, zeile = "Erloese" }, new { jahr = 2027, zeile = "Erloese" } } });
         var kunde = await books.PostOkAsync($"{path}/geschaeftspartner", new { name = "Anlagenbau Muster GmbH", uid = "ATU11223344", street = "Industriestraße 3", postalCode = "4600", city = "Wels", country = "AT", isCustomer = true });
         await books.PutOkAsync($"{path}/stammdaten/rechnungen", new { kategorieId = provision.GetProperty("id").GetGuid(), bankkontoId = konto.GetProperty("id").GetGuid() });

@@ -2,6 +2,7 @@ using HumerBuchhaltung.Application.Belege;
 using HumerBuchhaltung.Application.Buchhaltung;
 using HumerBuchhaltung.Application.Mandanten;
 using HumerBuchhaltung.Application.Rechnungen;
+using HumerBuchhaltung.Application.Sozialversicherung;
 using HumerBuchhaltung.Application.Start;
 using HumerBuchhaltung.Application.Uva;
 using HumerBuchhaltung.Application.Vermittlung;
@@ -37,7 +38,8 @@ internal sealed class OffenePunkteService(
     IVorlagenService vorlagen,
     IUvaService uva,
     IRechnungService rechnungen,
-    IVermittlungsfallService faelle) : IOffenePunkteService
+    IVermittlungsfallService faelle,
+    IGsvgAusnahmeService gsvgAusnahme) : IOffenePunkteService
 {
     public async Task<OffenePunkteView?> GetAsync(int jahr, CancellationToken cancellationToken)
     {
@@ -78,12 +80,15 @@ internal sealed class OffenePunkteService(
 
         var laufend = heute.Year == jahr ? await LaufendAsync(stand, cancellationToken) : null;
         var offeneRechnungen = await OffeneRechnungenAsync(cancellationToken);
-        var entwuerfe = await EntwuerfeAsync(jahr, cancellationToken);
+        var zahl = await rechnungen.EntwuerfeAsync(cancellationToken);
+        var entwuerfe = new RechnungsentwuerfeStand(zahl.Anzahl, zahl.EinzigerId);
         var abrechnen = await AbrechnenAsync(cancellationToken);
 
-        // The counter only speaks to a Kleinunternehmer; without rule set for the year there is none.
-        var zaehler = await rechnungen.KleinunternehmerAsync(jahr, cancellationToken);
-        var kleinunternehmer = zaehler is { Umsatzsteuer: UmsatzsteuerStatus.Kleinunternehmer } ? zaehler : null;
+        // The counter only speaks to a Kleinunternehmer: the Steuerprofil is read first, the turnovers only for one.
+        var kleinunternehmer = await rechnungen.KleinunternehmerAsync(jahr, nurFuerKleinunternehmer: true, cancellationToken);
+
+        // The GSVG exemption only for a Mandant with a period of it in the year; its figures only then.
+        var gsvg = await gsvgAusnahme.GetAsync(jahr, cancellationToken) is { Ausgenommen: true } ausnahme ? ausnahme : null;
 
         return new OffenePunkteView(
             jahr,
@@ -98,6 +103,7 @@ internal sealed class OffenePunkteService(
             entwuerfe,
             abrechnen,
             kleinunternehmer,
+            gsvg,
             NaechsterSchrittRegel.Bestimme(
                 eingang.Anzahl,
                 belegeWartend.Anzahl,
@@ -107,7 +113,8 @@ internal sealed class OffenePunkteService(
                 offeneRechnungen.Ueberfaellig,
                 abrechnen.Anzahl,
                 entwuerfe.Anzahl,
-                kleinunternehmer?.Stufe == KleinunternehmerStufe.Ueberschritten));
+                kleinunternehmer?.Stufe == KleinunternehmerStufe.Ueberschritten,
+                gsvg?.Stufe));
     }
 
     /// <summary>The open invoices as their list shows them, with the one overdue longest.</summary>
@@ -124,19 +131,11 @@ internal sealed class OffenePunkteService(
             aelteste is { FaelligAm: { } faellig, UeberfaelligTage: { } tage } ? new UeberfaelligeRechnung(aelteste.Id, aelteste.Nummer, faellig, tage) : null);
     }
 
-    /// <summary>The drafts the invoice list shows on top, whatever their year.</summary>
-    private async Task<RechnungsentwuerfeStand> EntwuerfeAsync(int jahr, CancellationToken cancellationToken)
-    {
-        var liste = await rechnungen.ListAsync(jahr, cancellationToken) ?? throw new InvalidOperationException("The year was checked above.");
-        var entwuerfe = liste.Where(rechnung => rechnung.Status == RechnungStatus.Entwurf).ToList();
-        return new RechnungsentwuerfeStand(entwuerfe.Count, entwuerfe.Count == 1 ? entwuerfe[0].Id : null);
-    }
-
     /// <summary>The cases with an order and a commission that nothing settles and no draft names yet.</summary>
     private async Task<AbzurechnendeFaelle> AbrechnenAsync(CancellationToken cancellationToken)
     {
         var warten = (await faelle.ListAsync(VermittlungsfallStatus.AuftragErteilt, null, ohneEntwurf: true, cancellationToken))
-            .Where(fall => fall.Provision is not null)
+            .Where(fall => fall.Abrechenbar)
             .ToList();
         return new AbzurechnendeFaelle(warten.Count, warten.Sum(fall => fall.Provision!.Value), warten.Select(fall => fall.AuftraggeberId).Distinct().Count());
     }

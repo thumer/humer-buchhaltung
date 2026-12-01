@@ -56,6 +56,11 @@ export interface VermittlungsfallView {
   entwuerfe: RechnungVerweis[]
   gutschrift: GutschriftVerweis | null
   version: number
+  /**
+   * The case can go on an invoice now (order with commission and Auftraggeber, nothing settles it; a cancelled credit note
+   * settles nothing): the one notion of the server. It waits for „Abrechnen“ when, besides, `entwuerfe` is empty.
+   */
+  abrechenbar: boolean
 }
 
 /** A case as entered; `version` is required for a change. `provisionBetrag` set means: this amount instead of the calculation. */
@@ -151,12 +156,32 @@ export const vermittlungsfaelleSummenQuery = (mandantId: string) =>
     queryFn: ({ signal }) => api<VermittlungsfaelleSummen>(`${base(mandantId)}/summen`, { signal }),
   })
 
+/** The answer for the credit notes: at most 100, newest first; `weitere` says there are older ones beyond. */
+export interface GutschriftKandidaten {
+  kandidaten: GutschriftKandidat[]
+  weitere: boolean
+}
+
+/** The whole answer for the credit notes, with `weitere`. */
+export const gutschriftenAntwortQuery = (mandantId: string, auftraggeberId: string) =>
+  queryOptions({
+    queryKey: vermittlungsfaelleKeys.gutschriften(mandantId, auftraggeberId),
+    queryFn: ({ signal }) => api<GutschriftKandidaten>(`${base(mandantId)}/gutschriften?auftraggeberId=${auftraggeberId}`, { signal }),
+    staleTime: 0,
+  })
+
 /** The confirmed Einnahmen of an Auftraggeber that can settle its cases as its credit note; the server decides which. */
 export const gutschriftenQuery = (mandantId: string, auftraggeberId: string) =>
   queryOptions({
-    queryKey: vermittlungsfaelleKeys.gutschriften(mandantId, auftraggeberId),
-    queryFn: ({ signal }) => api<GutschriftKandidat[]>(`${base(mandantId)}/gutschriften?auftraggeberId=${auftraggeberId}`, { signal }),
-    staleTime: 0,
+    ...gutschriftenAntwortQuery(mandantId, auftraggeberId),
+    select: (antwort: GutschriftKandidaten) => antwort.kandidaten,
+  })
+
+/** Whether the Mandant has any case, for the menu; nothing of a case travels with it. */
+export const vermittlungsfaelleVorhandenQuery = (mandantId: string) =>
+  queryOptions({
+    queryKey: [...vermittlungsfaelleKeys.all(mandantId), 'vorhanden'] as const,
+    queryFn: ({ signal }) => api<{ vorhanden: boolean }>(`${base(mandantId)}/vorhanden`, { signal }),
   })
 
 /** The commission calculator; stores nothing. */

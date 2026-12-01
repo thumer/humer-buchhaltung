@@ -6,7 +6,11 @@ using HumerBuchhaltung.Domain.Stammdaten;
 
 namespace HumerBuchhaltung.Application.Rechnungen;
 
-/// <summary>One line of an invoice as the screens show it. Amounts with tax are null on a draft whose year has no rule set.</summary>
+/// <summary>
+/// One line of an invoice as the screens show it. Amounts with tax are null on a draft whose year has no rule set.
+/// <see cref="ProvisionVonHand"/>: a commission line whose amount is not order sum × rate (set by hand, or a figure missing);
+/// the screen and the PDF then show no equation („Provision laut Vereinbarung“).
+/// </summary>
 public sealed record RechnungPositionView(
     int Nr,
     string? Bezeichnung,
@@ -24,7 +28,8 @@ public sealed record RechnungPositionView(
     decimal Netto,
     decimal? SteuersatzProzent,
     decimal? Umsatzsteuer,
-    decimal? Brutto);
+    decimal? Brutto,
+    bool ProvisionVonHand = false);
 
 /// <summary>The sum of the lines of one tax rate.</summary>
 public sealed record RechnungSteuersatzView(decimal SteuersatzProzent, decimal Netto, decimal Umsatzsteuer, decimal Brutto);
@@ -45,6 +50,8 @@ public sealed record RechnungVerweis(Guid Id, RechnungArt Art, string? Nummer, D
 /// reported, nothing is festgeschrieben). <see cref="HatPdf"/>: there is a PDF to show (the invoice's own, or for a
 /// taken-over invoice one laid to its Buchung later). <see cref="RueckzahlungMoeglich"/>, on a Stornorechnung: its original
 /// was paid and the money is neither paid back nor carried over, so „bezahlt am“ can confirm the refund.
+/// <see cref="FaelligAmVorschlag"/>, on a draft: the due date issuing would take – the stored <see cref="FaelligAm"/>, else its
+/// day plus the payment term of the settings – so that the form computes nothing.
 /// </summary>
 public sealed record RechnungView(
     Guid Id,
@@ -84,7 +91,8 @@ public sealed record RechnungView(
     string? NachtragIn = null,
     bool ZahlungUebertragbar = false,
     bool HatPdf = false,
-    bool RueckzahlungMoeglich = false);
+    bool RueckzahlungMoeglich = false,
+    DateOnly? FaelligAmVorschlag = null);
 
 /// <summary>A line as a person enters it; a line with a Vermittlungsfall takes price and order details from the case.</summary>
 public sealed record RechnungPositionEingabe(
@@ -161,8 +169,11 @@ public sealed record ZahlungserinnerungEingabe(Guid? GeschaeftspartnerId, IReadO
 /// </summary>
 public sealed record StornoErgebnis(RechnungView Stornorechnung, RechnungView Original, RechnungView? Korrektur, bool RueckzahlungOffen = false);
 
-/// <summary>The open invoices, the earliest due first, with their sum and the sum of those overdue.</summary>
-public sealed record OffeneRechnungen(IReadOnlyList<RechnungView> Rechnungen, decimal Summe, decimal SummeUeberfaellig);
+/// <summary>The open invoices, the earliest due first, with their sum, the sum of those overdue and how many are overdue.</summary>
+public sealed record OffeneRechnungen(IReadOnlyList<RechnungView> Rechnungen, decimal Summe, decimal SummeUeberfaellig, int AnzahlUeberfaellig = 0);
+
+/// <summary>Drafts lying around: how many, and the one when there is exactly one.</summary>
+public sealed record EntwuerfeZahl(int Anzahl, Guid? EinzigerId);
 
 /// <summary>The number the next invoice of <see cref="Jahr"/> would get, and the pattern it is written with.</summary>
 public sealed record NummerVorschau(int Jahr, string Nummer, string Muster, int Mindeststellen);
@@ -331,4 +342,13 @@ public interface IRechnungService
 
     /// <summary>The Kleinunternehmer counter of a year; null for a year without rule set.</summary>
     Task<KleinunternehmerView?> KleinunternehmerAsync(int jahr, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The same; with <paramref name="nurFuerKleinunternehmer"/> the Steuerprofil is read first and the counter is calculated
+    /// only for a Kleinunternehmer (null otherwise), for the start page.
+    /// </summary>
+    Task<KleinunternehmerView?> KleinunternehmerAsync(int jahr, bool nurFuerKleinunternehmer, CancellationToken cancellationToken);
+
+    /// <summary>How many drafts lie around, whatever their year, and the one when there is exactly one; counted, not listed.</summary>
+    Task<EntwuerfeZahl> EntwuerfeAsync(CancellationToken cancellationToken);
 }

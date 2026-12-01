@@ -155,7 +155,9 @@ public sealed record EinordnungGwg(int Index, string KategorieName, decimal Gren
 /// (<see cref="Jahreswechsel"/>); positions that probably belong into the Anlagenverzeichnis (<see cref="Gwg"/>);
 /// <see cref="ErwerbAus"/> the country code of a supplier in another EU state when no position is booked as
 /// innergemeinschaftlicher Erwerb yet; <see cref="ErwerbGemischt"/> an Erwerb shares the Buchung with a position whose key
-/// feeds other Kennzahlen, which saving refuses.
+/// feeds other Kennzahlen, which saving refuses. <see cref="OhneVorsteuerabzug"/>: by these dates the Mandant deducts no
+/// Vorsteuer (Kleinunternehmer or no Unternehmer on the day of payment, before payment the Leistungsdatum, else the
+/// Belegdatum), so an Ausgabe counts with its Umsatzsteuer – the rule the Einnahmen-Ausgaben-Rechnung and the UVA follow.
 /// </summary>
 public sealed record BuchungEinordnung(
     EinordnungGemeldet? Gemeldet,
@@ -164,7 +166,8 @@ public sealed record BuchungEinordnung(
     EinordnungJahreswechsel? Jahreswechsel,
     IReadOnlyList<EinordnungGwg> Gwg,
     string? ErwerbAus = null,
-    bool ErwerbGemischt = false)
+    bool ErwerbGemischt = false,
+    bool OhneVorsteuerabzug = false)
 {
     public static BuchungEinordnung Leer { get; } = new(null, null, false, null, []);
 }

@@ -87,7 +87,7 @@ public sealed class VermittlungJaenner2027Tests
         }
 
         await CreateAsync(client, $"{path}/steuerprofile", new { validFrom = "2026-01-01", gewinnermittlung = "EinnahmenAusgabenRechnung", umsatzsteuer = "Kleinunternehmer", verzichtAufKleinunternehmerbefreiung = false, uvaZeitraum = "Keiner" });
-        var konto = await CreateAsync(client, $"{path}/bankkonten", new { label = "Privatkonto", iban = "AT28 2011 1000 0123 4567", accountHolder = "Bernd Beispiel", isActive = true });
+        var konto = await CreateAsync(client, $"{path}/bankkonten", new { label = "Privatkonto", iban = "AT61 1904 3002 3457 3201", accountHolder = "Bernd Beispiel", isActive = true });
         var provision = await CreateAsync(client, $"{path}/kategorien", new { name = "Provision", kind = "Einnahme", isActive = true, auswertungszeilen = new[] { new { jahr = 2026, zeile = "Erloese" }, new { jahr = 2027, zeile = "Erloese" } } });
         var anlagenbau = await CreateAsync(client, $"{path}/geschaeftspartner", new { name = "Anlagenbau Muster GmbH", street = "Industriestraße 3", postalCode = "4600", city = "Wels", country = "AT", isCustomer = true });
         using (var einstellungen = await client.PutAsJsonAsync($"{path}/stammdaten/rechnungen", new { kategorieId = provision, bankkontoId = konto }))

@@ -507,14 +507,13 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
         }
 
         // Purchases above the limit for geringwertige Wirtschaftsgüter, in the year they count in by their payment.
+        // Without Vorsteuerabzug (the one rule of the Fachkern) the limit is compared with the gross amount (§ 6 Z 11 EStG, EStR 2000 Rz 740).
+        var ohneVorsteuerabzug = perioden.OhneVorsteuerabzug(belegdatum, frage.Leistungsdatum, frage.Zahlungsdatum);
         var gwg = new List<EinordnungGwg>();
         var eaJahr = (frage.Zahlungsdatum ?? belegdatum).Year;
         if (art == BuchungArt.Ausgabe && Regelwerke.Exists(eaJahr))
         {
             var regelwerk = Regelwerke.ForJahr(eaJahr);
-
-            // Without Vorsteuerabzug (a Kleinunternehmer on the day of payment) the limit is compared with the gross amount (§ 6 Z 11 EStG, EStR 2000 Rz 740).
-            var ohneVorsteuerabzug = perioden.UmsatzsteuerStatusOn(frage.Zahlungsdatum ?? belegdatum) is UmsatzsteuerStatus.Kleinunternehmer or UmsatzsteuerStatus.KeinUnternehmer;
             for (var index = 0; index < positionen.Count; index++)
             {
                 if (positionen[index] is { KategorieId: { } kategorieId, Netto: { } netto }
@@ -543,7 +542,8 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
             jahreswechsel,
             gwg,
             erwerbAus,
-            erwerbGemischt);
+            erwerbGemischt,
+            ohneVorsteuerabzug);
     }
 
     // --- For the owner of a Buchung: the invoices ------------------------------------------------------------------------

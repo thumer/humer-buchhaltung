@@ -15,6 +15,9 @@ public sealed record GutschriftVerweis(Guid BuchungId, string Belegnummer, DateO
 /// A Vermittlungsfall as the screens read it. <see cref="Provision"/> is what an invoice takes (set by hand or calculated),
 /// <see cref="ProvisionBerechnet"/> the calculation beside it. <see cref="Rechnung"/> is the issued invoice that settles the
 /// case, <see cref="Entwuerfe"/> the drafts that name it, <see cref="Gutschrift"/> the installer's credit note instead.
+/// <see cref="Abrechenbar"/>: the case can go on an invoice now (order with commission and Auftraggeber, nothing settles it; a
+/// cancelled credit note settles nothing) – the one notion for the screens; it waits for „Abrechnen“ when, besides, no draft
+/// names it (<see cref="Entwuerfe"/> empty), as the start page counts.
 /// </summary>
 public sealed record VermittlungsfallView(
     Guid Id,
@@ -36,7 +39,8 @@ public sealed record VermittlungsfallView(
     RechnungVerweis? Rechnung,
     IReadOnlyList<RechnungVerweis> Entwuerfe,
     GutschriftVerweis? Gutschrift,
-    int Version);
+    int Version,
+    bool Abrechenbar = false);
 
 /// <summary>A case as a person enters or changes it; <see cref="Version"/> is required for a change.</summary>
 public sealed record VermittlungsfallEingabe(
@@ -66,6 +70,16 @@ public sealed record ProvisionFrage(decimal? Auftragssumme, decimal? Provisionss
 /// counts the cases it settles already.
 /// </summary>
 public sealed record GutschriftKandidat(Guid BuchungId, string Belegnummer, DateOnly Belegdatum, DateOnly? Zahlungsdatum, decimal Brutto, string? Text, int Faelle);
+
+/// <summary>
+/// The credit notes offered for a choice, newest first (Belegdatum, then when entered), at most
+/// <c>VermittlungsfallService.MaxGutschriften</c>; <see cref="Weitere"/>: there are older ones beyond (the screen says so and
+/// points to the Buchungsliste).
+/// </summary>
+public sealed record GutschriftKandidaten(IReadOnlyList<GutschriftKandidat> Kandidaten, bool Weitere);
+
+/// <summary>Whether the Mandant has any Vermittlungsfall, for the menu; nothing of a case travels with it.</summary>
+public sealed record VermittlungsfaelleVorhanden(bool Vorhanden);
 
 /// <summary>How many cases stand in one status and their commission added up.</summary>
 public sealed record VermittlungsfallSumme(int Anzahl, decimal Provision);
@@ -143,7 +157,10 @@ public interface IVermittlungsfallService
     VermittlungsfallResult<ProvisionErgebnis> Provision(ProvisionFrage frage);
 
     /// <summary>The Buchungen that can settle cases of <paramref name="auftraggeberId"/> as its credit note, the newest first.</summary>
-    Task<IReadOnlyList<GutschriftKandidat>> GutschriftenAsync(Guid auftraggeberId, CancellationToken cancellationToken);
+    Task<GutschriftKandidaten> GutschriftenAsync(Guid auftraggeberId, CancellationToken cancellationToken);
+
+    /// <summary>Whether the Mandant has any case at all.</summary>
+    Task<bool> VorhandenAsync(CancellationToken cancellationToken);
 
     /// <summary>Settles the cases with the installer's credit note; all of them or none.</summary>
     Task<VermittlungsfallResult<IReadOnlyList<VermittlungsfallView>>> GutschriftZuordnenAsync(GutschriftZuordnung zuordnung, CancellationToken cancellationToken);

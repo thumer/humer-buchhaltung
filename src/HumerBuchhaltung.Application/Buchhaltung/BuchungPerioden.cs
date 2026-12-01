@@ -48,17 +48,18 @@ public sealed class BuchungPerioden
         Steuerprofil.VersteuerungsartOn(_profile, leistungsdatum ?? belegdatum);
 
     /// <summary>
-    /// Whether the Mandant may not deduct the Vorsteuer of this Buchung: the Steuerprofil on the day of payment (before
-    /// payment the Leistungsdatum, else the Belegdatum) is that of a Kleinunternehmer or of no Unternehmer. The same day and
-    /// rule as the Einnahmen-Ausgaben-Rechnung (<see cref="Domain.Auswertung.EinnahmenAusgabenPosition.From(Buchung, IReadOnlyList{Steuerprofil})"/>),
-    /// so that a Vorsteuer is either deducted in the UVA or part of the expense, never both and never neither.
+    /// Whether the Mandant may not deduct the Vorsteuer of this Buchung, by the one rule of the Fachkern
+    /// (<see cref="Domain.Auswertung.VorsteuerabzugRegel.OhneAbzug"/>) that the Einnahmen-Ausgaben-Rechnung follows too.
     /// </summary>
     public bool OhneVorsteuerabzug(Buchung buchung)
     {
         ArgumentNullException.ThrowIfNull(buchung);
-        return Steuerprofil.ValidOn(_profile, buchung.Zahlungsdatum ?? buchung.Leistungsdatum ?? buchung.Belegdatum)?.Umsatzsteuer
-            is UmsatzsteuerStatus.Kleinunternehmer or UmsatzsteuerStatus.KeinUnternehmer;
+        return OhneVorsteuerabzug(buchung.Belegdatum, buchung.Leistungsdatum, buchung.Zahlungsdatum);
     }
+
+    /// <summary>The same for a Buchung being typed, from its dates.</summary>
+    public bool OhneVorsteuerabzug(DateOnly belegdatum, DateOnly? leistungsdatum, DateOnly? zahlungsdatum) =>
+        Domain.Auswertung.VorsteuerabzugRegel.OhneAbzug(_profile, belegdatum, leistungsdatum, zahlungsdatum);
 
     /// <summary>The Umsatzsteuer status valid on <paramref name="day"/>; null without a Steuerprofil then.</summary>
     public UmsatzsteuerStatus? UmsatzsteuerStatusOn(DateOnly day) => Steuerprofil.ValidOn(_profile, day)?.Umsatzsteuer;
