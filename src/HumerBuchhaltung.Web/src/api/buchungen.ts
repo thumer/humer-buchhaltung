@@ -209,7 +209,10 @@ export interface BuchungEinordnung {
   erwerbAus: string | null
   /** An Erwerb shares the Buchung with a position whose key feeds other Kennzahlen: saving refuses it. */
   erwerbGemischt: boolean
-  /** By these dates no Vorsteuer is deducted (Kleinunternehmer or no Unternehmer on the day of payment): an Ausgabe counts with its Umsatzsteuer. */
+  /**
+   * By these dates no Vorsteuer is deducted (Kleinunternehmer or no Unternehmer on the day of payment, before payment the
+   * Leistungsdatum, else the Belegdatum): an Ausgabe counts with its Umsatzsteuer. The one rule of the server.
+   */
   ohneVorsteuerabzug: boolean
 }
 

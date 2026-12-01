@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import type { Mandant } from '../api/mandanten.ts'
 import { mandantQuery } from '../api/queries.ts'
 import { stammdatenQuery, type StoredRecord } from '../api/stammdaten.ts'
-import { vermittlungsfaelleQuery } from '../api/vermittlungsfaelle.ts'
+import { vermittlungsfaelleVorhandenQuery } from '../api/vermittlungsfaelle.ts'
 
 /**
  * Which Auswertungen make sense for a Mandant in a year. The menu leaves out what cannot apply, so
@@ -40,17 +40,6 @@ export function profileImJahr(profile: readonly StoredRecord[], jahr: number): S
 }
 
 /**
- * Whether the Steuerprofil valid on `tag` deducts no Vorsteuer (a Kleinunternehmer, or no Unternehmer): an Ausgabe paid
- * then counts with its Umsatzsteuer. Only for saying so on a form; the server applies the same rule to the amounts.
- */
-export function ohneVorsteuerabzugAm(profile: readonly StoredRecord[], tag: string): boolean {
-  if (tag === '') return false
-  const ab = (profil: StoredRecord) => String(profil.data['validFrom'] ?? '')
-  const gueltig = profile.filter((profil) => ab(profil) <= tag).sort((a, b) => ab(b).localeCompare(ab(a)))[0]
-  return gueltig?.data['umsatzsteuer'] === 'Kleinunternehmer' || gueltig?.data['umsatzsteuer'] === 'KeinUnternehmer'
-}
-
-/**
  * The rule: UVA when a profile of the year names a UVA period; a business when a profile of the
  * year has a Gewinnermittlung. A year before the first profile has neither (the business did not
  * exist yet). Without any profile at all the kind of Mandant decides: everything but a Privatperson
@@ -68,6 +57,11 @@ export function useBereiche(mandantId: string, jahr: number): Bereiche {
   const { data: mandant } = useQuery(mandantQuery(mandantId))
   const { data: profile } = useQuery(stammdatenQuery(mandantId, 'steuerprofile'))
   const { data: standorte } = useQuery(stammdatenQuery(mandantId, 'standorte'))
-  const { data: hatFaelle } = useQuery({ ...vermittlungsfaelleQuery(mandantId), select: (faelle) => faelle.length > 0 })
+  // Whether the Mandant has cases, as one flag from the server: nothing of a case travels with it.
+  const { data: hatFaelle } = useQuery({
+    ...vermittlungsfaelleVorhandenQuery(mandantId),
+    staleTime: 60_000,
+    select: (antwort) => antwort.vorhanden,
+  })
   return mandant && profile && standorte ? bereicheVon(mandant, profile, standorte, jahr, hatFaelle) : alle
 }

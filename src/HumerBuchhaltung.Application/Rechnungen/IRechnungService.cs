@@ -8,7 +8,7 @@ namespace HumerBuchhaltung.Application.Rechnungen;
 
 /// <summary>
 /// One line of an invoice as the screens show it. Amounts with tax are null on a draft whose year has no rule set.
-/// <see cref="ProvisionVonHand"/>: a commission line whose amount is not order sum × rate (set by hand, or a figure missing);
+/// <see cref="ProvisionUeberschrieben"/>: a commission line whose amount is not order sum × rate (set by hand, or a figure missing);
 /// the screen and the PDF then show no equation („Provision laut Vereinbarung“).
 /// </summary>
 public sealed record RechnungPositionView(
@@ -29,7 +29,7 @@ public sealed record RechnungPositionView(
     decimal? SteuersatzProzent,
     decimal? Umsatzsteuer,
     decimal? Brutto,
-    bool ProvisionVonHand = false);
+    bool ProvisionUeberschrieben = false);
 
 /// <summary>The sum of the lines of one tax rate.</summary>
 public sealed record RechnungSteuersatzView(decimal SteuersatzProzent, decimal Netto, decimal Umsatzsteuer, decimal Brutto);

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { ApiError } from '../api/client.ts'
+import { errorText } from '../api/queries.ts'
 import { kleinunternehmerQuery, type KleinunternehmerStand } from '../api/rechnungen.ts'
 import { stammdatenQuery } from '../api/stammdaten.ts'
 import { profileImJahr } from '../app/bereiche.ts'
@@ -33,7 +34,16 @@ export function KleinunternehmerZeile({ mandantId, jahr }: { mandantId: string; 
 
   if (stand.isError) {
     const letztes = profileImJahr(profile.data ?? [], jahr).at(-1)
-    if (!(stand.error instanceof ApiError && stand.error.status === 422) || letztes?.data['umsatzsteuer'] !== 'Kleinunternehmer') return null
+    if (!(stand.error instanceof ApiError && stand.error.status === 422)) {
+      // Not a missing rule set: something went wrong, and that is said instead of a line that silently vanishes.
+      return (
+        <Notice kind="error" className="mt-4">
+          Der Stand der Kleinunternehmergrenze lässt sich gerade nicht laden. {errorText(stand.error)}{' '}
+          <TextButton onClick={() => void stand.refetch()}>Noch einmal versuchen</TextButton>
+        </Notice>
+      )
+    }
+    if (letztes?.data['umsatzsteuer'] !== 'Kleinunternehmer') return null
     return (
       <Notice className="mt-4">
         Für {jahr} gibt es noch kein Regelwerk und damit keine Umsatzgrenze für Kleinunternehmer. Die Grenze zeigt sich hier, sobald das Regelwerk {jahr} da
@@ -55,6 +65,11 @@ export function KleinunternehmerZeile({ mandantId, jahr }: { mandantId: string; 
         <TextButton onClick={() => setOffen(true)}>Was heißt das?</TextButton>
       </Notice>
       {offen ? <KleinunternehmerDialog daten={daten} onClose={() => setOffen(false)} /> : null}
+      {/*
+        PLACE FOR THE SVS LIMIT: the server adds a second counter (income and turnover with their levels, amounts and a
+        sentence), in the same answer or beside it. It was not on the branch when this page was built; it comes here as a
+        second calm line of the same shape once its fields are known.
+      */}
     </>
   )
 }
@@ -90,7 +105,7 @@ function KleinunternehmerDialog({ daten, onClose }: { daten: KleinunternehmerSta
           <dt className="text-ink-muted">Grenze</dt>
           <dd>{formatEuro(daten.umsatzgrenze)} brutto im Kalenderjahr</dd>
           <dt className="text-ink-muted">Warnung ab</dt>
-          <dd>{formatEuro(daten.warngrenze)} (80 % der Grenze)</dd>
+          <dd>{formatEuro(daten.warngrenze)}: ab hier sagt die Anwendung, dass sich der Umsatz der Grenze nähert.</dd>
           <dt className="text-ink-muted">Toleranz bis</dt>
           <dd>{formatEuro(daten.toleranzgrenze)}: Bis dahin gilt die Befreiung noch bis Jahresende, darüber endet sie sofort.</dd>
           <dt className="text-ink-muted">Vorjahr</dt>

@@ -4,6 +4,7 @@ import { useState, type ComponentProps, type ReactNode } from 'react'
 import { ApiError } from '../api/client.ts'
 import { einnahmenAusgabenQuery, type AnlagenErgebnis, type EaPosten, type EaZeile, type EinnahmenAusgabenRechnung } from '../api/einnahmenAusgaben.ts'
 import { errorText } from '../api/queries.ts'
+import { useBereiche } from '../app/bereiche.ts'
 import { useJahr, useMandantId } from '../app/mandantContext.ts'
 import { Button, TextButton } from '../ui/Button.tsx'
 import { Disclosure } from '../ui/Disclosure.tsx'
@@ -34,7 +35,7 @@ export function EinnahmenAusgabenPage() {
   const kopf = (
     <PageHeader
       title="Einnahmen-Ausgaben-Rechnung"
-      lead={`Was ${jahr} an Geld hereingekommen und hinausgegangen ist, dazu die Abschreibung der Anlagen: daraus ergibt sich der Gewinn oder Verlust, und wer welchen Anteil daran hat. Hier wird nur ausgewertet; geändert wird in den Buchungen.`}
+      lead={`Was ${jahr} an Geld hereingekommen und hinausgegangen ist, dazu die Abschreibung: daraus ergibt sich der Gewinn oder Verlust, und wer welchen Anteil daran hat. Hier wird nur ausgewertet; geändert wird in den Buchungen.`}
     />
   )
 
@@ -306,7 +307,12 @@ function Offen({ rechnung, onOpen }: { rechnung: EinnahmenAusgabenRechnung; onOp
 /** The statement as on the sheet: Einnahmen, Ausgaben by line, Abschreibung, Ergebnis. */
 function Gliederung({ rechnung, onOpen, onErgebnis }: { rechnung: EinnahmenAusgabenRechnung; onOpen: (ansicht: Ansicht) => void; onErgebnis: () => void }) {
   const { jahr } = rechnung
-  const einnahmen = rechnung.zeilen.filter((zeile) => zeile.art === 'Einnahme')
+  // The line „Eigenverbrauch“ is about the household meter of a Standort: without one (a Vermittlung) it cannot apply,
+  // so an empty one is not named. With items it always shows.
+  const eigenverbrauchMoeglich = useBereiche(useMandantId(), jahr).eigenverbrauch
+  const einnahmen = rechnung.zeilen.filter(
+    (zeile) => zeile.art === 'Einnahme' && (eigenverbrauchMoeglich || zeile.code !== 'Eigenverbrauch' || zeile.posten.length > 0),
+  )
   const ausgaben = rechnung.zeilen.filter((zeile) => zeile.art === 'Ausgabe' && zeile.code !== 'Abschreibung')
   const abschreibung = rechnung.zeilen.find((zeile) => zeile.code === 'Abschreibung')
 

@@ -6,6 +6,7 @@ import {
   offeneRechnungenQuery,
   rechnungenKeys,
   useStorno,
+  useUebernahmeZuruecknehmen,
   useZahlung,
   useZahlungserinnerung,
   type RechnungView,
@@ -85,7 +86,7 @@ export function ZahlungDialog({
       title={storno ? 'Zurückgezahlt am …' : 'Bezahlt am …'}
       description={
         storno
-          ? `Wann ${betragText({ ...rechnung, summeBrutto: Math.abs(rechnung.summeBrutto ?? rechnung.summeNetto) })} an ${rechnung.empfaenger.name ?? 'den Kunden'} zurückgegangen sind.`
+          ? `Die Stornorechnung lautet auf ${betragText(rechnung)} – das Minus heißt: Dieser Betrag geht an ${rechnung.empfaenger.name ?? 'den Kunden'} zurück. Hier den Tag bestätigen, an dem er zurückgezahlt wurde.`
           : `Wann ${betragText(rechnung)} von ${rechnung.empfaenger.name ?? 'dem Kunden'} eingegangen sind. Teilzahlungen gibt es nicht: Bestätigt wird der volle Betrag.`
       }
       onClose={onClose}
@@ -97,7 +98,11 @@ export function ZahlungDialog({
           max={heute()}
           onChange={(event) => setBezahltAm(event.target.value)}
           error={fehler?.feld}
-          hint="Der Tag laut Kontoauszug; er bestimmt, in welchem Jahr und Zeitraum die Zahlung zählt."
+          hint={
+            !storno && rechnung.rechnungsdatum && bezahltAm && bezahltAm < rechnung.rechnungsdatum
+              ? `Das ist vor dem Rechnungsdatum (${formatDate(rechnung.rechnungsdatum)}): Das geht, etwa wenn auf den Auftrag hin bezahlt wurde. Gezählt wird nach diesem Tag.`
+              : 'Der Tag laut Kontoauszug; er bestimmt, in welchem Jahr und Zeitraum die Zahlung zählt. Liegt er in einem schon gemeldeten Zeitraum, wird die Zahlung dort als Nachtrag erfasst.'
+          }
           autoFocus
         />
         <Segmented<RechnungZahlungsweg>
@@ -192,11 +197,10 @@ export function StornoDialog({
         </ul>
         {bezahlt ? (
           <Notice kind="warning">
-            Diese Rechnung ist bezahlt ({rechnung.bezahltAm ? `am ${formatDate(rechnung.bezahltAm)}` : 'bestätigt'}
-            ).{' '}
+            Die Rechnung ist schon bezahlt{rechnung.bezahltAm ? ` (am ${formatDate(rechnung.bezahltAm)})` : ''}.{' '}
             {korrektur
-              ? 'Die Zahlung bleibt bei der stornierten Rechnung stehen. Gilt das Geld für die neue Rechnung, dort nach dem Ausstellen „bezahlt am“ bestätigen und bei der Stornorechnung die Rückzahlung mit demselben Tag; geht es zurück, nur bei der Stornorechnung.'
-              : 'Die Rückzahlung an den Kunden ist ein eigener Schritt: Wenn das Geld zurückgegangen ist, bei der Stornorechnung „bezahlt am“ bestätigen.'}
+              ? 'Bleibt das Geld für die korrigierte Rechnung und ist ihr Betrag gleich, beim Ausstellen des neuen Entwurfs „Zahlung übertragen“ wählen. Geht es an den Kunden zurück, bei der Stornorechnung „bezahlt am“ mit dem Tag der Rückzahlung bestätigen.'
+              : 'Geht das Geld an den Kunden zurück, bei der Stornorechnung „bezahlt am“ mit dem Tag der Rückzahlung bestätigen. Bleibt es für eine korrigierte Rechnung mit gleichem Betrag, besser „Korrigieren“ wählen und beim Ausstellen „Zahlung übertragen“ ankreuzen.'}
           </Notice>
         ) : null}
         <DateField
@@ -322,6 +326,64 @@ export function ErinnerungDialog({
         <Button onClick={onClose}>Abbrechen</Button>
         <Button variant="primary" onClick={erstellen} disabled={erinnerung.isPending || auswahl.size === 0 || !kundeId}>
           {erinnerung.isPending ? 'Wird erstellt …' : 'PDF erstellen und herunterladen'}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  )
+}
+
+/**
+ * Taking a mistaken take-over back, asked once with what happens. Refused by the server once an invoice was issued
+ * after it or its Buchung is reported; its sentence stands in the dialog.
+ */
+export function UebernahmeZuruecknehmenDialog({
+  mandantId,
+  rechnung,
+  onClose,
+  onErledigt,
+}: {
+  mandantId: string
+  rechnung: RechnungView
+  onClose: () => void
+  onErledigt: () => void
+}) {
+  const zuruecknehmen = useUebernahmeZuruecknehmen(mandantId)
+  const satz = useSatz()
+  const [fehler, setFehler] = useState<string | null>(null)
+
+  async function bestaetigen() {
+    setFehler(null)
+    try {
+      // Awaited rather than a callback: the invoice is gone afterwards and its page may leave before the callback would run.
+      await zuruecknehmen.mutateAsync({ id: rechnung.id, version: rechnung.version })
+      onErledigt()
+    } catch (error) {
+      const gesagt = satz(error, 'version', mandantId)
+      setFehler(gesagt.feld ?? gesagt.allgemein ?? null)
+    }
+  }
+
+  return (
+    <Dialog
+      title={`Übernahme der Rechnung ${rechnung.nummer ?? ''} zurücknehmen?`}
+      description="Für eine Rechnung, die irrtümlich oder falsch übernommen wurde."
+      onClose={onClose}
+    >
+      <ul className="grid list-disc gap-1.5 pl-5">
+        <li>Die Rechnung verschwindet aus der Liste; das Änderungsprotokoll behält sie.</li>
+        <li>Hat die Übernahme ihre Einnahme selbst gebucht, geht diese Buchung mit. Eine schon vorher gebuchte Einnahme bleibt, wie sie war.</li>
+        <li>Ihr PDF wartet wieder in der Belegprüfung.</li>
+        <li>Danach lässt sie sich richtig neu übernehmen.</li>
+      </ul>
+      {fehler ? (
+        <Notice kind="error" className="mt-4">
+          {fehler}
+        </Notice>
+      ) : null}
+      <DialogActions>
+        <Button onClick={onClose}>Abbrechen</Button>
+        <Button variant="danger" onClick={() => void bestaetigen()} disabled={zuruecknehmen.isPending}>
+          {zuruecknehmen.isPending ? 'Wird zurückgenommen …' : 'Übernahme zurücknehmen'}
         </Button>
       </DialogActions>
     </Dialog>

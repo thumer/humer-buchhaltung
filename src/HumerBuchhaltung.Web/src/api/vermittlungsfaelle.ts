@@ -29,6 +29,8 @@ export interface GutschriftVerweis {
   belegnummer: string
   belegdatum: string
   zahlungsdatum: string | null
+  /** The credit note was cancelled: it settles nothing any more, the case is open again. */
+  storniert?: boolean
 }
 
 export interface VermittlungsfallView {
@@ -156,25 +158,18 @@ export const vermittlungsfaelleSummenQuery = (mandantId: string) =>
     queryFn: ({ signal }) => api<VermittlungsfaelleSummen>(`${base(mandantId)}/summen`, { signal }),
   })
 
-/** The answer for the credit notes: at most 100, newest first; `weitere` says there are older ones beyond. */
-export interface GutschriftKandidaten {
+/** The credit notes to choose from: at most 100, newest first in a fixed order; `weitere`: there are older ones beyond. */
+export interface GutschriftAuswahl {
   kandidaten: GutschriftKandidat[]
   weitere: boolean
 }
 
-/** The whole answer for the credit notes, with `weitere`. */
-export const gutschriftenAntwortQuery = (mandantId: string, auftraggeberId: string) =>
-  queryOptions({
-    queryKey: vermittlungsfaelleKeys.gutschriften(mandantId, auftraggeberId),
-    queryFn: ({ signal }) => api<GutschriftKandidaten>(`${base(mandantId)}/gutschriften?auftraggeberId=${auftraggeberId}`, { signal }),
-    staleTime: 0,
-  })
-
 /** The confirmed Einnahmen of an Auftraggeber that can settle its cases as its credit note; the server decides which. */
 export const gutschriftenQuery = (mandantId: string, auftraggeberId: string) =>
   queryOptions({
-    ...gutschriftenAntwortQuery(mandantId, auftraggeberId),
-    select: (antwort: GutschriftKandidaten) => antwort.kandidaten,
+    queryKey: vermittlungsfaelleKeys.gutschriften(mandantId, auftraggeberId),
+    queryFn: ({ signal }) => api<GutschriftAuswahl>(`${base(mandantId)}/gutschriften?auftraggeberId=${auftraggeberId}`, { signal }),
+    staleTime: 0,
   })
 
 /** Whether the Mandant has any case, for the menu; nothing of a case travels with it. */
@@ -301,7 +296,7 @@ export interface AbrechnungsEntwurf {
  */
 export function useAbrechnen(mandantId: string) {
   return useFallMutation(mandantId, (entwurf: AbrechnungsEntwurf) =>
-    api<{ id: string; version: number }>(`/mandanten/${mandantId}/rechnungen`, {
+    api<{ id: string; version: number; summeNetto: number; summeBrutto: number | null }>(`/mandanten/${mandantId}/rechnungen`, {
       body: {
         geschaeftspartnerId: entwurf.geschaeftspartnerId,
         leistungVon: entwurf.leistungVon,
@@ -315,7 +310,21 @@ export function useAbrechnen(mandantId: string) {
   )
 }
 
-/** A case can go on an invoice once its order is given, its commission known and nothing settles it yet. */
+/**
+ * The one rule whether a case can go on an invoice: its order is given, its commission known and nothing settles it (a
+ * cancelled credit note settles nothing). The server says it in `abrechenbar`; until it sends that, the status it
+ * computes says the same. Whether a draft names the case already is a question of its own (`entwuerfe`).
+ */
 export function istAbrechenbar(fall: VermittlungsfallView): boolean {
-  return fall.status === 'AuftragErteilt' && fall.provision !== null && fall.gutschrift === null && fall.rechnung === null
+  return fall.abrechenbar ?? (fall.status === 'AuftragErteilt' && fall.provision !== null)
 }
+
+/** Billable, and no draft names it yet: the case waits for „Abrechnen“. */
+export const wartetAufRechnung = (fall: VermittlungsfallView) => istAbrechenbar(fall) && fall.entwuerfe.length === 0
+
+/**
+ * The commission of the cases ticked in a dialog, added up from the amounts the server calculated per case – only for a
+ * selection, which no sum from the server can know beforehand. The draft the server creates shows its own total.
+ */
+export const summeDerAuswahl = (faelle: readonly VermittlungsfallView[]) =>
+  Math.round(faelle.reduce((summe, fall) => summe + (fall.provision ?? 0), 0) * 100) / 100

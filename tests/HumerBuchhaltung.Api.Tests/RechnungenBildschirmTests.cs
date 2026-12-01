@@ -185,7 +185,7 @@ public sealed class RechnungenBildschirmTests
         using var document = PdfDocument.Open(bytes);
         var text = string.Join(' ', document.GetPages().Select(page => string.Join(' ', page.GetWords().Select(word => word.Text))));
 
-        Assert.AreEqual((true, false), (rechnung.GetProperty("positionen")[0].GetProperty("provisionVonHand").GetBoolean(), rechnung.GetProperty("positionen")[1].GetProperty("provisionVonHand").GetBoolean()));
+        Assert.AreEqual((true, false), (rechnung.GetProperty("positionen")[0].GetProperty("provisionUeberschrieben").GetBoolean(), rechnung.GetProperty("positionen")[1].GetProperty("provisionUeberschrieben").GetBoolean()));
         Assert.AreEqual(450m, rechnung.GetProperty("positionen")[0].GetProperty("netto").GetDecimal());
         StringAssert.Contains(text, "Auftrag AB-301 · Auftragssumme 20.000,00 € · Provision laut Vereinbarung");
         Assert.DoesNotContain("Provision 3", text, "No equation beside an amount set by hand.");

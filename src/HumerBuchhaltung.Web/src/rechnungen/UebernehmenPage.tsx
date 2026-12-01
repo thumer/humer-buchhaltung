@@ -2,10 +2,11 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { FileStack, Plus } from 'lucide-react'
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { FormProvider, useFieldArray, useForm, useWatch, type FieldPath } from 'react-hook-form'
 import { z } from 'zod'
-import { belegAccept, useUploadBeleg } from '../api/belege.ts'
+import { belegAccept, useDiscardBeleg, useUploadBeleg } from '../api/belege.ts'
+import { buchungenJahrQuery } from '../api/buchungen.ts'
 import { ApiError } from '../api/client.ts'
 import { errorText } from '../api/queries.ts'
 import {
@@ -23,9 +24,9 @@ import { useMandantId } from '../app/mandantContext.ts'
 import { useVerzoegert } from '../prototype/buchung/useVerzoegert.ts'
 import { Button } from '../ui/Button.tsx'
 import { Loading, Notice } from '../ui/Feedback.tsx'
-import { CheckField, DateField, SelectField, TextField } from '../ui/Field.tsx'
+import { CheckField, DateField, FieldGroup, SelectField, TextField } from '../ui/Field.tsx'
 import { FilePicker } from '../ui/FilePicker.tsx'
-import { formatBytes } from '../ui/format.ts'
+import { formatBytes, formatDate } from '../ui/format.ts'
 import { Kbd, keyShortcuts, useHotkey } from '../ui/Keyboard.tsx'
 import { PageHeader } from '../ui/Layout.tsx'
 import { Segmented } from '../ui/Segmented.tsx'
@@ -107,7 +108,9 @@ export function UebernehmenPage() {
     id: string
     name: string
     size: number
+    neu: boolean
   } | null>(null)
+  const verwerfen = useDiscardBeleg(mandantId)
   const [belegFehler, setBelegFehler] = useState<string | null>(null)
   const [pickerKey, setPickerKey] = useState(0)
   const [fallWahl, setFallWahl] = useState(false)
@@ -117,18 +120,50 @@ export function UebernehmenPage() {
   const alle = useWatch({ control }) as UebernahmeWerte
   const rechnungsjahr = istDatum(alle.rechnungsdatum) ? Number(alle.rechnungsdatum.slice(0, 4)) : new Date().getFullYear()
   const naechste = useQuery(naechsteNummerQuery(mandantId, rechnungsjahr))
-  const gefragt = useVerzoegert(
-    {
-      werte: alle as EntwurfWerte,
-      datum: istDatum(alle.rechnungsdatum) ? alle.rechnungsdatum : null,
-    },
-    300,
-  )
-  const { eingabe, index } = useMemo(() => zuEingabe(gefragt.werte), [gefragt.werte])
-  const vorschau = useQuery({
-    ...vorschauQuery(mandantId, { ...eingabe, leistungBis: eingabe.leistungBis ?? gefragt.datum }, gefragt.datum),
-    placeholderData: keepPreviousData,
+  // Only the fields of a draft go to the preview; its date is the invoice date typed.
+  const entwurfsteil = (werte: UebernahmeWerte): EntwurfWerte => ({
+    geschaeftspartnerId: werte.geschaeftspartnerId,
+    leistungVon: werte.leistungVon,
+    leistungBis: werte.leistungBis || (istDatum(werte.rechnungsdatum) ? werte.rechnungsdatum : ''),
+    betreff: werte.betreff,
+    text: werte.text,
+    positionen: werte.positionen,
+    rechnungsdatum: istDatum(werte.rechnungsdatum) ? werte.rechnungsdatum : '',
+    faelligAm: '',
   })
+  const gefragt = useVerzoegert(entwurfsteil(alle), 300)
+  const { eingabe, index } = useMemo(() => zuEingabe(gefragt), [gefragt])
+  const vorschau = useQuery({ ...vorschauQuery(mandantId, eingabe), placeholderData: keepPreviousData })
+  // The sums belong to what is typed only once the server answered exactly that; until then nothing is booked.
+  const rechnet = vorschau.isPlaceholderData || vorschau.isFetching || JSON.stringify(zuEingabe(entwurfsteil(alle)).eingabe) !== JSON.stringify(eingabe)
+
+  // An Einnahme booked already (Mandant 1: from the take-over of the Quartalsmappen) can become the invoice's Buchung:
+  // confirmed, of this customer, no Storno and not cancelled, not of another invoice or yearly transfer, same gross amount.
+  const buchungenJahr = useQuery({ ...buchungenJahrQuery(mandantId, rechnungsjahr), enabled: istDatum(alle.rechnungsdatum) && alle.geschaeftspartnerId !== '' })
+  const brutto = !rechnet ? (vorschau.data?.summeBrutto ?? null) : null
+  const kandidaten = (buchungenJahr.data?.buchungen ?? []).filter(
+    (buchung) =>
+      buchung.art === 'Einnahme' &&
+      buchung.geschaeftspartnerId === alle.geschaeftspartnerId &&
+      (buchung.status === 'Geprueft' || buchung.status === 'Gemeldet') &&
+      !buchung.stornoVonId &&
+      !buchung.storniertDurch &&
+      !buchung.rechnung &&
+      !buchung.jahresuebernahme &&
+      brutto !== null &&
+      // The server compares the same and refuses otherwise; here only the cents of the positions are put together.
+      Math.round(buchung.positionen.reduce((summe, position) => summe + position.brutto, 0) * 100) === Math.round(brutto * 100),
+  )
+  const [uebernommeneBuchung, setUebernommeneBuchung] = useState('')
+  const gewaehlteBuchung = kandidaten.find((buchung) => buchung.id === uebernommeneBuchung)
+  // A number that is not the next of the year is asked about once; changing the number asks again.
+  const [nummerFrage, setNummerFrage] = useState<{ nummer: string; erwartet: string; satz: string } | null>(null)
+  const nummerOffen = nummerFrage !== null && nummerFrage.nummer === alle.nummer.trim()
+  const nummerKnopf = useRef<HTMLButtonElement>(null)
+  // The question takes the focus once it can be answered (not while the refused request still counts as running).
+  useEffect(() => {
+    if (nummerOffen && !uebernehmen.isPending) nummerKnopf.current?.focus()
+  }, [nummerOffen, uebernehmen.isPending])
   const jeZeile = useMemo(() => {
     const zeilen = new Map<number, RechnungPositionView>()
     if (vorschau.data && vorschau.data.positionen.length === index.length)
@@ -182,6 +217,8 @@ export function UebernehmenPage() {
             id: ergebnis.beleg.id,
             name: datei.name,
             size: datei.size,
+            // Only a file uploaded here for the first time is discarded again when another one is chosen.
+            neu: !ergebnis.duplicate,
           })
         },
         onError: (error) => setBelegFehler(errorText(error, 'Die Datei konnte nicht hochgeladen werden.')),
@@ -189,19 +226,36 @@ export function UebernehmenPage() {
     )
   }
 
-  function uebernehmenMit(werte: UebernahmeWerte) {
+  /** Another file instead: the one uploaded here before would wait in the Belegprüfung, so it is discarded (recoverable). */
+  function andereDatei() {
+    const vorher = beleg
+    setBeleg(null)
+    setPickerKey((wert) => wert + 1)
+    if (!vorher?.neu) return
+    verwerfen.mutate(vorher.id, {
+      onSuccess: () => toast({ text: `„${vorher.name}“ verworfen; unter Belege lässt es sich wiederherstellen.` }),
+      onError: () => toast({ text: `„${vorher.name}“ wartet in der Belegprüfung; dort lässt es sich verwerfen.` }),
+    })
+  }
+
+  function uebernehmenMit(werte: UebernahmeWerte, nummerBestaetigt = false) {
+    if (rechnet) return
     setFehlschlag(null)
     setBefunde([])
     const { eingabe: neu, index: gesendet } = zuEingabe(werte)
+    const uebernommen = gewaehlteBuchung !== undefined
     uebernehmen.mutate(
       {
         ...neu,
         nummer: werte.nummer.trim(),
         rechnungsdatum: werte.rechnungsdatum,
         faelligAm: werte.faelligAm || null,
-        bezahltAm: werte.bezahlt ? werte.bezahltAm : null,
-        zahlungsweg: werte.bezahlt ? weg : null,
+        // An adopted Buchung brings its own day of payment.
+        bezahltAm: !uebernommen && werte.bezahlt ? werte.bezahltAm : null,
+        zahlungsweg: !uebernommen && werte.bezahlt ? weg : null,
         belegId: beleg?.id ?? null,
+        nummerBestaetigt: nummerBestaetigt || undefined,
+        buchungId: gewaehlteBuchung?.id ?? null,
       },
       {
         onSuccess: (rechnung) => {
@@ -214,11 +268,21 @@ export function UebernehmenPage() {
           })
         },
         onError: (error) => {
+          const erwartet = error instanceof ApiError ? error.extensions['erwarteteNummer'] : undefined
+          if (typeof erwartet === 'string') {
+            // Not the next number of the year: asked once, with the server's sentence; confirming sends it again.
+            setNummerFrage({ nummer: werte.nummer.trim(), erwartet, satz: (error as ApiError).fieldErrors['nummer']?.join(' ') ?? error.message })
+            return
+          }
           if (error instanceof ApiError && Array.isArray(error.extensions['pflichtangaben'])) setBefunde(error.extensions['pflichtangaben'] as Pflichtangabe[])
           if (error instanceof ApiError && Object.keys(error.fieldErrors).length > 0) {
             const ohneFeld: string[] = []
             for (const [feld, saetze] of Object.entries(error.fieldErrors)) {
-              const name = ['nummer', 'rechnungsdatum', 'faelligAm', 'bezahltAm'].includes(feld) ? feld : formFeld(feld, gesendet)
+              const name = ['nummer', 'rechnungsdatum', 'faelligAm', 'bezahltAm'].includes(feld)
+                ? feld
+                : feld === 'buchungId'
+                  ? undefined
+                  : formFeld(feld, gesendet)
               if (name)
                 setError(name as FieldPath<UebernahmeWerte>, {
                   message: saetze.join(' '),
@@ -235,8 +299,16 @@ export function UebernehmenPage() {
     )
   }
 
+  function fokusAufFehler() {
+    window.setTimeout(() => formular.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(), 0)
+  }
+
   function senden() {
-    void handleSubmit(uebernehmenMit, () => window.setTimeout(() => formular.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(), 0))()
+    void handleSubmit((werte) => uebernehmenMit(werte), fokusAufFehler)()
+  }
+
+  function nummerBestaetigen() {
+    void handleSubmit((werte) => uebernehmenMit(werte, true), fokusAufFehler)()
   }
 
   useHotkey('Mod+Enter', senden, { enabled: !fallWahl })
@@ -297,6 +369,19 @@ export function UebernehmenPage() {
                   {...register('faelligAm')}
                 />
               </div>
+              {nummerOffen && nummerFrage ? (
+                <div className="grid gap-3 rounded-control bg-warning-soft px-3.5 py-3" role="status">
+                  <p>{nummerFrage.satz}</p>
+                  <div className="flex flex-wrap gap-2 max-sm:[&>button]:flex-1">
+                    <Button id="nummer-bestaetigen" ref={nummerKnopf} onClick={nummerBestaetigen} disabled={uebernehmen.isPending || rechnet}>
+                      Ja, „{nummerFrage.nummer}“ stimmt – übernehmen
+                    </Button>
+                    <Button variant="ghost" onClick={() => setFocus('nummer')}>
+                      Nummer ändern
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
               <SelectField
                 label="Kunde"
                 error={errors.geschaeftspartnerId?.message}
@@ -349,13 +434,56 @@ export function UebernehmenPage() {
                   Vermittlungsfall …
                 </Button>
               </div>
-              {vorschau.data ? <Summen rechnung={vorschau.data} jahr={rechnungsjahr} /> : null}
+              {vorschau.data ? <Summen rechnung={vorschau.data} jahr={rechnungsjahr} rechnet={rechnet} /> : null}
             </section>
+
+            {kandidaten.length > 0 ? (
+              <FieldGroup
+                legend="Ist diese Einnahme schon gebucht?"
+                hint="Gefunden: bestätigte Einnahmen dieses Kunden im selben Jahr mit gleichem Bruttobetrag. Eine davon wird dann die Buchung der Rechnung, statt eine zweite anzulegen; ihr Zahlungstag gilt."
+              >
+                <label className="grid grid-cols-[auto_1fr] items-start gap-2.5">
+                  <input
+                    type="radio"
+                    name="buchung"
+                    className="mt-0.5 size-5 accent-accent"
+                    checked={uebernommeneBuchung === '' || !gewaehlteBuchung}
+                    onChange={() => setUebernommeneBuchung('')}
+                  />
+                  <span>Nein, neu buchen</span>
+                </label>
+                {kandidaten.map((buchung) => (
+                  <label key={buchung.id} className="grid grid-cols-[auto_1fr] items-start gap-2.5">
+                    <input
+                      type="radio"
+                      name="buchung"
+                      className="mt-0.5 size-5 accent-accent"
+                      checked={uebernommeneBuchung === buchung.id}
+                      onChange={() => setUebernommeneBuchung(buchung.id)}
+                    />
+                    <span>
+                      Ja, Buchung „{buchung.belegnummer}“ vom {formatDate(buchung.belegdatum)}
+                      <small className="block text-sm text-ink-muted">
+                        {buchung.zahlungsdatum ? `bezahlt am ${formatDate(buchung.zahlungsdatum)}` : 'noch nicht bezahlt'}
+                        {buchung.status === 'Gemeldet' ? ' · schon gemeldet' : ''}
+                      </small>
+                    </span>
+                  </label>
+                ))}
+              </FieldGroup>
+            ) : null}
 
             <section aria-labelledby="uebernahme-zahlung" className="grid gap-4">
               <h2 id="uebernahme-zahlung">Zahlung und PDF</h2>
-              <CheckField label="Schon bezahlt" hint="Dann wird sie gleich als bezahlt gebucht." {...register('bezahlt')} />
-              {alle.bezahlt ? (
+              {gewaehlteBuchung ? (
+                <p className="text-ink-muted">
+                  Bezahlt gilt, was die Buchung „{gewaehlteBuchung.belegnummer}“ sagt:{' '}
+                  {gewaehlteBuchung.zahlungsdatum ? `bezahlt am ${formatDate(gewaehlteBuchung.zahlungsdatum)}.` : 'noch nicht bezahlt.'}
+                </p>
+              ) : (
+                <CheckField label="Schon bezahlt" hint="Dann wird sie gleich als bezahlt gebucht." {...register('bezahlt')} />
+              )}
+              {alle.bezahlt && !gewaehlteBuchung ? (
                 <div className="grid items-start gap-4 sm:grid-cols-2">
                   <DateField label="Bezahlt am" max={heute()} error={errors.bezahltAm?.message} {...register('bezahltAm')} />
                   <Segmented<RechnungZahlungsweg>
@@ -371,15 +499,9 @@ export function UebernehmenPage() {
               ) : null}
               {beleg ? (
                 <Notice kind="success">
-                  PDF „{beleg.name}“ ({formatBytes(beleg.size)}) hochgeladen; es wird der Beleg der Rechnung.{' '}
-                  <button
-                    type="button"
-                    className="text-accent underline underline-offset-[3px]"
-                    onClick={() => {
-                      setBeleg(null)
-                      setPickerKey((wert) => wert + 1)
-                    }}
-                  >
+                  PDF „{beleg.name}“ ({formatBytes(beleg.size)}) hochgeladen; mit dem Übernehmen wird es der Beleg der Rechnung. Bis dahin wartet es in der
+                  Belegprüfung – auch wenn diese Seite ohne Übernehmen verlassen wird.{' '}
+                  <button type="button" className="text-accent underline underline-offset-[3px]" onClick={andereDatei}>
                     Andere Datei wählen
                   </button>
                 </Notice>
@@ -405,8 +527,14 @@ export function UebernehmenPage() {
             ) : null}
             {fehlschlag ? <Notice kind="error">{fehlschlag}</Notice> : null}
 
-            <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-6 max-sm:[&>button]:flex-1">
-              <Button type="submit" variant="primary" disabled={uebernehmen.isPending || upload.isPending} aria-keyshortcuts={keyShortcuts('Mod+Enter')}>
+            <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2 border-t border-line pt-6 max-sm:[&>button]:flex-1">
+              {rechnet ? <p className="text-sm text-ink-muted">Die Beträge werden gerade berechnet; übernommen wird erst mit ihnen.</p> : null}
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={uebernehmen.isPending || upload.isPending || rechnet}
+                aria-keyshortcuts={keyShortcuts('Mod+Enter')}
+              >
                 {uebernehmen.isPending ? 'Wird übernommen …' : 'Übernehmen und buchen'}
                 <Kbd combo="Mod+Enter" />
               </Button>

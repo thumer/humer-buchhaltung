@@ -113,11 +113,22 @@ export function inhaltKurz(rechnung: RechnungView): string {
   return weitere > 0 ? `${erste} und ${formatCount(weitere, 'weitere Position', 'weitere Positionen')}` : erste
 }
 
-/** „Auftragssumme 20.000,00 € × 3 % = 600,00 €“: how the commission of a case line comes about. */
-export function provisionRechnung(position: Pick<RechnungPositionView, 'auftragssumme' | 'provisionssatzProzent' | 'netto'>): string | null {
-  // A Stornorechnung takes the commission back; its formula would read oddly with the minus.
-  if (position.auftragssumme === null || position.provisionssatzProzent === null || position.netto < 0) return null
-  return `Auftragssumme ${formatEuro(position.auftragssumme)} × ${formatNumber(position.provisionssatzProzent)} % = ${formatEuro(position.netto)}`
+/**
+ * How the commission of a case line comes about. The equation „Auftragssumme 20.000,00 € × 3 % = 600,00 €“ only when
+ * the server says the amount is the calculated one; an amount set by hand says so instead. While the server does not
+ * say it (older answers), the facts stand side by side without an equation – nothing is compared here.
+ */
+export function provisionRechnung(
+  position: Pick<RechnungPositionView, 'auftragssumme' | 'provisionssatzProzent' | 'netto' | 'provisionUeberschrieben'>,
+): string | null {
+  if (position.auftragssumme === null || position.provisionssatzProzent === null) return null
+  const summe = `Auftragssumme ${formatEuro(position.auftragssumme)}`
+  const satz = `Satz ${formatNumber(position.provisionssatzProzent)} %`
+  // A Stornorechnung takes the commission back with a minus; the order details are enough there.
+  if (position.netto < 0) return `${summe} · ${satz}`
+  if (position.provisionUeberschrieben === false) return `${summe} × ${formatNumber(position.provisionssatzProzent)} % = ${formatEuro(position.netto)}`
+  if (position.provisionUeberschrieben === true) return `Provision ${formatEuro(position.netto)} (von Hand festgesetzt) · ${summe} · ${satz}`
+  return `${summe} · ${satz} · Provision ${formatEuro(position.netto)}`
 }
 
 /** „11.11.2026 – 30.11.2026“ or a single day. */
@@ -171,6 +182,10 @@ export function zielVon(befund: Pflichtangabe): Ziel {
     case 'PositionKategorie':
       return { art: 'feld', feld: befund.field, label: 'Zur Position' }
     case 'KeinRegelwerk':
+    case 'KleinunternehmerNaehertSich':
+    case 'KleinunternehmerGrenzeUeberschritten':
+    case 'KleinunternehmerToleranzUeberschritten':
+    case 'KleinunternehmerVorjahr':
       return { art: 'keins' }
     default:
       return { art: 'feld', feld: befund.field, label: 'Zum Feld' }

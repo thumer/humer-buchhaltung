@@ -2,12 +2,13 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { FileStack, Plus } from 'lucide-react'
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { FormProvider, useFieldArray, useForm, useWatch, type FieldPath } from 'react-hook-form'
 import { ApiError } from '../api/client.ts'
 import { errorText } from '../api/queries.ts'
 import {
   rechnungenKeys,
+  rechnungQuery,
   rechnungseinstellungenQuery,
   useDeleteEntwurf,
   useSaveEntwurf,
@@ -29,7 +30,7 @@ import { AusstellenDialog } from './AusstellenDialog.tsx'
 import { FallWahlDialog, KundeDialog } from './EntwurfDialoge.tsx'
 import { PositionZeile, type KategorieOption } from './Positionen.tsx'
 import { Summen, VorDemAusstellen } from './Pruefung.tsx'
-import { heute, istDatum, plusTage } from './texte.ts'
+import { heute } from './texte.ts'
 import { entwurfSchema, fallPosition, formFeld, istLeer, leerePosition, werteAus, zeileVon, zuEingabe, type EntwurfWerte } from './werte.ts'
 
 type Offen = { art: 'fall' } | { art: 'kunde'; partner: StoredRecord | null } | { art: 'ausstellen'; id: string; version: number } | null
@@ -48,15 +49,15 @@ const locale = 'de-AT'
 export function EntwurfForm({
   mandantId,
   entwurf,
-  startDatum,
-  startFaellig,
+  sofortAusstellen = false,
+  onSofortAusstellenGelesen,
 }: {
   mandantId: string
   /** The saved draft, or null for a new one. Read once; the form keeps what is typed. */
   entwurf: RechnungView | null
-  /** Invoice date and due date chosen before (they are not stored with a draft). */
-  startDatum?: string
-  startFaellig?: string
+  /** „Ausstellen …“ was chosen on the new draft just saved: the confirmation opens at once. */
+  sofortAusstellen?: boolean
+  onSofortAusstellenGelesen?: () => void
 }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -72,7 +73,7 @@ export function EntwurfForm({
   const save = useSaveEntwurf(mandantId)
   const remove = useDeleteEntwurf(mandantId)
 
-  const [startwerte] = useState(() => werteAus(entwurf, einstellungen.data?.kategorieId ?? null))
+  const [startwerte] = useState(() => werteAus(entwurf))
   const form = useForm<EntwurfWerte>({
     defaultValues: startwerte,
     resolver: zodResolver(entwurfSchema),
@@ -85,28 +86,34 @@ export function EntwurfForm({
     id: string
     version: number
   } | null>(entwurf ? { id: entwurf.id, version: entwurf.version } : null)
-  const [datum, setDatum] = useState(startDatum && istDatum(startDatum) ? startDatum : heute())
-  const [faellig, setFaellig] = useState(startFaellig && istDatum(startFaellig) ? startFaellig : '')
-  const [offen, setOffen] = useState<Offen>(null)
+  const [offen, setOffen] = useState<Offen>(sofortAusstellen && entwurf ? { art: 'ausstellen', id: entwurf.id, version: entwurf.version } : null)
   const [fehlschlag, setFehlschlag] = useState<{
     text: string
-    neuLaden: boolean
+    /** Someone else changed the draft: offer to load theirs or to keep these values and save them again. */
+    konflikt: boolean
   } | null>(null)
   const [laeuft, setLaeuft] = useState(false)
 
+  // The wish to issue at once is read once; the address forgets it.
+  useEffect(() => {
+    if (sofortAusstellen) onSofortAusstellenGelesen?.()
+  }, [sofortAusstellen, onSofortAusstellenGelesen])
+
   const zielTage = einstellungen.data?.zahlungszielTage ?? 14
-  const faelligAnzeige = faellig || (istDatum(datum) ? plusTage(datum, zielTage) : '')
 
   // --- What the server says about what is typed now ---
 
   const alle = useWatch({ control }) as EntwurfWerte
-  const gefragt = useVerzoegert({ werte: alle, datum: istDatum(datum) ? datum : null }, 300)
-  const { eingabe, index } = useMemo(() => zuEingabe(gefragt.werte), [gefragt.werte])
+  const gefragt = useVerzoegert(alle, 300)
+  const { eingabe, index } = useMemo(() => zuEingabe(gefragt), [gefragt])
   const vorschau = useQuery({
-    ...vorschauQuery(mandantId, eingabe, gefragt.datum),
+    ...vorschauQuery(mandantId, eingabe),
     placeholderData: keepPreviousData,
   })
   const anzeige: RechnungView | undefined = vorschau.data ?? entwurf ?? undefined
+  // The sums on screen belong to what is typed only once the server answered exactly that.
+  const jetzt = JSON.stringify(zuEingabe(alle).eingabe)
+  const rechnet = vorschau.isPlaceholderData || vorschau.isFetching || jetzt !== JSON.stringify(eingabe)
   // The server's line for each line of the form, while the answer is for the lines there are now.
   const jeZeile = useMemo(() => {
     const zeilen = new Map<number, RechnungPositionView>()
@@ -115,7 +122,8 @@ export function EntwurfForm({
     return zeilen
   }, [vorschau.data, index])
   const regelbesteuerung = anzeige?.umsatzsteuer === 'Regelbesteuerung'
-  const blockiert = (anzeige?.pflichtangaben ?? []).some((befund) => befund.blockiert)
+  // A finding about the Kleinunternehmer limit blocks only until it is confirmed in the dialog; the others block.
+  const blockiert = (anzeige?.pflichtangaben ?? []).some((befund) => befund.blockiert && befund.field !== 'grenzeBestaetigt')
 
   // --- Lists to choose from ---
 
@@ -199,7 +207,7 @@ export function EntwurfForm({
 
   function zeigeFehler(error: unknown, gesendet: readonly number[]) {
     if (error instanceof ApiError && error.status === 409) {
-      setFehlschlag({ text: error.message, neuLaden: true })
+      setFehlschlag({ text: error.message, konflikt: error.title === 'Inzwischen geändert' })
       return
     }
     if (error instanceof ApiError && Object.keys(error.fieldErrors).length > 0) {
@@ -212,13 +220,23 @@ export function EntwurfForm({
           })
         else ohneFeld.push(...saetze)
       }
-      if (ohneFeld.length > 0) setFehlschlag({ text: ohneFeld.join(' '), neuLaden: false })
+      if (ohneFeld.length > 0) setFehlschlag({ text: ohneFeld.join(' '), konflikt: false })
       fokusAufErstenFehler()
       return
     }
     setFehlschlag({
       text: errorText(error, 'Der Entwurf konnte nicht gespeichert werden. Bitte noch einmal versuchen.'),
-      neuLaden: false,
+      konflikt: false,
+    })
+  }
+
+  /** A new draft gets its own address once saved, so that a reload opens it and no second one follows. */
+  function zurEigenenAdresse(view: RechnungView, ausstellen: boolean) {
+    void navigate({
+      to: '/m/$mandantId/rechnungen/$rechnungId',
+      params: { mandantId, rechnungId: view.id },
+      search: (vorher) => ({ jahr: vorher.jahr, ausstellen: ausstellen ? true : undefined }),
+      replace: true,
     })
   }
 
@@ -257,19 +275,7 @@ export function EntwurfForm({
     setLaeuft(false)
     if (!view) return
     toast({ text: 'Entwurf gespeichert.' })
-    if (!entwurf) {
-      // A new draft gets its own address, so that it can be opened again.
-      void navigate({
-        to: '/m/$mandantId/rechnungen/$rechnungId',
-        params: { mandantId, rechnungId: view.id },
-        search: (vorher) => ({
-          ...vorher,
-          datum,
-          faellig: faellig || undefined,
-        }),
-        replace: true,
-      })
-    }
+    if (!entwurf) zurEigenenAdresse(view, false)
   }
 
   async function ausstellenBeginnen() {
@@ -281,6 +287,11 @@ export function EntwurfForm({
       const view = await speichern()
       setLaeuft(false)
       if (!view) return
+      if (!entwurf) {
+        // The new draft moves to its own address; the confirmation opens there.
+        zurEigenenAdresse(view, true)
+        return
+      }
       ziel = { id: view.id, version: view.version }
     }
     setOffen({ art: 'ausstellen', ...ziel })
@@ -291,54 +302,77 @@ export function EntwurfForm({
       void navigate({ to: '/m/$mandantId/rechnungen', params: { mandantId } })
       return
     }
-    remove.mutate(gespeichert, {
-      onSuccess: (geloescht) => {
-        void navigate({
-          to: '/m/$mandantId/rechnungen',
-          params: { mandantId },
-        })
-        toast({
-          text: 'Entwurf gelöscht.',
-          undo: () =>
-            save.mutate(
-              {
-                eingabe: {
-                  geschaeftspartnerId: geloescht.empfaenger.geschaeftspartnerId,
-                  leistungVon: geloescht.leistungVon,
-                  leistungBis: geloescht.leistungBis,
-                  betreff: geloescht.betreff,
-                  text: geloescht.text,
-                  positionen: zuEingabe(werteAus(geloescht)).eingabe.positionen,
-                },
-              },
-              {
-                onSuccess: (zurueck) =>
-                  void navigate({
-                    to: '/m/$mandantId/rechnungen/$rechnungId',
-                    params: { mandantId, rechnungId: zurueck.id },
-                  }),
-                onError: (error) =>
-                  toast({
-                    text: errorText(error, 'Der Entwurf ließ sich nicht wiederherstellen.'),
-                  }),
-              },
-            ),
-        })
-      },
-      onError: (error) =>
+    // Awaited rather than callbacks: the page of the draft is gone afterwards, and the undo runs from the list.
+    const geloeschtAm = gespeichert
+    void (async () => {
+      let geloescht: RechnungView
+      try {
+        geloescht = await remove.mutateAsync(geloeschtAm)
+      } catch (error) {
         setFehlschlag({
           text: errorText(error, 'Der Entwurf konnte nicht gelöscht werden.'),
-          neuLaden: error instanceof ApiError && error.status === 409,
-        }),
-    })
+          konflikt: error instanceof ApiError && error.title === 'Inzwischen geändert',
+        })
+        return
+      }
+      void navigate({ to: '/m/$mandantId/rechnungen', params: { mandantId } })
+      toast({
+        text: 'Entwurf gelöscht.',
+        undo: () =>
+          void save
+            .mutateAsync({ eingabe: zuEingabe(werteAus(geloescht)).eingabe })
+            .then((zurueck) => navigate({ to: '/m/$mandantId/rechnungen/$rechnungId', params: { mandantId, rechnungId: zurueck.id } }))
+            .catch((error: unknown) => toast({ text: errorText(error, 'Der Entwurf ließ sich nicht wiederherstellen.') })),
+      })
+    })()
   }
 
-  function neuLaden() {
-    void queryClient.invalidateQueries({
-      queryKey: rechnungenKeys.all(mandantId),
-    })
-    // The form starts over with what the server has now.
-    window.location.reload()
+  /** The draft as the server has it now; null when it is gone or issued meanwhile (the message says so). */
+  async function stand(): Promise<RechnungView | null> {
+    if (!gespeichert) return null
+    try {
+      const aktuell = await queryClient.fetchQuery({ ...rechnungQuery(mandantId, gespeichert.id), staleTime: 0 })
+      if (aktuell.status !== 'Entwurf') {
+        // Issued elsewhere: the page shows the invoice as it is now.
+        void queryClient.invalidateQueries({ queryKey: rechnungenKeys.all(mandantId) })
+        return null
+      }
+      return aktuell
+    } catch (error) {
+      setFehlschlag({ text: errorText(error, 'Der Entwurf ließ sich nicht neu laden.'), konflikt: false })
+      return null
+    }
+  }
+
+  /** After a conflict: the other person's version replaces what was typed here. */
+  async function fremdenStandLaden() {
+    const aktuell = await stand()
+    if (!aktuell) return
+    reset(werteAus(aktuell))
+    setGespeichert({ id: aktuell.id, version: aktuell.version })
+    setFehlschlag(null)
+    toast({ text: 'Der Entwurf zeigt jetzt den gespeicherten Stand.' })
+  }
+
+  /** After a conflict: what was typed here is saved over the newer version, on purpose. */
+  async function eigeneEingabenSpeichern() {
+    const aktuell = await stand()
+    if (!aktuell) return
+    setGespeichert({ id: aktuell.id, version: aktuell.version })
+    setLaeuft(true)
+    // The version just read is the one this save replaces.
+    const werte = getValues()
+    try {
+      const view = await save.mutateAsync({ id: aktuell.id, eingabe: { ...zuEingabe(werte).eingabe, version: aktuell.version } })
+      setGespeichert({ id: view.id, version: view.version })
+      reset(werte)
+      setFehlschlag(null)
+      toast({ text: 'Entwurf mit den Eingaben von hier gespeichert.' })
+    } catch (error) {
+      zeigeFehler(error, zuEingabe(werte).index)
+    } finally {
+      setLaeuft(false)
+    }
   }
 
   /** A finding's field: the field of the form, else the place it stands. */
@@ -504,7 +538,7 @@ export function EntwurfForm({
                 Position aus Vermittlungsfall …
               </Button>
             </div>
-            {anzeige ? <Summen rechnung={anzeige} jahr={Number(datum.slice(0, 4)) || undefined} /> : null}
+            {anzeige ? <Summen rechnung={anzeige} rechnet={rechnet} jahr={Number((alle.rechnungsdatum || heute()).slice(0, 4)) || undefined} /> : null}
           </section>
 
           <section aria-labelledby="entwurf-text" className="grid gap-4">
@@ -524,25 +558,41 @@ export function EntwurfForm({
                 id="rechnung-datum"
                 label="Rechnungsdatum"
                 max={heute()}
-                value={datum}
-                onChange={(event) => setDatum(event.target.value)}
-                hint="Gilt erst beim Ausstellen; Vorgabe heute. Das Jahr bestimmt die Nummer."
+                error={formState.errors.rechnungsdatum?.message}
+                hint="Leer: der Tag des Ausstellens. Das Jahr bestimmt die Nummer; nicht in der Zukunft."
+                {...register('rechnungsdatum')}
               />
               <DateField
                 label="Zahlbar bis"
-                min={istDatum(datum) ? datum : undefined}
-                value={faelligAnzeige}
-                onChange={(event) => setFaellig(event.target.value)}
-                hint={`Vorgabe: ${zielTage} Tage nach dem Rechnungsdatum (Einstellungen).`}
+                min={alle.rechnungsdatum || undefined}
+                error={formState.errors.faelligAm?.message}
+                hint={
+                  alle.faelligAm
+                    ? 'Fest eingetragen.'
+                    : anzeige?.faelligAmVorschlag
+                      ? `Leer: ${formatDate(anzeige.faelligAmVorschlag)} (Zahlungsziel ${zielTage} Tage).`
+                      : `Leer: ${zielTage} Tage nach dem Rechnungsdatum (Zahlungsziel der Einstellungen).`
+                }
+                {...register('faelligAm')}
               />
             </div>
           </section>
 
           <div className="grid gap-3 border-t border-line pt-6">
             {fehlschlag ? (
-              <Notice kind="error">
-                {fehlschlag.text} {fehlschlag.neuLaden ? <TextButton onClick={neuLaden}>Neu laden</TextButton> : null}
-              </Notice>
+              <div className="grid gap-2">
+                <Notice kind="error">{fehlschlag.text}</Notice>
+                {fehlschlag.konflikt ? (
+                  <div className="flex flex-wrap gap-2 max-sm:[&>button]:flex-1">
+                    <Button onClick={() => void fremdenStandLaden()} disabled={laeuft}>
+                      Gespeicherten Stand laden
+                    </Button>
+                    <Button onClick={() => void eigeneEingabenSpeichern()} disabled={laeuft}>
+                      Meine Eingaben behalten und speichern
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
             ) : null}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <TextButton onClick={loeschen} disabled={remove.isPending}>
@@ -575,7 +625,7 @@ export function EntwurfForm({
             <p className="text-sm text-ink-muted">
               {blockiert
                 ? 'Ausstellen geht, sobald oben nichts mehr fehlt.'
-                : `Mit Nummer, Buchung und PDF; danach unveränderlich. Rechnungsdatum ${istDatum(datum) ? formatDate(datum) : 'heute'}.`}
+                : `Mit Nummer, Buchung und PDF; danach unveränderlich. Rechnungsdatum ${alle.rechnungsdatum ? formatDate(alle.rechnungsdatum) : 'heute'}.`}
             </p>
           </div>
         </aside>
@@ -614,8 +664,6 @@ export function EntwurfForm({
           mandantId={mandantId}
           id={offen.id}
           version={offen.version}
-          datum={istDatum(datum) ? datum : heute()}
-          faelligAm={faelligAnzeige || null}
           onClose={() => setOffen(null)}
           onAusgestellt={(rechnung) => {
             setOffen(null)
@@ -625,7 +673,7 @@ export function EntwurfForm({
             void navigate({
               to: '/m/$mandantId/rechnungen/$rechnungId',
               params: { mandantId, rechnungId: rechnung.id },
-              search: (vorher) => ({ jahr: vorher.jahr, ausgestellt: true }),
+              search: (vorher) => ({ jahr: vorher.jahr, ausgestellt: true, ausstellen: undefined }),
               replace: true,
             })
           }}

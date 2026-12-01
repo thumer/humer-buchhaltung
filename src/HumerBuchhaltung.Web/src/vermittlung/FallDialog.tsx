@@ -9,6 +9,7 @@ import {
   useDeleteVermittlungsfall,
   useGutschriftLoesen,
   useUpdateVermittlungsfall,
+  wartetAufRechnung,
   type VermittlungsfallView,
 } from '../api/vermittlungsfaelle.ts'
 import { Button, TextButton } from '../ui/Button.tsx'
@@ -18,7 +19,7 @@ import { TextAreaField } from '../ui/Field.tsx'
 import { formatDate } from '../ui/format.ts'
 import { eingabeAusWerten, FallFelder, fallSchema, feldVomServer, werteAus, type FallWerte } from './FallFelder.tsx'
 import { RechnungLink } from './RechnungLink.tsx'
-import { statusText, wartetAufRechnung } from './texte.ts'
+import { statusText } from './texte.ts'
 
 export type FallErgebnis = {
   art: 'angelegt' | 'geaendert' | 'geloescht' | 'geloest'
@@ -91,17 +92,7 @@ export function FallDialog({
       setFehler(null)
       try {
         if (fall) {
-          onDone(
-            {
-              art: 'geaendert',
-              fall: await update.mutateAsync({
-                id: fall.id,
-                eingabe: eingabeAusWerten(werte, fall.version),
-              }),
-              vorher: fall,
-            },
-            false,
-          )
+          onDone({ art: 'geaendert', fall: await aendern(fall, werte), vorher: fall }, false)
           return
         }
         const neu = await create.mutateAsync(eingabeAusWerten(werte))
@@ -123,6 +114,22 @@ export function FallDialog({
         zeigeFehler(error, 'Der Fall konnte nicht gespeichert werden.')
       }
     })
+
+  /**
+   * Saves a change. Of a settled case only the note may differ from what is stored. The view does not say whether an
+   * amount equal to the calculation was set by hand, so the first try sends none; should the server answer that more
+   * than the note changed, the second sends that amount as set.
+   */
+  async function aendern(vorher: VermittlungsfallView, werte: FallWerte): Promise<VermittlungsfallView> {
+    const eingabe = eingabeAusWerten(werte, vorher.version)
+    try {
+      return await update.mutateAsync({ id: vorher.id, eingabe })
+    } catch (error) {
+      const nurNotiz = abgerechnet && !vorher.provisionUeberschrieben && vorher.provision !== null
+      if (!nurNotiz || !(error instanceof ApiError && error.status === 409 && error.title === 'Schon abgerechnet')) throw error
+      return await update.mutateAsync({ id: vorher.id, eingabe: { ...eingabe, provisionBetrag: vorher.provision } })
+    }
+  }
 
   function loeschen() {
     if (!fall) return
@@ -162,6 +169,12 @@ export function FallDialog({
       onClose={onClose}
     >
       <form onSubmit={(event) => void speichern(false)(event)} noValidate className="grid gap-4">
+        {fall?.gutschrift?.storniert ? (
+          <Notice kind="warning">
+            Die Gutschrift {fall.gutschrift.belegnummer} des Auftraggebers wurde storniert und rechnet diesen Fall nicht mehr ab: Er ist wieder offen und wartet
+            auf eine Rechnung oder eine neue Gutschrift.
+          </Notice>
+        ) : null}
         {abgerechnet && fall ? <Abgerechnet mandantId={mandantId} fall={fall} busy={beschaeftigt} onLoesen={gutschriftLoesen} /> : null}
 
         <FallFelder form={form} mandantId={mandantId} partner={partner} gesperrt={abgerechnet} autoFocus={!abgerechnet} />

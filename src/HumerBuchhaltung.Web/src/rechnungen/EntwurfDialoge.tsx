@@ -131,10 +131,10 @@ export function FallWahlDialog({
                 </span>
               }
               hint={[
-                fall.auftragssumme !== null && fall.provisionssatzProzent !== null
+                // The equation only for the calculated commission; one set by hand is not order sum × rate.
+                fall.auftragssumme !== null && fall.provisionssatzProzent !== null && !fall.provisionUeberschrieben
                   ? `${formatEuro(fall.auftragssumme)} × ${formatNumber(fall.provisionssatzProzent)} % = ${formatEuro(fall.provision ?? 0)}`
-                  : `Provision ${formatEuro(fall.provision ?? 0)}`,
-                fall.provisionUeberschrieben ? 'von Hand festgesetzt' : null,
+                  : `Provision ${formatEuro(fall.provision ?? 0)}${fall.provisionUeberschrieben ? ' (von Hand festgesetzt)' : ''}`,
                 fall.auftragsdatum ? `Auftrag vom ${formatDate(fall.auftragsdatum)}` : null,
                 !kundeId && fall.auftraggeberName ? fall.auftraggeberName : null,
                 fall.entwuerfe.length > 0 ? 'steht schon in einem anderen Entwurf' : null,

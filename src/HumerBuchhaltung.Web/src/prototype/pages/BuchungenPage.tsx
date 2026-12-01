@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useDeferredValue, useMemo, useRef, useState } from 'react'
 import { buchungenJahrQuery } from '../../api/buchungen.ts'
+import { useBereiche } from '../../app/bereiche.ts'
 import { useJahr, useMandantId } from '../../app/mandantContext.ts'
 import { Button, TextButton } from '../../ui/Button.tsx'
 import { Loading, Notice } from '../../ui/Feedback.tsx'
@@ -49,6 +50,9 @@ function namenAus(buchungen: readonly EchteBuchung[]): { partner: Partner[]; kat
 export function BuchungenPage() {
   const mandantId = useMandantId()
   const jahr = useJahr()
+  // Without UVA in the year (Kleinunternehmer, no Unternehmer) no Vorsteuer is deducted: what counts is the amount with
+  // its Umsatzsteuer, and there is no quarter to report. The figures and words follow that.
+  const ohneUva = !useBereiche(mandantId, jahr).uva
   const search = prototypRoutes.buchungen.useSearch()
   const navigateList = prototypRoutes.buchungen.useNavigate()
   const navigate = useNavigate()
@@ -122,16 +126,18 @@ export function BuchungenPage() {
   const posten = useMemo(() => {
     const of = (betragVon: (buchung: EchteBuchung, position: Position) => number | undefined) => postenDerZeilen(shown, betragVon)
     const netto = of((buchung, position) => signed(buchung.art, position.netto))
+    // The three figures above the list: net, or for a Mandant without Vorsteuer the amounts with their Umsatzsteuer.
+    const betrag = (position: Position) => (ohneUva ? position.brutto : position.netto)
     return {
-      einnahmen: of((buchung, position) => (buchung.art === 'Einnahme' ? position.netto : undefined)),
-      ausgaben: of((buchung, position) => (buchung.art === 'Ausgabe' ? signed(buchung.art, position.netto) : undefined)),
-      differenz: netto,
+      einnahmen: of((buchung, position) => (buchung.art === 'Einnahme' ? betrag(position) : undefined)),
+      ausgaben: of((buchung, position) => (buchung.art === 'Ausgabe' ? signed(buchung.art, betrag(position)) : undefined)),
+      differenz: ohneUva ? of((buchung, position) => signed(buchung.art, position.brutto)) : netto,
       netto,
       // Positions without tax (feed-in, insurance) add nothing and would only lengthen the list.
       ust: of((buchung, position) => (position.ust === 0 ? undefined : signed(buchung.art, position.ust))),
       brutto: of((buchung, position) => signed(buchung.art, position.brutto)),
     } satisfies Record<SumKey | StatKey, Einzelposten[]>
-  }, [shown])
+  }, [shown, ohneUva])
 
   const sums = useMemo(
     () => ({ netto: summeEinzelposten(posten.netto), ust: summeEinzelposten(posten.ust), brutto: summeEinzelposten(posten.brutto) }),
@@ -193,9 +199,9 @@ export function BuchungenPage() {
 
   function sumDialog(key: SumKey | StatKey) {
     const titles: Record<SumKey | StatKey, string> = {
-      einnahmen: 'Einnahmen netto',
-      ausgaben: 'Ausgaben netto',
-      differenz: 'Einnahmen minus Ausgaben, netto',
+      einnahmen: ohneUva ? 'Einnahmen laut Beleg' : 'Einnahmen netto',
+      ausgaben: ohneUva ? 'Ausgaben mit Umsatzsteuer' : 'Ausgaben netto',
+      differenz: ohneUva ? 'Einnahmen minus Ausgaben, mit Umsatzsteuer' : 'Einnahmen minus Ausgaben, netto',
       netto: 'Summe netto',
       ust: 'Summe Umsatzsteuer',
       brutto: 'Summe brutto',
@@ -228,23 +234,27 @@ export function BuchungenPage() {
           <div className="grid gap-3 sm:grid-cols-3">
             <Stat
               size="sm"
-              label="Einnahmen netto"
+              label={ohneUva ? 'Einnahmen laut Beleg' : 'Einnahmen netto'}
               amount={summeEinzelposten(posten.einnahmen)}
               sub={hidden('Einnahme') ? 'Durch den Filter ausgeblendet' : formatCount(einnahmen, 'Buchung', 'Buchungen')}
               onOpen={() => setOpenSum('einnahmen')}
             />
             <Stat
               size="sm"
-              label="Ausgaben netto"
+              label={ohneUva ? 'Ausgaben mit Umsatzsteuer' : 'Ausgaben netto'}
               amount={summeEinzelposten(posten.ausgaben)}
               sub={hidden('Ausgabe') ? 'Durch den Filter ausgeblendet' : formatCount(ausgaben, 'Buchung', 'Buchungen')}
               onOpen={() => setOpenSum('ausgaben')}
             />
             <Stat
               size="sm"
-              label="Differenz netto"
+              label={ohneUva ? 'Differenz' : 'Differenz netto'}
               amount={summeEinzelposten(posten.differenz)}
-              sub="Die Summe dieser Liste, nicht der Gewinn – dort zählen Anlagen über die Abschreibung."
+              sub={
+                ohneUva
+                  ? 'Mit Umsatzsteuer, weil keine Vorsteuer abgezogen wird. Die Summe dieser Liste, nicht der Gewinn – Privatanteile und Abschreibung rechnet die Einnahmen-Ausgaben-Rechnung.'
+                  : 'Die Summe dieser Liste, nicht der Gewinn – dort zählen Anlagen über die Abschreibung.'
+              }
               onOpen={() => setOpenSum('differenz')}
             />
           </div>
@@ -278,6 +288,7 @@ export function BuchungenPage() {
               </p>
             ) : null}
             <BuchungenTable
+              ohneUva={ohneUva}
               rows={shown}
               sums={sums}
               sort={sort}
@@ -302,7 +313,7 @@ export function BuchungenPage() {
             />
           </div>
 
-          <BuchungenLegend />
+          <BuchungenLegend ohneUva={ohneUva} />
         </div>
       )}
 

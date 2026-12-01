@@ -1,14 +1,14 @@
 import { useState } from 'react'
 import { errorText } from '../api/queries.ts'
-import { useAbrechnen, type VermittlungsfallView } from '../api/vermittlungsfaelle.ts'
+import { summeDerAuswahl, useAbrechnen, type VermittlungsfallView } from '../api/vermittlungsfaelle.ts'
 import { Button, TextButton } from '../ui/Button.tsx'
 import { Dialog, DialogActions } from '../ui/Dialog.tsx'
-import { Notice } from '../ui/Feedback.tsx'
+import { EmptyState, Notice } from '../ui/Feedback.tsx'
 import { SelectField } from '../ui/Field.tsx'
 import { formatDate, formatNumber } from '../ui/format.ts'
 import { Amount, RowTitle } from '../ui/Layout.tsx'
 import { DataTable } from '../ui/Table.tsx'
-import { faelleAnzahl, summeProvision } from './texte.ts'
+import { faelleAnzahl } from './texte.ts'
 
 /** The cases waiting for an invoice, by the installer who pays them; the one with most waiting first. */
 export function nachAuftraggeber(faelle: readonly VermittlungsfallView[]): { id: string; name: string; faelle: VermittlungsfallView[] }[] {
@@ -41,7 +41,8 @@ export function AbrechnenDialog({
   mandantId: string
   /** Cases with an order and a commission that no invoice or draft has yet. */
   wartend: readonly VermittlungsfallView[]
-  onDraft: (rechnungId: string, faelle: VermittlungsfallView[]) => void
+  /** The draft as the server created it, with its total; the page opens it. */
+  onDraft: (entwurf: { id: string; summe: number | null }, faelle: VermittlungsfallView[]) => void
   onGutschrift: (faelle: VermittlungsfallView[]) => void
   onClose: () => void
 }) {
@@ -74,9 +75,23 @@ export function AbrechnenDialog({
         fallIds: faelle.map((fall) => fall.id),
       },
       {
-        onSuccess: (entwurf) => onDraft(entwurf.id, faelle),
+        onSuccess: (entwurf) => onDraft({ id: entwurf.id, summe: entwurf.summeBrutto ?? entwurf.summeNetto }, faelle),
         onError: (error) => setFehler(errorText(error, 'Der Rechnungsentwurf konnte nicht angelegt werden.')),
       },
+    )
+  }
+
+  if (!gruppe) {
+    // Reached by address after the last order was invoiced: nothing waits any more.
+    return (
+      <Dialog title="Abrechnen" description="Ausgewählte Aufträge werden ein Rechnungsentwurf an ihren Auftraggeber." onClose={onClose}>
+        <EmptyState title="Kein Auftrag wartet auf die Rechnung">
+          Jeder Fall mit erteiltem Auftrag steht schon auf einer Rechnung, in einem Entwurf oder ist mit einer Gutschrift abgerechnet.
+        </EmptyState>
+        <DialogActions>
+          <Button onClick={onClose}>Schließen</Button>
+        </DialogActions>
+      </Dialog>
     )
   }
 
@@ -131,7 +146,7 @@ export function AbrechnenDialog({
                   sub={[fall.auftragsnummer, fall.auftragsdatum ? `vom ${formatDate(fall.auftragsdatum)}` : null, fall.endkunde].filter(Boolean).join(' · ')}
                 />
               ),
-              footer: `${faelleAnzahl(faelle.length)} ausgewählt`,
+              footer: `${faelleAnzahl(faelle.length)} ausgewählt, zusammen`,
             },
             {
               key: 'auftrag',
@@ -150,7 +165,7 @@ export function AbrechnenDialog({
               header: 'Provision',
               align: 'right',
               cell: (fall) => <Amount value={fall.provision ?? 0} />,
-              footer: <Amount value={summeProvision(faelle)} />,
+              footer: <Amount value={summeDerAuswahl(faelle)} />,
             },
           ]}
         />

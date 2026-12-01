@@ -55,7 +55,7 @@ Im PDF stehen Satz und „%“ mit geschütztem Leerzeichen („Provision 2,5 %�
 
 | Feld oder Pfad | Wo | Bedeutung | Beispiel |
 |---|---|---|---|
-| `positionen[].provisionVonHand` | liest: `RechnungView` (Entwurf, Vorschau, ausgestellt) | Provisionszeile, deren Betrag nicht Auftragssumme × Satz ist (von Hand festgesetzt oder Angabe fehlt): keine Gleichung zeigen. Das PDF schreibt dann „Auftrag … · Auftragssumme … · Provision laut Vereinbarung“ ohne Satz | `"provisionVonHand": true` |
+| `positionen[].provisionUeberschrieben` | liest: `RechnungView` (Entwurf, Vorschau, ausgestellt) | Provisionszeile, deren Betrag nicht Auftragssumme × Satz ist (von Hand festgesetzt oder Angabe fehlt): keine Gleichung zeigen. Das PDF schreibt dann „Auftrag … · Auftragssumme … · Provision laut Vereinbarung“ ohne Satz | `"provisionUeberschrieben": true` |
 | `faelligAmVorschlag` | liest: Entwurf und `POST …/rechnungen/vorschau` | Fälligkeit, die das Ausstellen nähme: gespeichertes `faelligAm`, sonst Tag des Entwurfs (`?datum=`, gespeichertes `rechnungsdatum`, heute) + Zahlungsziel. Das Formular rechnet nichts | `"faelligAmVorschlag": "2026-12-29"` |
 | `anzahlUeberfaellig` | liest: `GET …/rechnungen/offen` | wie viele der offenen Rechnungen überfällig sind (neben `summeUeberfaellig`) | `"anzahlUeberfaellig": 1` |
 | `abrechenbar` | liest: `VermittlungsfallView` | der Fall kann jetzt auf eine Rechnung (Auftrag mit Provision und Auftraggeber, nichts rechnet ihn ab; eine stornierte Gutschrift zählt nicht). Er wartet auf „Abrechnen“, wenn außerdem `entwuerfe` leer ist – so zählt die Startseite | `"abrechenbar": true` |

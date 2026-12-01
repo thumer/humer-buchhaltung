@@ -122,7 +122,7 @@ export function naechsterSchritt(punkte: OffenePunkte): Schritt {
               art: 'Ueberfaellig',
               titel: `${ueberfaellig} Rechnungen sind überfällig`,
               text: `Zusammen ${formatEuro(summeUeberfaellig)}; die älteste ist seit ${seit} fällig. Ist das Geld schon da, bei der Rechnung „bezahlt“ bestätigen; sonst hilft eine freundliche Zahlungserinnerung.`,
-              aktion: { label: 'Offene Rechnungen', ziel: { seite: 'rechnungen' } },
+              aktion: { label: 'Überfällige Rechnungen', ziel: { seite: 'rechnungen', stand: 'ueberfaellig' } },
             }
       }
       break
@@ -148,7 +148,7 @@ export function naechsterSchritt(punkte: OffenePunkte): Schritt {
         text: 'Ein Entwurf ist noch keine Rechnung: Erst beim Ausstellen bekommt er seine Nummer, wird gebucht und lässt sich als PDF verschicken.',
         aktion: einzigerId
           ? { label: 'Entwurf öffnen', ziel: { seite: 'rechnung', rechnungId: einzigerId } }
-          : { label: 'Rechnungen öffnen', ziel: { seite: 'rechnungen' } },
+          : { label: 'Entwürfe öffnen', ziel: { seite: 'rechnungen', stand: 'entwurf' } },
       }
     }
 
