@@ -38,6 +38,35 @@ public sealed class BackupClient(HttpClient http, BackupStore store, TimeProvide
             File.Delete(leftover);
         }
 
+        // Files fetched in this run, so that starting again does not fetch them twice.
+        var fetched = new Dictionary<string, ManifestFile>(StringComparer.Ordinal);
+        try
+        {
+            return await RunOnceAsync(fetched, cancellationToken);
+        }
+        catch (StoredFileGoneException gone)
+        {
+            // A Beleg deleted for good between plan and fetch: the application removes its row before its file, so a
+            // fresh plan and database no longer name it. Starting again once keeps the set whole; a second time is an error.
+            Say($"Stored file {gone.Name} was deleted in the application meanwhile; starting again with a fresh plan.");
+            if (Directory.Exists(store.Incoming))
+            {
+                Directory.Delete(store.Incoming, recursive: true);
+            }
+
+            try
+            {
+                return await RunOnceAsync(fetched, cancellationToken);
+            }
+            catch (StoredFileGoneException again)
+            {
+                throw new BackupFailedException($"Stored file '{again.Name}' disappeared while it was fetched, also after starting again with a fresh plan.", again);
+            }
+        }
+    }
+
+    private async Task<BackupRunResult> RunOnceAsync(Dictionary<string, ManifestFile> fetched, CancellationToken cancellationToken)
+    {
         var plan = await GetPlanAsync(cancellationToken);
         var setName = BackupStore.SetName(time.GetUtcNow());
         if (Directory.Exists(store.SetPath(setName)))
@@ -58,6 +87,14 @@ public sealed class BackupClient(HttpClient http, BackupStore store, TimeProvide
         foreach (var file in plan.Files)
         {
             var path = store.StoredFilePath(file.Name);
+            if (fetched.TryGetValue(file.Name, out var earlier) && File.Exists(path))
+            {
+                // Fetched by the attempt before this one: new to this set all the same.
+                files.Add(earlier);
+                newFiles++;
+                continue;
+            }
+
             if (File.Exists(path) && previous.TryGetValue(file.Name, out var known) && known.Bytes == new FileInfo(path).Length)
             {
                 // A stored file never changes; what is here already is not fetched again.
@@ -65,7 +102,9 @@ public sealed class BackupClient(HttpClient http, BackupStore store, TimeProvide
                 continue;
             }
 
-            files.Add(await DownloadAsync($"api/backup/files/{Uri.EscapeDataString(file.Name)}", path, plan.KeyId, cancellationToken) with { Name = file.Name });
+            var stored = await DownloadAsync($"api/backup/files/{Uri.EscapeDataString(file.Name)}", path, plan.KeyId, cancellationToken, file.Name) with { Name = file.Name };
+            fetched[file.Name] = stored;
+            files.Add(stored);
             newFiles++;
         }
 
@@ -83,7 +122,6 @@ public sealed class BackupClient(HttpClient http, BackupStore store, TimeProvide
         await ReportAsync(result, cancellationToken);
         return result;
     }
-
     private async Task<Plan> GetPlanAsync(CancellationToken cancellationToken)
     {
         using var response = await SendAsync(() => http.GetAsync("api/backup/plan", cancellationToken));
@@ -92,12 +130,13 @@ public sealed class BackupClient(HttpClient http, BackupStore store, TimeProvide
     }
 
     /// <summary>Downloads one encrypted file and checks that it arrived completely and for the expected key.</summary>
-    private async Task<ManifestFile> DownloadAsync(string path, string target, string keyId, CancellationToken cancellationToken)
+    /// <param name="storedFile">The name of a stored file: then a 404 means it was deleted meanwhile, not a failure of the run.</param>
+    private async Task<ManifestFile> DownloadAsync(string path, string target, string keyId, CancellationToken cancellationToken, string? storedFile = null)
     {
         var temporary = target + ".part";
         try
         {
-            using (var response = await SendAsync(() => http.GetAsync(path, HttpCompletionOption.ResponseHeadersRead, cancellationToken)))
+            using (var response = await SendAsync(() => http.GetAsync(path, HttpCompletionOption.ResponseHeadersRead, cancellationToken), storedFile))
             {
                 await using var content = await response.Content.ReadAsStreamAsync(cancellationToken);
                 await using var file = File.Create(temporary);
@@ -158,7 +197,7 @@ public sealed class BackupClient(HttpClient http, BackupStore store, TimeProvide
         using var response = await SendAsync(() => http.SendAsync(request, cancellationToken));
     }
 
-    private static async Task<HttpResponseMessage> SendAsync(Func<Task<HttpResponseMessage>> send)
+    private static async Task<HttpResponseMessage> SendAsync(Func<Task<HttpResponseMessage>> send, string? storedFile = null)
     {
         HttpResponseMessage response;
         try
@@ -177,6 +216,11 @@ public sealed class BackupClient(HttpClient http, BackupStore store, TimeProvide
 
         var status = response.StatusCode;
         response.Dispose();
+        if (status == HttpStatusCode.NotFound && storedFile is not null)
+        {
+            throw new StoredFileGoneException(storedFile);
+        }
+
         throw new BackupFailedException(status switch
         {
             HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => "The application refused the backup token. It may have been revoked or mistyped.",
@@ -186,4 +230,10 @@ public sealed class BackupClient(HttpClient http, BackupStore store, TimeProvide
     }
 
     private void Say(string message) => log?.Invoke(message);
+
+    /// <summary>A stored file of the plan is not there any more; the run starts again with a fresh plan.</summary>
+    private sealed class StoredFileGoneException(string name) : Exception($"Stored file {name} is gone.")
+    {
+        public string Name { get; } = name;
+    }
 }
