@@ -5,7 +5,7 @@ import { cx } from '../../../ui/cx.ts'
 import { CheckField } from '../../../ui/Field.tsx'
 import { Progress } from '../../../ui/Figures.tsx'
 import { Kbd, keyShortcuts, useHotkey } from '../../../ui/Keyboard.tsx'
-import { formatCount } from '../../../ui/format.ts'
+import { formatCount, formatEuro } from '../../../ui/format.ts'
 import { Amount } from '../../../ui/Layout.tsx'
 import { useToast } from '../../../ui/Toast.tsx'
 import type { UvaKennzahl } from '../../../api/uva.ts'
@@ -265,8 +265,13 @@ function LeereZeile({ kennzahl, onOpen }: { kennzahl: UvaKennzahl; onOpen: () =>
       </div>
       <div className="grid justify-items-end gap-0.5 text-right">
         <span className="font-semibold text-ink-muted">Feld leer lassen</span>
-        {/* A Storno and its original in the same period add up to zero; their items can still be seen. */}
-        {kennzahl.posten.length > 0 ? (
+        {/* Negative in the period: reported as zero (Ausfüllhilfe U 30a); the items stay to be seen. */}
+        {kennzahl.rechnerischBetrag != null ? (
+          <TextButton onClick={onOpen} className="text-sm">
+            rechnerisch {formatEuro(kennzahl.rechnerischBetrag)}
+            <span className="sr-only"> – Kennzahl {kennzahl.nummer}, Einzelposten anzeigen</span>
+          </TextButton>
+        ) : /* A Storno and its original in the same period add up to zero; their items can still be seen. */ kennzahl.posten.length > 0 ? (
           <TextButton onClick={onOpen} className="text-sm">
             {formatCount(kennzahl.posten.length, 'Posten ergibt', 'Posten ergeben')} zusammen 0
             <span className="sr-only"> – Kennzahl {kennzahl.nummer}</span>

@@ -12,7 +12,7 @@ export type Versteuerungsart = 'Istbesteuerung' | 'Sollbesteuerung'
 export type UvaLage = 'Kommend' | 'Laufend' | 'Abgeschlossen'
 /** Not reported, reported once, or reported and corrected at least once. */
 export type UvaZeitraumStatus = 'Offen' | 'Gemeldet' | 'Berichtigt'
-export type UvaKennzahlRolle = 'Bemessungsgrundlage' | 'BemessungsgrundlageMitSteuer' | 'Umsatzsteuer' | 'Vorsteuer' | 'Ergebnis'
+export type UvaKennzahlRolle = 'Bemessungsgrundlage' | 'BemessungsgrundlageMitSteuer' | 'Umsatzsteuer' | 'Vorsteuer' | 'Ergebnis' | 'Berichtigung'
 
 /** Kennzahl 095 without a sign: the direction is in `art`, `betrag` is never negative. */
 export interface UvaErgebnis {
@@ -88,6 +88,9 @@ export interface UvaKennzahl {
   steuer: number | null
   posten: UvaPosten[]
   steuerPosten: UvaPosten[]
+  /** A Bemessungsgrundlage negative in the period, reported as zero: what it is by its items (its tax went into 090). */
+  rechnerischBetrag?: number | null
+  rechnerischSteuer?: number | null
 }
 
 /** A Kennzahl where today's data differ from the report; `posten` are the Buchungen not in any report yet. */
@@ -130,6 +133,8 @@ export interface UvaAuswertung {
   nochOffen: UvaNochOffen
   /** What of the rule set of the year is still provisional for the UVA, as sentences to show; empty when nothing is. */
   vorlaeufig?: string[] | null
+  /** How a negative figure of the period is reported, or that it needs to be clarified; sentences to show. */
+  hinweise?: string[] | null
 }
 
 const base = (mandantId: string) => `/mandanten/${mandantId}/uva`
