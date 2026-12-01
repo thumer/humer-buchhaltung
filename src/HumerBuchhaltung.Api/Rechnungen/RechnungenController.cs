@@ -99,17 +99,24 @@ public sealed class RechnungenController(IRechnungService rechnungen) : MandantS
         TypedResults.Ok(await rechnungen.OffeneAsync(cancellationToken));
 
     [HttpGet("naechste-nummer", Name = "GetNaechsteRechnungsnummer")]
-    [EndpointSummary("Returns the number the next invoice of a year would get, and the pattern of the numbers.")]
-    public async Task<Results<Ok<NummerVorschau>, ValidationProblem>> NaechsteNummerAsync([FromQuery] int? jahr, CancellationToken cancellationToken)
+    [EndpointSummary("Returns the number the next invoice of a year would get, and the pattern of the numbers; optionally with a pattern being typed.")]
+    public async Task<Results<Ok<NummerVorschau>, ValidationProblem, ProblemHttpResult>> NaechsteNummerAsync(
+        [FromQuery] int? jahr,
+        [FromQuery] string? muster,
+        [FromQuery] int? mindeststellen,
+        CancellationToken cancellationToken)
     {
         if (jahr is not { } year)
         {
             return InvalidInput.Field("jahr", "Bitte ein Jahr angeben.");
         }
 
-        return await rechnungen.NaechsteNummerAsync(year, cancellationToken) is { } vorschau
-            ? TypedResults.Ok(vorschau)
-            : InvalidInput.Field("jahr", "Bitte ein Jahr zwischen 2000 und 2100 angeben.");
+        if (await rechnungen.NaechsteNummerAsync(year, muster, mindeststellen, cancellationToken) is not { } result)
+        {
+            return InvalidInput.Field("jahr", "Bitte ein Jahr zwischen 2000 und 2100 angeben.");
+        }
+
+        return RechnungAnswers.From(result);
     }
 
     /// <remarks>A POST because it notes the day of the reminder on the invoices.</remarks>

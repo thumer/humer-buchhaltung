@@ -280,7 +280,11 @@ public interface IRechnungService
     Task<OffeneRechnungen> OffeneAsync(CancellationToken cancellationToken);
 
     /// <summary>The number the next invoice of the year would get; null for a year outside 2000 to 2100.</summary>
-    Task<NummerVorschau?> NaechsteNummerAsync(int jahr, CancellationToken cancellationToken);
+    /// <remarks>
+    /// With <paramref name="muster"/> or <paramref name="mindeststellen"/> the number as it would be written with that
+    /// pattern, for the settings while the pattern is typed; nothing is stored. A pattern that is not valid is refused per field.
+    /// </remarks>
+    Task<RechnungResult<NummerVorschau>?> NaechsteNummerAsync(int jahr, string? muster, int? mindeststellen, CancellationToken cancellationToken);
 
     /// <summary>A calm reminder as a PDF for the open invoices of one customer; notes the day on each invoice.</summary>
     Task<RechnungResult<RechnungDatei>> ZahlungserinnerungAsync(ZahlungserinnerungEingabe eingabe, CancellationToken cancellationToken);

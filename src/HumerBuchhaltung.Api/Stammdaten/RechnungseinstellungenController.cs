@@ -40,7 +40,8 @@ public sealed class RechnungseinstellungenController(IStammdatenService store) :
         return StammdatenAnswers.From(result);
     }
 
-    private static string For(FieldError error) => (error.Field, error.Code) switch
+    /// <summary>The sentence for a field of the settings; also for the number preview while a pattern is typed.</summary>
+    internal static string For(FieldError error) => (error.Field, error.Code) switch
     {
         ("nummernmuster", FieldErrorCode.InvalidValue) =>
             "Das Muster braucht genau einmal {Jahr} und einmal {Nummer}; dazwischen dürfen Buchstaben und die Zeichen - / . _ stehen, aber keine Ziffern. Beispiele: {Jahr}-{Nummer} ergibt 2027-001, {Jahr}{Nummer} ergibt 202701.",

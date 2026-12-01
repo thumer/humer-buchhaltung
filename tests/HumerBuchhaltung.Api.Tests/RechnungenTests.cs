@@ -547,6 +547,29 @@ public sealed class RechnungenTests
     }
 
     [TestMethod]
+    public async Task NaechsteNummer_WithAPatternBeingTyped_ShowsItWithoutStoringIt()
+    {
+        using var books = await NewBooksAsync();
+        await AusstellenAsync(books, await EntwurfFreiAsync(books, 120m));
+        var pfad = $"{books.Rechnungen}/naechste-nummer?jahr=2026";
+
+        var probe = await books.Client.GetFromJsonAsync<JsonElement>($"{pfad}&muster={Uri.EscapeDataString("{Jahr}{Nummer}")}&mindeststellen=2");
+        Assert.AreEqual(("202602", "{Jahr}{Nummer}"), (probe.GetProperty("nummer").GetString(), probe.GetProperty("muster").GetString()), "The running number continues.");
+        Assert.AreEqual("2026-002", (await books.Client.GetFromJsonAsync<JsonElement>(pfad)).GetProperty("nummer").GetString(), "Nothing was stored.");
+
+        using var falsch = await books.Client.GetAsync($"{pfad}&muster={Uri.EscapeDataString("RE-{Nummer}")}");
+        Assert.AreEqual(HttpStatusCode.BadRequest, falsch.StatusCode);
+        StringAssert.Contains(await falsch.Content.ReadAsStringAsync(), "genau einmal {Jahr}");
+
+        var (admin, _) = await s_factory.SignInNewUserAsync(isAdmin: true);
+        using (admin)
+        {
+            using var fremd = await admin.GetAsync($"{pfad}&muster={Uri.EscapeDataString("{Jahr}{Nummer}")}");
+            Assert.AreEqual(HttpStatusCode.NotFound, fremd.StatusCode);
+        }
+    }
+
+    [TestMethod]
     public async Task Vorschau_OfAnotherMandant_ReachesNeitherItsCustomersNorItsCases()
     {
         using var books = await NewBooksAsync();

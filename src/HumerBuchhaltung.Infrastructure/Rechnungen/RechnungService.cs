@@ -98,7 +98,7 @@ internal sealed class RechnungService(
             views.Where(view => view.UeberfaelligTage > 0).Sum(view => view.SummeBrutto ?? 0m));
     }
 
-    public async Task<NummerVorschau?> NaechsteNummerAsync(int jahr, CancellationToken cancellationToken)
+    public async Task<RechnungResult<NummerVorschau>?> NaechsteNummerAsync(int jahr, string? muster, int? mindeststellen, CancellationToken cancellationToken)
     {
         _ = MandantId;
         if (jahr is < 2000 or > 2100)
@@ -107,8 +107,21 @@ internal sealed class RechnungService(
         }
 
         var kreis = (await GrundlagenAsync(cancellationToken)).Nummernkreis;
+        if (muster is not null || mindeststellen is not null)
+        {
+            // A pattern being typed in the settings: the next number as it would be written with it; nothing is stored.
+            var probeMuster = muster ?? kreis.Muster;
+            var probeStellen = mindeststellen ?? kreis.Mindeststellen;
+            if (Nummernkreis.Pruefen("nummernmuster", probeMuster, probeStellen) is { Count: > 0 } errors)
+            {
+                return RechnungResult<NummerVorschau>.Invalid(errors);
+            }
+
+            kreis = new Nummernkreis(probeMuster.Trim(), probeStellen);
+        }
+
         var nummer = await NaechsteAsync(kreis, jahr, cancellationToken);
-        return new NummerVorschau(jahr, nummer.Text, kreis.Muster, kreis.Mindeststellen);
+        return RechnungResult<NummerVorschau>.Ok(new NummerVorschau(jahr, nummer.Text, kreis.Muster, kreis.Mindeststellen));
     }
 
     public async Task<RechnungDatei?> PdfAsync(Guid id, CancellationToken cancellationToken)

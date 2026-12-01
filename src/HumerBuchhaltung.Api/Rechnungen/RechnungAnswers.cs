@@ -76,6 +76,7 @@ internal static class RechnungAnswers
         ("rechnungIds", FieldErrorCode.UnknownReference) => "Eine der Rechnungen ist nicht offen oder gehört zu einem anderen Kunden.",
         ("geschaeftspartnerId", FieldErrorCode.Required) => "Bitte den Kunden wählen.",
         ("nummer", FieldErrorCode.Required) => "Bitte die Nummer angeben, die auf der Rechnung steht.",
+        ("nummernmuster", _) or ("mindeststellen", _) => RechnungseinstellungenController.For(error),
         (_, FieldErrorCode.OutOfRange) when error.Field.EndsWith(".menge", StringComparison.Ordinal) => "Bitte eine Menge ungleich 0 mit höchstens drei Nachkommastellen angeben.",
         (_, FieldErrorCode.UnknownReference) when error.Field.EndsWith(".vermittlungsfallId", StringComparison.Ordinal) => "Diesen Vermittlungsfall gibt es in diesem Mandanten nicht.",
         _ => FieldErrorMessages.For(error),
