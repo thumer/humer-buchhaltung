@@ -96,6 +96,7 @@ Rechnungen (`…/rechnungen`):
 | `GET ?jahr=2026` | Rechnungen des Jahres (nach Nummer oder Datum), neueste zuerst, und alle Entwürfe |
 | `GET /{id}` | eine Rechnung; Entwurf mit Beträgen von heute, `naechsteNummer`, `pflichtangaben` |
 | `POST` | Entwurf anlegen (`RechnungEingabe`) |
+| `POST /vorschau` | Entwurf, wie er mit dieser Eingabe heute wäre (`RechnungEingabe`): Positionen, Beträge, `pflichtangaben`, `naechsteNummer`; speichert nichts. Für das Formular beim Tippen |
 | `PUT /{id}` | Entwurf ändern (mit `version`) |
 | `DELETE /{id}?version=` | Entwurf löschen |
 | `POST /{id}/ausstellen` | ausstellen: `{ rechnungsdatum?, faelligAm?, version }` |

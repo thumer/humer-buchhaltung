@@ -239,6 +239,12 @@ public interface IRechnungService
 
     Task<RechnungResult<RechnungView>> CreateAsync(RechnungEingabe eingabe, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The draft as it would be with <paramref name="eingabe"/> today, without storing anything: its lines completed (a case
+    /// line from its case), its figures, what it still lacks and the number it would get. For the form while a person types.
+    /// </summary>
+    Task<RechnungResult<RechnungView>> VorschauAsync(RechnungEingabe eingabe, CancellationToken cancellationToken);
+
     Task<RechnungResult<RechnungView>> UpdateAsync(Guid id, RechnungEingabe eingabe, CancellationToken cancellationToken);
 
     /// <summary>Only a draft; returns it, so that it can be entered again.</summary>

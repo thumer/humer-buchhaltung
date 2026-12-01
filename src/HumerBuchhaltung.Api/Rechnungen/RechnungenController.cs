@@ -38,6 +38,12 @@ public sealed class RechnungenController(IRechnungService rechnungen) : MandantS
     public async Task<Results<Ok<RechnungView>, ValidationProblem, ProblemHttpResult>> CreateAsync([FromBody] RechnungEingabe eingabe, CancellationToken cancellationToken) =>
         RechnungAnswers.From(await rechnungen.CreateAsync(eingabe, cancellationToken));
 
+    /// <remarks>A POST because the draft travels in the body; nothing is stored.</remarks>
+    [HttpPost("vorschau", Name = "PreviewRechnung")]
+    [EndpointSummary("Shows a draft as it would be with the input today: lines, figures, what it lacks and its number; stores nothing.")]
+    public async Task<Results<Ok<RechnungView>, ValidationProblem, ProblemHttpResult>> VorschauAsync([FromBody] RechnungEingabe eingabe, CancellationToken cancellationToken) =>
+        RechnungAnswers.From(await rechnungen.VorschauAsync(eingabe, cancellationToken));
+
     [HttpPut("{id:guid}", Name = "UpdateRechnung")]
     [EndpointSummary("Changes a draft based on the version read; an issued invoice never changes.")]
     public async Task<Results<Ok<RechnungView>, ValidationProblem, ProblemHttpResult>> UpdateAsync(Guid id, [FromBody] RechnungEingabe eingabe, CancellationToken cancellationToken) =>

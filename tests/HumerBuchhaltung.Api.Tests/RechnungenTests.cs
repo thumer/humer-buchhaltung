@@ -492,6 +492,64 @@ public sealed class RechnungenTests
         Assert.AreEqual(HttpStatusCode.BadRequest, falsch.StatusCode);
     }
 
+    [TestMethod]
+    public async Task Vorschau_ShowsTheDraftAsItWouldBe_AndStoresNothing()
+    {
+        using var books = await NewBooksAsync();
+        var fall = (await FallAsync(books, "PV-Dach Musterhof", 20_000m, 3m)).GetProperty("id").GetGuid();
+
+        var vorschau = await PostOkAsync(books.Client, $"{books.Rechnungen}/vorschau", new
+        {
+            geschaeftspartnerId = books.Anlagenbau,
+            positionen = new object[] { new { vermittlungsfallId = fall }, new { bezeichnung = "Beratungspauschale", menge = 2m, einzelpreis = 75.5m } },
+        });
+
+        var zeilen = vorschau.GetProperty("positionen");
+        Assert.AreEqual(("Entwurf", "2026-001"), (vorschau.GetProperty("status").GetString(), vorschau.GetProperty("naechsteNummer").GetString()));
+        Assert.AreEqual((600.00m, "AB-118", 151.00m), (zeilen[0].GetProperty("netto").GetDecimal(), zeilen[0].GetProperty("auftragsnummer").GetString(), zeilen[1].GetProperty("netto").GetDecimal()));
+        Assert.AreEqual(751.00m, vorschau.GetProperty("summeBrutto").GetDecimal());
+        Assert.AreEqual("Leistungszeitraum", vorschau.GetProperty("pflichtangaben").EnumerateArray().Single().GetProperty("code").GetString(), "Only the service period is missing.");
+
+        // Nothing was stored: no draft in the list, the case named by no draft.
+        Assert.AreEqual(0, (await books.Client.GetFromJsonAsync<JsonElement>($"{books.Rechnungen}?jahr=2026")).GetArrayLength());
+        Assert.AreEqual(0, (await books.Client.GetFromJsonAsync<JsonElement>($"{books.Faelle}/{fall}")).GetProperty("entwuerfe").GetArrayLength());
+
+        // Input errors per field, as when saving.
+        using var falsch = await books.Client.PostAsJsonAsync($"{books.Rechnungen}/vorschau", new { leistungVon = "2026-11-30", leistungBis = "2026-11-01" });
+        Assert.AreEqual(HttpStatusCode.BadRequest, falsch.StatusCode);
+        StringAssert.Contains(await falsch.Content.ReadAsStringAsync(), "leistungBis");
+    }
+
+    [TestMethod]
+    public async Task Vorschau_OfAnotherMandant_ReachesNeitherItsCustomersNorItsCases()
+    {
+        using var books = await NewBooksAsync();
+        using var fremd = await NewBooksAsync("Fremde Vermittlung");
+        var fall = (await FallAsync(books, "PV-Anlage Geheim", 10_000m, 2m)).GetProperty("id").GetGuid();
+
+        // A case and a customer of another Mandant are unknown here, as if they did not exist.
+        using var fremderFall = await fremd.Client.PostAsJsonAsync($"{fremd.Rechnungen}/vorschau", new { geschaeftspartnerId = fremd.Anlagenbau, positionen = new[] { new { vermittlungsfallId = fall } } });
+        using var fremderKunde = await fremd.Client.PostAsJsonAsync($"{fremd.Rechnungen}/vorschau", new { geschaeftspartnerId = books.Anlagenbau });
+        Assert.AreEqual(HttpStatusCode.BadRequest, fremderFall.StatusCode);
+        var antwort = await fremderFall.Content.ReadAsStringAsync();
+        StringAssert.Contains(antwort, "positionen.0.vermittlungsfallId");
+        Assert.DoesNotContain("PV-Anlage Geheim", antwort);
+        Assert.AreEqual(HttpStatusCode.BadRequest, fremderKunde.StatusCode);
+        Assert.DoesNotContain("Anlagenbau Muster", await fremderKunde.Content.ReadAsStringAsync());
+
+        // Through the own address of a Mandant one is not assigned to: 404, also for an administrator; without a session 401.
+        var (admin, _) = await s_factory.SignInNewUserAsync(isAdmin: true);
+        using (admin)
+        {
+            using var response = await admin.PostAsJsonAsync($"{books.Rechnungen}/vorschau", new { geschaeftspartnerId = books.Anlagenbau });
+            Assert.AreEqual(HttpStatusCode.NotFound, response.StatusCode);
+        }
+
+        using var abgemeldet = s_factory.CreateWebClient();
+        using var ohneSitzung = await abgemeldet.PostAsJsonAsync($"{books.Rechnungen}/vorschau", new { });
+        Assert.AreEqual(HttpStatusCode.Unauthorized, ohneSitzung.StatusCode);
+    }
+
     // --- Mandantentrennung --------------------------------------------------------------------------------------------------
 
     [TestMethod]

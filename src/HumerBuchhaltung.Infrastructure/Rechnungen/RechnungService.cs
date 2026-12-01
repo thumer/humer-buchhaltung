@@ -206,6 +206,21 @@ internal sealed class RechnungService(
         return RechnungResult<RechnungView>.Ok((await ViewsAsync([rechnung], cancellationToken))[0]);
     }
 
+    public async Task<RechnungResult<RechnungView>> VorschauAsync(RechnungEingabe eingabe, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(eingabe);
+        var mandantId = MandantId;
+        var (data, errors) = await EingabeAsync(eingabe.GeschaeftspartnerId, eingabe.LeistungVon, eingabe.LeistungBis, eingabe.Betreff, eingabe.Text, eingabe.Positionen, cancellationToken);
+        if (errors.Count > 0)
+        {
+            return RechnungResult<RechnungView>.Invalid(errors);
+        }
+
+        // Never added to the context: the draft is shown as it would be, nothing is stored.
+        var entwurf = Rechnung.Entwurf(Guid.CreateVersion7(), mandantId, data, time.GetUtcNow());
+        return RechnungResult<RechnungView>.Ok((await ViewsAsync([entwurf], cancellationToken))[0]);
+    }
+
     public async Task<RechnungResult<RechnungView>> UpdateAsync(Guid id, RechnungEingabe eingabe, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(eingabe);
