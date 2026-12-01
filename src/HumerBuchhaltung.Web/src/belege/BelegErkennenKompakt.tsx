@@ -78,7 +78,7 @@ export function BelegErkennenKompakt({ mandantId, beleg }: { mandantId: string; 
             <ScanText aria-hidden="true" className="size-5" />
             Erkennen
           </Button>
-          <p className="text-sm text-ink-muted">Liest Partner, Datum und Betrag vom Beleg (Azure, rund einen Cent je Seite). Gebucht wird dabei nichts.</p>
+          <p className="text-sm text-ink-muted">Liest Partner, Datum und Betrag vom Beleg (über Azure, das je Seite abrechnet). Gebucht wird dabei nichts.</p>
         </div>
       )}
 
