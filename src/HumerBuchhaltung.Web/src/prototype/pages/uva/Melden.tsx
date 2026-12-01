@@ -68,7 +68,7 @@ export function Melden({
           onGemeldet()
         },
         onError: (error) => {
-          if (error instanceof ApiError && error.status === 409 && error.message.startsWith('Im Eingang wart')) setVorschlaegeNachgefragt(true)
+          if (error instanceof ApiError && error.status === 409 && typeof error.extensions['offeneVorschlaege'] === 'number') setVorschlaegeNachgefragt(true)
         },
       },
     )

@@ -255,7 +255,7 @@ export const kategorien: ResourceDef = {
       label: 'Nicht ansetzbar',
       kind: 'checkbox',
       wide: true,
-      hint: 'Solche Kosten werden in diesen Büchern gar nicht erfasst, etwa die eigene Arbeit der Beteiligten. Die Kategorie gibt es nur, damit man beim Suchen erfährt, warum.',
+      hint: 'Solche Kosten werden nicht angesetzt, etwa die eigene Arbeit der Beteiligten: Sie zählen in keinem Ergebnis und geben keine Vorsteuer. Gebucht wird darauf nur zur Information, mit „Ohne Vorsteuer“.',
     },
     {
       name: 'nichtAnsetzbareKostenart',

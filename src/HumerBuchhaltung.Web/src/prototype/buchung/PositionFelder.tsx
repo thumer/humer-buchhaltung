@@ -236,8 +236,10 @@ export function PositionFelder({
       </div>
 
       {kategorie?.nichtAnsetzbar ? (
-        <Notice kind="warning">
-          <span className="font-semibold">Wird hier nicht erfasst.</span> {kategorie.hinweis} Bitte eine andere Kategorie wählen oder die Position entfernen.
+        // Kept for information only: it counts in no result and gives no Vorsteuer, so only a key without one fits.
+        <Notice kind={gewaehlterSchluessel?.kennzahl !== undefined ? 'warning' : 'info'}>
+          <span className="font-semibold">Nicht angesetzt.</span> {kategorie.hinweis} Die Position zählt in keinem Ergebnis und gibt keine Vorsteuer: Steuerschlüssel „Ohne
+          Vorsteuer“.
         </Notice>
       ) : kategorie?.hinweis ? (
         <Notice>

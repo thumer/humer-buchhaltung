@@ -205,6 +205,8 @@ export interface BuchungEinordnung {
   gwg: { index: number; kategorieName: string; grenze: number }[]
   /** The country code of a supplier in another EU state while no position is booked as innergemeinschaftlicher Erwerb. */
   erwerbAus: string | null
+  /** An Erwerb shares the Buchung with a position whose key feeds other Kennzahlen: saving refuses it. */
+  erwerbGemischt: boolean
 }
 
 /** Asked once typing pauses; nothing is saved. Without Art or Belegdatum there is nothing to say. */
