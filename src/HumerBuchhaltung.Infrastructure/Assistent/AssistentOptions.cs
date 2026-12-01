@@ -1,0 +1,87 @@
+using HumerBuchhaltung.Application.Assistent;
+
+namespace HumerBuchhaltung.Infrastructure.Assistent;
+
+/// <summary>
+/// Settings of the Assistent (section <c>Assistent</c>). Without <see cref="Enabled"/> and an <see cref="Endpoint"/> the
+/// model is not set up and the Assistent says so. There is no key: the application signs in with its managed identity in
+/// Azure and with the developer's sign-in locally.
+/// </summary>
+public sealed class AssistentOptions
+{
+    public const string SectionName = "Assistent";
+
+    public bool Enabled { get; set; }
+
+    /// <summary>
+    /// The Azure OpenAI endpoint of the Foundry resource, for example <c>https://name.openai.azure.com/</c>; the application
+    /// calls <c>openai/v1/responses</c> below it.
+    /// </summary>
+    public string? Endpoint { get; set; }
+
+    /// <summary>The name of the model deployment (the <c>model</c> of every request).</summary>
+    public string Deployment { get; set; } = "gpt-6.1-sol";
+
+    /// <summary>The scope of the Entra token. The REST reference of the v1 API names this one; the Foundry pages name <c>https://ai.azure.com/.default</c>.</summary>
+    public string Scope { get; set; } = "https://cognitiveservices.azure.com/.default";
+
+    /// <summary>How much the model reasons before it answers: <c>low</c>, <c>medium</c>, <c>high</c> (gpt-6.1-sol refuses <c>none</c>).</summary>
+    public string ReasoningEffort { get; set; } = "low";
+
+    /// <summary>The most tokens one call may write, its reasoning included.</summary>
+    public int MaxAusgabeTokens { get; set; } = 16_000;
+
+    /// <summary>How long one call may take.</summary>
+    public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(90);
+
+    /// <summary>How long one answer may take in all, every round of tools included.</summary>
+    public TimeSpan Gesamtzeit { get; set; } = TimeSpan.FromSeconds(180);
+
+    /// <summary>The most rounds of tool calls one answer may take; the last round must answer in text.</summary>
+    public int MaxRunden { get; set; } = 6;
+
+    /// <summary>The most tool calls one round may run.</summary>
+    public int MaxAufrufeJeRunde { get; set; } = 8;
+
+    /// <summary>The most characters of one tool result the model gets; a longer one is cut with a note.</summary>
+    public int MaxErgebnisZeichen { get; set; } = 16_000;
+
+    /// <summary>The most earlier messages of a thread the model reads with a question; older ones are left out with a note.</summary>
+    public int MaxVerlaufNachrichten { get; set; } = 20;
+
+    /// <summary>The most characters of earlier messages the model reads with a question.</summary>
+    public int MaxVerlaufZeichen { get; set; } = 24_000;
+
+    /// <summary>
+    /// The most tokens (input and output) a Mandant may use in a month. Reached, the Assistent answers with a sentence and
+    /// sends nothing outside. Careful by default: about a hundred questions with a few rounds of tools.
+    /// </summary>
+    public long MonatslimitTokens { get; set; } = 2_000_000;
+
+    /// <summary>Prices per million tokens for the estimate in euro; without them the page shows tokens only.</summary>
+    public AssistentPreisOptions? Preise { get; set; }
+
+    public bool IsConfigured =>
+        Enabled
+        && Uri.TryCreate(Endpoint, UriKind.Absolute, out var endpoint)
+        && endpoint.Scheme == Uri.UriSchemeHttps
+        && !string.IsNullOrWhiteSpace(Deployment);
+
+    internal AssistentPreise? PreiseOderNichts =>
+        Preise is { EingabeJeMillion: > 0m, AusgabeJeMillion: > 0m, Stand.Length: > 0 } preise
+            ? new AssistentPreise(preise.EingabeJeMillion, preise.GecachteEingabeJeMillion, preise.AusgabeJeMillion, preise.Stand)
+            : null;
+}
+
+/// <summary>Prices of the deployment as read from Azure, with the day and the source; they change, so they are a setting.</summary>
+public sealed class AssistentPreisOptions
+{
+    public decimal EingabeJeMillion { get; set; }
+
+    public decimal GecachteEingabeJeMillion { get; set; }
+
+    public decimal AusgabeJeMillion { get; set; }
+
+    /// <summary>„Azure-Preise vom 01.12.2026 (Sweden Central, Data Zone Standard)“.</summary>
+    public string Stand { get; set; } = string.Empty;
+}

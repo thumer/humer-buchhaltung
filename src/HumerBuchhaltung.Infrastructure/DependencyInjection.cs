@@ -123,6 +123,7 @@ public static class DependencyInjection
         services.AddScoped<IRechnungService, RechnungService>();
         services.AddScoped<Application.Sozialversicherung.IGsvgAusnahmeService, Sozialversicherung.GsvgAusnahmeService>();
         services.AddScoped<IVermittlungsfallService, VermittlungsfallService>();
+        Assistent.AssistentSetup.AddAssistent(services, configuration);
         services.AddScoped<JahresdatenLeser>();
         services.AddScoped<IExportService, ExportService>();
         services.AddScoped<IJahresmappeService, JahresmappeService>();

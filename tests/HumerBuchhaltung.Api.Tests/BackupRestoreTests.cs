@@ -172,6 +172,9 @@ public sealed class BackupRestoreTests
 
                          // The invoices and cases of the demo mode: taken over, issued, paid, a draft, every state of a case.
                          "Rechnungen", "RechnungPositionen", "Vermittlungsfaelle", "Rechnungseinstellungen",
+
+                         // The invented threads of the Assistent with their answers and a card.
+                         "AssistentThreads", "AssistentNachrichten", "AssistentKarten",
                      })
             {
                 Assert.IsNotEmpty(before[$"[core].[{table}]"], $"The rehearsal must cover the table {table}.");
