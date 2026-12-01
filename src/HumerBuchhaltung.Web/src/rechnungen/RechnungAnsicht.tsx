@@ -13,7 +13,7 @@ import { useToast } from '../ui/Toast.tsx'
 import { ErinnerungDialog, StornoDialog, UebernahmeZuruecknehmenDialog, ZahlungDialog } from './Aktionen.tsx'
 import { Summen } from './Pruefung.tsx'
 import { StandBadge } from './RechnungenPage.tsx'
-import { positionKurz, provisionRechnung, rechnungTitel, zeitraum } from './texte.ts'
+import { positionKurz, provisionRechnung, rechnungTitel, ruecknahmeText, zeitraum } from './texte.ts'
 
 type Offen = 'zahlung' | 'storno' | 'korrektur' | 'erinnerung' | 'uebernahme' | null
 
@@ -205,7 +205,31 @@ export function RechnungAnsicht({ mandantId, rechnung, geradeAusgestellt }: { ma
               ) : null}
               <Zeile label="Leistung">{zeitraum(rechnung.leistungVon, rechnung.leistungBis)}</Zeile>
               {rechnung.faelligAm && istRechnung ? <Zeile label="Zahlbar bis">{formatDate(rechnung.faelligAm)}</Zeile> : null}
-              {rechnung.bezahltAm ? (
+              {rechnung.zahlungUebertragenAuf ? (
+                <Zeile label="Zahlung">
+                  am {formatDate(rechnung.bezahltAm ?? '')} übertragen auf{' '}
+                  <Link
+                    to="/m/$mandantId/rechnungen/$rechnungId"
+                    params={{ mandantId, rechnungId: rechnung.zahlungUebertragenAuf.id }}
+                    search={(vorher) => ({ jahr: vorher.jahr })}
+                  >
+                    Rechnung {rechnung.zahlungUebertragenAuf.nummer}
+                  </Link>{' '}
+                  – kein Geld zurückgezahlt
+                </Zeile>
+              ) : rechnung.zahlungUebertragenVon ? (
+                <Zeile label="Bezahlt">
+                  {formatDate(rechnung.bezahltAm ?? '')} · Zahlung von{' '}
+                  <Link
+                    to="/m/$mandantId/rechnungen/$rechnungId"
+                    params={{ mandantId, rechnungId: rechnung.zahlungUebertragenVon.id }}
+                    search={(vorher) => ({ jahr: vorher.jahr })}
+                  >
+                    Rechnung {rechnung.zahlungUebertragenVon.nummer}
+                  </Link>{' '}
+                  übertragen
+                </Zeile>
+              ) : rechnung.bezahltAm ? (
                 <Zeile label={rechnung.art === 'Stornorechnung' ? 'Zurückgezahlt' : 'Bezahlt'}>
                   {formatDate(rechnung.bezahltAm)}
                   {rechnung.zahlungsweg ? ` · ${rechnung.zahlungsweg === 'Bar' ? 'bar' : 'Bank'}` : ''}
@@ -291,13 +315,7 @@ export function RechnungAnsicht({ mandantId, rechnung, geradeAusgestellt }: { ma
               ) : null}
               {rechnung.status === 'Bezahlt' ? (
                 <Schritt
-                  erklaerung={
-                    rechnung.zahlungZuruecknehmbar
-                      ? rechnung.nachtragIn
-                        ? 'Falsch bestätigt? Die Zahlung lässt sich zurücknehmen, bis die Berichtigung gemeldet ist.'
-                        : 'Falsch bestätigt? Die Zahlung lässt sich zurücknehmen, solange ihr Zeitraum nicht gemeldet ist.'
-                      : 'Die Zahlung lässt sich nicht mehr zurücknehmen: Ihr Zeitraum ist gemeldet oder das Jahr festgeschrieben.'
-                  }
+                  erklaerung={ruecknahmeText(rechnung)}
                 >
                   {rechnung.zahlungZuruecknehmbar ? (
                     <Button onClick={zahlungZuruecknehmen} disabled={zuruecknehmen.isPending}>

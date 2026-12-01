@@ -148,7 +148,19 @@ export interface RechnungView {
   rueckzahlungMoeglich: boolean
   /** On a draft: the due date issuing would take (stored, else its day plus the payment term). */
   faelligAmVorschlag: string | null
+  /** On a Stornorechnung settled by carrying the payment over: the correction that took it (no money went back). */
+  zahlungUebertragenAuf: RechnungVerweis | null
+  /** On such a correction: the cancelled invoice whose payment it took over. */
+  zahlungUebertragenVon: RechnungVerweis | null
+  /** On a paid invoice: whether and why its payment can be taken back; null while unpaid. */
+  zahlungRuecknahme: ZahlungRuecknahme | null
 }
+
+/**
+ * Moeglich: its period is open. BisZurBerichtigung: recorded as a Nachtrag of a reported period, possible until the
+ * Berichtigung is reported. Gemeldet: part of a reported period, it stays. Festgeschrieben: the year is closed.
+ */
+export type ZahlungRuecknahme = 'Moeglich' | 'BisZurBerichtigung' | 'Gemeldet' | 'Festgeschrieben'
 
 export interface RechnungPositionEingabe {
   bezeichnung: string | null

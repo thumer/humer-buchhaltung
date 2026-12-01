@@ -58,6 +58,8 @@ export function standText(rechnung: RechnungView): {
   if (rechnung.status === 'Entwurf') return { text: 'Entwurf', ton: 'neutral' }
   if (rechnung.art === 'Stornorechnung') {
     const zu = rechnung.stornoVon?.nummer ? ` zu ${rechnung.stornoVon.nummer}` : ''
+    if (rechnung.zahlungUebertragenAuf)
+      return { text: `Stornorechnung${zu}, Zahlung auf ${rechnung.zahlungUebertragenAuf.nummer ?? 'die Korrektur'} übertragen`, ton: 'neutral' }
     return rechnung.status === 'Bezahlt' && rechnung.bezahltAm
       ? {
           text: `Stornorechnung${zu}, zurückgezahlt am ${formatDate(rechnung.bezahltAm)}`,
@@ -72,7 +74,11 @@ export function standText(rechnung: RechnungView): {
     }
   if (rechnung.status === 'Bezahlt')
     return {
-      text: rechnung.bezahltAm ? `Bezahlt am ${formatDate(rechnung.bezahltAm)}` : 'Bezahlt',
+      text: rechnung.zahlungUebertragenVon
+        ? `Bezahlt, Zahlung von ${rechnung.zahlungUebertragenVon.nummer ?? 'der stornierten Rechnung'} übertragen`
+        : rechnung.bezahltAm
+          ? `Bezahlt am ${formatDate(rechnung.bezahltAm)}`
+          : 'Bezahlt',
       ton: 'accent',
     }
   const tage = rechnung.ueberfaelligTage ?? 0
@@ -84,6 +90,23 @@ export function standText(rechnung: RechnungView): {
   return {
     text: rechnung.faelligAm ? `Offen, fällig am ${formatDate(rechnung.faelligAm)}` : 'Offen',
     ton: 'warning',
+  }
+}
+
+/** Whether the confirmed payment can be taken back, in the server's words (`zahlungRuecknahme`). */
+export function ruecknahmeText(rechnung: RechnungView): string {
+  const uebertragen = rechnung.zahlungUebertragenVon
+    ? ` Die Zahlung wurde von ${rechnung.zahlungUebertragenVon.nummer ?? 'der stornierten Rechnung'} übertragen; es ist kein Geld geflossen.`
+    : ''
+  switch (rechnung.zahlungRuecknahme) {
+    case 'BisZurBerichtigung':
+      return `Falsch bestätigt? Die Zahlung ist als Nachtrag für ${rechnung.nachtragIn ?? 'einen gemeldeten Zeitraum'} erfasst und lässt sich zurücknehmen, bis dessen Berichtigung gemeldet ist.${uebertragen}`
+    case 'Gemeldet':
+      return `Die Zahlung lässt sich nicht mehr zurücknehmen: Ihr Zeitraum ist gemeldet. War sie falsch, bitte mit der Steuerberatung klären.${uebertragen}`
+    case 'Festgeschrieben':
+      return `Die Zahlung lässt sich nicht mehr zurücknehmen: Das Jahr ist festgeschrieben.${uebertragen}`
+    default:
+      return `Falsch bestätigt? Die Zahlung lässt sich zurücknehmen, solange ihr Zeitraum nicht gemeldet ist.${uebertragen}`
   }
 }
 

@@ -49,6 +49,28 @@ public sealed class RechnungenJahreswechselTests
     }
 
     [TestMethod]
+    public async Task ZahlungUebertragen_AcrossTheTurnOfTheYear_CountsTheIncomeOnceInItsYear_AndNetsToZeroInTheNext()
+    {
+        using var books = await RechnungsBooks.NewAsync(s_factory, Profil.Ku());
+        var original = await books.IssueAsync(await books.DraftAsync(500m, leistungBis: "2026-12-10"), "2026-12-15");
+        var bezahlt = await books.PutOkAsync($"{books.Rechnungen}/{RechnungenDurchsichtTests.Id(original)}/zahlung", new { bezahltAm = "2026-12-20", version = RechnungenDurchsichtTests.Version(original) });
+        var storno = await books.PostOkAsync($"{books.Rechnungen}/{RechnungenDurchsichtTests.Id(original)}/storno", new { datum = "2027-01-10", korrektur = true, version = RechnungenDurchsichtTests.Version(bezahlt) });
+        var korrektur = storno.GetProperty("korrektur");
+
+        var neu = await books.PostOkAsync($"{books.Rechnungen}/{RechnungenDurchsichtTests.Id(korrektur)}/ausstellen", new { rechnungsdatum = "2027-01-10", zahlungUebertragen = true, version = RechnungenDurchsichtTests.Version(korrektur) });
+        var stornorechnung = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Rechnungen}/{storno.GetProperty("stornorechnung").GetProperty("id").GetGuid()}");
+        var ea2026 = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/einnahmen-ausgaben?jahr=2026");
+        var ea2027 = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/einnahmen-ausgaben?jahr=2027");
+
+        Assert.AreEqual((500m, 0m), (ea2026.GetProperty("summeEinnahmen").GetDecimal(), ea2027.GetProperty("summeEinnahmen").GetDecimal()), "The money came in 2026; in 2027 Storno and correction cancel out.");
+        Assert.AreEqual(("Bezahlt", "2027-01-10", "2027-002"), (stornorechnung.GetProperty("status").GetString(), stornorechnung.GetProperty("bezahltAm").GetString(), stornorechnung.GetProperty("zahlungUebertragenAuf").GetProperty("nummer").GetString()));
+        Assert.IsFalse(stornorechnung.GetProperty("rueckzahlungMoeglich").GetBoolean(), "No money went back.");
+        Assert.AreEqual(("Bezahlt", "2027-01-10", "2026-001"), (neu.GetProperty("status").GetString(), neu.GetProperty("bezahltAm").GetString(), neu.GetProperty("zahlungUebertragenVon").GetProperty("nummer").GetString()));
+        Assert.AreEqual("Moeglich", neu.GetProperty("zahlungRuecknahme").GetString());
+        Assert.AreEqual(JsonValueKind.Null, (await books.Client.GetFromJsonAsync<JsonElement>($"{books.Rechnungen}/{RechnungenDurchsichtTests.Id(original)}")).GetProperty("zahlungUebertragenAuf").ValueKind);
+    }
+
+    [TestMethod]
     public async Task January2027_IsIssuedAndPaid_WithTheRuleSetOf2027()
     {
         using var books = await RechnungsBooks.NewAsync(s_factory, Profil.Ku());

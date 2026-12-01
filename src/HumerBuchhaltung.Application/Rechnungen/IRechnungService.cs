@@ -51,7 +51,10 @@ public sealed record RechnungVerweis(Guid Id, RechnungArt Art, string? Nummer, D
 /// taken-over invoice one laid to its Buchung later). <see cref="RueckzahlungMoeglich"/>, on a Stornorechnung: its original
 /// was paid and the money is neither paid back nor carried over, so „bezahlt am“ can confirm the refund.
 /// <see cref="FaelligAmVorschlag"/>, on a draft: the due date issuing would take – the stored <see cref="FaelligAm"/>, else its
-/// day plus the payment term of the settings – so that the form computes nothing.
+/// day plus the payment term of the settings – so that the form computes nothing. <see cref="ZahlungUebertragenAuf"/>, on a
+/// Stornorechnung: it was settled by carrying the payment of its original over to this correction (no money went back);
+/// <see cref="ZahlungUebertragenVon"/>, on such a correction: the cancelled invoice whose payment it took over.
+/// <see cref="ZahlungRuecknahme"/>, on a paid invoice: whether and why its payment can or cannot be taken back.
 /// </summary>
 public sealed record RechnungView(
     Guid Id,
@@ -92,7 +95,29 @@ public sealed record RechnungView(
     bool ZahlungUebertragbar = false,
     bool HatPdf = false,
     bool RueckzahlungMoeglich = false,
-    DateOnly? FaelligAmVorschlag = null);
+    DateOnly? FaelligAmVorschlag = null,
+    RechnungVerweis? ZahlungUebertragenAuf = null,
+    RechnungVerweis? ZahlungUebertragenVon = null,
+    ZahlungRuecknahme? ZahlungRuecknahme = null);
+
+/// <summary>Whether and how the confirmed payment of a paid invoice can be taken back, so that the page words it truthfully.</summary>
+public enum ZahlungRuecknahme
+{
+    /// <summary>It can be taken back; its period is open (or, under Sollbesteuerung, the payment touches no reported figure).</summary>
+    Moeglich,
+
+    /// <summary>
+    /// It was recorded as a Nachtrag of a reported period and can be taken back until the Berichtigung of that period is
+    /// reported (<see cref="RechnungView.NachtragIn"/> names the period).
+    /// </summary>
+    BisZurBerichtigung,
+
+    /// <summary>The payment is part of a reported period (Istbesteuerung): it stays; a mistake needs the Steuerberatung.</summary>
+    Gemeldet,
+
+    /// <summary>The year is closed (festgeschrieben): nothing of it changes any more.</summary>
+    Festgeschrieben,
+}
 
 /// <summary>A line as a person enters it; a line with a Vermittlungsfall takes price and order details from the case.</summary>
 public sealed record RechnungPositionEingabe(

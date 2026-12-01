@@ -6,11 +6,19 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace HumerBuchhaltung.Infrastructure.Persistence.Migrations;
 
 /// <inheritdoc />
-public partial class _20261201191440_AddGsvgAusnahmen : Migration
+public partial class _20261201193151_AddGsvgAusnahmenUndZahlungUebertragen : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
+        migrationBuilder.AddColumn<bool>(
+            name: "ZahlungUebertragen",
+            schema: "core",
+            table: "Rechnungen",
+            type: "bit",
+            nullable: false,
+            defaultValue: false);
+
         migrationBuilder.CreateTable(
             name: "GsvgAusnahmen",
             schema: "core",
@@ -48,5 +56,10 @@ public partial class _20261201191440_AddGsvgAusnahmen : Migration
         migrationBuilder.DropTable(
             name: "GsvgAusnahmen",
             schema: "core");
+
+        migrationBuilder.DropColumn(
+            name: "ZahlungUebertragen",
+            schema: "core",
+            table: "Rechnungen");
     }
 }

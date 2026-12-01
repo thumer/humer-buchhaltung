@@ -166,6 +166,12 @@ public sealed class Rechnung : IBuchhaltungsdaten
     /// <summary>Written outside the application and taken over with its number (requirement H-12).</summary>
     public bool Uebernommen { get; private set; }
 
+    /// <summary>
+    /// A correction issued with the payment of its paid original (<see cref="KorrekturVonId"/>) carried over: no money moved,
+    /// the Stornorechnung of the original counts as settled and this invoice as paid on that day.
+    /// </summary>
+    public bool ZahlungUebertragen { get; private set; }
+
     /// <summary>The day the full amount arrived (for a Stornorechnung: the day it was paid back).</summary>
     public DateOnly? BezahltAm { get; private set; }
 
@@ -418,6 +424,21 @@ public sealed class Rechnung : IBuchhaltungsdaten
         IsEntwurf
             ? null
             : Rechnungsbetraege.Aus([.. Positionen.Select(position => new RechnungsPositionBetrag(position.Netto, position.SteuersatzProzent ?? 0m, position.Umsatzsteuer ?? 0m, position.Brutto ?? position.Netto))]);
+
+    /// <summary>
+    /// Marks a correction draft to be issued with the payment of its original carried over; only a correction, only while a
+    /// draft (the mark is fixed with issuing).
+    /// </summary>
+    public void ZahlungUebertragenVermerken()
+    {
+        EnsureEntwurf();
+        if (KorrekturVonId is null)
+        {
+            throw Falsch("Only the correction of a cancelled invoice takes over its payment.");
+        }
+
+        ZahlungUebertragen = true;
+    }
 
     /// <summary>Ausgestellt → Bezahlt: the full amount arrived on <paramref name="am"/>; for a Stornorechnung it was paid back.</summary>
     public void Bezahlen(DateOnly am, Zahlungsweg zahlungsweg)

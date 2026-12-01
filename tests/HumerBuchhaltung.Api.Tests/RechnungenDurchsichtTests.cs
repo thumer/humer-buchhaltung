@@ -56,6 +56,7 @@ public sealed class RechnungenDurchsichtTests
         Assert.AreEqual(380m, Kennzahl(q3, "000"), "The money came in the third quarter: it counts there.");
         Assert.IsTrue(q3.GetProperty("abweichungen").GetArrayLength() > 0, "The difference to the report waits for the Berichtigung.");
         Assert.IsTrue(bezahlt.GetProperty("zahlungZuruecknehmbar").GetBoolean());
+        Assert.AreEqual("BisZurBerichtigung", bezahlt.GetProperty("zahlungRuecknahme").GetString());
 
         // Until the Berichtigung it may be taken back like every Nachtrag …
         using var zurueck = await books.Client.DeleteAsync($"{books.Rechnungen}/{Id(rechnung)}/zahlung?version={Version(bezahlt)}");
@@ -70,6 +71,8 @@ public sealed class RechnungenDurchsichtTests
         using var gesperrt = await books.Client.DeleteAsync($"{books.Rechnungen}/{Id(rechnung)}/zahlung?version={Version(nachBerichtigung)}");
         Assert.AreEqual(Version(wieder), Version(nachBerichtigung));
         Assert.IsFalse(nachBerichtigung.GetProperty("zahlungZuruecknehmbar").GetBoolean());
+        Assert.AreEqual("Gemeldet", nachBerichtigung.GetProperty("zahlungRuecknahme").GetString());
+        Assert.AreEqual(JsonValueKind.Null, offen.GetProperty("zahlungRuecknahme").ValueKind, "Unpaid: nothing to take back.");
         Assert.AreEqual(JsonValueKind.Null, nachBerichtigung.GetProperty("nachtragIn").ValueKind);
         Assert.AreEqual(HttpStatusCode.Conflict, gesperrt.StatusCode);
     }

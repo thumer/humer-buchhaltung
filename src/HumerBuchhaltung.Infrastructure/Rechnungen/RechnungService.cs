@@ -492,6 +492,11 @@ internal sealed class RechnungService(
             return RechnungResult<RechnungView>.Failed(RechnungFailure.Beleg);
         }
 
+        if (uebertragung is not null)
+        {
+            rechnung.ZahlungUebertragenVermerken();
+        }
+
         rechnung.Ausstellen(new RechnungAusstellung(nummer, datum, faellig, empfaenger, status, hinweis, betraege, gebucht.Id, belegId, confirmation));
         if (uebertragung is { } bezahlt)
         {
@@ -1553,6 +1558,24 @@ internal sealed class RechnungService(
                 {
                     zusatz.ZahlungAenderbar.Add(view.Id);
                 }
+
+                zusatz.Ruecknahme[view.Id] = view.Status == BuchungStatus.Festgeschrieben ? ZahlungRuecknahme.Festgeschrieben
+                    : !zusatz.ZahlungAenderbar.Contains(view.Id) ? ZahlungRuecknahme.Gemeldet
+                    : zusatz.Nachtrag.ContainsKey(view.Id) ? ZahlungRuecknahme.BisZurBerichtigung
+                    : ZahlungRuecknahme.Moeglich;
+            }
+        }
+
+        // A Stornorechnung settled by carrying its original's payment over to the correction: that correction, by original.
+        var stornoOriginale = rechnungen.Where(rechnung => rechnung.Art == RechnungArt.Stornorechnung).Select(rechnung => rechnung.StornoVonId).OfType<Guid>().ToList();
+        if (stornoOriginale.Count > 0)
+        {
+            foreach (var korrektur in await context.Set<Rechnung>().IgnoreAutoIncludes().AsNoTracking()
+                .Where(rechnung => rechnung.ZahlungUebertragen && rechnung.KorrekturVonId != null && stornoOriginale.Contains(rechnung.KorrekturVonId.Value))
+                .Select(rechnung => new { rechnung.Id, rechnung.Art, rechnung.Nummer, rechnung.Rechnungsdatum, Original = rechnung.KorrekturVonId!.Value })
+                .ToListAsync(cancellationToken))
+            {
+                zusatz.UebertragenAuf[korrektur.Original] = new RechnungVerweis(korrektur.Id, korrektur.Art, korrektur.Nummer, korrektur.Rechnungsdatum);
             }
         }
 
@@ -1617,6 +1640,12 @@ internal sealed class RechnungService(
         public HashSet<Guid> MitPdf { get; } = [];
 
         public HashSet<Guid> OriginalBezahlt { get; } = [];
+
+        /// <summary>Whether and why the payment can be taken back, by Buchung.</summary>
+        public Dictionary<Guid, ZahlungRuecknahme> Ruecknahme { get; } = [];
+
+        /// <summary>The correction that took over the payment, by the original it corrects.</summary>
+        public Dictionary<Guid, RechnungVerweis> UebertragenAuf { get; } = [];
     }
 
     private static RechnungView View(
@@ -1721,6 +1750,9 @@ internal sealed class RechnungService(
             rechnung.KorrekturVonId is { } originalId && zusatz.Uebertragbar.Contains(originalId),
             !rechnung.IsEntwurf && (rechnung.BelegId is not null || (rechnung.BuchungId is { } pdfBuchung && zusatz.MitPdf.Contains(pdfBuchung))),
             rechnung is { Art: RechnungArt.Stornorechnung, Status: RechnungStatus.Ausgestellt, StornoVonId: { } bezahltesOriginal } && zusatz.OriginalBezahlt.Contains(bezahltesOriginal),
-            rechnung.IsEntwurf ? rechnung.FaelligAm ?? stichtag.AddDays(grundlagen.Einstellungen.ZahlungszielTage ?? Rechnungseinstellungen.StandardZahlungszielTage) : null);
+            rechnung.IsEntwurf ? rechnung.FaelligAm ?? stichtag.AddDays(grundlagen.Einstellungen.ZahlungszielTage ?? Rechnungseinstellungen.StandardZahlungszielTage) : null,
+            rechnung is { Art: RechnungArt.Stornorechnung, StornoVonId: { } original } ? zusatz.UebertragenAuf.GetValueOrDefault(original) : null,
+            rechnung is { ZahlungUebertragen: true, KorrekturVonId: { } korrigiert } ? verweise.GetValueOrDefault(korrigiert) : null,
+            rechnung.Status == RechnungStatus.Bezahlt && rechnung.BuchungId is { } bezahlteBuchung ? zusatz.Ruecknahme.GetValueOrDefault(bezahlteBuchung, ZahlungRuecknahme.Gemeldet) : null);
     }
 }

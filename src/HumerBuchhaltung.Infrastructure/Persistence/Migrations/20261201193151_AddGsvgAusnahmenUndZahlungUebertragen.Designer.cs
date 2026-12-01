@@ -13,8 +13,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace HumerBuchhaltung.Infrastructure.Persistence.Migrations;
 
 [DbContext(typeof(AppDbContext))]
-[Migration("20261201191440_AddGsvgAusnahmen")]
-partial class _20261201191440_AddGsvgAusnahmen
+[Migration("20261201193151_AddGsvgAusnahmenUndZahlungUebertragen")]
+partial class _20261201193151_AddGsvgAusnahmenUndZahlungUebertragen
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1205,6 +1205,9 @@ partial class _20261201191440_AddGsvgAusnahmen
                 b.Property<int>("Version")
                     .IsConcurrencyToken()
                     .HasColumnType("int");
+
+                b.Property<bool>("ZahlungUebertragen")
+                    .HasColumnType("bit");
 
                 b.Property<string>("Zahlungsweg")
                     .HasMaxLength(20)
