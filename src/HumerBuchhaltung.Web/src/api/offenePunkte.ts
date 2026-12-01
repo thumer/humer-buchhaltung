@@ -134,6 +134,8 @@ export interface OffenePunkte {
   /** The GSVG exemption counter of the year; only when an exemption period touches it. */
   gsvg: GsvgAusnahmeStand | null
   naechsterSchritt: NaechsterSchritt
+  /** The year before today's when nothing hinders closing it any more; a quiet hint, never the next step. */
+  abschliessbaresJahr: number | null
 }
 
 export const offenePunkteKeys = {

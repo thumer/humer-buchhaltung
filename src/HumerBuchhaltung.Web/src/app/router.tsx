@@ -13,6 +13,7 @@ import { EinnahmenAusgabenPage } from '../auswertung/EinnahmenAusgabenPage.tsx'
 import { EigenverbrauchPage } from '../eigenverbrauch/EigenverbrauchPage.tsx'
 import { FahrtenPage } from '../fahrten/FahrtenPage.tsx'
 import { ExportPage } from '../export/ExportPage.tsx'
+import { JahresabschlussPage } from '../jahresabschluss/JahresabschlussPage.tsx'
 import { AccountPage } from '../pages/AccountPage.tsx'
 import { AdminAuditPage, MandantAuditPage } from '../pages/AuditPages.tsx'
 import { BackupPage } from '../pages/BackupPage.tsx'
@@ -104,6 +105,7 @@ const workPages = [
   createRoute({ getParentRoute: () => mandantRoute, path: 'fahrten', component: FahrtenPage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'eigenverbrauch', component: EigenverbrauchPage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'export', component: ExportPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'abschluss', component: JahresabschlussPage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'uebernahme', component: UebernahmePage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'vermittlungsfaelle', validateSearch: validateVermittlungsfaelleSuche, component: VermittlungsfaellePage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'rechnungen', validateSearch: validateRechnungenSuche, component: RechnungenPage }),

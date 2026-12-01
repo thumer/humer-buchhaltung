@@ -349,8 +349,9 @@ internal sealed class JahresabschlussService(
             .Any(profil => profil.Gewinnermittlung != Gewinnermittlung.Keine);
     }
 
+    /// <summary>The gross amounts of the Positionen added up, as the start page adds up the Buchungen without Beleg.</summary>
     private static decimal Brutto(IEnumerable<BuchungView> liste) =>
-        liste.SelectMany(buchung => buchung.Positionen.Select(position => buchung.Art == BuchungArt.Ausgabe ? -position.Brutto : position.Brutto)).Sum();
+        liste.SelectMany(buchung => buchung.Positionen).Sum(position => position.Brutto);
 
     /// <summary>
     /// A short fingerprint of everything the person decides on: the checklist with its figures and exactly which Buchungen, in

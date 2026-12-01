@@ -5,6 +5,7 @@ import { exportPfad, herunterladen, jahresmappeHerunterladen, jahresmappeUmfangQ
 import { uvaJahrQuery } from '../api/uva.ts'
 import { useBereiche } from '../app/bereiche.ts'
 import { useJahr, useMandantId } from '../app/mandantContext.ts'
+import { JahrAbgeschlossenHinweis } from '../jahresabschluss/JahrAbgeschlossenHinweis.tsx'
 import { Button, TextButton } from '../ui/Button.tsx'
 import { ChoiceCards } from '../ui/ChoiceCards.tsx'
 import { CheckField, SelectField } from '../ui/Field.tsx'
@@ -163,6 +164,7 @@ function Export({ mandantId, jahr }: { mandantId: string; jahr: number }) {
         title="Export"
         lead={`Die Auswertungen von ${jahr} als Dateien: zum Ablegen, zum Weitergeben oder neben die bisherigen Mappen gelegt. Die Zahlen sind die der Anwendung im Moment des Exports; ein anderes Jahr ist oben rechts zu wählen.`}
       />
+      <JahrAbgeschlossenHinweis mandantId={mandantId} jahr={jahr} className="mt-6" />
 
       <Card className="mt-6 grid gap-6 p-4 sm:p-6">
         <ChoiceCards

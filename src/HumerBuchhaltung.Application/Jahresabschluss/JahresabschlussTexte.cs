@@ -87,8 +87,7 @@ public static class JahresabschlussTexte
                 PruefpunktStand.Hinweis,
                 "Anlagen prüfen",
                 F($"Bei {Zahl(abweichungen, "einem Wirtschaftsgut", "Wirtschaftsgütern")} weicht der übernommene Buchwert vom berechneten ab. Bitte vor dem Abschluss prüfen: Danach ändert sich an der Abschreibung {jahr} nichts mehr."),
-                abweichungen,
-                abschreibung),
+                abweichungen),
             _ => new(
                 PruefpunktArt.Anlagen,
                 PruefpunktStand.Erledigt,

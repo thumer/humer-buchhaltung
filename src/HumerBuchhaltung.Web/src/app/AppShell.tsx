@@ -19,6 +19,7 @@ import {
   HousePlug,
   Inbox,
   Landmark,
+  Lock,
   Menu as MenuIcon,
   ReceiptText,
   ScrollText,
@@ -259,6 +260,13 @@ function MandantNavItems({ mandantId, onNavigate }: { mandantId: string; onNavig
               <NavItem icon={<FileDown />} onNavigate={onNavigate}>
                 <Link to="/m/$mandantId/export" params={{ mandantId }}>
                   Export
+                </Link>
+              </NavItem>
+            ) : null}
+            {bereiche.jahresabschluss ? (
+              <NavItem icon={<Lock />} onNavigate={onNavigate}>
+                <Link to="/m/$mandantId/abschluss" params={{ mandantId }}>
+                  Jahr abschließen
                 </Link>
               </NavItem>
             ) : null}

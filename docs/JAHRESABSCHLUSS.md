@@ -1,0 +1,77 @@
+# Jahr abschließen
+
+Stand 02.12.2026 · Arbeitspaket S1-14 (Stufe 3, Zweig `s3-jahresabschluss`) · Anforderungen J-03 (Checkliste) und J-04 (Festschreibung, Aufbewahrung)
+
+Sind die Erklärungen eines Jahres abgegeben, wird das Jahr unter „Auswertungen → Jahr abschließen“ (`/m/<Mandant>/abschluss?jahr=`) ausdrücklich abgeschlossen. Danach ändert sich nichts mehr, was in diesem Jahr zählt. Korrekturen laufen als eigene Vorgänge im offenen Jahr (Storno, neue Buchung, Stornorechnung).
+
+## Die eine Auskunft
+
+Ob ein Jahr abgeschlossen ist, sagt allein der Datensatz `AbgeschlossenesJahr` (Tabelle `core.AbgeschlosseneJahre`, je Mandant und Jahr höchstens einer). Bis S1-14 galt ein Jahr als abgeschlossen, sobald irgendeine Buchung festgeschrieben war, die in seiner Einnahmen-Ausgaben-Rechnung zählt; diese Ableitung ist ersetzt. Gefragt wird an einer Stelle: `Jahresabschluesse` in `Infrastructure/Jahresabschluss` (über `BuchungenQuery.AbgeschlosseneJahreAsync` für Buchungen, Einnahmen-Ausgaben-Rechnung und Anlagen; direkt für Fahrten, Eigenverbrauch und Übernahme) bzw. `IJahresabschlussService.IstAbgeschlossenAsync` für andere Pakete.
+
+Arbeitsregel: Jede Änderung an Daten, die einem Jahr zugeordnet sind, fragt diese Auskunft und lehnt im abgeschlossenen Jahr ab.
+
+Der Datensatz wird nie geändert oder gelöscht (Regel `AbgeschlossenBleibtStehen` beim Speichern); es gibt kein Wiederöffnen. Er steht im Änderungsprotokoll (wer, wann, Notiz, Zahl der festgeschriebenen Buchungen) und in der Sicherung.
+
+## In welchen Jahren eine Buchung zählt
+
+- **Einnahmen-Ausgaben-Rechnung:** das bewusst zugeordnete Jahr (`EaJahr`, 15-Tage-Regel), sonst das Jahr der Zahlung; unbezahlt in keinem.
+- **UVA:** das Jahr des Voranmeldungszeitraums, in dem sie zählt (auch der Zeitraum, in dem Vorsteuer nachgeholt wird); keines, solange sie unbezahlt keinem Zeitraum angehört, keine Kennzahl berührt oder der Mandant an dem Tag keine UVA hat.
+
+Eine Buchung wird mit dem **späteren** dieser Jahre festgeschrieben (`AbgeschlossenesJahr.FestgeschriebenMit`). Eine Buchung lässt sich nicht halb sperren; deshalb:
+
+| Fall | beim Abschluss von 2026 | Begründung |
+|---|---|---|
+| Bezahlt und gemeldet in 2026 | festgeschrieben | zählt nur in 2026 |
+| Zahlung im Jänner 2027, der E/A 2026 zugeordnet (UVA im 1. Quartal 2027) | bleibt bestätigt, wird mit 2027 festgeschrieben | ihre UVA kommt erst; als „festgeschrieben“ könnte sie nicht mehr als gemeldet markiert werden. Weil sie in der abgeschlossenen E/A 2026 zählt, lehnt jede Änderung trotzdem ab. Das neue Jahr 2027 wird dadurch **nicht** abgeschlossen |
+| Gemeldet im 4. Quartal 2026, der E/A 2027 zugeordnet | bleibt gemeldet, wird mit 2027 festgeschrieben | ihre E/A ist noch offen; aus 2027 heraus in das abgeschlossene 2026 zuordnen geht nicht |
+| Rechnung im Dezember 2026 unter Sollbesteuerung gemeldet, unbezahlt | bleibt gemeldet | die Zahlung im offenen Jahr muss noch eingetragen werden können; eine Zahlung mit Datum in 2026 wird abgelehnt |
+| Unbezahlt mit Datum in 2026 (Istbesteuerung) | bleibt offen | zählt erst im Jahr der Zahlung |
+
+## Checkliste
+
+Der Server rechnet sie (`IJahresabschlussService.GetAsync`), die Seite zeigt sie nur. Jeder Punkt führt zur Seite, wo er erledigt wird.
+
+**Hindert den Abschluss**
+
+- Das Jahr ist nicht vorbei: abschließen frühestens am 1. Jänner des Folgejahres (Uhr über `TimeProvider`, Tag in Österreich).
+- Vorschläge im Eingang, die bestätigt in dem Jahr zählen würden (Zahlung oder Zeitraum).
+- Mit UVA: ein Voranmeldungszeitraum des Jahres ist nicht als gemeldet markiert, oder seit der Meldung hat sich etwas geändert (Berichtigung offen). Zeiträume vor dem Beginn der Bücher in der Anwendung zählen als außerhalb gemeldet.
+
+**Hinweis (Abschluss möglich)**
+
+- Belege in der Belegprüfung, die bis Jahresende eingegangen sind.
+- Buchungen ohne Beleg (dieselbe Zahl wie die gefilterte Buchungsliste).
+- Unbezahlte Buchungen mit Datum im Jahr – sie bleiben offen.
+- Anlagenverzeichnis mit Abschreibung des Jahres; Hinweis, wenn ein übernommener Buchwert vom berechneten abweicht.
+- Eigenverbrauch des Jahres je Standort nicht übernommen (nur Mandanten mit Standort).
+- Fahrten des Jahres nicht übernommen.
+- Das Vorjahr hat Buchungen und ist nicht abgeschlossen.
+- Jahresmappe herunterladen: eine Empfehlung, ob sie geladen wurde, lässt sich nicht feststellen (der Export speichert nichts).
+
+Der Abschluss ist nur für Mandanten mit Gewinnermittlung im Jahr möglich (dieselbe Regel wie das Menü, `src/app/bereiche.ts`).
+
+## Abschließen
+
+`POST /api/mandanten/{mandantId}/jahresabschluss/{jahr}` mit `bestaetigt: true`, dem `stand` der gelesenen Checkliste und einer freiwilligen Notiz. In einer serialisierbaren Transaktion wird der Stand neu gerechnet und verglichen (ein Fingerabdruck über Checkliste und die festzuschreibenden Buchungen samt Version), dann werden die Buchungen festgeschrieben und der Abschluss gespeichert. Zweimal gleichzeitig: einer gelingt, der andere bekommt 409 (eindeutiger Index). Die Startseite nennt das Vorjahr ruhig unter „Jahresabschluss“, sobald nichts mehr hindert – nie als nächsten Schritt vor einer Frist.
+
+## Was danach abgelehnt wird
+
+Jeweils mit einem Satz, was stattdessen geht:
+
+- Buchungen: neu, ändern, löschen, Zahlung oder Zuordnung (`EaJahr`) in das Jahr oder aus ihm heraus, Nachtrag in einen seiner Zeiträume, Storno mit Datum im Jahr. Ein Storno mit heutigem Datum bleibt möglich und zählt im offenen Jahr.
+- Vorschläge: bestätigen in das Jahr; verwerfen geht.
+- Rechnungen: ausstellen oder übernehmen mit Datum im Jahr, „bezahlt am“ im Jahr, Zahlung zurücknehmen. Die Stornorechnung heute bleibt möglich.
+- Anlagen: jede Änderung, die die Abschreibung des Jahres ändert (wie bisher, nur mit der neuen Auskunft).
+- Fahrten, Eigenverbrauch und ihre Übernahme in die Buchhaltung; die Übernahme der Quartalsmappen in das Jahr.
+- Belege einer festgeschriebenen Buchung: lösen, verwerfen. Sie zeigen „Aufzubewahren mindestens bis 31.12.<Jahr+7>“ (§ 132 BAO; gerechnet vom spätesten Jahr, das ein Datum der Buchung berührt). Zuordnen eines fehlenden Belegs bleibt möglich.
+
+Auswertungen (Einnahmen-Ausgaben-Rechnung, UVA, Anlagen, Export) zeigen das Jahr als abgeschlossen.
+
+## Grenzen und Offenes
+
+- Eine Buchung, die genau während der wenigen Millisekunden des Abschlusses in das Jahr gespeichert wird, kann nach dem Abschluss gespeichert werden; die Regel beim Speichern prüft vor dem Schreiben. Bei einer Familie mit wenigen Benutzern hingenommen.
+- „Prüflauf sauber“ (J-03) fehlt noch: kommt nach dem Zusammenführen mit dem Prüflauf (Stufe 3, zweite Welle).
+- Ob ein Vorjahr vor dem Abschluss abgeschlossen sein muss, ist fachlich nicht geklärt; die Anwendung weist nur darauf hin.
+- Ob vor dem Abschluss wirklich alle UVA gemeldet sein müssen, ist eine Annahme (vorsichtig: ja). Nach der Jahreserklärung (U 1) wären Berichtigungen einzelner Voranmeldungen ohnehin nicht mehr üblich.
+- Ein Mandant ohne UVA (Kleinunternehmer) hat keinen UVA-Punkt; sonst gilt dasselbe.
+- Die Jahresmappe wird nicht gespeichert; ob sie heruntergeladen wurde, weiß die Anwendung nicht.

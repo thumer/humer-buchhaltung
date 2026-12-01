@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useOffenePunkte, type Frist, type LaufenderZeitraum, type OffenePunkte } from '../../api/offenePunkte.ts'
 import { errorText, mandantQuery } from '../../api/queries.ts'
 import { useJahr, useMandantId } from '../../app/mandantContext.ts'
+import { AbschlussMoeglich } from '../../jahresabschluss/AbschlussMoeglich.tsx'
 import { Button, TextButton } from '../../ui/Button.tsx'
 import { Loading, Notice } from '../../ui/Feedback.tsx'
 import { Progress, Stat } from '../../ui/Figures.tsx'
@@ -64,6 +65,7 @@ function Inhalt({ punkte, schritt }: { punkte: OffenePunkte; schritt: Schritt })
           </div>
         </Section>
       ) : null}
+      {punkte.abschliessbaresJahr ? <AbschlussMoeglich jahr={punkte.abschliessbaresJahr} /> : null}
     </>
   )
 }

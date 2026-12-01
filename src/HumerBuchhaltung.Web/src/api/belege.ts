@@ -34,6 +34,8 @@ export interface Beleg {
    */
   jahresuebernahme?: BuchungJahresuebernahme | null
   rechnung?: { id: string; nummer: string | null; stornorechnung: boolean } | null
+  /** Set for the Beleg of a festgeschriebene Buchung (closed year): it stays with it and is kept at least until that day. */
+  aufbewahrenBis?: string | null
 }
 
 /** The answer to an upload. `duplicate`: the same file was there already in this Mandant; `beleg` is that one, in whatever state. */
