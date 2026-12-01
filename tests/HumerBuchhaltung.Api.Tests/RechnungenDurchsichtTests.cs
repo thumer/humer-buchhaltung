@@ -450,7 +450,7 @@ internal sealed record RechnungsBooks(HttpClient Client, string Path, Guid Kunde
         }
 
         var konto = await books.PostOkAsync($"{path}/bankkonten", new { label = "Privatkonto", iban = "AT28 2011 1000 0123 4567", isActive = true });
-        var provision = await books.PostOkAsync($"{path}/kategorien", new { name = "Provision", kind = "Einnahme", isActive = true, auswertungszeilen = new[] { new { jahr = 2026, zeile = "Erloese" } } });
+        var provision = await books.PostOkAsync($"{path}/kategorien", new { name = "Provision", kind = "Einnahme", isActive = true, auswertungszeilen = new[] { new { jahr = 2026, zeile = "Erloese" }, new { jahr = 2027, zeile = "Erloese" } } });
         var kunde = await books.PostOkAsync($"{path}/geschaeftspartner", new { name = "Anlagenbau Muster GmbH", uid = "ATU11223344", street = "Industriestraße 3", postalCode = "4600", city = "Wels", country = "AT", isCustomer = true });
         await books.PutOkAsync($"{path}/stammdaten/rechnungen", new { kategorieId = provision.GetProperty("id").GetGuid(), bankkontoId = konto.GetProperty("id").GetGuid() });
         return books with { Kunde = kunde.GetProperty("id").GetGuid(), Provision = provision.GetProperty("id").GetGuid() };

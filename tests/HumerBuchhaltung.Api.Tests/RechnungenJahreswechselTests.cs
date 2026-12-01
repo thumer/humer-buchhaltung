@@ -47,4 +47,22 @@ public sealed class RechnungenJahreswechselTests
         Assert.AreEqual("2026-003", (await books.Client.GetFromJsonAsync<JsonElement>($"{books.Rechnungen}/naechste-nummer?jahr=2026")).GetProperty("nummer").GetString());
         Assert.AreEqual("2027-001", (await books.Client.GetFromJsonAsync<JsonElement>($"{books.Rechnungen}/naechste-nummer?jahr=2027")).GetProperty("nummer").GetString(), "Every year starts at 1.");
     }
+
+    [TestMethod]
+    public async Task January2027_IsIssuedAndPaid_WithTheRuleSetOf2027()
+    {
+        using var books = await RechnungsBooks.NewAsync(s_factory, Profil.Ku());
+        var dezember = await books.IssueAsync(await books.DraftAsync(300m, leistungBis: "2026-12-30"), "2026-12-30");
+        await books.PutOkAsync($"{books.Rechnungen}/{RechnungenDurchsichtTests.Id(dezember)}/zahlung", new { bezahltAm = "2027-01-08", version = RechnungenDurchsichtTests.Version(dezember) });
+
+        var januar = await books.IssueAsync(await books.DraftAsync(450m, leistungBis: "2027-01-09"), "2027-01-11");
+        var bezahlt = await books.PutOkAsync($"{books.Rechnungen}/{RechnungenDurchsichtTests.Id(januar)}/zahlung", new { bezahltAm = "2027-01-12", version = RechnungenDurchsichtTests.Version(januar) });
+        var buchung = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/buchungen/{bezahlt.GetProperty("buchungId").GetGuid()}");
+        var zaehler = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Rechnungen}/kleinunternehmer?jahr=2027");
+
+        Assert.AreEqual(("2027-001", "Bezahlt", "Kleinunternehmer"), (januar.GetProperty("nummer").GetString(), bezahlt.GetProperty("status").GetString(), januar.GetProperty("umsatzsteuer").GetString()));
+        Assert.AreEqual(("KU", "2027-01-12"), (buchung.GetProperty("positionen")[0].GetProperty("steuerschluessel").GetString(), buchung.GetProperty("zahlungsdatum").GetString()));
+        Assert.Contains("Umsatzsteuerfrei aufgrund der Kleinunternehmerregelung", string.Join(' ', januar.GetProperty("befreiungshinweis").GetString()));
+        Assert.AreEqual((450m, 300m), (zaehler.GetProperty("umsatz").GetDecimal(), zaehler.GetProperty("umsatzVorjahr").GetDecimal()), "December counts for 2026 by its service, though paid in January.");
+    }
 }

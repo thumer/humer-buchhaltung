@@ -69,7 +69,7 @@ Geprüft gegen das Rechnungsdatum; jede Meldung hat `code`, `field`, `blockiert`
 
 | Code | blockiert | Woher |
 |---|---|---|
-| `KeinRegelwerk` | ja | Jahr des Rechnungsdatums hat kein Regelwerk (siehe offene Punkte: 2027) |
+| `KeinRegelwerk` | ja | Jahr des Rechnungsdatums hat kein Regelwerk |
 | `KeinSteuerprofil`, `KeinUnternehmer` | ja | Stammdaten → Steuerprofil |
 | `AusstellerName`, `AusstellerAnschrift` | ja | Stammdaten → Mandant (Name laut Finanzamt, Straße, PLZ, Ort) |
 | `AusstellerUid` | ja, nur bei Regelbesteuerung | Stammdaten → Mandant |
@@ -166,7 +166,7 @@ Fehler kommen wie überall: 400 mit Sätzen je Feld (`errors`, Feldnamen wie `po
 
 ## Offene Punkte
 
-- **Regelwerk 2027 fehlt.** Rechnungen mit einem Datum in 2027 lassen sich erst ausstellen (und Zahlungen mit einem Tag in 2027 erst bestätigen), wenn es das Regelwerk 2027 gibt. Die ersten echten Rechnungen sind 2027 fällig – das Regelwerk 2027 muss vorher kommen. Für die Kleinunternehmerregelung und § 11 UStG ist nach dem Stand vom 1.12.2026 für 2027 keine Änderung beschlossen.
+- **Regelwerk 2027:** Es liegt jetzt vor (vorläufig nur beim Formular U 30). Rechnungen mit einem Datum in 2027 lassen sich ausstellen und bezahlt setzen; der Steuerschlüssel `KU` und die Rechnungsregeln (55.000 €, 10 % Toleranz, 10.000 € und 400 €) gelten 2027 unverändert, weil § 6 Abs. 1 Z 27 und § 11 UStG nach dem Stand vom 1.12.2026 keine Fassung ab 2027 haben. Ein Test mit fester Uhr im Jänner 2027 stellt eine Rechnung aus und setzt sie bezahlt. Jedes künftige Regelwerk braucht wieder `KU()` und Rechnungsregeln – ohne sie lässt es sich nicht anlegen.
 - Innergemeinschaftlicher Erwerb eines Kleinunternehmers: Unter der Erwerbsschwelle von 11.000 € (Art. 1 Abs. 4 BMR; UStR 2000 Rz 3626–3629) und ohne Verwendung einer UID schuldet er keine Erwerbsteuer – dann wird die Rechnung des EU-Lieferanten (mit dessen Umsatzsteuer) als gewöhnliche Ausgabe mit „Ohne Vorsteuer“ gebucht, nicht mit `IGE20`. Darüber schuldet er die Erwerbsteuer und darf sie nicht abziehen (Art. 12 Abs. 5 BMR): `IGE20` bucht dann die Erwerbsteuer (Kennzahlen 070/072), die Anwendung zieht sie für einen Kleinunternehmer nicht als Vorsteuer ab (keine 065); eine UVA führt ein Kleinunternehmer aber nicht – den Erwerb meldet dann die Steuerberatung. Selten, nicht weiter gebaut.
 - Anlagen eines Kleinunternehmers: Die nicht abziehbare Umsatzsteuer gehört zu den Anschaffungskosten (§ 6 Z 11 EStG), die Grenze für geringwertige Wirtschaftsgüter gilt brutto (EStR 2000 Rz 740). Die Einnahmen-Ausgaben-Rechnung vergleicht Anschaffungskosten und Buchung und den GWG-Hinweis jetzt brutto; die Anschaffungskosten im Anlagenverzeichnis trägt die Person selbst ein – brutto.
 - Von den Steuerberatern zu bestätigen: Zählung der Kleinunternehmergrenze mit allen Einnahmen (Hilfsgeschäfte nicht erkennbar), Wortlaut des Befreiungshinweises, Vorsteuer einer Ausgabe, die als Kleinunternehmer bezogen und nach dem Wechsel zur Regelbesteuerung bezahlt wird (die Anwendung entscheidet nach dem Zahlungstag).
