@@ -125,6 +125,25 @@ public sealed class BelegeController(IBelegService belege) : MandantScopedContro
     public async Task<Results<Ok<BelegInfo>, ValidationProblem, ProblemHttpResult>> RestoreAsync(Guid id, CancellationToken cancellationToken) =>
         ToResponse(await belege.RestoreAsync(id, cancellationToken));
 
+    /// <remarks>
+    /// Irreversible, so the page confirms first, naming the Beleg. <c>mitVorschlag</c> is the explicit
+    /// consent to reject the Vorschlag the recognition made of this Beleg in the same step; without it
+    /// such a Beleg is refused with <c>vorschlag: true</c>, so the page can ask.
+    /// </remarks>
+    [HttpDelete("{id:guid}", Name = "DeleteBeleg")]
+    [EndpointSummary("Deletes a Beleg for good that never documented the books (waiting, discarded, or only with the Vorschlag the recognition made of it), with its file. Never a Beleg of a confirmed or once reported Buchung, never a generated one.")]
+    public async Task<Results<Ok<BelegInfo>, ValidationProblem, ProblemHttpResult>> DeleteAsync(Guid id, bool? mitVorschlag, CancellationToken cancellationToken)
+    {
+        var result = await belege.DeleteAsync(id, mitVorschlag == true, cancellationToken);
+        return result.Failure == BelegFailure.VorschlagDerErkennung
+            ? TypedResults.Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Vorschlag im Eingang",
+                detail: "Aus diesem Beleg liegt ein Vorschlag der Belegerkennung im Eingang. Endgültig löschen lehnt diesen Vorschlag mit ab.",
+                extensions: new Dictionary<string, object?> { ["vorschlag"] = true })
+            : ToResponse(result);
+    }
+
     /// <remarks>A POST because the question carries contents of a Beleg, which never belong in an address.</remarks>
     [HttpPost("duplicate-hints", Name = "FindDuplicateHints")]
     [EndpointSummary("Lists existing Buchungen that may stand for the same document: same partner and Belegnummer, or same total and date. Hints, not refusals.")]
@@ -197,6 +216,11 @@ public sealed class BelegeController(IBelegService belege) : MandantScopedContro
         BelegFailure.Linked => Refusal("Der Beleg gehört zu einer Buchung und wird nicht verworfen. Bitte ihn zuerst von der Buchung lösen."),
         BelegFailure.NotDiscarded => Refusal("Der Beleg ist nicht verworfen; es gibt nichts zurückzunehmen."),
         BelegFailure.Conflict => Refusal("Der Beleg wurde gerade anderswo geändert. Bitte die Seite neu laden und es noch einmal versuchen."),
+        BelegFailure.Erzeugt => Refusal("Diesen Beleg hat die Anwendung selbst erzeugt (etwa Fahrtenliste oder Eigenverbrauch); er wird nicht gelöscht. Er geht nur mit dem Vorgang, der ihn erzeugt hat."),
+        BelegFailure.BelegtBuchung => Refusal("Der Beleg belegt eine bestätigte Buchung und bleibt aufbewahrt. Gehört er nicht dazu, ihn zuerst von der Buchung lösen, solange sie nicht gemeldet ist."),
+        BelegFailure.BelegteGemeldeteBuchung => Refusal("Der Beleg hat eine Buchung belegt, die inzwischen gemeldet oder festgeschrieben ist. Er bleibt aufbewahrt; verwerfen geht."),
+        BelegFailure.GehoertZuVorschlag => Refusal("Der Beleg gehört zu einem Vorschlag im Eingang. Bitte den Vorschlag zuerst ablehnen; danach lässt sich der Beleg endgültig löschen."),
+        BelegFailure.ErkennungLaeuft => Refusal("Gerade wird ein Beleg dieses Mandanten gelesen. Bitte einen Moment warten und es dann noch einmal versuchen."),
         _ => throw UnexpectedOutcome.Of(failure),
     };
 
