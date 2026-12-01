@@ -22,12 +22,14 @@ import type { BuchungEntwurf } from '../buchung/werte.ts'
 import { jahrVon, summeBuchung } from '../calc.ts'
 import type { BuchungEingabe, Meldezeitraum } from '../model.ts'
 import { prototypRoutes } from '../routes.ts'
+import { BelegLoeschen } from '../../belege/BelegLoeschen.tsx'
 import { AllesGeprueft } from './belege/AllesGeprueft.tsx'
 import { BelegOriginal } from './belege/BelegOriginal.tsx'
 import { eingabeAusErkennung, ErkennungErgebnis, ErkennungLeiste, ImEingang, sicherheitAusErkennung } from './belege/Erkennung.tsx'
 import { NichtOffen } from './belege/NichtOffen.tsx'
 import { StapelKopf } from './belege/StapelKopf.tsx'
 import { naechster, startVon, tastenWeiter, tastenZurueck, type Zuletzt } from './belege/stapel.ts'
+import { VerworfeneBelege } from './belege/VerworfeneBelege.tsx'
 import { ZuordnenDialog } from './belege/ZuordnenDialog.tsx'
 
 /** The Beleg being booked, laid to a Buchung or discarded, kept on screen with its place until the next one is chosen. */
@@ -213,6 +215,19 @@ function Belegpruefung() {
     await weiter(beleg, `Verworfen: „${belegName(beleg)}“. Er wird nicht gebucht.`, () => restore.mutateAsync(beleg.id))
   }
 
+  /** Deleted for good: counted as done, said once – there is no „Rückgängig“ – and the next Beleg comes up. */
+  async function geloescht(beleg: Beleg) {
+    const ziel = naechster(order, beleg.id)
+    setErledigtIds((alt) => [...alt, beleg.id])
+    setEntwuerfe((alt) => Object.fromEntries(Object.entries(alt).filter(([id]) => id !== beleg.id)))
+    setErkannt(undefined)
+    const text = `„${belegName(beleg)}“ ist endgültig gelöscht.`
+    setZuletzt({ text })
+    toast({ text })
+    fokus.current = 'wechsel'
+    await navigate({ search: (previous) => ({ ...previous, beleg: ziel?.id }), replace: true })
+  }
+
   // --- Recognition --------------------------------------------------------------------------------
 
   /** The recognition handed in a Vorschlag: the Beleg left the pile, its result stays on screen until „Nächster Beleg“. */
@@ -364,6 +379,11 @@ function Belegpruefung() {
                       . Er wird nicht gebucht; gleich danach lässt sich das rückgängig machen.
                     </p>
                   </div>
+
+                  <p className="text-sm text-ink-muted">
+                    Ein Testscan oder versehentlich geschickt?{' '}
+                    <BelegLoeschen mandantId={mandantId} beleg={aktuell} disabled={beschaeftigt} onGeloescht={(beleg) => void geloescht(beleg)} />
+                  </p>
                 </div>
               }
             />
@@ -399,6 +419,16 @@ function Belegpruefung() {
           ) : null}
         </section>
       )}
+
+      {geladen ? (
+        <VerworfeneBelege
+          mandantId={mandantId}
+          onAnsehen={(belegId) => {
+            fokus.current = 'wechsel'
+            void navigate({ search: (previous) => ({ ...previous, beleg: belegId }) })
+          }}
+        />
+      ) : null}
 
       {geladen ? <NeueBelege mandantId={mandantId} /> : null}
     </WidePage>

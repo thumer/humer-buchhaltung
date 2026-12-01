@@ -1,4 +1,4 @@
-import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useMutation, useMutationState, useQueryClient } from '@tanstack/react-query'
 import type { BuchungArt } from './belege.ts'
 import { belegeKeys } from './belege.ts'
 import { api, ApiError } from './client.ts'
@@ -104,6 +104,7 @@ export const istErsetzbar = (error: unknown) => error instanceof ApiError && err
 export function useBelegErkennen(mandantId: string) {
   const client = useQueryClient()
   return useMutation({
+    mutationKey: erkennenKey(mandantId),
     mutationFn: ({ belegId, ersetzen }: { belegId: string; ersetzen?: boolean }) =>
       api<BelegErkennung>(`${base(mandantId)}/${belegId}/erkennung`, { body: { ersetzen: ersetzen ?? false } }),
     onSuccess: (ergebnis, { ersetzen }) => {
@@ -114,4 +115,17 @@ export function useBelegErkennen(mandantId: string) {
       }
     },
   })
+}
+const erkennenKey = (mandantId: string) => ['mandanten', mandantId, 'belegerkennung', 'erkennen'] as const
+
+/**
+ * Whether a recognition of this Beleg runs from this browser right now – also after the dialog or
+ * card that started it is gone, so that a list can say „wird gelesen“ for its row.
+ */
+export function useWirdGelesen(mandantId: string, belegId: string): boolean {
+  const laufend = useMutationState({
+    filters: { mutationKey: erkennenKey(mandantId), status: 'pending' },
+    select: (mutation) => (mutation.state.variables as { belegId: string } | undefined)?.belegId,
+  })
+  return laufend.includes(belegId)
 }
