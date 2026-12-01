@@ -29,13 +29,13 @@ internal static class FieldErrorMessages
         FieldErrorCode.Inconsistent => "Das passt nicht zu den anderen Angaben.",
         FieldErrorCode.NotWholeCents => "Bitte den Betrag auf den Cent genau angeben, mit höchstens zwei Nachkommastellen.",
         FieldErrorCode.AmountsDoNotAddUp => "Netto und Umsatzsteuer ergeben nicht den Bruttobetrag. Bitte die Beträge laut Beleg prüfen.",
-        FieldErrorCode.NoRegelwerk => $"Für dieses Jahr gibt es noch kein Regelwerk. Möglich sind {Jahre()}.",
+        FieldErrorCode.NoRegelwerk => $"Für dieses Jahr gibt es noch kein Regelwerk. Möglich sind {JahreMitRegelwerk()}.",
         FieldErrorCode.NotInRegelwerk => "Das gibt es im Regelwerk nicht oder es passt nicht zur Art (Einnahme oder Ausgabe). Bitte einen Eintrag aus der Liste wählen.",
         _ => "Dieser Wert ist nicht möglich.",
     };
 
-    /// <summary>„2025 und 2026“: the years that have a rule set.</summary>
-    private static string Jahre()
+    /// <summary>„2025, 2026 und 2027“: the years that have a rule set, as every message names them.</summary>
+    internal static string JahreMitRegelwerk()
     {
         var jahre = Regelwerke.Jahre.Select(jahr => jahr.ToString(CultureInfo.InvariantCulture)).ToList();
         return jahre.Count < 2 ? string.Concat(jahre) : $"{string.Join(", ", jahre[..^1])} und {jahre[^1]}";

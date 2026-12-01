@@ -10,10 +10,13 @@ namespace HumerBuchhaltung.Domain.Regelwerk;
 /// supply at 0 %. A position with USt0 in 2026 fails with an unknown Steuerschluessel instead of being reported
 /// somewhere. Steuerberater: confirm that no 0 % rate is needed for this business in 2026.</item>
 /// <item>Eigenverbrauch of PV electricity as in 2025: „EVohneUSt“ or „EVUSt20“ (Kennzahl 001), a stated choice for the Steuerberater.</item>
-/// <item>Kilometergeld unchanged as far as known (0,50 € per km, 0,15 € per passenger and km, 30.000 km); fairly sure, but
-/// to be confirmed for 2026.</item>
+/// <item>Kilometergeld unchanged (0,50 € per km, 0,15 € per passenger and km, 30.000 km): § 10 Reisegebührenvorschrift 1955
+/// in the version from 1 July 2025 and the Kilometergeldverordnung, checked in the RIS on 1 December 2026.</item>
 /// <item>Abschreibung unchanged (<see cref="Abschreibungsregeln.Standard"/>).</item>
-/// <item>Geringwertige Wirtschaftsgüter unchanged at 1.000 € as far as known; to be confirmed for 2026.</item>
+/// <item>Geringwertige Wirtschaftsgüter unchanged at 1.000 € (§ 13 EStG in the version from 1 January 2023, checked on
+/// 1 December 2026).</item>
+/// <item>Since 1 July 2026 a rate of 4,9 % applies to listed foods (§ 10 Abs. 1a UStG, BGBl. I Nr. 37/2026; Kennzahlen 124
+/// and 125 of the U 30 from 7/2026). Not modelled: neither Mandant sells such goods.</item>
 /// <item>Innergemeinschaftlicher Erwerb at 20 % as in 2025 („IGE20“, Kennzahlen 070, 072 and 065).</item>
 /// <item>Grundfreibetrag: 15 % of a profit up to 33.000 €, at most 4.950 € (§ 10 Abs. 1 Z 2 EStG as far as known; the
 /// changes announced for the investment-based part from 2027 do not touch 2026).</item>

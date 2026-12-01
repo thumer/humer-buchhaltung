@@ -204,7 +204,7 @@ public sealed class FahrtenTests
         fremderFahrer["fahrerId"] = other.Anna;
         var fremdeStrecke = ZurWiese(books);
         fremdeStrecke["streckeId"] = other.Strecke;
-        var ohneRegelwerk = ZurWiese(books, datum: "2027-01-08");
+        var ohneRegelwerk = ZurWiese(books, datum: $"{HumerBuchhaltung.Domain.Regelwerk.Regelwerke.ErstesJahrOhne}-01-08");
         var namenOhneMitfahrer = ZurWiese(books);
         namenOhneMitfahrer["mitfahrerNamen"] = "Anna Muster";
 
@@ -231,11 +231,12 @@ public sealed class FahrtenTests
 
         using var withoutYear = await books.Client.GetAsync(books.Fahrten);
         using var outOfRange = await books.Client.GetAsync($"{books.Fahrten}?jahr=1999");
-        using var withoutRules = await books.Client.GetAsync($"{books.Fahrten}?jahr=2027");
+        var ohne = HumerBuchhaltung.Domain.Regelwerk.Regelwerke.ErstesJahrOhne;
+        using var withoutRules = await books.Client.GetAsync($"{books.Fahrten}?jahr={ohne}");
 
         Assert.AreEqual(HttpStatusCode.BadRequest, withoutYear.StatusCode);
         Assert.AreEqual(HttpStatusCode.BadRequest, outOfRange.StatusCode);
-        Assert.Contains("2027", (await ProblemAsync(withoutRules, HttpStatusCode.UnprocessableEntity)).Detail!);
+        Assert.Contains($"{ohne}", (await ProblemAsync(withoutRules, HttpStatusCode.UnprocessableEntity)).Detail!);
     }
 
     [TestMethod]

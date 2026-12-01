@@ -306,14 +306,15 @@ public sealed class EinnahmenAusgabenTests
         using var books = await NewBooksAsync();
 
         var rechnung2025 = await RechnungAsync(books, 2025);
-        using var ohneRegelwerk = await books.Client.GetAsync(books.Rechnung(2027));
+        var ohne = HumerBuchhaltung.Domain.Regelwerk.Regelwerke.ErstesJahrOhne;
+        using var ohneRegelwerk = await books.Client.GetAsync(books.Rechnung(ohne));
         using var ohneJahr = await books.Client.GetAsync($"{books.Path}/einnahmen-ausgaben");
         using var unsinnig = await books.Client.GetAsync(books.Rechnung(1999));
 
         Assert.AreEqual(308.00m, Zeile(rechnung2025, "Instandhaltung").Summe);
         Assert.AreEqual(87.40m, Zeile(rechnung2025, "Erloese").Summe);
         Assert.AreEqual(HttpStatusCode.UnprocessableEntity, ohneRegelwerk.StatusCode);
-        Assert.Contains("2027", (await ohneRegelwerk.Content.ReadFromJsonAsync<ProblemDetails>())!.Detail!);
+        Assert.Contains($"{ohne}", (await ohneRegelwerk.Content.ReadFromJsonAsync<ProblemDetails>())!.Detail!);
         Assert.AreEqual(HttpStatusCode.BadRequest, ohneJahr.StatusCode);
         Assert.AreEqual(HttpStatusCode.BadRequest, unsinnig.StatusCode);
     }
