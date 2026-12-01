@@ -247,6 +247,59 @@ public sealed class ExportTests
         Assert.Contains("Vorsteuern aus dem innergemeinschaftlichen Erwerb (Kennzahl 065)", pdfText);
         Assert.Contains("EU-2026-0042", pdfText);
     }
+
+    [TestMethod]
+    public async Task Uva_ATaxableEigenverbrauch_IsListedWithKennzahl001_AndAnErwerbWithPrivatanteil_NamesNoUmsatzsteuerOfTheBeleg()
+    {
+        // Arrange: a taxable Eigenverbrauch of 100,00 € and parts from an EU supplier used 25 % privately, both in Q4.
+        using var books = await NewBooksAsync();
+        async Task<JsonElement> PostOkAsync(string path, object body)
+        {
+            using var response = await books.Client.PostAsJsonAsync($"{books.Path}/{path}", body);
+            Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, await response.Content.ReadAsStringAsync());
+            return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
+
+        var eigenverbrauch = (await PostOkAsync("kategorien", new { name = "Eigenverbrauch", kind = "Einnahme", isActive = true, auswertungszeilen = new[] { new { jahr = 2026, zeile = "Eigenverbrauch" } } })).GetProperty("id").GetGuid();
+        await PostOkAsync("buchungen", new
+        {
+            art = "Einnahme",
+            geschaeftspartnerId = books.Ids["Partner"],
+            belegnummer = "EV-2026-Q4",
+            belegdatum = "2026-11-30",
+            zahlungsdatum = "2026-11-30",
+            zahlungsweg = "Entnahme",
+            positionen = new[] { new { kategorieId = eigenverbrauch, steuerschluessel = "EVUSt20", netto = 100.00m, umsatzsteuer = 20.00m, brutto = 120.00m } },
+        });
+        await PostOkAsync("buchungen", new
+        {
+            art = "Ausgabe",
+            geschaeftspartnerId = books.Ids["Partner"],
+            belegnummer = "EU-2026-0043",
+            belegdatum = "2026-10-19",
+            leistungsdatum = "2026-10-16",
+            zahlungsdatum = "2026-11-03",
+            zahlungsweg = "Bank",
+            positionen = new[] { new { kategorieId = books.Ids["Kleinmaterial"], steuerschluessel = "IGE20", netto = 400.00m, umsatzsteuer = 0m, brutto = 400.00m, privatanteilProzent = 25m } },
+        });
+
+        // Act
+        using var excel = await books.Client.GetAsync(books.Export("excel?jahr=2026"));
+        using var workbook = await WorkbookAsync(excel);
+        using var pdf = await books.Client.GetAsync(books.Export("pdf/uva?jahr=2026&zeitraum=2026-Q4"));
+        var pdfText = await PdfTextAsync(pdf, $"{books.Name} UVA 4. Quartal 2026.pdf");
+
+        // Assert: the Eigenverbrauch with its items and a sum that agrees with 001; the Erwerb names its Erwerbsteuer.
+        var blatt = workbook.Worksheet("UVA 4. Quartal");
+        Assert.AreEqual(100.00m, Amount(RowWith(blatt, 1, "Eigenverbrauch netto (Kennzahl 001)").Cell(4)));
+        var zeile001 = RowsBelow(blatt, RowWith(blatt, 1, "Kennzahl")).First(row => row.Cell(1).GetString() == "001");
+        Assert.AreEqual((100.00m, 0m), (Amount(zeile001.Cell(4)), Amount(zeile001.Cell(8))), "The items add up to the figure.");
+        var erwerb = blatt.RowsUsed().First(row => row.Cell(7).GetString() == "EU-2026-0043");
+        Assert.AreEqual("ohne 25 % Privatanteil der Erwerbsteuer", erwerb.Cell(8).GetString());
+        Assert.AreEqual(60.00m, Amount(erwerb.Cell(6)), "75 % of the Erwerbsteuer of 80,00 €.");
+        Assert.Contains("Eigenverbrauch netto 100,00 (Kennzahl 001)", pdfText);
+        Assert.Contains("Privatanteil der Erwerbsteuer", pdfText);
+    }
     // --- PDF -------------------------------------------------------------------------------------
 
     [TestMethod]
@@ -534,7 +587,15 @@ public sealed class ExportTests
     [TestMethod]
     public async Task DemoMode_SonnenstromExportsACompleteYear_WithItsBelegeWithoutBuchung()
     {
-        await using var factory = ApiFactory.Demo();
+        // The demo Belege arrive on the day the demo database is filled: today is fixed in 2026, the year exported.
+        await using var factory = new ApiFactory(("App:Mode", "Demo"))
+        {
+            ConfigureTestServices = services =>
+            {
+                services.RemoveAll<TimeProvider>();
+                services.AddSingleton<TimeProvider>(new FixedTime(Now));
+            },
+        };
         await factory.InitializeAsync();
         using var demo = factory.CreateWebClient();
         var own = await demo.GetFromJsonAsync<MandantRow[]>("/api/mandanten");
@@ -556,13 +617,8 @@ public sealed class ExportTests
         Assert.AreEqual(HttpStatusCode.OK, mappe.StatusCode);
         using var archive = new ZipArchive(new MemoryStream(await mappe.Content.ReadAsByteArrayAsync()), ZipArchiveMode.Read);
         Assert.IsTrue(archive.Entries.Any(entry => entry.FullName == "Sonnenstrom Muster GesbR/2026/Belegverzeichnis 2026.xlsx"));
-
-        // The demo Belege arrive on the day the demo database is filled; they belong to 2026 only in 2026.
-        if (DateTime.UtcNow.Year == 2026)
-        {
-            var ohneBuchung = archive.Entries.Where(entry => entry.FullName.StartsWith("Sonnenstrom Muster GesbR/2026/Belege/Ohne Buchung/", StringComparison.Ordinal)).ToList();
-            Assert.HasCount(6, ohneBuchung, "The demo Belege wait in the Belegprüfung; the discarded one stays out.");
-        }
+        var ohneBuchung = archive.Entries.Where(entry => entry.FullName.StartsWith("Sonnenstrom Muster GesbR/2026/Belege/Ohne Buchung/", StringComparison.Ordinal)).ToList();
+        Assert.HasCount(6, ohneBuchung, "The demo Belege wait in the Belegprüfung; the discarded one stays out.");
     }
 
     // --- The books -------------------------------------------------------------------------------

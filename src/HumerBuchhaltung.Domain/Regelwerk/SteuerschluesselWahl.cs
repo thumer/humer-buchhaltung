@@ -48,7 +48,9 @@ public static class SteuerschluesselWahl
             throw new ArgumentOutOfRangeException(nameof(umsatzsteuer), "Positions without Umsatzsteuer are not chosen by their amounts.");
         }
 
-        var keys = regelwerk.SteuerschluesselFor(kind);
+        // Keys reserved for one line (the Eigenverbrauch) and the innergemeinschaftlicher Erwerb, whose tax is
+        // not printed on the document, are never chosen by amounts: a 20 % sale fits EVUSt20 as exactly as USt20.
+        var keys = Waehlbar(regelwerk, kind);
         var fitting = keys
             .Where(key => key.RatePercent > 0 && Math.Abs(key.CalculateUmsatzsteuer(netto) - umsatzsteuer) <= Toleranz)
             .OrderBy(key => key.RatePercent == satz ? 0 : 1)
@@ -74,5 +76,12 @@ public static class SteuerschluesselWahl
         }
 
         return new SteuerschluesselTreffer(chosen, calculated, befunde);
+    }
+
+    /// <summary>The keys of <paramref name="kind"/> a choice by amounts may land on: no key reserved for one line, no Erwerb.</summary>
+    public static IReadOnlyList<Steuerschluessel> Waehlbar(Jahresregelwerk regelwerk, KategorieKind kind)
+    {
+        ArgumentNullException.ThrowIfNull(regelwerk);
+        return [.. regelwerk.SteuerschluesselFor(kind).Where(key => key.NurFuerZeile is null && !key.IsInnergemeinschaftlicherErwerb)];
     }
 }

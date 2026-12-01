@@ -315,16 +315,19 @@ public sealed class BuchungenTests
     }
 
     [TestMethod]
-    public async Task NichtAnsetzbareKategorie_IsRefusedWithItsHint()
+    public async Task NichtAnsetzbareKategorie_IsKeptForInformation_WithoutVorsteuer_AndRefusedWithItsHintWithVorsteuer()
     {
         using var books = await NewBooksAsync();
-        var input = Ausgabe(books, positionen: [new { kategorieId = books.NichtAnsetzbar, steuerschluessel = "VSt0", netto = 400m, umsatzsteuer = 0m, brutto = 400m }]);
+        var ohneVorsteuer = Ausgabe(books, positionen: [new { kategorieId = books.NichtAnsetzbar, steuerschluessel = "VSt0", netto = 400m, umsatzsteuer = 0m, brutto = 400m }]);
+        var mitVorsteuer = Ausgabe(books, "RE-2026-0263", positionen: [new { kategorieId = books.NichtAnsetzbar, steuerschluessel = "VSt20", netto = 400m, umsatzsteuer = 80m, brutto = 480m }]);
 
-        using var response = await books.Client.PostAsJsonAsync(books.Buchungen, input);
+        var gebucht = await PostOkAsync(books.Client, books.Buchungen, ohneVorsteuer);
+        using var abgelehnt = await books.Client.PostAsJsonAsync(books.Buchungen, mitVorsteuer);
 
+        Assert.AreEqual("Geprueft", gebucht.GetProperty("status").GetString());
         Assert.AreEqual(
-            "„Eigenleistung der Beteiligten“ wird in diesen Büchern nicht erfasst. Eigene Arbeit wird nicht bezahlt und ist deshalb keine Ausgabe. Bitte die Position entfernen oder eine andere Kategorie wählen.",
-            (await ErrorsAsync(response))["positionen.0.kategorieId"][0]);
+            "„Eigenleistung der Beteiligten“ wird nicht angesetzt, nur zur Information erfasst: Vorsteuer gibt es daraus keine. Bitte den Steuerschlüssel „Ohne Vorsteuer“ wählen.",
+            (await ErrorsAsync(abgelehnt))["positionen.0.steuerschluessel"][0]);
     }
 
     [TestMethod]
@@ -618,7 +621,7 @@ public sealed class BuchungenTests
         var list = await demo.GetFromJsonAsync<JsonElement>($"/api/mandanten/{sonnenstrom.Id}/buchungen?jahr=2026");
         var rows = list.GetProperty("buchungen").EnumerateArray().ToList();
 
-        Assert.HasCount(54, rows, "With the credit for December 2025 paid in January, a geringwertiges Wirtschaftsgut, an Ausgabe caught up in Q4, an innergemeinschaftlicher Erwerb and the Einnahme of the open invoice 202601.");
+        Assert.HasCount(55, rows, "With the credit for December 2025 paid in January, a geringwertiges Wirtschaftsgut, an Ausgabe caught up in Q4, an innergemeinschaftlicher Erwerb, own work kept for information and the Einnahme of the open invoice 202601.");
         Assert.IsTrue(rows.All(row => row.GetProperty("status").GetString() is "Geprueft" or "Gemeldet"));
         Assert.IsTrue(rows.Where(row => row.GetProperty("status").GetString() == "Gemeldet").All(row => string.CompareOrdinal(row.GetProperty("stichtag").GetString(), "2026-10-01") < 0), "Q1 to Q3 are reported.");
         var storno = rows.Single(row => row.GetProperty("stornoVonId").ValueKind == JsonValueKind.String);

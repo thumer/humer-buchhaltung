@@ -349,8 +349,11 @@ internal sealed class UvaService(AppDbContext context, MandantScope scope, IActo
     private static UvaNochOffen NochOffen(Voranmeldungszeitraum zeitraum, Berechnung berechnung)
     {
         var daten = berechnung.Daten;
-        // A Vorschlag counts where confirming it would put it, an Ausgabe of a reported period in the period it is caught up in.
-        var vorschlaege = daten.Buchungen.Count(buchung => buchung.Status == BuchungStatus.Vorschlag && zeitraum.Contains(daten.Stichtage[buchung.Id].PeriodenTag))
+        // A Vorschlag counts where confirming it would put it, an Ausgabe of a reported period in the period it is caught up in;
+        // an unpaid one (Istbesteuerung) in no period yet, so nowhere – its Belegdatum only stands in.
+        var vorschlaege = daten.Buchungen.Count(buchung => buchung.Status == BuchungStatus.Vorschlag
+                && !daten.Stichtage[buchung.Id].Vorlaeufig
+                && zeitraum.Contains(daten.Stichtage[buchung.Id].PeriodenTag))
             + (daten.FruehereVorschlagTage ?? []).Count(zeitraum.Contains);
         var belege = daten.OffeneBelege.Count(eingang => zeitraum.Contains(eingang));
         var ohneBeleg = berechnung.ImZeitraum.Where(buchung => !daten.MitBeleg.Contains(buchung.Id));
@@ -527,7 +530,8 @@ internal sealed class UvaService(AppDbContext context, MandantScope scope, IActo
             return [];
         }
 
-        var originale = await context.Set<Buchung>().IgnoreAutoIncludes().AsNoTracking()
+        // With the Positionen: their keys decide the Stichtag (BuchungPerioden.Stichtag).
+        var originale = await context.Set<Buchung>().AsNoTracking()
             .Where(buchung => originalIds.Contains(buchung.Id))
             .ToDictionaryAsync(buchung => buchung.Id, cancellationToken);
         return liste

@@ -27,12 +27,11 @@ public sealed class BelegerkennungController(IBelegerkennungService erkennung) :
     [EndpointSummary("Says whether the Belegerkennung is set up and how many pages it reads at most.")]
     public Ok<BelegerkennungStatus> GetStatus() => TypedResults.Ok(erkennung.Status);
 
+    /// <remarks>Not recognised yet is an empty answer (204), not an error: the Belegprüfung asks for every Beleg it shows.</remarks>
     [HttpGet("{id:guid}/erkennung", Name = "GetBelegErkennung")]
-    [EndpointSummary("Returns the kept result of the last recognition of a Beleg: prepared Buchung, recognised fields with confidence, what was not found, hints.")]
-    public async Task<Results<Ok<BelegErkennungView>, ProblemHttpResult>> GetAsync(Guid id, CancellationToken cancellationToken) =>
-        await erkennung.GetAsync(id, cancellationToken) is { } view
-            ? TypedResults.Ok(view)
-            : TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "Nicht erkannt", detail: "Dieser Beleg wurde noch nicht erkannt.");
+    [EndpointSummary("Returns the kept result of the last recognition of a Beleg (prepared Buchung, recognised fields with confidence, what was not found, hints); 204 when it was never recognised.")]
+    public async Task<Results<Ok<BelegErkennungView>, NoContent>> GetAsync(Guid id, CancellationToken cancellationToken) =>
+        await erkennung.GetAsync(id, cancellationToken) is { } view ? TypedResults.Ok(view) : TypedResults.NoContent();
 
     [HttpPost("{id:guid}/erkennung", Name = "RecognizeBeleg")]
     [EndpointSummary("Reads the Beleg with the Belegerkennung and prepares a Buchung; when complete enough, a Vorschlag goes to the Eingang. Never books.")]
@@ -56,6 +55,11 @@ public sealed class BelegerkennungController(IBelegerkennungService erkennung) :
             title: "Schon erkannt",
             detail: "Zu diesem Beleg wartet schon ein Vorschlag der Belegerkennung im Eingang. Neu erkennen ersetzt ihn.",
             extensions: new Dictionary<string, object?> { ["ersetzbar"] = true }),
+        BelegErkennungFehler.SchonGelesen => TypedResults.Problem(
+            statusCode: StatusCodes.Status409Conflict,
+            title: "Schon gelesen",
+            detail: "Der Beleg wurde schon gelesen; das Ergebnis steht unten. Noch einmal lesen kostet wieder.",
+            extensions: new Dictionary<string, object?> { ["ersetzbar"] = true }),
         BelegErkennungFehler.Laeuft => Refusal("Gerade wird ein anderer Beleg dieses Mandanten erkannt. Bitte einen Moment warten und es dann noch einmal versuchen."),
         BelegErkennungFehler.Erkennung => result.Problem switch
         {
@@ -71,6 +75,14 @@ public sealed class BelegerkennungController(IBelegerkennungService erkennung) :
                 statusCode: StatusCodes.Status422UnprocessableEntity,
                 title: "Zu viele Seiten",
                 detail: "Der Beleg hat mehr Seiten, als die Belegerkennung auf einmal liest. Bitte nur die Seiten mit den Angaben (meist die erste) als eigenen Beleg ablegen oder die Angaben vom Original übernehmen."),
+            BelegErkennungProblem.ZuGross => TypedResults.Problem(
+                statusCode: StatusCodes.Status422UnprocessableEntity,
+                title: "Zu groß für die Belegerkennung",
+                detail: $"Der Beleg ist für die Belegerkennung zu groß (höchstens {BelegerkennungRegeln.MaxBytes / (1024 * 1024)} MB). Bitte als PDF mit weniger Seiten oder als Foto mit geringerer Auflösung ablegen, oder die Angaben vom Original übernehmen."),
+            BelegErkennungProblem.DateiartNichtUnterstuetzt => TypedResults.Problem(
+                statusCode: StatusCodes.Status422UnprocessableEntity,
+                title: "Format nicht lesbar",
+                detail: "Fotos im Format WebP liest die Belegerkennung nicht. Bitte den Beleg als PDF, JPEG oder PNG ablegen (etwa mit „Beleg scannen“) oder die Angaben vom Original übernehmen."),
             BelegErkennungProblem.Abgelehnt => TypedResults.Problem(
                 statusCode: StatusCodes.Status424FailedDependency,
                 title: "Belegerkennung abgelehnt",

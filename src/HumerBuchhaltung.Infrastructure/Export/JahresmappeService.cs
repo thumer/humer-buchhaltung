@@ -163,13 +163,14 @@ internal sealed partial class JahresmappeService(
 
     /// <summary>
     /// The confirmed Buchungen whose Stichtag falls into the year, by the same rule as
-    /// <see cref="IBuchungService.ListAsync"/>, but without what only the screens need (names, positions):
+    /// <see cref="IBuchungService.ListAsync"/>, but without what only the screens need (names, Belege):
     /// enough to count for <see cref="UmfangAsync"/>.
     /// </summary>
     private async Task<IReadOnlyList<MappenBuchung>> BuchungenImJahrAsync(int jahr, CancellationToken cancellationToken)
     {
         var perioden = await BuchungenQuery.PeriodenAsync(context, cancellationToken);
-        var kandidaten = await BuchungenQuery.Kandidaten(context.Set<Buchung>().AsNoTracking().IgnoreAutoIncludes(), new DateOnly(jahr, 1, 1), new DateOnly(jahr, 12, 31))
+        // With the Positionen: their keys decide the Stichtag of an innergemeinschaftlicher Erwerb.
+        var kandidaten = await BuchungenQuery.Kandidaten(context.Set<Buchung>().AsNoTracking(), new DateOnly(jahr, 1, 1), new DateOnly(jahr, 12, 31))
             .Where(buchung => buchung.Status != BuchungStatus.Vorschlag)
             .ToListAsync(cancellationToken);
         return

@@ -752,13 +752,18 @@ function Formular({
  * Nachtrag. Below it a payment around the turn of the year that may count in the other year.
  */
 function ZeitraumHinweis({ mandantId, art, einordnung }: { mandantId: string; art: BuchungArt; einordnung: BuchungEinordnung }) {
-  const { gemeldet, nachgeholtIn, nurNachtrag, jahreswechsel, erwerbAus } = einordnung
+  const { gemeldet, nachgeholtIn, nurNachtrag, jahreswechsel, erwerbAus, erwerbGemischt } = einordnung
   return (
     <>
       {gemeldet && nachgeholtIn ? (
         <Notice>
           Das {gemeldet.bezeichnung} ist gemeldet. Die Vorsteuer zählt im {nachgeholtIn}, dem nächsten noch nicht gemeldeten Zeitraum; die gemeldeten Werte bleiben,
           die Daten der Buchung auch.
+        </Notice>
+      ) : null}
+      {gemeldet && !nachgeholtIn && !nurNachtrag ? (
+        <Notice>
+          Das {gemeldet.bezeichnung} ist bereits gemeldet (am {formatDate(gemeldet.gemeldetAm)}). Wohin die Buchung kommt, steht fest, sobald ein Steuerschlüssel gewählt ist.
         </Notice>
       ) : null}
       {gemeldet && nurNachtrag ? (
@@ -781,6 +786,12 @@ function ZeitraumHinweis({ mandantId, art, einordnung }: { mandantId: string; ar
           <Link to="/m/$mandantId/einnahmen-ausgaben" params={{ mandantId }} search={{ jahr: jahreswechsel.zahlungsjahr }}>
             Zur Einnahmen-Ausgaben-Rechnung {jahreswechsel.zahlungsjahr}
           </Link>
+        </Notice>
+      ) : null}
+      {erwerbGemischt ? (
+        <Notice kind="warning">
+          Ein innergemeinschaftlicher Erwerb zählt mit der Rechnung, Positionen mit anderer Vorsteuer je nach Besteuerung mit Zahlung oder Leistung – eine Buchung zählt aber nur
+          in einem Zeitraum. Bitte die Positionen mit Vorsteuer als eigene Buchung erfassen; „Ohne Vorsteuer“ darf beim Erwerb bleiben.
         </Notice>
       ) : null}
       {erwerbAus ? (

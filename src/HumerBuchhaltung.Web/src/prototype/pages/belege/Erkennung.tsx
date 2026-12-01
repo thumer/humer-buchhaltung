@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { ScanText } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Beleg } from '../../../api/belege.ts'
 import type { BelegErkennung, BelegerkennungStatus } from '../../../api/belegerkennung.ts'
 import { errorText } from '../../../api/queries.ts'
@@ -54,7 +54,8 @@ export function sicherheitAusErkennung(ergebnis: BelegErkennung): FeldSicherheit
 
 /**
  * The sentence above the form and the action „Erkennen“: off when not set up, busy while it reads
- * (it takes seconds), the refusal in words when it failed, and „Neu erkennen“ once there is a result.
+ * (it takes seconds), the refusal in words when it failed, and „Neu erkennen“ once there is a result –
+ * which asks first, because reading again is charged again and replaces the kept result.
  */
 export function ErkennungLeiste({
   status,
@@ -69,11 +70,20 @@ export function ErkennungLeiste({
   ergebnis: BelegErkennung | null | undefined
   laeuft: boolean
   fehler: unknown
-  /** A Vorschlag of an earlier recognition waits; recognising again replaces it. */
+  /** The server refused because the Beleg was read already; reading again replaces that result. */
   schonErkannt: boolean
   gesperrt: boolean
   onErkennen: (ersetzen: boolean) => void
 }) {
+  const [nachfragen, setNachfragen] = useState(false)
+  const knopf = useRef<HTMLButtonElement>(null)
+
+  function nochEinmal(lesen: boolean) {
+    setNachfragen(false)
+    knopf.current?.focus()
+    if (lesen) onErkennen(true)
+  }
+
   if (!status?.verfuegbar) {
     return (
       <p className="rounded-card bg-sunken px-4 py-3 text-[0.9375rem]">
@@ -96,24 +106,41 @@ export function ErkennungLeiste({
         </p>
         {/* One button for every state, so that the keyboard focus stays on it while it reads and after. */}
         <Button
+          ref={knopf}
           size="sm"
           variant={ergebnis ? 'ghost' : 'secondary'}
           disabled={gesperrt}
           aria-disabled={laeuft}
           aria-busy={laeuft}
+          aria-expanded={ergebnis ? nachfragen : undefined}
           onClick={() => {
-            if (!laeuft) onErkennen(false)
+            if (laeuft) return
+            if (ergebnis) setNachfragen(true)
+            else onErkennen(false)
           }}
         >
           <ScanText aria-hidden="true" className="size-4" />
           {laeuft ? 'Wird gelesen …' : ergebnis ? 'Neu erkennen' : 'Erkennen'}
         </Button>
       </div>
-      {schonErkannt ? (
+      {nachfragen && ergebnis ? (
         <Notice kind="warning">
-          Zu diesem Beleg wartet schon ein Vorschlag der Belegerkennung im Eingang.{' '}
+          <span className="grid gap-2">
+            <span>
+              Der Beleg wurde am {formatDateTime(ergebnis.erkanntAm)} schon gelesen; das Ergebnis steht unten. Noch einmal lesen kostet wieder (rund einen Cent je
+              Seite) und ersetzt es{ergebnis.vorschlagOffen ? ' samt dem Vorschlag im Eingang' : ''}.
+            </span>
+            <span className="flex flex-wrap gap-x-5 gap-y-2">
+              <TextButton onClick={() => nochEinmal(true)}>Noch einmal lesen</TextButton>
+              <TextButton onClick={() => nochEinmal(false)}>Abbrechen</TextButton>
+            </span>
+          </span>
+        </Notice>
+      ) : schonErkannt ? (
+        <Notice kind="warning">
+          {errorText(fehler)}{' '}
           <TextButton disabled={laeuft} onClick={() => onErkennen(true)}>
-            Neu erkennen und den Vorschlag ersetzen
+            Noch einmal lesen
           </TextButton>
         </Notice>
       ) : fehler ? (

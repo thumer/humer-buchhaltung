@@ -241,8 +241,11 @@ public sealed class BelegerkennungTests
         var beleg = await work.Client.GetFromJsonAsync<BelegeTests.BelegBody>($"{work.Path}/belege/{belegId}");
         Assert.AreEqual("Offen", beleg!.Zustand);
 
-        // Recognising it again needs no confirmation: there is no Vorschlag to replace.
-        await ErkennenOkAsync(work, belegId);
+        // Reading again is charged again: only on request, and the kept result stays meanwhile.
+        using var again = await ErkennenAsync(work, belegId);
+        Assert.AreEqual(HttpStatusCode.Conflict, again.StatusCode);
+        Assert.IsTrue((await again.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("ersetzbar").GetBoolean());
+        await ErkennenOkAsync(work, belegId, ersetzen: true);
     }
 
     [TestMethod]
@@ -273,7 +276,7 @@ public sealed class BelegerkennungTests
         Assert.AreEqual(status, response.StatusCode);
         StringAssert.Contains((await response.Content.ReadFromJsonAsync<ProblemDetails>())!.Detail, sentence);
         using var kept = await work.Client.GetAsync($"{work.Path}/belege/{belegId}/erkennung");
-        Assert.AreEqual(HttpStatusCode.NotFound, kept.StatusCode);
+        Assert.AreEqual(HttpStatusCode.NoContent, kept.StatusCode, "Not recognised is no error.");
     }
 
     [TestMethod]
@@ -407,6 +410,119 @@ public sealed class BelegerkennungTests
         kassenbon.Dispose();
     }
 
+    [TestMethod]
+    public async Task Erkennen_EarlierVorschlagConfirmedDuringTheRun_KeepsThePaidResult_AndSaysSo()
+    {
+        using var work = await NewWorkspaceAsync();
+        var (belegId, sha) = await BelegMitPruefsummeAsync(work);
+        var first = await ErkennenOkAsync(work, belegId);
+        s_erkennung.Meanwhile[sha] = async () =>
+        {
+            // Someone confirms the waiting Vorschlag in the Eingang while the service reads the Beleg again.
+            await using var books = StandaloneAppDbContext.Create(s_factory.ConnectionString);
+            var buchung = await books.Set<Buchung>().IgnoreQueryFilters().SingleAsync(entry => entry.Id == first.VorschlagId);
+            buchung.Confirm(BuchhaltungSamples.ByTester, null);
+            await books.SaveChangesAsync();
+        };
+
+        var second = await ErkennenOkAsync(work, belegId, ersetzen: true);
+
+        Assert.IsNull(second.VorschlagId, "No second Vorschlag beside the confirmed Buchung.");
+        StringAssert.Contains(second.Hinweise[0], "inzwischen bestätigt");
+        var kept = await work.Client.GetFromJsonAsync<ErkennungBody>($"{work.Path}/belege/{belegId}/erkennung");
+        StringAssert.Contains(kept!.Hinweise[0], "inzwischen bestätigt");
+        await using var after = StandaloneAppDbContext.Create(s_factory.ConnectionString);
+        Assert.AreEqual(BuchungStatus.Geprueft, (await after.Set<Buchung>().IgnoreQueryFilters().SingleAsync(entry => entry.Id == first.VorschlagId)).Status);
+    }
+
+    [TestMethod]
+    public async Task Erkennen_RequestAbortedWhileTheServiceReads_KeepsTheResult_ForTheNextVisit()
+    {
+        using var work = await NewWorkspaceAsync();
+        var (belegId, sha) = await BelegMitPruefsummeAsync(work);
+        s_erkennung.Meanwhile[sha] = () => Task.Delay(TimeSpan.FromSeconds(1.5));
+
+        using (var abort = new CancellationTokenSource(TimeSpan.FromMilliseconds(300)))
+        {
+            try
+            {
+                using var response = await work.Client.PostAsJsonAsync($"{work.Path}/belege/{belegId}/erkennung", new { }, abort.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                // The person left the page.
+            }
+        }
+
+        ErkennungBody? kept = null;
+        for (var attempt = 0; attempt < 50 && kept is null; attempt++)
+        {
+            await Task.Delay(200);
+            using var get = await work.Client.GetAsync($"{work.Path}/belege/{belegId}/erkennung");
+            kept = get.StatusCode == HttpStatusCode.OK ? await get.Content.ReadFromJsonAsync<ErkennungBody>() : null;
+        }
+
+        Assert.IsNotNull(kept, "Paid for and kept: shown when the Beleg is opened again.");
+        Assert.IsNotNull(kept.VorschlagId);
+    }
+
+    [TestMethod]
+    public async Task Erkennen_WebP_IsRefusedBeforeAnythingIsSent_WithWhatToDo()
+    {
+        using var work = await NewWorkspaceAsync();
+        var content = TestFiles.Webp($"Foto {Guid.NewGuid():N}");
+        using var upload = await BelegeTests.UploadAsync(work.Client, work.Path, content, "foto.webp");
+        var beleg = (await upload.Content.ReadFromJsonAsync<BelegeTests.UploadBody>())!.Beleg;
+
+        using var response = await ErkennenAsync(work, beleg.Id);
+
+        Assert.AreEqual(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        StringAssert.Contains((await response.Content.ReadFromJsonAsync<ProblemDetails>())!.Detail, "WebP");
+        Assert.AreEqual(0, s_erkennung.CallsFor(beleg.Sha256));
+    }
+
+    [TestMethod]
+    public async Task Erkennen_AusgabePaidInAReportedQuarter_IsCaughtUpInTheEingang_AndAsksForALook()
+    {
+        var erkennung = new FakeErkennung();
+        await using var factory = new ApiFactory(("App:Mode", "Demo"))
+        {
+            ConfigureTestServices = services =>
+            {
+                services.RemoveAll<IBelegErkennung>();
+                services.AddSingleton<IBelegErkennung>(erkennung);
+            },
+        };
+        await factory.InitializeAsync();
+        using var demo = factory.CreateWebClient();
+        var sonnenstrom = (await demo.GetFromJsonAsync<JsonElement[]>("/api/mandanten"))!
+            .Single(entry => entry.GetProperty("name").GetString() == "Sonnenstrom Muster GesbR").GetProperty("id").GetGuid();
+        var path = $"/api/mandanten/{sonnenstrom}";
+        var content = TestFiles.Pdf($"Kassenbon {Guid.NewGuid():N}");
+        erkennung.Answers[Convert.ToHexStringLower(SHA256.HashData(content))] = BelegErkennungAntwort.Ok(new ErkannterBeleg
+        {
+            Quelle = "Stand-in der Tests",
+            Belegart = E(ErkannteBelegart.Kassenbon),
+            AusstellerName = E("BAUMARKT BEISPIEL"),
+            Belegnummer = E("Bon 2026-0920-11"),
+            Belegdatum = E(new DateOnly(2026, 9, 20)),
+            Steuerzeilen = [new ErkannteSteuerzeile(E(20m), Umsatzsteuer: E(2.00m))],
+            SummeBrutto = E(12.00m),
+        });
+        using var upload = await BelegeTests.UploadAsync(demo, path, content, "bon.pdf");
+        var belegId = (await upload.Content.ReadFromJsonAsync<BelegeTests.UploadBody>())!.Beleg.Id;
+
+        using var response = await demo.PostAsJsonAsync($"{path}/belege/{belegId}/erkennung", new { });
+        var erkannt = (await response.Content.ReadFromJsonAsync<ErkennungBody>())!;
+
+        Assert.IsNotNull(erkannt.VorschlagId, string.Join(", ", erkannt.FehltFuerVorschlag));
+        var vorschlag = (await demo.GetFromJsonAsync<JsonElement[]>($"{path}/vorschlaege"))!
+            .Single(entry => entry.GetProperty("buchung").GetProperty("id").GetGuid() == erkannt.VorschlagId);
+        Assert.AreEqual("4. Quartal 2026", vorschlag.GetProperty("buchung").GetProperty("nachgeholtIn").GetString(), "Q3 is reported: its Vorsteuer counts in the next open quarter.");
+        Assert.AreEqual(0, vorschlag.GetProperty("regelverstoesse").GetArrayLength());
+        Assert.IsTrue(vorschlag.GetProperty("hinweise").EnumerateArray().Any(hinweis => hinweis.GetString()!.Contains("Zahlungsdatum", StringComparison.Ordinal)), "The assumed day of payment decides the period: a look before confirming.");
+    }
+
     /// <summary>The service outside, answering per file (by checksum); counts the calls.</summary>
     private sealed class FakeErkennung : IBelegErkennung
     {
@@ -421,10 +537,19 @@ public sealed class BelegerkennungTests
 
         public int MaxSeiten => 7;
 
-        public Task<BelegErkennungAntwort> ErkennenAsync(BelegErkennungEingabe eingabe, CancellationToken cancellationToken)
+        /// <summary>Runs while the service „reads“ this file, before it answers: what happens meanwhile elsewhere.</summary>
+        public ConcurrentDictionary<string, Func<Task>> Meanwhile { get; } = new(StringComparer.Ordinal);
+
+        public async Task<BelegErkennungAntwort> ErkennenAsync(BelegErkennungEingabe eingabe, CancellationToken cancellationToken)
         {
             _calls.AddOrUpdate(eingabe.Sha256, 1, (_, count) => count + 1);
-            return Task.FromResult(Answers.TryGetValue(eingabe.Sha256, out var answer) ? answer : BelegErkennungAntwort.Failed(BelegErkennungProblem.NichtErreichbar));
+            if (Meanwhile.TryGetValue(eingabe.Sha256, out var meanwhile))
+            {
+                // Like the real binding after acceptance: the request no longer stops it.
+                await meanwhile();
+            }
+
+            return Answers.TryGetValue(eingabe.Sha256, out var answer) ? answer : BelegErkennungAntwort.Failed(BelegErkennungProblem.NichtErreichbar);
         }
     }
 }

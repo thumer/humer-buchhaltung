@@ -94,7 +94,8 @@ public sealed class BelegerkennungRegelnTests
         Assert.AreEqual(Einspeisung, position.KategorieId);
         Assert.AreEqual("RC", position.Steuerschluessel);
         Assert.AreEqual((168.56m, 0m, 168.56m), (position.Netto!.Value, position.Umsatzsteuer!.Value, position.Brutto!.Value));
-        Assert.IsEmpty(result.Hinweise, string.Join(" | ", result.Hinweise));
+        // The plant came from the metering point read with medium confidence: the one thing to look at.
+        CollectionAssert.AreEqual(new[] { "Bitte mit dem Original vergleichen: Anlage." }, result.Hinweise.ToArray(), string.Join(" | ", result.Hinweise));
         Assert.AreEqual(ErkennungsSicherheit.Hoch, result.Felder.Single(feld => feld.Feld == "partnerId").Sicherheit);
         Assert.AreEqual(ErkennungsSicherheit.Mittel, result.Felder.Single(feld => feld.Feld == "anlageId").Sicherheit);
         Assert.AreEqual(1, result.Felder.Single(feld => feld.Feld == "belegnummer").Stelle!.Seite);
@@ -201,7 +202,7 @@ public sealed class BelegerkennungRegelnTests
     }
 
     [TestMethod]
-    public void Rechnung_FromAbroadWithoutTax_LeavesTheKeyEmpty_WithAHintOnReverseCharge()
+    public void Rechnung_FromAnotherEuCountryWithoutTax_LeavesTheKeyEmpty_AndNamesTheErwerb()
     {
         var beleg = new ErkannterBeleg
         {
@@ -221,7 +222,7 @@ public sealed class BelegerkennungRegelnTests
         Assert.AreEqual(Ausland, result.Buchung.GeschaeftspartnerId);
         Assert.IsNull(result.Buchung.Positionen!.Single().Steuerschluessel);
         CollectionAssert.Contains(result.FehltFuerVorschlag.ToArray(), "Steuerschlüssel");
-        Assert.IsTrue(result.Hinweise.Any(hinweis => hinweis.Contains("Reverse Charge", StringComparison.Ordinal)), string.Join(" | ", result.Hinweise));
+        Assert.IsTrue(result.Hinweise.Any(hinweis => hinweis.Contains("Innergemeinschaftlicher Erwerb 20 %", StringComparison.Ordinal)), string.Join(" | ", result.Hinweise));
     }
 
     [TestMethod]
@@ -237,9 +238,22 @@ public sealed class BelegerkennungRegelnTests
     }
 
     [TestMethod]
-    public void Gutschrift_WithoutTaxAndWithoutHintOnUebergang_LeavesTheKeyEmpty()
+    public void Gutschrift_WithoutHintOnUebergang_TakesThePartnersUsualZeroKey_ToBeChecked()
     {
         var result = BelegerkennungRegeln.Vorbereiten(Gutschrift() with { UebergangSteuerschuld = null }, Kontext);
+
+        Assert.AreEqual(BuchungArt.Einnahme, result.Buchung.Art, "The partner usually receives Einnahmen: self-billing.");
+        Assert.AreEqual("RC", result.Buchung.Positionen!.Single().Steuerschluessel);
+        Assert.AreEqual(ErkennungsSicherheit.Mittel, result.Felder.Single(feld => feld.Feld == "positionen.0.steuerschluessel").Sicherheit);
+        Assert.IsTrue(result.Hinweise.Any(hinweis => hinweis.Contains("übliche Schlüssel", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public void Einnahme_WithoutTaxAndWithoutUsualKey_LeavesTheKeyEmpty()
+    {
+        var kontext = Kontext with { Partner = [.. Kontext.Partner.Select(partner => partner.Id == Abnehmer ? partner with { DefaultSteuerschluessel = null } : partner)] };
+
+        var result = BelegerkennungRegeln.Vorbereiten(Gutschrift() with { UebergangSteuerschuld = null }, kontext);
 
         Assert.IsNull(result.Buchung.Positionen!.Single().Steuerschluessel);
         Assert.IsFalse(result.Vollstaendig);
@@ -308,6 +322,157 @@ public sealed class BelegerkennungRegelnTests
         Assert.IsNull(result.Buchung.Belegdatum);
         Assert.IsNull(result.Buchung.Positionen!.Single().Brutto);
         CollectionAssert.IsSubsetOf(new[] { "Geschäftspartner", "Belegnummer", "Belegdatum", "Beträge" }, result.FehltFuerVorschlag.ToArray());
+    }
+
+    private static ErkannterBeleg Rechnung(string aussteller, string? uid, decimal netto, decimal steuer, decimal brutto) => new()
+    {
+        Quelle = "Test",
+        Belegart = E(ErkannteBelegart.Rechnung),
+        AusstellerName = E(aussteller),
+        AusstellerUid = uid is null ? null : E(uid),
+        Belegnummer = E("R-2026-0815"),
+        Belegdatum = E(Day(11, 12)),
+        SummeNetto = E(netto),
+        SummeUmsatzsteuer = E(steuer),
+        SummeBrutto = E(brutto),
+    };
+
+    [TestMethod]
+    public void Sonstiges_IsNoBelegForABuchung_AndMakesNoVorschlag()
+    {
+        var result = BelegerkennungRegeln.Vorbereiten(Rechnung("Baumarkt Beispiel GmbH", "ATU11112222", 50m, 10m, 60m) with { Belegart = E(ErkannteBelegart.Sonstiges) }, Kontext);
+
+        Assert.IsFalse(result.Vollstaendig);
+        CollectionAssert.Contains(result.FehltFuerVorschlag.ToArray(), "Belegart");
+        Assert.IsTrue(result.Hinweise.Any(hinweis => hinweis.Contains("kein Beleg für eine Buchung", StringComparison.Ordinal)));
+        Assert.AreEqual(ErkennungsSicherheit.Niedrig, result.Felder.Single(feld => feld.Feld == "art").Sicherheit);
+    }
+
+    [TestMethod]
+    public void Lieferantengutschrift_IsAnAusgabeWithNegativeAmounts()
+    {
+        var result = BelegerkennungRegeln.Vorbereiten(Rechnung("Baumarkt Beispiel GmbH", "ATU11112222", 50m, 10m, 60m) with { Belegart = E(ErkannteBelegart.Lieferantengutschrift) }, Kontext);
+
+        Assert.AreEqual(BuchungArt.Ausgabe, result.Buchung.Art);
+        Assert.AreEqual(Baumarkt, result.Buchung.GeschaeftspartnerId);
+        var position = result.Buchung.Positionen!.Single();
+        Assert.AreEqual((-50m, -10m, -60m, "VSt20"), (position.Netto!.Value, position.Umsatzsteuer!.Value, position.Brutto!.Value, position.Steuerschluessel));
+        Assert.IsTrue(result.Vollstaendig, string.Join(", ", result.FehltFuerVorschlag));
+    }
+
+    [TestMethod]
+    public void Gutschrift_OfASupplier_ReadAsSelfBilling_IsLeftToThePerson()
+    {
+        // Classified as a customer's Gutschrift, but no Übergang der Steuerschuld and the partner usually supplies.
+        var beleg = Rechnung("Baumarkt Beispiel GmbH", "ATU11112222", 50m, 10m, 60m) with { Belegart = E(ErkannteBelegart.Gutschrift) };
+
+        var result = BelegerkennungRegeln.Vorbereiten(beleg, Kontext);
+
+        Assert.IsFalse(result.Vollstaendig);
+        CollectionAssert.Contains(result.FehltFuerVorschlag.ToArray(), "Art");
+        Assert.AreEqual(ErkennungsSicherheit.Mittel, result.Felder.Single(feld => feld.Feld == "art").Sicherheit);
+        Assert.IsTrue(result.Hinweise.Any(hinweis => hinweis.Contains("Bitte die Art wählen", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public void LowConfidence_OfAFieldOfTheBuchung_HoldsTheVorschlagBack_ButKeepsTheValue()
+    {
+        var result = BelegerkennungRegeln.Vorbereiten(Gutschrift() with { Belegnummer = E("GS-2026-11-0042", 0.41) }, Kontext);
+
+        Assert.IsFalse(result.Vollstaendig);
+        CollectionAssert.Contains(result.FehltFuerVorschlag.ToArray(), "sicher erkannte Angaben (Belegnummer)");
+        Assert.AreEqual("GS-2026-11-0042", result.Buchung.Belegnummer, "The form here starts with it, marked.");
+        Assert.AreEqual(ErkennungsSicherheit.Niedrig, result.Felder.Single(feld => feld.Feld == "belegnummer").Sicherheit);
+    }
+
+    [TestMethod]
+    public void MissingConfidence_HoldsNothingBack_ButAsksForALook()
+    {
+        var result = BelegerkennungRegeln.Vorbereiten(Gutschrift() with { Belegnummer = new Erkannt<string>("GS-2026-11-0042") }, Kontext);
+
+        Assert.IsTrue(result.Vollstaendig, string.Join(", ", result.FehltFuerVorschlag));
+        Assert.IsTrue(result.Hinweise.Any(hinweis => hinweis.StartsWith("Bitte mit dem Original vergleichen", StringComparison.Ordinal) && hinweis.Contains("Belegnummer", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public void Positionen_ThatMissTheTotal_MakeNoVorschlag()
+    {
+        var beleg = Rechnung("Gasthaus Zur Musterlinde", null, 48.43m, 5.87m, 60.00m) with
+        {
+            Steuerzeilen =
+            [
+                new ErkannteSteuerzeile(E(10m), E(38.18m), E(3.82m)),
+                new ErkannteSteuerzeile(E(20m), E(10.25m), E(2.05m)),
+            ],
+        };
+
+        var result = BelegerkennungRegeln.Vorbereiten(beleg, Kontext);
+
+        CollectionAssert.Contains(result.FehltFuerVorschlag.ToArray(), "Beträge");
+        Assert.IsTrue(result.Hinweise.Any(hinweis => hinweis.Contains("54,30 €", StringComparison.Ordinal) && hinweis.Contains("60,00 €", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public void Rechnung_FromAnotherEuCountry_OfAPartnerWithUsualErwerb_ProposesIGE20ToBeChecked()
+    {
+        var kontext = Kontext with { Partner = [.. Kontext.Partner.Select(partner => partner.Id == Ausland ? partner with { DefaultSteuerschluessel = "IGE20" } : partner)] };
+
+        var result = BelegerkennungRegeln.Vorbereiten(Rechnung("Muster Software GmbH", "DE123456789", 49m, 0m, 49m), kontext);
+
+        Assert.AreEqual("IGE20", result.Buchung.Positionen!.Single().Steuerschluessel);
+        Assert.AreEqual(ErkennungsSicherheit.Mittel, result.Felder.Single(feld => feld.Feld == "positionen.0.steuerschluessel").Sicherheit);
+        Assert.IsTrue(result.Hinweise.Any(hinweis => hinweis.Contains("Bitte prüfen", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public void Rechnung_FromOutsideTheEu_WithoutTax_LeavesTheKeyEmpty()
+    {
+        var result = BelegerkennungRegeln.Vorbereiten(Rechnung("Example Tools Ltd", "CHE123456789", 49m, 0m, 49m), Kontext);
+
+        Assert.IsNull(result.Buchung.Positionen!.Single().Steuerschluessel);
+        Assert.IsTrue(result.Hinweise.Any(hinweis => hinweis.Contains("außerhalb der EU", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public void Rechnung_WithoutTax_OfAPartnerWhoseUsualKeyHasTax_IsHeldBack()
+    {
+        var result = BelegerkennungRegeln.Vorbereiten(Rechnung("Baumarkt Beispiel GmbH", "ATU11112222", 60m, 0m, 60m), Kontext);
+
+        Assert.IsNull(result.Buchung.Positionen!.Single().Steuerschluessel);
+        CollectionAssert.Contains(result.FehltFuerVorschlag.ToArray(), "Steuerschlüssel");
+    }
+
+    [TestMethod]
+    public void Zahlung_IsOnlyAssumed_AndMarked()
+    {
+        var foto = BelegerkennungRegeln.Vorbereiten(Rechnung("Baumarkt Beispiel GmbH", "ATU11112222", 50m, 10m, 60m), Kontext with { BelegHerkunft = Herkunft.Foto });
+        var bon = BelegerkennungRegeln.Vorbereiten(Rechnung("Baumarkt Beispiel GmbH", "ATU11112222", 50m, 10m, 60m) with { Belegart = E(ErkannteBelegart.Kassenbon) }, Kontext);
+
+        Assert.AreEqual((Zahlungsweg.Bank, (DateOnly?)null), (foto.Buchung.Zahlungsweg, foto.Buchung.Zahlungsdatum), "A photo alone says nothing about the payment.");
+        Assert.AreEqual(ErkennungsSicherheit.Mittel, foto.Felder.Single(feld => feld.Feld == "zahlungsweg").Sicherheit);
+        Assert.AreEqual((Zahlungsweg.Bar, (DateOnly?)Day(11, 12)), (bon.Buchung.Zahlungsweg, bon.Buchung.Zahlungsdatum));
+        Assert.AreEqual(ErkennungsSicherheit.Mittel, bon.Felder.Single(feld => feld.Feld == "zahlungsdatum").Sicherheit);
+        Assert.IsTrue(bon.Hinweise.Any(hinweis => hinweis.Contains("Zahlungsdatum", StringComparison.Ordinal)), "The day decides the period: a look.");
+    }
+
+    [TestMethod]
+    public void SeveralDocumentsOrPagesNotRead_AreNamed()
+    {
+        var result = BelegerkennungRegeln.Vorbereiten(Gutschrift() with { AnzahlDokumente = 2, Seiten = 3, SeitenDerDatei = 12 }, Kontext);
+
+        Assert.IsTrue(result.Hinweise.Any(hinweis => hinweis.Contains("mehrere Dokumente", StringComparison.Ordinal)));
+        Assert.IsTrue(result.Hinweise.Any(hinweis => hinweis.Contains("12 Seiten, gelesen wurden 3", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public void TwentyPercentEinnahme_NeverGetsAKeyReservedForTheEigenverbrauch()
+    {
+        var beleg = Rechnung("Muster Anna u Bernd", "ATU12345678", 250m, 50m, 300m) with { EmpfaengerName = E("Stromabnehmer Muster AG") };
+
+        var result = BelegerkennungRegeln.Vorbereiten(beleg, Kontext);
+
+        Assert.AreEqual(BuchungArt.Einnahme, result.Buchung.Art);
+        Assert.AreEqual("USt20", result.Buchung.Positionen!.Single().Steuerschluessel);
     }
 
     [TestMethod]

@@ -207,6 +207,16 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
         }
 
         var jahreswechselErlaubt = await _checks.AlleWiederkehrendAsync(data.Positionen!.Select(position => position.KategorieId!.Value), cancellationToken);
+
+        // The change would let go of the assignment to another year, and that year is closed: its Einnahmen-Ausgaben-Rechnung
+        // is final, so the Buchung may not silently leave it.
+        if (buchung.EaJahr is { } eaJahr
+            && buchung.VerliertEaJahr(data, jahreswechselErlaubt)
+            && (await BuchungenQuery.AbgeschlosseneJahreAsync(context, cancellationToken)).Contains(eaJahr))
+        {
+            return BuchungResult.Invalid([], [new BuchungRuleError("zahlungsdatum", BuchungRule.JahrAbgeschlossen, Jahr: eaJahr)]);
+        }
+
         context.Entry(buchung).Property(entity => entity.Version).OriginalValue = version;
         buchung.Change(data, BuchungChecks.Confirm(actors, time), eingeordnet.NachgeholtAb, jahreswechselErlaubt);
         try
@@ -271,7 +281,11 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
         // The Storno counts in its own period (§ 16 UStG) and mirrors its original: its keys mean what they meant in the
         // original's year, also when the Storno's year no longer has them. Its year only has to have a rule set whose form
         // takes the Kennzahlen of those keys.
-        var stichtag = perioden.Stichtag(original.Art, datum, datum, zahlungsdatum) with { OhneUva = perioden.Stichtag(original).OhneUva };
+        // With the original's keys: the stored Storno carries them, and an innergemeinschaftlicher Erwerb counts by its
+        // Belegdatum, not by the payment – the lock is checked for the period the Storno is stored in.
+        var stichtag = perioden.Stichtag(original.Art, datum, datum, zahlungsdatum, original.Positionen.Select(position => position.Steuerschluessel))
+            with
+        { OhneUva = perioden.Stichtag(original).OhneUva };
         var field = eingabe.Zahlungsdatum is not null && stichtag.Field == "zahlungsdatum" ? "zahlungsdatum" : "datum";
         var ruleErrors = new List<BuchungRuleError>();
         var jahr = stichtag.Tag.Year;
@@ -518,13 +532,15 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
             erwerbAus = EuMitgliedstaaten.IstAndererMitgliedstaat(land) ? land : null;
         }
 
+        var erwerbGemischt = Regelwerke.Exists(stichtag.Tag.Year) && BuchungChecks.ErwerbGemischt(schluessel, Regelwerke.ForJahr(stichtag.Tag.Year)) is not null;
         return new BuchungEinordnung(
             einordnung.Gemeldet is { } meldung ? new EinordnungGemeldet(meldung.Bezeichnung, meldung.GemeldetAm) : null,
             einordnung.NachholenIn?.Label,
             einordnung.NurNachtrag,
             jahreswechsel,
             gwg,
-            erwerbAus);
+            erwerbAus,
+            erwerbGemischt);
     }
 
     // --- For the owner of a Buchung: the invoices ------------------------------------------------------------------------

@@ -77,7 +77,10 @@ public static class DependencyInjection
         if (erkennungSection.Get<BelegerkennungOptions>() is { IsConfigured: true })
         {
             services.TryAddSingleton<TokenCredential>(_ => new DefaultAzureCredential());
-            services.AddHttpClient<IBelegErkennung, ContentUnderstandingBelegErkennung>();
+            // No redirects: the token goes to the configured endpoint only, never to an address an answer names.
+            services.AddHttpClient<IBelegErkennung, ContentUnderstandingBelegErkennung>()
+                .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
+            services.AddHostedService<BelegerkennungVorbereitung>();
         }
         else
         {

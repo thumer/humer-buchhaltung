@@ -23,7 +23,7 @@ internal sealed record ExportKopf(string Mandant, string? Steuernummer, int Jahr
 /// A stored position of a Buchung beside an item of the UVA: its net amount, its Umsatzsteuer as on
 /// the Beleg and the rate of its Steuerschlüssel, all as stored or as the rule set names them.
 /// </summary>
-internal sealed record PositionAngaben(decimal Netto, decimal Umsatzsteuer, decimal? SatzProzent, decimal? PrivatanteilProzent);
+internal sealed record PositionAngaben(decimal Netto, decimal Umsatzsteuer, decimal? SatzProzent, decimal? PrivatanteilProzent, bool Erwerb = false);
 
 /// <summary>A line of the Anlagenverzeichnis with what the register shows beside it: the plan and the supplier with address.</summary>
 internal sealed record AnlageExport(AnlagenverzeichnisEintrag Eintrag, WirtschaftsgutDetail? Detail, string? Lieferant);
@@ -202,7 +202,7 @@ internal sealed class JahresdatenLeser(
     /// <summary>Per position its amounts and the rate that applies: for an innergemeinschaftlicher Erwerb the rate of the Erwerbsteuer.</summary>
     private static Dictionary<(Guid BuchungId, int Nr), PositionAngaben> Positionen(IEnumerable<BuchungView> liste, int jahr)
     {
-        var saetze = RegelwerkAuskunft.Alle.FirstOrDefault(regelwerk => regelwerk.Jahr == jahr)?.Steuerschluessel.ToDictionary(key => key.Code, key => key.ErwerbsteuerProzent > 0m ? key.ErwerbsteuerProzent : key.SatzProzent, StringComparer.Ordinal) ?? [];
+        var schluessel = RegelwerkAuskunft.Alle.FirstOrDefault(regelwerk => regelwerk.Jahr == jahr)?.Steuerschluessel.ToDictionary(key => key.Code, StringComparer.Ordinal) ?? [];
         var positionen = new Dictionary<(Guid BuchungId, int Nr), PositionAngaben>();
         foreach (var buchung in liste)
         {
@@ -211,8 +211,9 @@ internal sealed class JahresdatenLeser(
                 positionen[(buchung.Id, position.Nr)] = new PositionAngaben(
                     position.Netto,
                     position.Umsatzsteuer,
-                    saetze.TryGetValue(position.Steuerschluessel, out var satz) ? satz : null,
-                    position.PrivatanteilProzent);
+                    schluessel.TryGetValue(position.Steuerschluessel, out var key) ? (key.ErwerbsteuerProzent > 0m ? key.ErwerbsteuerProzent : key.SatzProzent) : null,
+                    position.PrivatanteilProzent,
+                    key?.ErwerbsteuerProzent > 0m);
             }
         }
 

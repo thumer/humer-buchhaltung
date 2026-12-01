@@ -291,7 +291,7 @@ public sealed class Buchung : IBuchhaltungsdaten
         PruefeNachgeholt(data.Art, vorsteuerNachgeholtAb);
         Apply(data);
         SetNachgeholt(vorsteuerNachgeholtAb);
-        if (EaJahr is { } jahr && (!jahreswechselErlaubt || Periodenzuordnung.JahreswechselJahr(Zahlungsdatum, Leistungsdatum) != jahr))
+        if (EaJahr is not null && !BehaeltEaJahr(Zahlungsdatum, Leistungsdatum, jahreswechselErlaubt))
         {
             EaJahr = null;
         }
@@ -327,6 +327,20 @@ public sealed class Buchung : IBuchhaltungsdaten
         SetConfirmed(confirmation);
         Version++;
     }
+
+    /// <summary>
+    /// Whether the change to <paramref name="data"/> lets go of the assignment to another year (<see cref="EaJahr"/>): the
+    /// new dates no longer allow it, or not every Kategorie is regelmäßig wiederkehrend any more. A caller that must not
+    /// let it go silently (the year assigned to is closed) asks first.
+    /// </summary>
+    public bool VerliertEaJahr(BuchungData data, bool jahreswechselErlaubt)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        return EaJahr is not null && !BehaeltEaJahr(data.Zahlungsdatum, data.Leistungsdatum, jahreswechselErlaubt);
+    }
+
+    private bool BehaeltEaJahr(DateOnly? zahlungsdatum, DateOnly? leistungsdatum, bool jahreswechselErlaubt) =>
+        jahreswechselErlaubt && Periodenzuordnung.JahreswechselJahr(zahlungsdatum, leistungsdatum) == EaJahr;
 
     /// <summary>Vorschlag → Geprueft. <paramref name="vorsteuerNachgeholtAb"/>: see <see cref="VorsteuerNachgeholtAb"/>.</summary>
     public void Confirm(Confirmation confirmation, DateOnly? vorsteuerNachgeholtAb = null)

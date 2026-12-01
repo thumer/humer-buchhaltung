@@ -154,7 +154,8 @@ public sealed record EinordnungGwg(int Index, string KategorieName, decimal Gren
 /// that it would be a Nachtrag (<see cref="NurNachtrag"/>); a possible assignment to another year
 /// (<see cref="Jahreswechsel"/>); positions that probably belong into the Anlagenverzeichnis (<see cref="Gwg"/>);
 /// <see cref="ErwerbAus"/> the country code of a supplier in another EU state when no position is booked as
-/// innergemeinschaftlicher Erwerb yet.
+/// innergemeinschaftlicher Erwerb yet; <see cref="ErwerbGemischt"/> an Erwerb shares the Buchung with a position whose key
+/// feeds other Kennzahlen, which saving refuses.
 /// </summary>
 public sealed record BuchungEinordnung(
     EinordnungGemeldet? Gemeldet,
@@ -162,7 +163,8 @@ public sealed record BuchungEinordnung(
     bool NurNachtrag,
     EinordnungJahreswechsel? Jahreswechsel,
     IReadOnlyList<EinordnungGwg> Gwg,
-    string? ErwerbAus = null)
+    string? ErwerbAus = null,
+    bool ErwerbGemischt = false)
 {
     public static BuchungEinordnung Leer { get; } = new(null, null, false, null, []);
 }

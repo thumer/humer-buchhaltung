@@ -155,6 +155,12 @@ internal static class DemoBuchungenSeeder
         books.Ausgabe("Baumarkt Beispiel GmbH", "Kassenbon 4411-0583", Day(10, 27), zahlung: Day(10, 27), zahlungsweg: Zahlungsweg.Bar, herkunft: Herkunft.Foto)
             .Position("Akku-Bohrschrauber mit zwei Akkus", "Geringwertige Wirtschaftsgüter", 289.90m, "VSt20")
             .Book();
+
+        // Own work of the partners, kept for information only: no Vorsteuer, in no result, listed under „Nicht angesetzt“.
+        books.Ausgabe("Beteiligte (privat bezahlt)", "EL-2026-08", Day(8, 22), zahlung: Day(8, 22), zahlungsweg: Zahlungsweg.PrivatAusgelegt, herkunft: Herkunft.Manuell, anlage: "PV Tracker")
+            .Begruendung("Trackerreinigung in Eigenleistung, 8 Stunden zu 20 € – zur Information.")
+            .Position("Trackerreinigung in Eigenleistung", "Eigenleistung der Beteiligten", 160.00m, "VSt0")
+            .Book();
     }
 
     private static void Gutschrift(Builder books, int monat, bool wiese)

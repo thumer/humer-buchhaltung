@@ -4,13 +4,16 @@ export class ApiError extends Error {
   readonly fieldErrors: Readonly<Record<string, readonly string[]>>
   /** The short title of the server's answer, where a page has to tell refusals with the same status apart. */
   readonly title: string | undefined
+  /** Further members of the server's answer (Problem Details extensions), for a page that acts on them. */
+  readonly extensions: Readonly<Record<string, unknown>>
 
-  constructor(status: number, message: string, fieldErrors: Record<string, string[]> = {}, title?: string) {
+  constructor(status: number, message: string, fieldErrors: Record<string, string[]> = {}, title?: string, extensions: Record<string, unknown> = {}) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.fieldErrors = fieldErrors
     this.title = title
+    this.extensions = extensions
   }
 }
 
@@ -21,6 +24,7 @@ interface ProblemDetails {
   title?: string
   detail?: string
   errors?: Record<string, string[]>
+  [extension: string]: unknown
 }
 
 const fallbackMessages: Record<number, string> = {
@@ -72,7 +76,7 @@ export async function api<T = void>(
     problem?.title ??
     fallbackMessages[response.status] ??
     `Unerwarteter Fehler (Status ${response.status}).`
-  throw new ApiError(response.status, message, problem?.errors, problem?.title)
+  throw new ApiError(response.status, message, problem?.errors, problem?.title, problem ?? {})
 }
 
 async function readProblem(response: Response): Promise<ProblemDetails | undefined> {

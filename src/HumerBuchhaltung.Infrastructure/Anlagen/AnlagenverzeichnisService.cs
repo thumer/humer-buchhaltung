@@ -6,6 +6,7 @@ using HumerBuchhaltung.Domain.Buchhaltung;
 using HumerBuchhaltung.Domain.Mandanten;
 using HumerBuchhaltung.Domain.Regelwerk;
 using HumerBuchhaltung.Domain.Stammdaten;
+using HumerBuchhaltung.Infrastructure.Buchhaltung;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -374,18 +375,11 @@ internal sealed class AnlagenverzeichnisService(AppDbContext context, MandantSco
     }
 
     /// <summary>
-    /// The years whose declaration is filed: a Buchung paid in it, or dated in it without a day of
-    /// payment, is festgeschrieben. Depreciation is not part of an UVA, so a reported UVA closes nothing here.
+    /// The years whose declaration is filed (<see cref="BuchungenQuery.AbgeschlosseneJahreAsync"/>, the same notion as for
+    /// the Buchungen). Depreciation is not part of an UVA, so a reported UVA closes nothing here.
     /// </summary>
-    private async Task<IReadOnlySet<int>> ClosedYearsAsync(CancellationToken cancellationToken)
-    {
-        var jahre = await context.Set<Buchung>().IgnoreAutoIncludes().AsNoTracking()
-            .Where(buchung => buchung.Status == BuchungStatus.Festgeschrieben)
-            .Select(buchung => (buchung.Zahlungsdatum ?? buchung.Belegdatum).Year)
-            .Distinct()
-            .ToListAsync(cancellationToken);
-        return jahre.ToHashSet();
-    }
+    private Task<IReadOnlySet<int>> ClosedYearsAsync(CancellationToken cancellationToken) =>
+        BuchungenQuery.AbgeschlosseneJahreAsync(context, cancellationToken);
 
     /// <summary>
     /// The closed years whose register the change would alter. A closed year without a rule set

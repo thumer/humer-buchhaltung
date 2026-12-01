@@ -105,6 +105,95 @@ public sealed class ContentUnderstandingBelegErkennungTests
         Assert.IsFalse(service.Requests.Any(request => request.Uri.Contains("/analyzers/prebuilt-invoice?", StringComparison.Ordinal)), "Neither read nor written.");
     }
 
+    private static string Version(string model) =>
+        ContentUnderstandingBelegErkennung.AnalyzerDefinition(new BelegerkennungOptions { CompletionModel = model })["tags"]!["humerSchema"]!.GetValue<string>();
+
+    [TestMethod]
+    public async Task Erkennen_RequestAbortedAfterAcceptance_FetchesTheResultAnyway_AndDeletesIt()
+    {
+        using var request = new CancellationTokenSource();
+        var version = Version("modell-f");
+        var service = new FakeService(message => (message.Method.Method, message.RequestUri!.AbsolutePath) switch
+        {
+            ("GET", "/contentunderstanding/analyzers/humerBeleg") => Json($$"""{ "tags": { "humerSchema": "{{version}}" } }"""),
+            ("POST", _) => Accepted(HttpStatusCode.Accepted, "https://beispiel.cognitiveservices.azure.com/contentunderstanding/analyzerResults/res-6?api-version=2025-11-01"),
+            ("GET", "/contentunderstanding/analyzerResults/res-6") => Abort(request, Json(Result)),
+            ("DELETE", "/contentunderstanding/analyzerResults/res-6") => new HttpResponseMessage(HttpStatusCode.NoContent),
+            _ => new HttpResponseMessage(HttpStatusCode.InternalServerError),
+        });
+
+        var antwort = await Create(service, "modell-f").ErkennenAsync(Pdf(), request.Token);
+
+        Assert.IsTrue(request.IsCancellationRequested, "The person left while the service read.");
+        Assert.AreEqual("R-1", antwort.Beleg!.Belegnummer!.Wert, "Charged once accepted: the result is fetched and handed on.");
+        Assert.IsTrue(service.Requests.Any(entry => entry.Method == "DELETE"), "What the service keeps of the document is deleted right away.");
+    }
+
+    [TestMethod]
+    public async Task Erkennen_ResultNeverArrives_StillDeletesWhatTheServiceKeeps()
+    {
+        var version = Version("modell-g");
+        var service = new FakeService(message => (message.Method.Method, message.RequestUri!.AbsolutePath) switch
+        {
+            ("GET", "/contentunderstanding/analyzers/humerBeleg") => Json($$"""{ "tags": { "humerSchema": "{{version}}" } }"""),
+            ("POST", _) => Accepted(HttpStatusCode.Accepted, "https://beispiel.cognitiveservices.azure.com/contentunderstanding/analyzerResults/res-7?api-version=2025-11-01"),
+            ("GET", "/contentunderstanding/analyzerResults/res-7") => Json("keine JSON-Antwort"),
+            ("DELETE", _) => new HttpResponseMessage(HttpStatusCode.NoContent),
+            _ => new HttpResponseMessage(HttpStatusCode.InternalServerError),
+        });
+
+        var antwort = await Create(service, "modell-g").ErkennenAsync(Pdf(), CancellationToken.None);
+
+        Assert.AreEqual(BelegErkennungProblem.NichtErreichbar, antwort.Problem, "A malformed answer is a passing fault with the 424 sentence.");
+        Assert.IsTrue(service.Requests.Any(entry => entry.Method == "DELETE"));
+    }
+
+    [TestMethod]
+    public async Task Erkennen_AnalyzerDeletedAtTheServiceAfterTheCheck_IsCreatedOnceMore()
+    {
+        var version = Version("modell-h");
+        var gets = 0;
+        var posts = 0;
+        var service = new FakeService(message => (message.Method.Method, message.RequestUri!.AbsolutePath) switch
+        {
+            ("GET", "/contentunderstanding/analyzers/humerBeleg") => Interlocked.Increment(ref gets) == 1
+                ? Json($$"""{ "tags": { "humerSchema": "{{version}}" } }""")
+                : new HttpResponseMessage(HttpStatusCode.NotFound),
+            ("PUT", _) => Accepted(HttpStatusCode.Created, "https://beispiel.cognitiveservices.azure.com/contentunderstanding/analyzers/humerBeleg/operations/op-8?api-version=2025-11-01"),
+            ("GET", "/contentunderstanding/analyzers/humerBeleg/operations/op-8") => Json("""{ "status": "Succeeded" }"""),
+            ("POST", _) => Interlocked.Increment(ref posts) == 1
+                ? Json("""{ "error": { "code": "NotFound" } }""", HttpStatusCode.NotFound)
+                : Accepted(HttpStatusCode.Accepted, "https://beispiel.cognitiveservices.azure.com/contentunderstanding/analyzerResults/res-8?api-version=2025-11-01"),
+            ("GET", "/contentunderstanding/analyzerResults/res-8") => Json(Result),
+            _ => new HttpResponseMessage(HttpStatusCode.NoContent),
+        });
+
+        var antwort = await Create(service, "modell-h").ErkennenAsync(Pdf(), CancellationToken.None);
+
+        Assert.IsNotNull(antwort.Beleg);
+        Assert.AreEqual(1, service.Requests.Count(entry => entry.Method == "PUT"));
+        Assert.AreEqual(2, posts);
+    }
+
+    [TestMethod]
+    [DataRow("image/webp", 1000L, BelegErkennungProblem.DateiartNichtUnterstuetzt)]
+    [DataRow("application/pdf", 16L * 1024 * 1024, BelegErkennungProblem.ZuGross)]
+    public async Task Erkennen_FileTheServiceDoesNotTake_IsRefusedBeforeAnythingIsSent(string mediaType, long size, BelegErkennungProblem expected)
+    {
+        var service = new FakeService(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError));
+
+        var antwort = await Create(service, "modell-i").ErkennenAsync(new BelegErkennungEingabe(Guid.NewGuid(), mediaType, new string('0', 64), size, new MemoryStream([1, 2, 3])), CancellationToken.None);
+
+        Assert.AreEqual(expected, antwort.Problem);
+        Assert.IsEmpty(service.Requests);
+    }
+
+    private static HttpResponseMessage Abort(CancellationTokenSource request, HttpResponseMessage response)
+    {
+        request.Cancel();
+        return response;
+    }
+
     [TestMethod]
     public async Task Erkennen_TooManyPages_IsRefusedBeforeAnythingIsSent()
     {
