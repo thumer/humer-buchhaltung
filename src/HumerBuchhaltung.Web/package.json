@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "preview": "vite preview",
-    "scan:benchmark": "node src/scan/benchmark/run.ts"
+    "scan:benchmark": "node src/scan/benchmark/run.ts",
+    "scan:check": "node src/scan/benchmark/checks.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.9",

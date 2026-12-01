@@ -1,31 +1,41 @@
 import { zodResolver } from '@hookform/resolvers/zod'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import { Plus } from 'lucide-react'
 import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Controller, FormProvider, useFieldArray, useForm, useWatch, type FieldErrors, type FieldPath } from 'react-hook-form'
+import { duplicateHintsQuery } from '../../api/belege.ts'
+import { einordnungQuery, istDoppelterBeleg, type BuchungEinordnung } from '../../api/buchungen.ts'
 import { ApiError } from '../../api/client.ts'
 import { errorText } from '../../api/queries.ts'
+import { betraegeQuery } from '../../api/regelwerke.ts'
 import { Button, TextButton } from '../../ui/Button.tsx'
 import { Notice } from '../../ui/Feedback.tsx'
 import { Disclosure } from '../../ui/Disclosure.tsx'
 import { DateField, SelectField, SuggestField, TextAreaField, TextField, type Suggestion } from '../../ui/Field.tsx'
-import { formatDate } from '../../ui/format.ts'
+import { formatDate, formatEuro } from '../../ui/format.ts'
 import { Kbd, keyShortcuts, useHotkey } from '../../ui/Keyboard.tsx'
 import { Segmented } from '../../ui/Segmented.tsx'
 import { useToast } from '../../ui/Toast.tsx'
-import { inZeitraum, stichtag, summeBetraege } from '../calc.ts'
+import { inZeitraum, stichtag } from '../calc.ts'
 import type { BuchungArt, BuchungEingabe, Meldezeitraum, PrototypStammdaten, Sicherheit, Zahlungsweg } from '../model.ts'
-import { steuerschluesselVon } from '../regelwerk.ts'
 import { BuchungAnsicht } from './BuchungAnsicht.tsx'
+import { DublettenListe } from './DublettenListe.tsx'
+import { istStichtag } from './echteDaten.ts'
 import { PositionFelder } from './PositionFelder.tsx'
 import { Summen, mitMarke } from './Teile.tsx'
 import { useFokusDanach } from './useFokusDanach.ts'
+import { useVerzoegert } from './useVerzoegert.ts'
 import {
-  betraegeVon,
+  alsBetraege,
+  betragsEingaben,
   buchungSchema,
+  findePartner,
   formFeldVon,
   kategorieVon,
   leerePosition,
   passenderSchluessel,
+  schluesselVon,
   zahlungswege,
   zuEingabe,
   zuWerte,
@@ -51,12 +61,31 @@ interface Gemeinsam {
 
 interface Bearbeiten extends Gemeinsam {
   readOnly?: false
+  /** The year whose rule set the server splits the amounts by: the year the Steuerschlüssel of `stammdaten` belong to. */
+  regelwerkJahr: number
+  /**
+   * The amounts of `initial` are those of the Beleg (a stored Buchung): its tax stays when an amount
+   * changes. false for a proposal (from a Vorlage): the tax is calculated again from every new amount.
+   * Default true.
+   */
+  betraegeLautBeleg?: boolean
   /**
    * Saves what was entered (already checked on this side). Resolve on success. Reject with the
-   * store's ApiError: field errors (`positionen.0.brutto`) appear at their fields, anything else
-   * above the actions. After success the form counts as unchanged.
+   * server's ApiError: field errors (`positionen.0.brutto`) appear at their fields, those of fields
+   * the form does not have (`belegIds`) and anything else above the actions. A refusal because the
+   * same Beleg seems booked already appears at the Belegnummer with „Trotzdem speichern“, which
+   * calls this again with `trotzdemSpeichern`. After success the form counts as unchanged.
    */
-  onSubmit: (eingabe: BuchungEingabe, weise: SpeicherWeise) => Promise<void>
+  onSubmit: (eingabe: BuchungEingabe, weise: SpeicherWeise, optionen: { trotzdemSpeichern: boolean }) => Promise<void>
+  /**
+   * Hints while typing, asked from the server once typing pauses, never a refusal: existing Buchungen
+   * that may stand for the same Beleg (same partner and Belegnummer, or same amount and day), with a
+   * link to each; where the Buchung goes in the UVA (a reported period, the open one an Ausgabe's
+   * Vorsteuer is caught up in, or only a Nachtrag); a payment around the turn of the year that may be
+   * assigned to the other year; positions that probably belong into the Anlagenverzeichnis. For a
+   * change, the Buchung itself is left out.
+   */
+  dublettenHinweise?: { mandantId: string; ausserBuchungId?: string }
   /** The main action, with Mod+Enter: „Speichern“, „Buchen“, „Änderungen speichern“. */
   submitLabel: string
   /** A second save, with Mod+Shift+Enter, e.g. „Speichern und nächste erfassen“; `weise` is then 'weiter'. */
@@ -68,6 +97,12 @@ interface Bearbeiten extends Gemeinsam {
   sicherheit?: FeldSicherheit
   /** The periods of the year(s) concerned, to warn as soon as a date falls into a reported one. */
   meldezeitraeume?: readonly Meldezeitraum[]
+  /**
+   * The books are ist-taxed (the server's rule): the payment decides the period, not the day of
+   * the service. Changes the early warning and the hints of the date fields. Without it, the
+   * prototype's provisional rule applies (Leistungsdatum, otherwise Belegdatum).
+   */
+  istbesteuerung?: boolean
   /** The main action only works once something was changed; for an existing Buchung. */
   nurWennGeaendert?: boolean
   /** Puts the focus into the partner field when the form appears; for a new Buchung. */
@@ -93,8 +128,9 @@ export type BuchungFormProps = Bearbeiten | Lesen
 
 /**
  * Entering or changing a Buchung: Art, partner, Beleg data, how it was paid, and one or several
- * positions with live sums. Amounts are typed as on the Beleg; calc.ts fills in the rest. Built
- * to stand alone, so that the Belegprüfung can put it next to a document.
+ * positions with live sums. Amounts are typed as on the Beleg; the server splits them by the rule
+ * set of the year (a moment after typing stops, and once more when saving). Built to stand alone,
+ * so that the Belegprüfung can put it next to a document.
  *
  * Keys: Mod+Enter saves, Mod+Shift+Enter saves and starts the next one (with `weiterLabel`),
  * Alt+N adds a position. Enter alone never sends the form; in the partner field it takes a suggestion.
@@ -107,6 +143,8 @@ export function BuchungForm(props: BuchungFormProps) {
 function Formular({
   initial,
   stammdaten,
+  regelwerkJahr,
+  betraegeLautBeleg = true,
   onSubmit,
   submitLabel,
   weiterLabel,
@@ -114,14 +152,17 @@ function Formular({
   cancelLabel = 'Abbrechen',
   sicherheit,
   meldezeitraeume = [],
+  istbesteuerung = false,
   nurWennGeaendert,
   autoFocus,
   hotkeys = true,
   entwurf,
   onEntwurfChange,
+  dublettenHinweise,
 }: Bearbeiten) {
-  const schema = useMemo(() => buchungSchema(stammdaten.partner), [stammdaten.partner])
-  const [startwerte] = useState(() => entwurf?.werte ?? zuWerte(initial, stammdaten))
+  const schluessel = stammdaten.steuerschluessel
+  const schema = useMemo(() => buchungSchema(stammdaten.partner, stammdaten.steuerschluessel), [stammdaten.partner, stammdaten.steuerschluessel])
+  const [startwerte] = useState(() => entwurf?.werte ?? zuWerte(initial, stammdaten, betraegeLautBeleg))
   // The focus goes to the first error on the page (fokusAufErstenFehler), not in the order fields registered.
   const form = useForm<BuchungWerte>({ defaultValues: startwerte, resolver: zodResolver(schema), shouldFocusError: false })
   const formular = useRef<HTMLFormElement>(null)
@@ -130,6 +171,7 @@ function Formular({
   const positionen = useFieldArray({ control, name: 'positionen' })
   const toast = useToast()
   const fokusDanach = useFokusDanach()
+  const queryClient = useQueryClient()
   const id = useId()
 
   const [fehlschlag, setFehlschlag] = useState<string | null>(null)
@@ -138,6 +180,10 @@ function Formular({
   const [begruendungFokus, setBegruendungFokus] = useState(false)
   const [bearbeitet, setBearbeitet] = useState<ReadonlySet<string>>(() => new Set(entwurf?.bearbeitet))
   const [uebernommen, setUebernommen] = useState<string | null>(null)
+  // The server refused because the same Beleg seems booked already; „Trotzdem speichern“ saves these values anyway.
+  const [dublette, setDublette] = useState<{ werte: BuchungWerte; weise: SpeicherWeise; text: string } | null>(null)
+  const [trotzdemLaeuft, setTrotzdemLaeuft] = useState(false)
+  const dublettenKasten = useRef<HTMLDivElement>(null)
   // What choosing a partner put into the first position, so that choosing another one may replace it.
   const vorbelegung = useRef<Pick<BuchungWerte['positionen'][number], 'kategorieId' | 'steuerschluessel'> | null>(null)
 
@@ -147,8 +193,59 @@ function Formular({
   const leistungsdatum = useWatch({ control, name: 'leistungsdatum' })
   const zahlungsdatum = useWatch({ control, name: 'zahlungsdatum' })
   const begruendung = useWatch({ control, name: 'begruendung' })
+  const partnerName = useWatch({ control, name: 'partnerName' })
+  const belegnummer = useWatch({ control, name: 'belegnummer' })
   const alleWerte = useWatch({ control, name: 'positionen' })
-  const summen = summeBetraege(alleWerte.flatMap((position) => betraegeVon(position, betragsart) ?? []))
+
+  // The amounts from the server, asked once typing pauses; meanwhile the last answer stays.
+  const anfrage = useVerzoegert(betragsEingaben(alleWerte, betragsart), 200)
+  const betraege = useQuery({ ...betraegeQuery(regelwerkJahr, anfrage), placeholderData: keepPreviousData })
+  // Per position only while the answer is for as many positions as there are now.
+  const jePosition = betraege.data?.positionen.length === alleWerte.length ? betraege.data.positionen : undefined
+  const summen = betraege.data ? alsBetraege(betraege.data.summe) : { netto: 0, ust: 0, brutto: 0 }
+
+  // Hints at Buchungen that may be the same Beleg, asked once typing pauses.
+  const hinweisFrage = useVerzoegert(
+    {
+      geschaeftspartnerId: findePartner(stammdaten.partner, partnerName)?.id ?? null,
+      belegnummer: belegnummer.trim() || null,
+      belegdatum: /^\d{4}-\d{2}-\d{2}$/.test(belegdatum) ? belegdatum : null,
+      brutto: betraege.data && betraege.data.summe.brutto !== 0 ? betraege.data.summe.brutto : null,
+      art,
+      exceptBuchungId: dublettenHinweise?.ausserBuchungId ?? null,
+    },
+    400,
+  )
+  const hinweisOptionen = duplicateHintsQuery(dublettenHinweise?.mandantId ?? '', hinweisFrage)
+  const hinweiseFragen = dublettenHinweise !== undefined && hinweisOptionen.enabled === true
+  const hinweise = useQuery({ ...hinweisOptionen, enabled: hinweiseFragen, placeholderData: keepPreviousData })
+  const moeglicheDubletten = hinweiseFragen ? (hinweise.data ?? []) : []
+  // A refusal belongs to the values it was given for; once partner or number change, it is gone.
+  const verweigert = dublette && dublette.werte.partnerName === partnerName && dublette.werte.belegnummer === belegnummer ? dublette : null
+
+  // Where the Buchung goes, as the server's rules say: period, catching up, year, GWG limit.
+  const einordnungFrage = useVerzoegert(
+    dublettenHinweise
+      ? {
+          art,
+          belegdatum: /^\d{4}-\d{2}-\d{2}$/.test(belegdatum) ? belegdatum : null,
+          leistungsdatum: /^\d{4}-\d{2}-\d{2}$/.test(leistungsdatum) ? leistungsdatum : null,
+          zahlungsdatum: /^\d{4}-\d{2}-\d{2}$/.test(zahlungsdatum) ? zahlungsdatum : null,
+          positionen: alleWerte.map((position, index) => ({
+            kategorieId: position.kategorieId || null,
+            netto: jePosition?.[index]?.netto ?? null,
+            steuerschluessel: position.steuerschluessel || null,
+            umsatzsteuer: jePosition?.[index]?.umsatzsteuer ?? null,
+            privatanteilProzent: art === 'Ausgabe' ? position.privatanteilProzent : null,
+          })),
+          exceptBuchungId: dublettenHinweise.ausserBuchungId ?? null,
+          geschaeftspartnerId: findePartner(stammdaten.partner, partnerName)?.id ?? null,
+        }
+      : null,
+    400,
+  )
+  const einordnung = useQuery({ ...einordnungQuery(dublettenHinweise?.mandantId ?? '', einordnungFrage), placeholderData: keepPreviousData })
+  const hinweis = dublettenHinweise ? einordnung.data : undefined
 
   // The page keeps the draft, so that the form comes back as it was left.
   const alles = useWatch({ control })
@@ -171,8 +268,8 @@ function Formular({
       .sort((a, b) => Number(passend(b.standardKategorieId)) - Number(passend(a.standardKategorieId)) || a.name.localeCompare(b.name, 'de-AT'))
       .map((partner) => {
         const kategorie = kategorieVon(stammdaten.kategorien, partner.standardKategorieId)
-        const schluessel = partner.standardSteuerschluessel ? steuerschluesselVon(partner.standardSteuerschluessel).label : undefined
-        return { id: partner.id, text: partner.name, detail: kategorie ? `Meist ${[kategorie.name, schluessel].filter(Boolean).join(' · ')}` : undefined }
+        const label = schluesselVon(stammdaten.steuerschluessel, partner.standardSteuerschluessel)?.label
+        return { id: partner.id, text: partner.name, detail: kategorie ? `Meist ${[kategorie.name, label].filter(Boolean).join(' · ')}` : undefined }
       })
   }, [stammdaten, art])
 
@@ -187,14 +284,16 @@ function Formular({
     const unberuehrt = erste.kategorieId === '' || (vorher !== null && erste.kategorieId === vorher.kategorieId && erste.steuerschluessel === vorher.steuerschluessel)
     if (!unberuehrt) return
     setValue('positionen.0.kategorieId', kategorie.id, { shouldDirty: true })
-    const key = partner.standardSteuerschluessel ?? erste.steuerschluessel
+    // A usual key the rule set of the year does not know is not proposed.
+    const key = schluesselVon(schluessel, partner.standardSteuerschluessel)?.key ?? erste.steuerschluessel
     if (key !== erste.steuerschluessel) {
       setValue('positionen.0.steuerschluessel', key, { shouldDirty: true })
       setValue('positionen.0.ustManuell', false)
       setValue('positionen.0.ust', null)
     }
     vorbelegung.current = { kategorieId: kategorie.id, steuerschluessel: key }
-    setUebernommen(`${kategorie.name}${key ? ` und ${steuerschluesselVon(key).label}` : ''}`)
+    const label = schluesselVon(schluessel, key)?.label
+    setUebernommen(`${kategorie.name}${label ? ` und ${label}` : ''}`)
   }
 
   // --- Art and amounts ---
@@ -202,20 +301,27 @@ function Formular({
   function wechsleArt(neu: BuchungArt) {
     getValues('positionen').forEach((position, index) => {
       if (kategorieVon(stammdaten.kategorien, position.kategorieId)?.art !== neu) setValue(`positionen.${index}.kategorieId`, '', { shouldDirty: true })
-      const key = passenderSchluessel(position.steuerschluessel, neu)
+      const key = passenderSchluessel(position.steuerschluessel, neu, schluessel)
       if (key !== position.steuerschluessel) setValue(`positionen.${index}.steuerschluessel`, key, { shouldDirty: true })
     })
     vorbelegung.current = null
     setUebernommen(null)
   }
 
-  /** Gross to net or back: every amount typed so far is converted, so nothing has to be typed again. */
-  function wechsleBetragsart(neu: Betragsart) {
+  /** Gross to net or back: every amount typed so far is converted by the server, so nothing has to be typed again. */
+  async function wechsleBetragsart(neu: Betragsart) {
     const alt = getValues('betragsart')
-    getValues('positionen').forEach((position, index) => {
-      const betraege = betraegeVon(position, alt)
-      if (betraege) setValue(`positionen.${index}.betrag`, neu === 'netto' ? betraege.netto : betraege.brutto, { shouldDirty: true })
-    })
+    const jetzt = getValues('positionen')
+    try {
+      const antwort = await queryClient.fetchQuery(betraegeQuery(regelwerkJahr, betragsEingaben(jetzt, alt)))
+      jetzt.forEach((_, index) => {
+        const umgerechnet = antwort.positionen[index]
+        if (umgerechnet) setValue(`positionen.${index}.betrag`, neu === 'netto' ? umgerechnet.netto : umgerechnet.brutto, { shouldDirty: true })
+      })
+    } catch (error) {
+      // The amounts stay as typed and are read the new way; the person sees it at the fields.
+      toast({ text: errorText(error, 'Die Beträge ließen sich gerade nicht umrechnen. Bitte prüfen.') })
+    }
   }
 
   // --- Positions ---
@@ -223,7 +329,7 @@ function Formular({
   function neuePosition() {
     const anzahl = getValues('positionen').length
     const letzte = getValues(`positionen.${anzahl - 1}`)
-    positionen.append(leerePosition(getValues('art'), letzte), { shouldFocus: true, focusName: `positionen.${anzahl}.bezeichnung` })
+    positionen.append(leerePosition(getValues('art'), schluessel, letzte), { shouldFocus: true, focusName: `positionen.${anzahl}.bezeichnung` })
   }
 
   function entfernePosition(index: number) {
@@ -242,17 +348,36 @@ function Formular({
 
   // --- Saving ---
 
-  const stichtagGemeldet = (werte: Pick<BuchungWerte, 'belegdatum' | 'leistungsdatum'>) => {
-    const tag = stichtag({ belegdatum: werte.belegdatum, leistungsdatum: werte.leistungsdatum || undefined })
-    return meldezeitraeume.find((zeitraum) => zeitraum.status === 'Gemeldet' && inZeitraum(tag, zeitraum.von, zeitraum.bis))
+  /** The day that decides the period for the early warning, or none while that is open (unpaid under Istbesteuerung). */
+  const tagDerPeriode = (werte: Pick<BuchungWerte, 'art' | 'belegdatum' | 'leistungsdatum' | 'zahlungsdatum'>) =>
+    istbesteuerung
+      ? istStichtag(werte.art, werte.belegdatum, werte.zahlungsdatum || undefined)
+      : stichtag({ belegdatum: werte.belegdatum, leistungsdatum: werte.leistungsdatum || undefined })
+
+  /** The field of the date that puts the Buchung into its period, for the message of a refused save. */
+  const feldDerPeriode = (werte: Pick<BuchungWerte, 'art' | 'belegdatum' | 'leistungsdatum' | 'zahlungsdatum'>): 'belegdatum' | 'leistungsdatum' | 'zahlungsdatum' =>
+    istbesteuerung ? (werte.zahlungsdatum && tagDerPeriode(werte) === werte.zahlungsdatum ? 'zahlungsdatum' : 'belegdatum') : werte.leistungsdatum ? 'leistungsdatum' : 'belegdatum'
+
+  const stichtagGemeldet = (werte: Pick<BuchungWerte, 'art' | 'belegdatum' | 'leistungsdatum' | 'zahlungsdatum'>) => {
+    const tag = tagDerPeriode(werte)
+    return tag === undefined ? undefined : meldezeitraeume.find((zeitraum) => zeitraum.status === 'Gemeldet' && inZeitraum(tag, zeitraum.von, zeitraum.bis))
   }
 
-  function zeigeFehler(error: unknown, werte: BuchungWerte) {
+  function zeigeFehler(error: unknown, werte: BuchungWerte, weise: SpeicherWeise) {
+    if (istDoppelterBeleg(error)) {
+      // Not an error at a field: the same Beleg seems booked already. Said where the hints stand, with the way to save anyway.
+      setDublette({ werte, weise, text: error.message })
+      window.setTimeout(() => dublettenKasten.current?.focus(), 0)
+      return
+    }
     if (error instanceof ApiError) {
       const felder = Object.entries(error.fieldErrors).flatMap(([key, messages]) => {
         const feld = formFeldVon(key)
         return feld ? [{ feld: feld as FieldPath<BuchungWerte>, message: messages.join(' ') }] : []
       })
+      // Fields the form does not have, such as the Belege taken along: their sentences stand above the actions.
+      const ohneFeld = Object.entries(error.fieldErrors).flatMap(([key, messages]) => (formFeldVon(key) ? [] : messages))
+      if (ohneFeld.length > 0) setFehlschlag(ohneFeld.join(' '))
       if (felder.length > 0) {
         if (felder.some(({ feld }) => feld === 'leistungsdatum' || feld === 'zahlungsdatum')) setDatenOffen(true)
         if (felder.some(({ feld }) => feld === 'begruendung')) setBegruendungOffen(true)
@@ -260,10 +385,11 @@ function Formular({
         fokusAufErstenFehler()
         return
       }
+      if (ohneFeld.length > 0) return
       // A reported period refuses the date: the message belongs to the field that decides the period.
       if (error.status === 409 && stichtagGemeldet(werte)) {
-        const feld = werte.leistungsdatum ? 'leistungsdatum' : 'belegdatum'
-        if (feld === 'leistungsdatum') setDatenOffen(true)
+        const feld = feldDerPeriode(werte)
+        if (feld !== 'belegdatum') setDatenOffen(true)
         setError(feld, { message: error.message })
         fokusAufErstenFehler()
         return
@@ -283,17 +409,30 @@ function Formular({
     fokusAufErstenFehler()
   }
 
+  async function speichern(werte: BuchungWerte, weise: SpeicherWeise, trotzdemSpeichern: boolean) {
+    try {
+      // The amounts exactly as typed now, not those of the last pause.
+      const antwort = await queryClient.fetchQuery(betraegeQuery(regelwerkJahr, betragsEingaben(werte.positionen, werte.betragsart)))
+      await onSubmit(zuEingabe(werte, initial, stammdaten, antwort), weise, { trotzdemSpeichern })
+      setDublette(null)
+      reset(werte)
+    } catch (error) {
+      zeigeFehler(error, werte, weise)
+    }
+  }
+
   function senden(weise: SpeicherWeise) {
-    if (isSubmitting || (nurWennGeaendert && !isDirty && weise === 'speichern')) return
+    if (isSubmitting || trotzdemLaeuft || (nurWennGeaendert && !isDirty && weise === 'speichern')) return
     setFehlschlag(null)
-    void handleSubmit(async (werte) => {
-      try {
-        await onSubmit(zuEingabe(werte, initial, stammdaten), weise)
-        reset(werte)
-      } catch (error) {
-        zeigeFehler(error, werte)
-      }
-    }, beiFehlern)()
+    void handleSubmit((werte) => speichern(werte, weise, false), beiFehlern)()
+  }
+
+  /** After the refusal: the same values once more, confirmed as another Beleg. */
+  function trotzdemSpeichern() {
+    if (!verweigert || trotzdemLaeuft) return
+    setFehlschlag(null)
+    setTrotzdemLaeuft(true)
+    void speichern(verweigert.werte, verweigert.weise, true).finally(() => setTrotzdemLaeuft(false))
   }
 
   // From anywhere on the page, also from the fields and buttons of the form.
@@ -308,7 +447,8 @@ function Formular({
     if (ziel instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'file', 'reset'].includes(ziel.type)) event.preventDefault()
   }
 
-  const gemeldet = stichtagGemeldet({ belegdatum, leistungsdatum })
+  // With the server's answer the server decides; otherwise the provisional rule of the page warns.
+  const gemeldet = dublettenHinweise ? undefined : stichtagGemeldet({ art, belegdatum, leistungsdatum, zahlungsdatum })
   const fehlerPositionen = errors.positionen?.root?.message ?? errors.positionen?.message
 
   return (
@@ -388,6 +528,45 @@ function Formular({
             />
           </div>
 
+          {verweigert ? (
+            <div ref={dublettenKasten} tabIndex={-1} className="grid gap-3 rounded-card border border-line bg-surface p-4">
+              {moeglicheDubletten.length > 0 && dublettenHinweise ? (
+                <>
+                  {/* The same words as the hint above it was, so that hint and refusal read as one. */}
+                  <Notice kind="warning">
+                    Dieser Beleg scheint schon gebucht. Ein Beleg, der zweimal gebucht wird, zählt doppelt. Ist es wirklich ein anderer Beleg, bitte „Trotzdem speichern“ wählen.
+                  </Notice>
+                  <DublettenListe mandantId={dublettenHinweise.mandantId} hinweise={moeglicheDubletten} stammdaten={stammdaten} />
+                </>
+              ) : (
+                <Notice kind="warning">{verweigert.text}</Notice>
+              )}
+              <div>
+                <Button onClick={trotzdemSpeichern} disabled={trotzdemLaeuft || isSubmitting}>
+                  {trotzdemLaeuft ? 'Wird gespeichert …' : 'Trotzdem speichern'}
+                </Button>
+              </div>
+            </div>
+          ) : moeglicheDubletten.length > 0 && dublettenHinweise ? (
+            <div className="grid gap-2 rounded-control bg-sunken px-3.5 py-3" role="status">
+              <p>
+                {moeglicheDubletten.length === 1 ? 'Vielleicht schon erfasst:' : 'Vielleicht schon erfasst, eine davon:'}
+              </p>
+              <DublettenListe mandantId={dublettenHinweise.mandantId} hinweise={moeglicheDubletten} stammdaten={stammdaten} />
+              <p className="text-sm text-ink-muted">
+                {dublettenHinweise.ausserBuchungId
+                  ? 'Ist es derselbe Beleg, zählt er doppelt; dann eine der beiden Buchungen stornieren.'
+                  : moeglicheDubletten.some((hinweis) => hinweis.reasons.includes('SamePartnerAndBelegnummer'))
+                    ? 'Ist es derselbe Beleg, bitte nicht noch einmal erfassen. Ist es ein anderer, fragt das Speichern einmal nach.'
+                    : 'Nur ein Hinweis: Ist es ein anderer Beleg, einfach weitermachen.'}
+              </p>
+            </div>
+          ) : null}
+
+          {hinweis && !errors.belegdatum && !errors.leistungsdatum && !errors.zahlungsdatum ? (
+            <ZeitraumHinweis mandantId={dublettenHinweise?.mandantId ?? ''} art={art} einordnung={hinweis} />
+          ) : null}
+
           {/* Once the store refused the date, its message at the field says the same. */}
           {gemeldet && !errors.belegdatum && !errors.leistungsdatum ? (
             <Notice kind="warning">
@@ -406,13 +585,22 @@ function Formular({
               <DateField
                 label="Leistungsdatum"
                 error={errors.leistungsdatum?.message}
-                hint={mitMarke(marke('leistungsdatum'), 'Wann geliefert oder gearbeitet wurde. Leer: Es gilt das Belegdatum. Bestimmt das Quartal.')}
+                hint={mitMarke(
+                  marke('leistungsdatum'),
+                  istbesteuerung
+                    ? 'Wann geliefert oder gearbeitet wurde. Leer: Es gilt das Belegdatum.'
+                    : 'Wann geliefert oder gearbeitet wurde. Leer: Es gilt das Belegdatum. Bestimmt das Quartal.',
+                )}
                 {...register('leistungsdatum', { onChange: () => bearbeiteKopf('leistungsdatum') })}
               />
               <DateField
                 label="Zahlungsdatum"
                 error={errors.zahlungsdatum?.message}
-                hint="Wann das Geld geflossen ist; leer, solange offen."
+                hint={
+                  istbesteuerung
+                    ? 'Wann das Geld geflossen ist; leer, solange offen. Bestimmt das Quartal, bei Ausgaben frühestens ab dem Belegdatum.'
+                    : 'Wann das Geld geflossen ist; leer, solange offen.'
+                }
                 {...register('zahlungsdatum')}
               />
             </div>
@@ -427,7 +615,10 @@ function Formular({
                 hint={zahlungswege[field.value].erklaerung}
                 value={field.value}
                 onValueChange={field.onChange}
-                options={(Object.keys(zahlungswege) as Zahlungsweg[]).map((weg) => ({ value: weg, label: zahlungswege[weg].label }))}
+                options={(Object.keys(zahlungswege) as Zahlungsweg[])
+                  // „Entnahme“ only comes from the Eigenverbrauch: shown, never offered.
+                  .filter((weg) => weg !== 'Entnahme' || field.value === 'Entnahme')
+                  .map((weg) => ({ value: weg, label: zahlungswege[weg].label }))}
               />
             )}
           />
@@ -458,10 +649,7 @@ function Formular({
                   label="Beträge laut Beleg"
                   hideLabel
                   value={field.value}
-                  onValueChange={(neu) => {
-                    wechsleBetragsart(neu)
-                    field.onChange(neu)
-                  }}
+                  onValueChange={(neu) => void wechsleBetragsart(neu).then(() => field.onChange(neu))}
                   options={[
                     { value: 'brutto', label: 'Brutto' },
                     { value: 'netto', label: 'Netto' },
@@ -480,6 +668,7 @@ function Formular({
                 index={index}
                 anzahl={positionen.fields.length}
                 stammdaten={stammdaten}
+                betraege={jePosition?.[index]}
                 sicherheit={sicherheit}
                 bearbeitet={bearbeitet}
                 onBearbeitet={bearbeite}
@@ -496,6 +685,11 @@ function Formular({
             </Button>
           </div>
 
+          {hinweis && hinweis.gwg.length > 0 ? <GwgHinweis mandantId={dublettenHinweise?.mandantId ?? ''} gwg={hinweis.gwg} /> : null}
+
+          {betraege.isError ? (
+            <Notice kind="error">{errorText(betraege.error, 'Die Beträge lassen sich gerade nicht berechnen. Bitte die Verbindung prüfen; gespeichert wird erst mit berechneten Beträgen.')}</Notice>
+          ) : null}
           <Summen betraege={summen} />
         </section>
 
@@ -549,5 +743,67 @@ function Formular({
         </div>
       </form>
     </FormProvider>
+  )
+}
+
+/**
+ * Where the Buchung goes, in the server's words: an Ausgabe of a reported period catches its Vorsteuer up
+ * in the open one; an Einnahme, or an Ausgabe of a year without an open period, goes there only as a
+ * Nachtrag. Below it a payment around the turn of the year that may count in the other year.
+ */
+function ZeitraumHinweis({ mandantId, art, einordnung }: { mandantId: string; art: BuchungArt; einordnung: BuchungEinordnung }) {
+  const { gemeldet, nachgeholtIn, nurNachtrag, jahreswechsel, erwerbAus } = einordnung
+  return (
+    <>
+      {gemeldet && nachgeholtIn ? (
+        <Notice>
+          Das {gemeldet.bezeichnung} ist gemeldet. Die Vorsteuer zählt im {nachgeholtIn}, dem nächsten noch nicht gemeldeten Zeitraum; die gemeldeten Werte bleiben,
+          die Daten der Buchung auch.
+        </Notice>
+      ) : null}
+      {gemeldet && nurNachtrag ? (
+        <Notice kind="warning">
+          Das {gemeldet.bezeichnung} ist bereits gemeldet (am {formatDate(gemeldet.gemeldetAm)}).{' '}
+          {art === 'Einnahme'
+            ? 'Eine Einnahme kommt dort nur als Nachtrag hinein, gemeldet mit einer Berichtigung: '
+            : 'Diese Ausgabe lässt sich nicht in einem späteren Zeitraum nachholen – sie verringert die Vorsteuer, schafft Steuer (innergemeinschaftlicher Erwerb), oder im Jahr ist kein Zeitraum mehr offen. Sie kommt dort nur als Nachtrag hinein, gemeldet mit einer Berichtigung: '}
+          <Link to="/m/$mandantId/uva" params={{ mandantId }}>
+            zur UVA
+          </Link>
+          .
+        </Notice>
+      ) : null}
+      {jahreswechsel ? (
+        <Notice>
+          {jahreswechsel.zugeordnet
+            ? `In der Einnahmen-Ausgaben-Rechnung ist diese Zahlung dem Jahr ${jahreswechsel.zieljahr} zugeordnet. `
+            : `Regelmäßig wiederkehrend und innerhalb von 15 Tagen um den Jahreswechsel bezahlt: Sie zählt im Jahr der Zahlung (${jahreswechsel.zahlungsjahr}). Gehört sie wirtschaftlich zu ${jahreswechsel.zieljahr}, lässt sie sich dort bewusst diesem Jahr zuordnen. `}
+          <Link to="/m/$mandantId/einnahmen-ausgaben" params={{ mandantId }} search={{ jahr: jahreswechsel.zahlungsjahr }}>
+            Zur Einnahmen-Ausgaben-Rechnung {jahreswechsel.zahlungsjahr}
+          </Link>
+        </Notice>
+      ) : null}
+      {erwerbAus ? (
+        <Notice>
+          Lieferant aus einem anderen EU-Land ({erwerbAus}): Steht auf der Rechnung keine Umsatzsteuer, aber eure UID, ist es ein innergemeinschaftlicher Erwerb.
+          Dann als Steuerschlüssel „Innergemeinschaftlicher Erwerb 20 %“ wählen; die Erwerbsteuer rechnet die Anwendung.
+        </Notice>
+      ) : null}
+    </>
+  )
+}
+
+/** Positions above the limit for geringwertige Wirtschaftsgüter in a Kategorie that takes purchases: a calm hint, never a refusal. */
+function GwgHinweis({ mandantId, gwg }: { mandantId: string; gwg: BuchungEinordnung['gwg'] }) {
+  const grenze = gwg[0]?.grenze ?? 0
+  const welche = gwg.map((entry) => `Position ${entry.index + 1} (${entry.kategorieName})`).join(', ')
+  return (
+    <Notice>
+      {welche} {gwg.length === 1 ? 'liegt' : 'liegen'} über {formatEuro(grenze)} netto. Ist es ein Gerät oder eine Anschaffung, die länger als ein Jahr genutzt wird,
+      gehört sie wahrscheinlich ins Anlagenverzeichnis und wird abgeschrieben.{' '}
+      <Link to="/m/$mandantId/anlagen" params={{ mandantId }}>
+        Zum Anlagenverzeichnis
+      </Link>
+    </Notice>
   )
 }

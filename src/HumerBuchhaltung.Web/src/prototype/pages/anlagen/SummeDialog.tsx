@@ -1,32 +1,36 @@
+import type { AnlagenverzeichnisEintrag } from '../../../api/anlagenverzeichnis.ts'
 import { Button } from '../../../ui/Button.tsx'
 import { Dialog, DialogActions } from '../../../ui/Dialog.tsx'
 import { EmptyState } from '../../../ui/Feedback.tsx'
 import { Amount, RowTitle } from '../../../ui/Layout.tsx'
 import { DataTable } from '../../../ui/Table.tsx'
-import { sumEuro } from '../../calc.ts'
-import type { RegisterZeile } from './register.ts'
+import { endeInWorten } from './texte.ts'
 
 /** One item behind a sum of the asset register: a Wirtschaftsgut and what it adds. */
 export interface SummePosten {
-  zeile: RegisterZeile
+  eintrag: AnlagenverzeichnisEintrag
   betrag: number
 }
 
 /**
  * The Wirtschaftsgüter behind a figure above the register, with their sum, which is the figure
- * that was clicked. Choosing one opens its plan.
+ * that was clicked (as the server added it). Choosing one opens its plan.
  */
 export function SummeDialog({
   title,
   description,
   posten,
+  summe,
+  jahr,
   onOpen,
   onClose,
 }: {
   title: string
   description: string
   posten: SummePosten[]
-  onOpen: (zeile: RegisterZeile) => void
+  summe: number
+  jahr: number
+  onOpen: (eintrag: AnlagenverzeichnisEintrag) => void
   onClose: () => void
 }) {
   return (
@@ -37,13 +41,13 @@ export function SummeDialog({
         <DataTable
           caption={title}
           rows={posten}
-          rowKey={(entry) => entry.zeile.wirtschaftsgut.id}
-          onOpen={(entry) => onOpen(entry.zeile)}
+          rowKey={(entry) => entry.eintrag.id}
+          onOpen={(entry) => onOpen(entry.eintrag)}
           columns={[
             {
               key: 'wirtschaftsgut',
               header: 'Wirtschaftsgut',
-              cell: (entry) => <RowTitle title={entry.zeile.wirtschaftsgut.bezeichnung} sub={`Abgeschrieben mit Ende ${entry.zeile.endJahr}`} />,
+              cell: (entry) => <RowTitle title={entry.eintrag.bezeichnung} sub={endeInWorten(entry.eintrag, jahr)} />,
               footer: posten.length === 1 ? 'Summe aus 1 Posten' : `Summe aus ${posten.length} Posten`,
             },
             {
@@ -51,7 +55,7 @@ export function SummeDialog({
               header: 'Betrag',
               align: 'right',
               cell: (entry) => <Amount value={entry.betrag} />,
-              footer: <Amount value={sumEuro(posten.map((entry) => entry.betrag))} />,
+              footer: <Amount value={summe} />,
             },
           ]}
         />

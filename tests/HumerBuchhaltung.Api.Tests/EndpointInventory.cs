@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using HumerBuchhaltung.Api.Auth;
 using HumerBuchhaltung.Api.Mandanten;
+using HumerBuchhaltung.Api.Operations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -41,6 +42,10 @@ internal static class EndpointInventory
         new("client-header", endpoint => WebClientHeaderCheck.Covers(Route(endpoint.RoutePattern))),
         Filter<ActiveAdminFilter>("admin-recheck"),
         Filter<MandantAccessFilter>("mandant-access"),
+
+        // Not a check of access: the action reads the uploaded file from the body itself, and the
+        // form is not buffered by the framework first. Listed so that every filter is visible.
+        Filter<StreamedUploadAttribute>("streamed-upload"),
     ];
 
     /// <summary>One line per endpoint, sorted by route and method, cells separated by <c>|</c>.</summary>

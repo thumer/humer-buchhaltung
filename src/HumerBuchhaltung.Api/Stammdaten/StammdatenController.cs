@@ -1,8 +1,10 @@
+using System.Text.Json.Nodes;
 using HumerBuchhaltung.Api.Mandanten;
 using HumerBuchhaltung.Application.Stammdaten;
 using HumerBuchhaltung.Domain.Stammdaten;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 
 namespace HumerBuchhaltung.Api.Stammdaten;
 
@@ -28,12 +30,25 @@ public abstract class StammdatenController<TEntity, TData>(IStammdatenService st
         CancellationToken cancellationToken) =>
         StammdatenAnswers.From(await store.CreateAsync<TEntity, TData>(data, cancellationToken));
 
+    /// <summary>Changes the fields the body names; the others keep their stored values (<see cref="StammdatenChanges"/>).</summary>
     [HttpPut("{id:guid}", Name = "Update[controller]")]
     public async Task<Results<Ok<Stored<TData>>, ValidationProblem, ProblemHttpResult>> UpdateAsync(
         Guid id,
-        [FromBody] TData data,
-        CancellationToken cancellationToken) =>
-        StammdatenAnswers.From(await store.UpdateAsync<TEntity, TData>(id, data, cancellationToken));
+        [FromBody] JsonObject? changes,
+        [FromServices] IOptions<JsonOptions> json,
+        CancellationToken cancellationToken)
+    {
+        var options = json.Value.JsonSerializerOptions;
+        if (StammdatenChanges.Check<TData>(changes, options) is { } problem)
+        {
+            return problem;
+        }
+
+        return StammdatenAnswers.From(await store.UpdateAsync<TEntity, TData>(
+            id,
+            stored => StammdatenChanges.Apply(stored, changes!, options),
+            cancellationToken));
+    }
 
     [HttpDelete("{id:guid}", Name = "Delete[controller]")]
     public async Task<Results<Ok<Stored<TData>>, ValidationProblem, ProblemHttpResult>> DeleteAsync(

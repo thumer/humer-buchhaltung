@@ -16,6 +16,7 @@ Der Stand der Umsetzung und die Arbeitspakete stehen in [docs/UMSETZUNGSPLAN.md]
 | `src/HumerBuchhaltung.Api` | ASP.NET-Core-Host: API unter `/api`, liefert die Oberfläche aus |
 | `src/HumerBuchhaltung.Web` | Oberfläche: React, TypeScript, Vite |
 | `tools/HumerBuchhaltung.BackupTool` | Abholprogramm für die NAS: holt Sicherungen, prüft sie und stellt wieder her ([docs/SICHERUNG.md](docs/SICHERUNG.md)) |
+| `tools/HumerBuchhaltung.Uebernahme` | Liest die bisherigen Quartalsmappen (`.xlsx`) einmalig lokal in eine Übergabedatei für die Seite „Übernahme“ ([docs/UEBERNAHME.md](docs/UEBERNAHME.md)) |
 | `tests/` | Tests je Schicht |
 | `infra/` | Azure-Infrastruktur als Bicep |
 | `docs/` | Umsetzungsplan, Betrieb, Sicherung, Stammdaten-Import |

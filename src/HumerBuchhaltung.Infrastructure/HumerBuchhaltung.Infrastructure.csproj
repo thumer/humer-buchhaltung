@@ -23,8 +23,17 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The layout of exported files is tested with figures built in the test, without a database. -->
+    <InternalsVisibleTo Include="HumerBuchhaltung.Infrastructure.Tests" />
+    <!-- The API tests hold the one-Mappe-per-person lock to see the refusal. -->
+    <InternalsVisibleTo Include="HumerBuchhaltung.Api.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Fictitious Mandanten for the demo mode; also the worked example of a seed file. -->
     <EmbeddedResource Include="Stammdaten\seed.demo.json" />
+    <!-- The field schema of the Belegerkennung; the application creates its analyzer from it. -->
+    <EmbeddedResource Include="Belege\Erkennung\humerBeleg.analyzer.json" />
   </ItemGroup>
 
 </Project>

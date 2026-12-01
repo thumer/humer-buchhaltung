@@ -2,19 +2,23 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, Outlet, useLocation, useNavigate, useParams, useRouteContext, useSearch, type ErrorComponentProps } from '@tanstack/react-router'
 import {
   Building2,
+  Calculator,
   CalendarDays,
   Camera,
+  Car,
   ChevronsUpDown,
   DatabaseBackup,
+  FileDown,
+  FileInput,
   FileSearch,
   FolderCog,
   History,
   Home,
+  HousePlug,
   Inbox,
   Landmark,
   Menu as MenuIcon,
   ReceiptText,
-  ScanLine,
   ScrollText,
   SolarPanel,
   Users,
@@ -22,17 +26,16 @@ import {
 } from 'lucide-react'
 import { Dialog as RadixDialog } from 'radix-ui'
 import { useState, type ReactNode } from 'react'
+import { useEingangAnzahl } from '../api/offenePunkte.ts'
 import { backupStatusQuery, ownMandantenQuery } from '../api/queries.ts'
 import { useSession } from '../auth/session.tsx'
-import { offeneVorgaenge } from '../prototype/calc.ts'
-import { eingangQuery } from '../prototype/queries.ts'
-import { usePrototype } from '../prototype/usePrototype.ts'
 import { Button } from '../ui/Button.tsx'
 import { cx } from '../ui/cx.ts'
 import { Badge, Notice } from '../ui/Feedback.tsx'
 import { PageHeader } from '../ui/Layout.tsx'
 import { Menu, MenuChoice, MenuItem, MenuLabel, MenuSeparator } from '../ui/Menu.tsx'
 import { setTheme, useTheme } from '../ui/theme.ts'
+import { useBereiche } from './bereiche.ts'
 import { jahrAus, lastMandant, selectableYears } from './mandantContext.ts'
 
 /**
@@ -111,7 +114,6 @@ export function AppShell() {
 
 function Sidebar({ mandantId, onNavigate }: { mandantId: string | undefined; onNavigate?: () => void }) {
   const { user } = useRouteContext({ from: '__root__' })
-  const prototype = usePrototype()
 
   return (
     <>
@@ -127,31 +129,14 @@ function Sidebar({ mandantId, onNavigate }: { mandantId: string | undefined; onN
 
       <nav aria-label="Bereiche" className="flex-1 overflow-y-auto px-3 py-2">
         {mandantId ? (
-          <ul className="grid gap-0.5">
-            <NavItem icon={<Home />} onNavigate={onNavigate} exact>
-              <Link to="/m/$mandantId" params={{ mandantId }} activeOptions={{ exact: true }}>
-                Start
-              </Link>
-            </NavItem>
-            {prototype ? <PrototypeNavItems mandantId={mandantId} onNavigate={onNavigate} /> : null}
-            <NavItem icon={<FolderCog />} onNavigate={onNavigate}>
-              <Link to="/m/$mandantId/stammdaten" params={{ mandantId }}>
-                Stammdaten
-              </Link>
-            </NavItem>
-            <NavItem icon={<History />} onNavigate={onNavigate}>
-              <Link to="/m/$mandantId/protokoll" params={{ mandantId }}>
-                Änderungsprotokoll
-              </Link>
-            </NavItem>
-          </ul>
+          <MandantNavItems mandantId={mandantId} onNavigate={onNavigate} />
         ) : (
           <p className="px-2.5 py-2 text-sm text-ink-muted">Zuerst einen Mandanten wählen.</p>
         )}
 
         {user.isAdmin ? (
           <>
-            <p className="mt-6 px-2.5 pb-1.5 text-sm text-ink-muted">Verwaltung</p>
+            <NavGroupLabel>Verwaltung</NavGroupLabel>
             <ul className="grid gap-0.5">
               <NavItem icon={<Users />} onNavigate={onNavigate}>
                 <Link to="/verwaltung/benutzer">Benutzer</Link>
@@ -165,14 +150,6 @@ function Sidebar({ mandantId, onNavigate }: { mandantId: string | undefined; onN
               <NavItem icon={<DatabaseBackup />} onNavigate={onNavigate}>
                 <Link to="/verwaltung/sicherung">Sicherung</Link>
               </NavItem>
-              <NavItem icon={<ScanLine />} onNavigate={onNavigate}>
-                <Link to="/verwaltung/scan-versuch">
-                  Scan-Versuch
-                  <span className="ml-auto">
-                    <Badge tone="warning">Versuch</Badge>
-                  </span>
-                </Link>
-              </NavItem>
             </ul>
           </>
         ) : null}
@@ -181,52 +158,129 @@ function Sidebar({ mandantId, onNavigate }: { mandantId: string | undefined; onN
   )
 }
 
-/** The screens of the prototype, in the order of the work: what came in, what is booked, what is reported. */
-function PrototypeNavItems({ mandantId, onNavigate }: { mandantId: string; onNavigate?: () => void }) {
-  const { data: waiting } = useQuery({ ...eingangQuery(mandantId), select: (eingang) => offeneVorgaenge(eingang).length })
+/**
+ * The pages of a Mandant: first the daily work (what came in, what is booked, the Belege), then
+ * the Auswertungen of the year, then the Mandant itself. Auswertungen that cannot apply to the
+ * Mandant in the chosen year stay out of the menu (`useBereiche`).
+ */
+function MandantNavItems({ mandantId, onNavigate }: { mandantId: string; onNavigate?: () => void }) {
+  const jahr = jahrAus(useSearch({ strict: false }).jahr)
+  const waiting = useEingangAnzahl(mandantId, jahr)
+  const bereiche = useBereiche(mandantId, jahr)
+  const auswertungen = bereiche.uva || bereiche.betrieb || bereiche.eigenverbrauch
 
   return (
     <>
-      <NavItem icon={<Inbox />} onNavigate={onNavigate}>
-        <Link to="/m/$mandantId/eingang" params={{ mandantId }}>
-          Eingang
-          {waiting ? (
-            <span className="ml-auto">
-              <Badge tone="accent">
-                {waiting}
-                <span className="sr-only"> offen</span>
-              </Badge>
-            </span>
-          ) : null}
-        </Link>
-      </NavItem>
-      <NavItem icon={<ReceiptText />} onNavigate={onNavigate}>
-        <Link to="/m/$mandantId/buchungen" params={{ mandantId }}>
-          Buchungen
-        </Link>
-      </NavItem>
-      <NavItem icon={<FileSearch />} onNavigate={onNavigate}>
-        <Link to="/m/$mandantId/belege" params={{ mandantId }}>
-          Belege
-        </Link>
-      </NavItem>
-      <NavItem icon={<SolarPanel />} onNavigate={onNavigate}>
-        <Link to="/m/$mandantId/anlagen" params={{ mandantId }}>
-          Anlagen
-        </Link>
-      </NavItem>
-      <NavItem icon={<Landmark />} onNavigate={onNavigate}>
-        <Link to="/m/$mandantId/uva" params={{ mandantId }}>
-          UVA
-        </Link>
-      </NavItem>
+      <ul className="grid gap-0.5">
+        <NavItem icon={<Home />} onNavigate={onNavigate}>
+          <Link to="/m/$mandantId" params={{ mandantId }} activeOptions={{ exact: true }}>
+            Start
+          </Link>
+        </NavItem>
+        <NavItem icon={<Inbox />} onNavigate={onNavigate}>
+          <Link to="/m/$mandantId/eingang" params={{ mandantId }}>
+            Eingang
+            {waiting ? (
+              <span className="ml-auto">
+                <Badge tone="accent">
+                  {waiting}
+                  <span className="sr-only"> offen</span>
+                </Badge>
+              </span>
+            ) : null}
+          </Link>
+        </NavItem>
+        <NavItem icon={<ReceiptText />} onNavigate={onNavigate}>
+          <Link to="/m/$mandantId/buchungen" params={{ mandantId }}>
+            Buchungen
+          </Link>
+        </NavItem>
+        <NavItem icon={<FileSearch />} onNavigate={onNavigate}>
+          <Link to="/m/$mandantId/belege" params={{ mandantId }}>
+            Belege
+          </Link>
+        </NavItem>
+      </ul>
+
+      {auswertungen ? (
+        <>
+          <NavGroupLabel>Auswertungen</NavGroupLabel>
+          <ul className="grid gap-0.5">
+            {bereiche.uva ? (
+              <NavItem icon={<Landmark />} onNavigate={onNavigate}>
+                <Link to="/m/$mandantId/uva" params={{ mandantId }}>
+                  UVA
+                </Link>
+              </NavItem>
+            ) : null}
+            {bereiche.betrieb ? (
+              <>
+                <NavItem icon={<Calculator />} onNavigate={onNavigate}>
+                  <Link to="/m/$mandantId/einnahmen-ausgaben" params={{ mandantId }}>
+                    Einnahmen-Ausgaben
+                  </Link>
+                </NavItem>
+                <NavItem icon={<SolarPanel />} onNavigate={onNavigate}>
+                  <Link to="/m/$mandantId/anlagen" params={{ mandantId }}>
+                    Anlagen
+                  </Link>
+                </NavItem>
+                <NavItem icon={<Car />} onNavigate={onNavigate}>
+                  <Link to="/m/$mandantId/fahrten" params={{ mandantId }}>
+                    Fahrten
+                  </Link>
+                </NavItem>
+              </>
+            ) : null}
+            {bereiche.eigenverbrauch ? (
+              <NavItem icon={<HousePlug />} onNavigate={onNavigate}>
+                <Link to="/m/$mandantId/eigenverbrauch" params={{ mandantId }}>
+                  Eigenverbrauch
+                </Link>
+              </NavItem>
+            ) : null}
+            {bereiche.betrieb ? (
+              <NavItem icon={<FileDown />} onNavigate={onNavigate}>
+                <Link to="/m/$mandantId/export" params={{ mandantId }}>
+                  Export
+                </Link>
+              </NavItem>
+            ) : null}
+          </ul>
+        </>
+      ) : null}
+
+      <NavGroupLabel>Mandant</NavGroupLabel>
+      <ul className="grid gap-0.5">
+        <NavItem icon={<FolderCog />} onNavigate={onNavigate}>
+          <Link to="/m/$mandantId/stammdaten" params={{ mandantId }}>
+            Stammdaten
+          </Link>
+        </NavItem>
+        {bereiche.betrieb ? (
+          <NavItem icon={<FileInput />} onNavigate={onNavigate}>
+            <Link to="/m/$mandantId/uebernahme" params={{ mandantId }}>
+              Übernahme
+            </Link>
+          </NavItem>
+        ) : null}
+        <NavItem icon={<History />} onNavigate={onNavigate}>
+          <Link to="/m/$mandantId/protokoll" params={{ mandantId }}>
+            Änderungsprotokoll
+          </Link>
+        </NavItem>
+      </ul>
     </>
   )
 }
 
+/** The heading of a group in the navigation. */
+function NavGroupLabel({ children }: { children: ReactNode }) {
+  return <p className="mt-6 px-2.5 pb-1.5 text-sm text-ink-muted">{children}</p>
+}
+
 /** On a phone, taking a picture of a Beleg is one tap from every page of the Mandant. */
 function BelegAufnehmenButton({ mandantId }: { mandantId: string }) {
-  if (!usePrototype()) return null
   return (
     <Link
       to="/m/$mandantId/beleg-aufnehmen"

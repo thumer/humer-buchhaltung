@@ -9,6 +9,8 @@ import { downscale } from '../raster.ts'
 import { renderScene, SCENES } from './scenes.ts'
 
 const rows: string[][] = [['scene', 'found', 'confidence', 'mean error', 'max error', 'max % of diag', 'aspect error', 'ms']]
+// A sheet not found, a sheet seen where there is none, or corners more than 1 % of the diagonal off.
+const failed: string[] = []
 
 for (const scene of SCENES) {
   const { image, corners } = renderScene(scene)
@@ -20,10 +22,12 @@ for (const scene of SCENES) {
 
   if (scene.empty) {
     rows.push([scene.name, result.quad ? 'FALSE POSITIVE' : 'no (correct)', result.confidence.toFixed(2), '', '', '', '', ms.toFixed(0)])
+    if (result.quad) failed.push(scene.name)
     continue
   }
   if (!result.quad) {
     rows.push([scene.name, 'NO', result.confidence.toFixed(2), '', '', '', '', ms.toFixed(0)])
+    failed.push(scene.name)
     continue
   }
   // A corner outside the photo cannot be found; only the visible ones are measured.
@@ -32,6 +36,7 @@ for (const scene of SCENES) {
   const diagonal = Math.hypot(image.width, image.height)
   const trueRatio = scene.paper.width / scene.paper.height
   const ratio = estimateAspectRatio(result.quad, image)
+  if (Math.max(...errors) > 0.01 * diagonal) failed.push(scene.name)
   rows.push([
     scene.name,
     errors.length === 4 ? 'yes' : `yes (${errors.length} corners in frame)`,
@@ -47,6 +52,10 @@ for (const scene of SCENES) {
 const widths = rows[0]!.map((_, column) => Math.max(...rows.map((row) => row[column]!.length)))
 for (const row of rows) console.log(row.map((cell, column) => cell.padEnd(widths[column]!)).join('  '))
 console.log(`\nThreshold for "found": ${FOUND_THRESHOLD}`)
+if (failed.length > 0) {
+  console.log(`FAILED: ${failed.join(', ')}`)
+  process.exitCode = 1
+}
 
 /** Corner distances, matching the found corners to the true ones in the best of the four rotations. */
 function cornerErrors(found: Quad, truth: Quad): number[] {

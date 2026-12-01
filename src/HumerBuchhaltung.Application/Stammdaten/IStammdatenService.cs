@@ -37,7 +37,16 @@ public interface IStammdatenService
     Task<StammdatenResult<TData>> CreateAsync<TEntity, TData>(TData data, CancellationToken cancellationToken)
         where TEntity : class, IStammdaten<TEntity, TData>;
 
+    /// <summary>Replaces the whole content of the record with <paramref name="data"/>.</summary>
     Task<StammdatenResult<TData>> UpdateAsync<TEntity, TData>(Guid id, TData data, CancellationToken cancellationToken)
+        where TEntity : class, IStammdaten<TEntity, TData>;
+
+    /// <summary>
+    /// Changes the record to what <paramref name="change"/> makes of its stored content. Used to apply
+    /// only the fields a request names, read and written in one go, so that a field the caller did not
+    /// know about keeps its value.
+    /// </summary>
+    Task<StammdatenResult<TData>> UpdateAsync<TEntity, TData>(Guid id, Func<TData, TData> change, CancellationToken cancellationToken)
         where TEntity : class, IStammdaten<TEntity, TData>;
 
     Task<StammdatenResult<TData>> DeleteAsync<TEntity, TData>(Guid id, CancellationToken cancellationToken)

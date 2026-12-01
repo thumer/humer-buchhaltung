@@ -39,6 +39,22 @@ export function Button({ variant = 'secondary', size = 'md', type = 'button', cl
   )
 }
 
+// A link is never disabled, so it hovers always; its colour is set against the underlined link style.
+const linkVariants: Record<Exclude<Variant, 'danger'>, string> = {
+  primary: 'bg-accent text-accent-ink font-semibold hover:bg-accent-hover hover:text-accent-ink',
+  secondary: 'border border-line-strong bg-surface text-ink font-medium hover:bg-sunken hover:text-ink',
+  ghost: 'text-ink font-medium hover:bg-sunken hover:text-ink',
+}
+
+/**
+ * The look of a Button for a link that navigates: `<Link className={buttonLook()}>` or `<a href>`,
+ * such as „In neuem Tab öffnen“ or the way to the page that is the next step. Same sizes and
+ * variants as Button, except „danger“: what is final is never a mere link.
+ */
+export function buttonLook({ variant = 'secondary', size = 'md' }: { variant?: Exclude<Variant, 'danger'>; size?: Size } = {}): string {
+  return cx('inline-flex items-center justify-center gap-2 rounded-control no-underline transition-colors', linkVariants[variant], sizes[size])
+}
+
 /** A button that reads like a link, for actions that do not navigate. */
 export function TextButton({ type = 'button', className, ...props }: ComponentProps<'button'>) {
   return (

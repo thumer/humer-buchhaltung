@@ -1,113 +1,92 @@
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
-import { Camera, FileText } from 'lucide-react'
+import { FileText, RotateCcw, Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import { belegDateiUrl, belegeQuery, type Beleg } from '../../../api/belege.ts'
 import { errorText } from '../../../api/queries.ts'
 import { useMandantId } from '../../../app/mandantContext.ts'
+import { BelegAnzeige } from '../../../belege/BelegAnzeige.tsx'
+import { belegHerkunft, belegName, istBild, zustandSatz } from '../../../belege/belegTexte.ts'
+import { BelegZustandBadge } from '../../../belege/BelegZustandBadge.tsx'
+import { useBelegVerwerfen } from '../../../belege/useBelegVerwerfen.ts'
+import { Button } from '../../../ui/Button.tsx'
+import { Dialog } from '../../../ui/Dialog.tsx'
 import { EmptyState, Loading, Notice } from '../../../ui/Feedback.tsx'
 import { formatDate } from '../../../ui/format.ts'
-import { Row, RowButton, RowList, RowTitle, Section } from '../../../ui/Layout.tsx'
-import { StatusBadge } from '../../components/StatusBadge.tsx'
-import type { BelegDatei, BelegStatus, EingangStatus, Eingangsvorgang } from '../../model.ts'
-import { belegeQuery, eingangQuery } from '../../queries.ts'
+import { RowButton, RowList, RowTitle, Section } from '../../../ui/Layout.tsx'
 
-/** How many of the photos sent last the page lists. */
+/** How many of the Belege sent last the page lists. */
 const anzahlZuletzt = 5
 
-// Seen from the person who sent the photo, the state of its Beleg says it best.
-const belegStatus: Record<EingangStatus, BelegStatus> = { Offen: 'ImEingang', Bestaetigt: 'Gebucht', Abgelehnt: 'Verworfen' }
-const statusSatz: Record<EingangStatus, string> = {
-  Offen: 'wartet auf die Prüfung',
-  Bestaetigt: 'geprüft und gebucht',
-  Abgelehnt: 'bei der Prüfung verworfen',
-}
-
-/** The photos sent last, newest first, each with where it stands. */
+/**
+ * The Belege sent last, newest first, each with where it stands. Choosing one shows it; one that
+ * was sent by mistake can be discarded there, with „Rückgängig“ in the message.
+ */
 export function ZuletztGeschickt() {
   const mandantId = useMandantId()
-  const navigate = useNavigate()
-  const eingang = useQuery(eingangQuery(mandantId))
-  const { data: dateien } = useQuery({
-    ...belegeQuery(mandantId),
-    select: (belege) => new Map(belege.flatMap((beleg) => (beleg.datei ? [[beleg.id, beleg.datei] as const] : []))),
-  })
-
-  function oeffne(vorgang: Eingangsvorgang) {
-    if (vorgang.status === 'Bestaetigt' && vorgang.buchungId) {
-      void navigate({ to: '/m/$mandantId/buchungen/$buchungId', params: { mandantId, buchungId: vorgang.buchungId } })
-    } else {
-      void navigate({ to: '/m/$mandantId/eingang', params: { mandantId }, search: { vorgang: vorgang.id } })
-    }
-  }
+  const belege = useQuery(belegeQuery(mandantId, 'Alle', anzahlZuletzt))
+  const [offen, setOffen] = useState<string>()
+  const gewaehlt = belege.data?.find((beleg) => beleg.id === offen)
 
   return (
     <Section title="Zuletzt geschickt">
-      {eingang.isPending ? (
+      {belege.isPending ? (
         <Loading />
-      ) : eingang.error ? (
-        <Notice kind="error">{errorText(eingang.error)}</Notice>
+      ) : belege.error ? (
+        <Notice kind="error">{errorText(belege.error)}</Notice>
+      ) : belege.data.length === 0 ? (
+        <EmptyState title="Noch nichts geschickt">Aufgenommene Belege erscheinen hier, mit dem Stand ihrer Prüfung.</EmptyState>
       ) : (
-        <Liste vorgaenge={geschicktNeuesteZuerst(eingang.data, dateien).slice(0, anzahlZuletzt)} dateien={dateien} onOpen={oeffne} />
+        <RowList>
+          {belege.data.map((beleg) => (
+            <RowButton key={beleg.id} onClick={() => setOffen(beleg.id)}>
+              <span className="flex min-w-0 flex-1 items-center gap-3">
+                <Vorschaubild mandantId={mandantId} beleg={beleg} />
+                <RowTitle title={belegName(beleg)} sub={`${formatDate(beleg.eingegangenAm)} · ${zustandSatz(beleg)}`} />
+              </span>
+              <BelegZustandBadge zustand={beleg.zustand} />
+            </RowButton>
+          ))}
+        </RowList>
       )}
+      {gewaehlt ? <BelegDialog mandantId={mandantId} beleg={gewaehlt} onClose={() => setOffen(undefined)} /> : null}
     </Section>
   )
 }
 
-/**
- * Photos and files sent from the phone. The store lists the Eingang newest day first, and within
- * a day in the order things arrived; turning it round first and then sorting stably by day puts
- * the one sent last on top.
- */
-function geschicktNeuesteZuerst(eingang: readonly Eingangsvorgang[], dateien: ReadonlyMap<string, BelegDatei> | undefined): Eingangsvorgang[] {
-  return eingang
-    .filter((vorgang) => vorgang.quelle === 'Foto' || (vorgang.belegId !== undefined && dateien?.has(vorgang.belegId)))
-    .reverse()
-    .sort((a, b) => b.eingegangenAm.localeCompare(a.eingegangenAm))
-}
-
-function Liste({
-  vorgaenge,
-  dateien,
-  onOpen,
-}: {
-  vorgaenge: Eingangsvorgang[]
-  dateien?: ReadonlyMap<string, BelegDatei>
-  onOpen: (vorgang: Eingangsvorgang) => void
-}) {
-  if (vorgaenge.length === 0) {
-    return <EmptyState title="Noch nichts geschickt">Aufgenommene Belege erscheinen hier, mit dem Stand ihrer Prüfung.</EmptyState>
+function Vorschaubild({ mandantId, beleg }: { mandantId: string; beleg: Beleg }) {
+  if (istBild(beleg)) {
+    return <img src={belegDateiUrl(mandantId, beleg.id)} alt="" loading="lazy" className="size-12 shrink-0 rounded-control border border-line bg-sunken object-cover" />
   }
-
   return (
-    <RowList>
-      {vorgaenge.map((vorgang) => {
-        const inhalt = (
-          <>
-            <span className="flex min-w-0 flex-1 items-center gap-3">
-              <Vorschaubild datei={vorgang.belegId ? dateien?.get(vorgang.belegId) : undefined} />
-              <RowTitle title={vorgang.titel} sub={`${formatDate(vorgang.eingegangenAm)} · ${statusSatz[vorgang.status]}`} />
-            </span>
-            <StatusBadge status={belegStatus[vorgang.status]} />
-          </>
-        )
-        // A rejected photo has nothing left to open.
-        return vorgang.status === 'Abgelehnt' ? (
-          <Row key={vorgang.id}>{inhalt}</Row>
-        ) : (
-          <RowButton key={vorgang.id} onClick={() => onOpen(vorgang)}>
-            {inhalt}
-          </RowButton>
-        )
-      })}
-    </RowList>
+    <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-control bg-sunken text-ink-muted">
+      <FileText className="size-5" />
+    </span>
   )
 }
 
-function Vorschaubild({ datei }: { datei?: BelegDatei }) {
-  if (datei?.medientyp.startsWith('image/')) return <img src={datei.url} alt="" className="size-12 shrink-0 rounded-control border border-line object-cover" />
-  const Symbol = datei ? FileText : Camera
+function BelegDialog({ mandantId, beleg, onClose }: { mandantId: string; beleg: Beleg; onClose: () => void }) {
+  const { verwerfen, zuruecknehmen, beschaeftigt } = useBelegVerwerfen(mandantId)
+
   return (
-    <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-control bg-sunken text-ink-muted">
-      <Symbol className="size-5" />
-    </span>
+    <Dialog title={belegName(beleg)} description={`${belegHerkunft(beleg)} · ${zustandSatz(beleg)}`} size="xl" onClose={onClose}>
+      <BelegAnzeige
+        mandantId={mandantId}
+        beleg={beleg}
+        hoehe="h-[min(70dvh,50rem)]"
+        aktionen={
+          beleg.zustand === 'Offen' ? (
+            <Button size="sm" variant="ghost" disabled={beschaeftigt} onClick={() => void verwerfen(beleg)}>
+              <Trash2 aria-hidden="true" className="size-4" />
+              Doch nicht buchen – verwerfen
+            </Button>
+          ) : beleg.zustand === 'Verworfen' ? (
+            <Button size="sm" variant="ghost" disabled={beschaeftigt} onClick={() => void zuruecknehmen(beleg)}>
+              <RotateCcw aria-hidden="true" className="size-4" />
+              Wiederherstellen
+            </Button>
+          ) : null
+        }
+      />
+    </Dialog>
   )
 }

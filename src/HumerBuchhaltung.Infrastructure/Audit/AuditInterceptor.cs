@@ -1,10 +1,16 @@
 using System.Buffers.Text;
 using System.Globalization;
 using HumerBuchhaltung.Application.Audit;
+using HumerBuchhaltung.Domain.Anlagenverzeichnis;
 using HumerBuchhaltung.Domain.Audit;
 using HumerBuchhaltung.Domain.Backup;
+using HumerBuchhaltung.Domain.Buchhaltung;
+using HumerBuchhaltung.Domain.Eigenverbrauch;
+using HumerBuchhaltung.Domain.Fahrten;
 using HumerBuchhaltung.Domain.Mandanten;
+using HumerBuchhaltung.Domain.Meldungen;
 using HumerBuchhaltung.Domain.Stammdaten;
+using HumerBuchhaltung.Domain.Uebernahmen;
 using HumerBuchhaltung.Infrastructure.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -66,6 +72,8 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
             throw new InvalidOperationException("Entries of the change log are never changed or deleted.");
         }
 
+        await EnsureReportedStaysAsync(context, changed, cancellationToken);
+        await UebernommenBleibtStehen.EnsureAsync(context, changed, cancellationToken);
         var names = await NameLookup.LoadAsync(context, changed, cancellationToken);
         var actor = actors.Current;
         var now = time.GetUtcNow();
@@ -77,11 +85,14 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
                 continue;
             }
 
-            var description = entry.Entity is IStammdaten stammdaten
-                ? await DescribeStammdatenAsync(context, entry, stammdaten, cancellationToken)
-                : Describe(entry, names)
-                ?? throw new InvalidOperationException(
-                    $"No change-log rule for '{entry.Metadata.ClrType.Name}'. Add one to {nameof(AuditInterceptor)}.{nameof(Describe)}.");
+            var description = entry.Entity switch
+            {
+                IStammdaten stammdaten => await DescribeStammdatenAsync(context, entry, stammdaten, cancellationToken),
+                IBuchhaltungsdaten => await DescribeBuchhaltungAsync(context, entry, cancellationToken),
+                _ => Describe(entry, names),
+            }
+            ?? throw new InvalidOperationException(
+                $"No change-log rule for '{entry.Metadata.ClrType.Name}'. Add one to {nameof(AuditInterceptor)}.{nameof(Describe)}.");
 
             if (description.Changes.Count == 0)
             {
@@ -191,13 +202,158 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
         DbContext context,
         EntityEntry entry,
         IStammdaten stammdaten,
+        CancellationToken cancellationToken) =>
+        new(
+            entry.Metadata.ClrType.Name,
+            stammdaten.Id.ToString(),
+            stammdaten.DisplayLabel,
+            stammdaten.MandantId,
+            IsAdministrative: false,
+            await AllFieldChangesAsync(context, entry, [nameof(IStammdaten.Id), nameof(IStammdaten.MandantId)], cancellationToken));
+
+    /// <summary>
+    /// The rule for the books: every field is recorded, amounts and texts included, because the log
+    /// is the history of the books. Left out are the keys and the version counter, which only
+    /// guards against lost updates. Referenced records appear by name.
+    /// </summary>
+    private static async Task<Description?> DescribeBuchhaltungAsync(DbContext context, EntityEntry entry, CancellationToken cancellationToken)
+    {
+        const string Version = nameof(Buchung.Version);
+        string[] keys = [nameof(IMandantOwned.MandantId), "Id"];
+        return entry.Entity switch
+        {
+            Buchung buchung => Of(buchung, buchung.Id.ToString(), buchung.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version], cancellationToken)),
+            BuchungPosition position => Of(
+                position,
+                $"{position.BuchungId}/{position.Nr.ToString(CultureInfo.InvariantCulture)}",
+                $"{(await TrackedOrFindAsync<Buchung>(context, position.BuchungId, cancellationToken))?.DisplayLabel ?? position.BuchungId.ToString()}, {position.DisplayLabel}",
+                await AllFieldChangesAsync(context, entry, [.. keys, nameof(BuchungPosition.BuchungId), nameof(BuchungPosition.Nr)], cancellationToken)),
+            Beleg beleg => Of(beleg, beleg.Id.ToString(), beleg.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version], cancellationToken)),
+
+            // When, by which service, how many pages and which Vorschlag; the prepared result itself is the Vorschlag's business.
+            BelegErkennung erkennung => Of(
+                erkennung,
+                erkennung.Id.ToString(),
+                $"Erkennung von {(await TrackedOrFindAsync<Beleg>(context, erkennung.BelegId, cancellationToken))?.DisplayLabel ?? erkennung.BelegId.ToString()}",
+                await AllFieldChangesAsync(context, entry, [.. keys, nameof(BelegErkennung.Ergebnis)], cancellationToken)),
+            Wirtschaftsgut gut => Of(gut, gut.Id.ToString(), gut.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version], cancellationToken)),
+            UvaMeldung meldung => Of(meldung, meldung.Id.ToString(), meldung.DisplayLabel, await AllFieldChangesAsync(context, entry, keys, cancellationToken)),
+            Fahrt fahrt => Of(fahrt, fahrt.Id.ToString(), fahrt.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version], cancellationToken)),
+            FahrtenJahresuebernahme uebernahme => Of(uebernahme, uebernahme.Id.ToString(), uebernahme.DisplayLabel, await AllFieldChangesAsync(context, entry, keys, cancellationToken)),
+
+            // The snapshot repeats what the log has recorded field by field already; its result fields are recorded.
+            EigenverbrauchJahr jahr => Of(jahr, jahr.Id.ToString(), await EigenverbrauchLabelAsync(context, jahr, cancellationToken), await AllFieldChangesAsync(context, entry, [.. keys, Version, nameof(EigenverbrauchJahr.Snapshot)], cancellationToken)),
+            EigenverbrauchQuelle quelle => Of(
+                quelle,
+                quelle.Id.ToString(),
+                $"{await EigenverbrauchLabelAsync(context, await TrackedOrFindAsync<EigenverbrauchJahr>(context, quelle.EigenverbrauchJahrId, cancellationToken), cancellationToken)}, {quelle.DisplayLabel}",
+                await AllFieldChangesAsync(context, entry, [.. keys, nameof(EigenverbrauchQuelle.EigenverbrauchJahrId)], cancellationToken)),
+            EigenverbrauchRechnungszeile zeile => Of(
+                zeile,
+                zeile.Id.ToString(),
+                $"{await EigenverbrauchLabelAsync(context, await TrackedOrFindAsync<EigenverbrauchJahr>(context, zeile.EigenverbrauchJahrId, cancellationToken), cancellationToken)}, {zeile.DisplayLabel}",
+                await AllFieldChangesAsync(context, entry, [.. keys, nameof(EigenverbrauchRechnungszeile.EigenverbrauchJahrId)], cancellationToken)),
+
+            // The takeover: who handed in which file, the workbook totals, and each row with the Vorschlag it became.
+            Uebernahme uebernahme => Of(uebernahme, uebernahme.Id.ToString(), uebernahme.DisplayLabel, await AllFieldChangesAsync(context, entry, keys, cancellationToken)),
+            UebernahmeKontrollsumme summe => Of(summe, summe.Id.ToString(), summe.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, nameof(UebernahmeKontrollsumme.UebernahmeId)], cancellationToken)),
+            UebernahmeZeile zeile => Of(zeile, zeile.Id.ToString(), zeile.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, nameof(UebernahmeZeile.UebernahmeId), nameof(UebernahmeZeile.ErsetztDurchUebernahmeId)], cancellationToken)),
+            _ => null,
+        };
+
+        Description Of(IBuchhaltungsdaten record, string id, string label, List<AuditChange> changes) =>
+            new(entry.Metadata.ClrType.Name, id, label, record.MandantId, IsAdministrative: false, changes);
+    }
+
+    /// <summary>
+    /// What is reported stays as it is (AGENTS.md, "Gemeldetes bleibt stehen"): no save changes or
+    /// deletes a UVA report, or a reported Buchung or one of its Positionen. The Buchung refuses
+    /// such changes itself; this holds also for code that goes around it. The steps left for a
+    /// reported Buchung are Gemeldet → Festgeschrieben and, while Gemeldet, its year in the
+    /// Einnahmen-Ausgaben-Rechnung (<see cref="Buchung.EaJahr"/>), which no report contains.
+    /// </summary>
+    private static async Task EnsureReportedStaysAsync(DbContext context, List<EntityEntry> changed, CancellationToken cancellationToken)
+    {
+        foreach (var entry in changed)
+        {
+            switch (entry.Entity)
+            {
+                case UvaMeldung when entry.State != EntityState.Added:
+                    throw new InvalidOperationException("A reported UVA is never changed or deleted; a correction is a Berichtigung of its own.");
+
+                case Buchung when entry.State != EntityState.Added && IsLocked(OriginalStatus(entry)):
+                    var festschreiben = entry.State == EntityState.Modified
+                        && OriginalStatus(entry) == BuchungStatus.Gemeldet
+                        && (BuchungStatus)entry.Property(nameof(Buchung.Status)).CurrentValue! == BuchungStatus.Festgeschrieben
+                        && entry.Properties.Where(property => property.IsModified).All(property => property.Metadata.Name is nameof(Buchung.Status) or nameof(Buchung.Version));
+
+                    // The year in the Einnahmen-Ausgaben-Rechnung is no part of a report (the UVA never reads it): it may
+                    // change while the Buchung is Gemeldet, nothing else with it.
+                    var eaJahr = entry.State == EntityState.Modified
+                        && OriginalStatus(entry) == BuchungStatus.Gemeldet
+                        && (BuchungStatus)entry.Property(nameof(Buchung.Status)).CurrentValue! == BuchungStatus.Gemeldet
+                        && entry.Properties.Where(property => property.IsModified).All(property => property.Metadata.Name is nameof(Buchung.EaJahr) or nameof(Buchung.Version));
+                    if (!festschreiben && !eaJahr)
+                    {
+                        throw new InvalidOperationException("A reported Buchung is never changed or deleted; a correction is a Storno of its own.");
+                    }
+
+                    break;
+
+                case BuchungPosition position:
+                    var parent = context.ChangeTracker.Entries<Buchung>().FirstOrDefault(candidate => candidate.Entity.Id == position.BuchungId);
+                    var status = parent is not null
+                        ? OriginalStatus(parent)
+                        : await context.Set<Buchung>().IgnoreAutoIncludes().AsNoTracking()
+                            .Where(buchung => buchung.Id == position.BuchungId)
+                            .Select(buchung => (BuchungStatus?)buchung.Status)
+                            .FirstOrDefaultAsync(cancellationToken);
+                    if (IsLocked(status))
+                    {
+                        throw new InvalidOperationException("The Positionen of a reported Buchung are never changed; a correction is a Storno of its own.");
+                    }
+
+                    break;
+            }
+        }
+
+        static BuchungStatus? OriginalStatus(EntityEntry entry) =>
+            entry.State == EntityState.Added ? null : (BuchungStatus)entry.Property(nameof(Buchung.Status)).OriginalValue!;
+
+        static bool IsLocked(BuchungStatus? status) => status is BuchungStatus.Gemeldet or BuchungStatus.Festgeschrieben;
+    }
+
+    /// <summary>„Eigenverbrauch 2026, Wohnhaus“: the year with the name of its site.</summary>
+    private static async Task<string> EigenverbrauchLabelAsync(DbContext context, EigenverbrauchJahr? jahr, CancellationToken cancellationToken)
+    {
+        if (jahr is null)
+        {
+            return "Eigenverbrauch";
+        }
+
+        var standort = await TrackedOrFindAsync<Standort>(context, jahr.StandortId, cancellationToken);
+        return standort is null ? jahr.DisplayLabel : $"{jahr.DisplayLabel}, {standort.DisplayLabel}";
+    }
+
+    private static async Task<TEntity?> TrackedOrFindAsync<TEntity>(DbContext context, Guid id, CancellationToken cancellationToken)
+        where TEntity : class
+    {
+        var tracked = context.ChangeTracker.Entries<TEntity>().FirstOrDefault(entry => Equals(entry.Property("Id").CurrentValue, id));
+        return tracked?.Entity ?? await context.FindAsync<TEntity>([id], cancellationToken);
+    }
+
+    /// <summary>Before and after of every field but <paramref name="skipped"/>, as far as they changed.</summary>
+    private static async Task<List<AuditChange>> AllFieldChangesAsync(
+        DbContext context,
+        EntityEntry entry,
+        string[] skipped,
         CancellationToken cancellationToken)
     {
         var changes = new List<AuditChange>();
         foreach (var property in entry.Properties)
         {
             var name = property.Metadata.Name;
-            if (name is nameof(IStammdaten.Id) or nameof(IStammdaten.MandantId))
+            if (skipped.Contains(name))
             {
                 continue;
             }
@@ -227,13 +383,7 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
             changes.Add(new AuditChange(name, before, after));
         }
 
-        return new Description(
-            entry.Metadata.ClrType.Name,
-            stammdaten.Id.ToString(),
-            stammdaten.DisplayLabel,
-            stammdaten.MandantId,
-            IsAdministrative: false,
-            changes);
+        return changes;
     }
 
     private static async Task<string?> LabelAsync(DbContext context, Type entityType, object? key, CancellationToken cancellationToken)
@@ -244,7 +394,12 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
         }
 
         var found = await context.FindAsync(entityType, [key], cancellationToken);
-        return found is IStammdaten stammdaten ? stammdaten.DisplayLabel : Format(key);
+        return found switch
+        {
+            IStammdaten stammdaten => stammdaten.DisplayLabel,
+            IBuchhaltungsdaten record => record.DisplayLabel,
+            _ => Format(key),
+        };
     }
 
     /// <summary>Before and after of the named fields, as far as they changed.</summary>
@@ -302,6 +457,9 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
         DateTimeOffset moment => moment.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture),
         Enum member => member.ToString(),
         DateOnly day => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+
+        // The same amount reads the same whether it comes from the database (100.00) or from code (100).
+        decimal number => number.ToString("0.00##########", CultureInfo.InvariantCulture),
         IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
         System.Collections.IEnumerable list => Shorten(string.Join("; ", list.Cast<object>()), ValueMaxLength) is { Length: > 0 } joined ? joined : null,
         _ => Shorten(value.ToString() ?? string.Empty, ValueMaxLength),

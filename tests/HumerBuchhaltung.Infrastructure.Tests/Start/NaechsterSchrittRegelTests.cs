@@ -1,0 +1,34 @@
+using HumerBuchhaltung.Application.Start;
+
+namespace HumerBuchhaltung.Infrastructure.Tests.Start;
+
+/// <summary>The order in which the start page suggests the next step, as accepted in the prototype.</summary>
+[TestClass]
+public sealed class NaechsterSchrittRegelTests
+{
+    private static Frist UvaFrist(int tageBis) => new(FristArt.Uva, "UVA 4. Quartal 2026", new DateOnly(2027, 2, 15), tageBis, 2026, "2026-Q4");
+
+    [TestMethod]
+    public void Bestimme_EingangComesFirst_ThenBelege_WhateverElseIsOpen()
+    {
+        Assert.AreEqual(NaechsterSchritt.Eingang, NaechsterSchrittRegel.Bestimme(1, 3, UvaFrist(-5), 2, 4));
+        Assert.AreEqual(NaechsterSchritt.Belege, NaechsterSchrittRegel.Bestimme(0, 3, UvaFrist(-5), 2, 4));
+    }
+
+    [TestMethod]
+    public void Bestimme_ADeadlineWithinFourteenDaysOrPassed_GoesAheadOfMissingBuchungen()
+    {
+        Assert.AreEqual(NaechsterSchritt.Frist, NaechsterSchrittRegel.Bestimme(0, 0, UvaFrist(14), 2, 4));
+        Assert.AreEqual(NaechsterSchritt.Frist, NaechsterSchrittRegel.Bestimme(0, 0, UvaFrist(0), 2, 4));
+        Assert.AreEqual(NaechsterSchritt.Frist, NaechsterSchrittRegel.Bestimme(0, 0, UvaFrist(-30), 0, 0));
+        Assert.AreEqual(NaechsterSchritt.Fehlend, NaechsterSchrittRegel.Bestimme(0, 0, UvaFrist(15), 2, 4), "Fifteen days is not close yet.");
+    }
+
+    [TestMethod]
+    public void Bestimme_WithoutMissingBuchungen_SuggestsTheBelegeToHandIn_AndOtherwiseNothing()
+    {
+        Assert.AreEqual(NaechsterSchritt.OhneBeleg, NaechsterSchrittRegel.Bestimme(0, 0, UvaFrist(77), 0, 1));
+        Assert.AreEqual(NaechsterSchritt.Erledigt, NaechsterSchrittRegel.Bestimme(0, 0, UvaFrist(77), 0, 0));
+        Assert.AreEqual(NaechsterSchritt.Erledigt, NaechsterSchrittRegel.Bestimme(0, 0, null, 0, 0), "A Mandant without UVA has no deadline.");
+    }
+}

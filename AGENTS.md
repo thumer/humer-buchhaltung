@@ -67,9 +67,10 @@ Humer Buchhaltung ist eine österreichische Finanz- und Steuersoftware für drei
 - Seiten bestehen aus den Bausteinen in `src/ui` (Knopf, Felder, Dialog, Tabelle, Hinweise, Menü, Betrag). Fehlt etwas, kommt es dort dazu und auf die Seite „Bausteine“ (`/bausteine`).
 - Beträge und Daten immer über `src/ui/format.ts` (1.234,56 € und 29.11.2026), Beträge rechtsbündig in Tabellenziffern (`Amount`).
 - Adressen: `src/app/router.tsx`. Seiten eines Mandanten liegen unter `/m/<Mandant>/…`; das gewählte Jahr steht als `?jahr=` in der Adresse (`useMandantId`, `useJahr`).
-- Daten vom Server laufen über TanStack Query (`src/api/queries.ts`); nach einer Änderung den betroffenen Schlüssel für ungültig erklären. Formulare mit mehreren Feldern nutzen React Hook Form mit Zod.
+- Daten vom Server laufen über TanStack Query (`src/api/queries.ts`); nach einer Änderung den betroffenen Schlüssel für ungültig erklären. „Was ist zu tun?“ (Startseite und Zahl am Eingang) erklärt der Query-Client nach jeder erfolgreichen Änderung selbst für ungültig. Formulare mit mehreren Feldern nutzen React Hook Form mit Zod.
 - Jedes Feld hat eine sichtbare Beschriftung, Fehlermeldungen sagen, was zu tun ist, und alles ist mit der Tastatur bedienbar. Jede Seite wird bei 375 px Breite geprüft.
-- Der klickbare Prototyp liegt in `src/prototype` und erscheint nur im Demo-Modus. Seine Daten, sein Speicher im Browser und seine Berechnungen sind Platzhalter: Stufe 1 ersetzt sie durch die API und den Fachkern. Die Seiten bleiben; sie sind gegen Typen in der Form der künftigen API geschrieben.
+- Die Arbeitsseiten eines Mandanten (Start, Eingang, Buchungen, Belege, UVA, Anlagen) sind aus dem klickbaren Prototyp entstanden und liegen noch in `src/prototype`; sie laufen vollständig auf der API und sind im echten Betrieb erreichbar. Es gibt dort keinen Speicher im Browser und keine eigenen Berechnungen mehr: `calc.ts` addiert nur, was der Server schickt, `model.ts` hält die gemeinsamen Typen der Formulare. Was neu dazukommt, bekommt einen eigenen Ordner nach seinem Fachbereich (wie `src/fahrten`).
+- Das Menü zeigt nur Auswertungen, die für den Mandanten im gewählten Jahr gelten können (`src/app/bereiche.ts`: UVA laut Steuerprofil, Einnahmen-Ausgaben-Rechnung, Anlagen, Fahrten und Export mit Gewinnermittlung, Eigenverbrauch mit Standort). Das ist Bequemlichkeit, kein Schutz; den Zugriff prüft der Server.
 
 ## Geld und Rundung
 

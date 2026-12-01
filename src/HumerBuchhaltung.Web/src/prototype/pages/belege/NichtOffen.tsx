@@ -1,45 +1,48 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import type { ReactNode, Ref } from 'react'
+import { useState, type ReactNode, type Ref } from 'react'
+import { belegQuery, useRestoreBeleg } from '../../../api/belege.ts'
 import { ApiError } from '../../../api/client.ts'
+import { errorText } from '../../../api/queries.ts'
 import { useMandantId } from '../../../app/mandantContext.ts'
+import { zustandSatz } from '../../../belege/belegTexte.ts'
 import { Button } from '../../../ui/Button.tsx'
-import { Loading } from '../../../ui/Feedback.tsx'
-import { belegStatus } from '../../calc.ts'
-import { belegQuery, eingangQuery } from '../../queries.ts'
+import { Loading, Notice } from '../../../ui/Feedback.tsx'
 
 /**
- * The address names a Beleg that does not wait in the pile (any more): booked, in the Eingang,
- * rejected there, or unknown. Says which, and offers the way to it or back to the pile.
+ * The address names a Beleg that does not wait in the pile (any more): booked, discarded, or
+ * unknown. Says which, and offers the way to it, back into the pile, or back to the pile.
  */
 export function NichtOffen({
   belegId,
   offen,
   headingRef,
   onZumStapel,
+  onWiederhergestellt,
 }: {
   belegId: string
   /** How many Belege wait in the pile. */
   offen: number
   headingRef: Ref<HTMLHeadingElement>
   onZumStapel: () => void
+  /** A discarded Beleg was taken back; it waits in the pile again. */
+  onWiederhergestellt: () => void
 }) {
   const mandantId = useMandantId()
   const beleg = useQuery({ ...belegQuery(mandantId, belegId), retry: false })
-  const eingang = useQuery(eingangQuery(mandantId))
+  const restore = useRestoreBeleg(mandantId)
+  const [fehler, setFehler] = useState<string | null>(null)
 
-  if (beleg.isPending || (beleg.data && eingang.isPending)) return <Loading className="mt-8">Beleg wird gesucht …</Loading>
+  if (beleg.isPending) return <Loading className="mt-8">Beleg wird gesucht …</Loading>
 
   const unbekannt = beleg.error instanceof ApiError && beleg.error.status === 404
-  const status = beleg.data && eingang.data ? belegStatus(beleg.data, eingang.data) : undefined
-
   let titel = 'Beleg lässt sich nicht laden'
   let satz = 'Bitte die Seite neu laden.'
   let weg: ReactNode = null
   if (unbekannt) {
     titel = 'Beleg nicht gefunden'
-    satz = 'Diesen Beleg gibt es nicht (mehr). Vielleicht stammt der Link aus der Zeit vor dem Zurücksetzen der Daten.'
-  } else if (status === 'Gebucht' && beleg.data?.buchungId) {
+    satz = 'Diesen Beleg gibt es in diesem Mandanten nicht.'
+  } else if (beleg.data?.zustand === 'Zugeordnet' && beleg.data.buchungId) {
     titel = 'Schon gebucht'
     satz = 'Dieser Beleg gehört bereits zu einer Buchung; Änderungen daran macht man dort.'
     weg = (
@@ -47,17 +50,20 @@ export function NichtOffen({
         Zur Buchung
       </Link>
     )
-  } else if (status === 'ImEingang') {
-    titel = 'Wartet im Eingang'
-    satz = 'Dieser Beleg ist schon als Vorgang im Eingang vorbereitet und wird dort bestätigt.'
+  } else if (beleg.data?.zustand === 'Verworfen') {
+    titel = 'Verworfen'
+    satz = `Dieser Beleg ${zustandSatz(beleg.data)} und wird nicht gebucht. Soll er doch gebucht werden, lässt er sich wiederherstellen.`
     weg = (
-      <Link to="/m/$mandantId/eingang" params={{ mandantId }}>
-        Zum Eingang
-      </Link>
+      <Button
+        disabled={restore.isPending}
+        onClick={() => {
+          setFehler(null)
+          restore.mutateAsync(belegId).then(onWiederhergestellt, (error: unknown) => setFehler(errorText(error)))
+        }}
+      >
+        {restore.isPending ? 'Wird wiederhergestellt …' : 'Wiederherstellen'}
+      </Button>
     )
-  } else if (status === 'Verworfen') {
-    titel = 'Im Eingang abgelehnt'
-    satz = 'Der Vorgang zu diesem Beleg wurde im Eingang abgelehnt; gebucht wird er deshalb nicht.'
   }
 
   return (
@@ -66,6 +72,7 @@ export function NichtOffen({
         {titel}
       </h2>
       <p className="max-w-prose text-ink-muted">{satz}</p>
+      {fehler ? <Notice kind="error">{fehler}</Notice> : null}
       <div className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-3">
         {weg}
         <Button variant={weg ? 'secondary' : 'primary'} onClick={onZumStapel}>

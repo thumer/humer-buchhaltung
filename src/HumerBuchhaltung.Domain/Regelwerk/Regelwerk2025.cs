@@ -1,0 +1,53 @@
+using HumerBuchhaltung.Domain.Anlagen;
+using HumerBuchhaltung.Domain.Stammdaten;
+using static HumerBuchhaltung.Domain.Regelwerk.RegelwerkBausteine;
+
+namespace HumerBuchhaltung.Domain.Regelwerk;
+
+/// <summary>
+/// Rules of the Veranlagungsjahr 2025.
+/// <list type="bullet">
+/// <item>Rates 20 % and 10 % (§ 10 UStG). Nullsteuersatz for Photovoltaikmodule (§ 28 Abs. 62 UStG, „USt0“): as far as
+/// known only for supplies up to 31 March 2025, ended early by the Budgetsanierungsmaßnahmengesetz 2025. Steuerberater:
+/// confirm the end date and the Kennzahl besides 000 for such a supply; this rule set puts it into 000 only.</item>
+/// <item>Eigenverbrauch of PV electricity: „EVohneUSt“ for the stated choice without Umsatzsteuer (outside the UVA), the
+/// taxable choice with „EVUSt20“ into Kennzahl 001 and 022 (<see cref="RegelwerkBausteine.EigenverbrauchMitUmsatzsteuer"/>); both only on
+/// Kategorien of the line „Eigenverbrauch“. Steuerberater: decide which applies.</item>
+/// <item>Kilometergeld: 0,50 € per km for a car and 0,15 € per passenger and km since 1 January 2025, at most 30.000 km
+/// a year (§ 26 Z 4 EStG). Steuerberater: confirm the passenger surcharge as a Betriebsausgabe of the partners.</item>
+/// <item>Abschreibung by today's rules (<see cref="Abschreibungsregeln.Standard"/>): Halbjahresregel of § 7 Abs. 2 EStG
+/// in the first year and, mirrored, in the year of an Abgang.</item>
+/// <item>Geringwertige Wirtschaftsgüter up to 1.000 € (§ 13 EStG, since 2023).</item>
+/// <item>Innergemeinschaftlicher Erwerb at 20 % ( 15 % of a profit up to 33.000 €, at most 4.950 € (§ 10 Abs. 1 Z 2 EStG; the base was raised from
+/// 30.000 € to 33.000 € from 2024).</item>
+/// </list>
+/// </summary>
+internal static class Regelwerk2025
+{
+    public static Jahresregelwerk Create() => new(
+        2025,
+        [
+            USt20(),
+            USt10(),
+            new Steuerschluessel(
+                "USt0",
+                KategorieKind.Einnahme,
+                0m,
+                "0 % USt (Photovoltaikmodule)",
+                "Nullsteuersatz für Lieferung und Installation von Photovoltaikmodulen bis 35 kWp; galt nur bis 31. März 2025.",
+                [new("000", UvaQuelle.Net)]),
+            RC(),
+            EigenverbrauchOhneUmsatzsteuer(), EigenverbrauchMitUmsatzsteuer(),
+            VSt20(),
+            VSt10(),
+            VSt0(),
+            IGE20(),
+        ],
+        new UvaFormular([Kz000(), Kz001(), Kz021(), Kz022(), Kz029(), Kz070(), Kz072(), Kz060(), Kz065(), Kz095()]),
+        new EinnahmenAusgabenGliederung(Auswertungszeilen()),
+        NichtAnsetzbareKostenarten(),
+        new Kilometergeld(ratePerKm: 0.50m, mitfahrerSurchargePerKm: 0.15m, maxKmPerJahr: 30_000),
+        Abschreibungsregeln.Standard,
+        new GeringwertigeWirtschaftsgueter(grenze: 1_000m),
+        new GrundfreibetragRegel(Prozent: 15m, HoechstBemessungsgrundlage: 33_000m));
+}

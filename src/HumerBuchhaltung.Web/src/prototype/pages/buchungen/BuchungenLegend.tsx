@@ -22,7 +22,10 @@ export function BuchungenLegend() {
         So ist die Liste zu lesen
       </h2>
       <dl className="grid gap-2.5">
-        <Entry term="Datum">Der Tag der Leistung, sonst das Belegdatum. Er entscheidet, in welches Quartal eine Buchung fällt.</Entry>
+        <Entry term="Datum">
+          Der Tag, der das Quartal bestimmt: bei Einnahmen der Zahlungseingang, bei Ausgaben die Zahlung, frühestens aber das Belegdatum. Ist noch nicht
+          bezahlt, steht das Belegdatum mit „(offen)“ da – das Quartal steht dann noch nicht fest.
+        </Entry>
         <Entry
           term={
             <>

@@ -5,6 +5,8 @@ using System.Text;
 using HumerBuchhaltung.Application.Backup;
 using HumerBuchhaltung.Backup;
 using HumerBuchhaltung.BackupTool;
+using HumerBuchhaltung.Domain.Buchhaltung;
+using HumerBuchhaltung.Domain.Uebernahmen;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using HumerBuchhaltung.Testing;
 using Microsoft.Data.SqlClient;
@@ -46,16 +48,70 @@ public sealed class BackupRestoreTests
         ["leer.txt"] = [],
     };
 
+    /// <summary>Every stored file when the backup ran, by name.</summary>
+    private static Dictionary<string, byte[]> s_files = null!;
+    private static BelegeTests.BelegBody s_uploaded = null!;
+
     [ClassInitialize]
     public static async Task BackUpAsync(TestContext context)
     {
         // The demo application: fictitious people, Mandanten, master data and a change log.
         s_factory = ApiFactory.Demo();
         await s_factory.InitializeAsync();
+
+        // The books: one record of every kind in a demo Mandant, in the states that matter
+        // (reported, cancelled, corrected, taken over, disposed), so that every table has rows.
+        await using (var books = StandaloneAppDbContext.Create(s_factory.ConnectionString))
+        {
+            var mandantId = await books.Mandanten.OrderBy(mandant => mandant.Name).Select(mandant => mandant.Id).FirstAsync();
+            var stammdaten = await BuchhaltungSamples.AddStammdatenAsync(books, mandantId);
+            var sampleBooks = await BuchhaltungSamples.AddBooksAsync(books, stammdaten);
+
+            // The Fahrtenliste and the Eigenverbrauch: routes, trips, a transfer, a year with sources, invoices and snapshot.
+            await FahrtenSamples.AddAsync(books, sampleBooks);
+
+            // A takeover of the workbooks: its record, a total and a row sum, a row with its Vorschlag and a row whose was rejected.
+            var uebernahme = Uebernahme.Create(Guid.CreateVersion7(), mandantId, 2026, new string('a', 63) + "1", "hb-uebernahme 0.1.0", BuchhaltungSamples.ByTester, 1, 0);
+            books.AddRange(
+                uebernahme,
+                UebernahmeKontrollsumme.Create(Guid.CreateVersion7(), mandantId, uebernahme.Id, 1, UebernahmeBedeutung.EinnahmenNetto, "Tabelle1!D18", 680.60m),
+                UebernahmeKontrollsumme.Create(Guid.CreateVersion7(), mandantId, uebernahme.Id, 1, UebernahmeBedeutung.Vorsteuer, null, -2.68m),
+                UebernahmeZeile.Create(Guid.CreateVersion7(), mandantId, 2026, "2026-Q1/Tabelle1/7", 1, "Tabelle1!7", sampleBooks.Open.Id, uebernahme.Id, BuchungArt.Ausgabe, 280.00m, 56.00m, new string('b', 64), ["Das Datum liegt nicht im Quartal der Mappe.", "Storniert den Beleg Übernahme 1/2026 Z8."]),
+                UebernahmeZeile.Create(Guid.CreateVersion7(), mandantId, 2026, "2026-Q1/Tabelle1/8", 1, "Tabelle1!8", Guid.CreateVersion7(), uebernahme.Id, BuchungArt.Einnahme, -120.40m, 0m, new string('c', 64), []));
+            await books.SaveChangesAsync();
+        }
+
         var documents = s_factory.Services.GetRequiredService<IDocumentStore>();
         foreach (var (name, content) in s_documents)
         {
             await documents.WriteAsync(name, new MemoryStream(content), CancellationToken.None);
+        }
+
+        // A Beleg uploaded the way a person does it; the demo Belege are there already.
+        using (var person = s_factory.CreateWebClient())
+        {
+            var mandant = (await person.GetFromJsonAsync<System.Text.Json.JsonElement[]>("/api/mandanten"))![0].GetProperty("id").GetGuid();
+            using var upload = await BelegeTests.UploadAsync(person, $"/api/mandanten/{mandant}", TestFiles.Pdf(Marker), "Eingangsrechnung.pdf");
+            Assert.AreEqual(HttpStatusCode.OK, upload.StatusCode, await upload.Content.ReadAsStringAsync());
+            s_uploaded = (await upload.Content.ReadFromJsonAsync<BelegeTests.UploadBody>())!.Beleg;
+
+            // A recognition of a demo Beleg (by the stand-in of the demo mode): a kept result and its Vorschlag.
+            var sonnenstrom = (await person.GetFromJsonAsync<System.Text.Json.JsonElement[]>("/api/mandanten"))!
+                .Single(entry => entry.GetProperty("name").GetString() == "Sonnenstrom Muster GesbR").GetProperty("id").GetGuid();
+            var offen = await person.GetFromJsonAsync<BelegeTests.BelegBody[]>($"/api/mandanten/{sonnenstrom}/belege");
+            var gutschrift = offen!.Single(beleg => beleg.FileName == "Gutschrift-Einspeisung-November.pdf");
+            using var erkannt = await person.PostAsJsonAsync($"/api/mandanten/{sonnenstrom}/belege/{gutschrift.Id}/erkennung", new { });
+            Assert.AreEqual(HttpStatusCode.OK, erkannt.StatusCode, await erkannt.Content.ReadAsStringAsync());
+        }
+
+        // Every file in the store when the backup runs: the ones written above, the uploaded and the demo Belege.
+        s_files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        await foreach (var stored in documents.ListAsync(CancellationToken.None))
+        {
+            await using var stream = (await documents.OpenReadAsync(stored.Name, CancellationToken.None))!;
+            using var copy = new MemoryStream();
+            await stream.CopyToAsync(copy);
+            s_files[stored.Name] = copy.ToArray();
         }
 
         using var key = RSA.Create(3072);
@@ -108,14 +164,43 @@ public sealed class BackupRestoreTests
             Assert.IsGreaterThan(50, before.Values.Sum(rows => rows.Length), "The rehearsal must run with real amounts of data.");
             Assert.IsNotEmpty(before["[core].[Mandanten]"]);
             Assert.IsNotEmpty(before["[audit].[Entries]"]);
+            foreach (var table in new[]
+                     {
+                         "Buchungen", "BuchungPositionen", "Belege", "BelegErkennungen", "Wirtschaftsgueter", "UvaMeldungen", "Vorlagen",
+                         "Strecken", "Fahrten", "FahrtenJahresuebernahmen", "EigenverbrauchJahre", "EigenverbrauchQuellen", "EigenverbrauchRechnungszeilen",
+                         "Uebernahmen", "UebernahmeKontrollsummen", "UebernahmeZeilen",
+                     })
+            {
+                Assert.IsNotEmpty(before[$"[core].[{table}]"], $"The rehearsal must cover the table {table}.");
+            }
             Assert.AreEqual(before.Sum(entry => (long)entry.Value.Length) - 1, restored.Rows);
 
-            CollectionAssert.AreEquivalent(s_documents.Keys, restored.FileHashes.Keys.ToArray());
-            foreach (var (name, content) in s_documents)
+            // The fixed-length checksums of the takeover come back exactly, without padding or trimming.
+            StringAssert.Contains(string.Join("\n", after["[core].[Uebernahmen]"]), new string('a', 63) + "1");
+            StringAssert.Contains(string.Join("\n", after["[core].[UebernahmeZeilen]"]), new string('b', 64));
+
+            CollectionAssert.AreEquivalent(s_files.Keys, restored.FileHashes.Keys.ToArray());
+            CollectionAssert.IsSubsetOf(s_documents.Keys, s_files.Keys);
+            foreach (var (name, content) in s_files)
             {
                 CollectionAssert.AreEqual(content, await File.ReadAllBytesAsync(Path.Combine(files, name)), $"{name} differs after the restore.");
                 Assert.AreEqual(Convert.ToHexStringLower(SHA256.HashData(content)), restored.FileHashes[name]);
             }
+
+            // Every Beleg that had its file has it again, and the file is the one its fingerprint names.
+            var belege = after["[core].[Belege]"].Select(row => System.Text.Json.JsonDocument.Parse(row).RootElement)
+                .Select(row => (Id: row.GetProperty("Id").GetGuid(), DocumentId: row.GetProperty("DocumentId").GetString()!, Sha256: row.GetProperty("Sha256").GetString()!))
+                .Where(beleg => s_files.ContainsKey(beleg.DocumentId))
+                .ToList();
+            Assert.IsGreaterThanOrEqualTo(2, belege.Count, "The uploaded Beleg and the demo Belege.");
+            Assert.IsTrue(belege.Any(beleg => beleg.Id == s_uploaded.Id), "The uploaded Beleg must be in the rehearsal.");
+            foreach (var beleg in belege)
+            {
+                var restoredFile = await File.ReadAllBytesAsync(Path.Combine(files, beleg.DocumentId));
+                Assert.AreEqual(beleg.Sha256, Convert.ToHexStringLower(SHA256.HashData(restoredFile)), $"The file of Beleg {beleg.Id} differs after the restore.");
+            }
+
+            Assert.AreEqual(s_uploaded.Sha256, Convert.ToHexStringLower(SHA256.HashData(TestFiles.Pdf(Marker))));
         }
         finally
         {
@@ -173,7 +258,7 @@ public sealed class BackupRestoreTests
 
         Assert.IsEmpty(problems);
         Assert.AreEqual(s_keyId, manifest.KeyId);
-        Assert.HasCount(s_documents.Count, manifest.Files);
+        Assert.HasCount(s_files.Count, manifest.Files);
         Assert.IsTrue(File.Exists(Path.Combine(s_store.SetPath(s_run.SetName), BackupStore.ChecksumFile)));
         foreach (var file in Directory.EnumerateFiles(s_root, "*.hbk", SearchOption.AllDirectories))
         {
@@ -196,7 +281,7 @@ public sealed class BackupRestoreTests
         Assert.AreEqual("Current", status!.State);
         var run = status.RecentRuns.Single(candidate => candidate.SetName == s_run.SetName);
         Assert.AreEqual(s_run.DatabaseBytes, run.DatabaseBytes);
-        Assert.AreEqual(s_documents.Count, run.FileCount);
+        Assert.AreEqual(s_files.Count, run.FileCount);
     }
 
     [TestMethod]
@@ -214,13 +299,13 @@ public sealed class BackupRestoreTests
 
         // Other tests of this class add files of their own at the same time; what counts is which ones travelled.
         Assert.Contains($"/api/backup/files/{added}", requests.Paths);
-        foreach (var known in s_documents.Keys)
+        foreach (var known in s_files.Keys)
         {
             Assert.DoesNotContain($"/api/backup/files/{known}", requests.Paths, "A file that is already there must not travel again.");
         }
 
         Assert.AreEqual(requests.Paths.Count(path => path.StartsWith("/api/backup/files/", StringComparison.Ordinal)), second.NewFiles);
-        Assert.IsGreaterThanOrEqualTo(s_documents.Count + 1, second.FileCount);
+        Assert.IsGreaterThanOrEqualTo(s_files.Count + 1, second.FileCount);
         Assert.HasCount(2, copy.Store.ListSets());
         Assert.IsEmpty(await BackupRestore.VerifyAsync(copy.Store, s_run.SetName, CancellationToken.None));
         Assert.IsEmpty(await BackupRestore.VerifyAsync(copy.Store, second.SetName, CancellationToken.None));

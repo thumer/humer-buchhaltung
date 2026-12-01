@@ -1,35 +1,50 @@
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useDeferredValue, useMemo, useRef, useState } from 'react'
+import { buchungenJahrQuery } from '../../api/buchungen.ts'
 import { useJahr, useMandantId } from '../../app/mandantContext.ts'
 import { Button, TextButton } from '../../ui/Button.tsx'
 import { Loading, Notice } from '../../ui/Feedback.tsx'
 import { Stat } from '../../ui/Figures.tsx'
 import { formatCount } from '../../ui/format.ts'
 import { Kbd, keyShortcuts, useHotkey } from '../../ui/Keyboard.tsx'
-import { PageHeader } from '../../ui/Layout.tsx'
+import { Amount, PageHeader } from '../../ui/Layout.tsx'
 import type { TableSort } from '../../ui/Table.tsx'
-import { einzelposten, inZeitraum, meldezeitraeumeDesJahres, stichtag, summeEinzelposten } from '../calc.ts'
+import { zuBuchung, type EchteBuchung } from '../buchung/echteDaten.ts'
+import { inZeitraum, meldezeitraeumeDesJahres, summeEinzelposten } from '../calc.ts'
 import { EinzelpostenDialog } from '../components/EinzelpostenDialog.tsx'
 import { statusText } from '../components/StatusBadge.tsx'
-import { PrototypeNotice } from '../components/PrototypeNotice.tsx'
-import type { Buchung, BuchungStatus, Einzelposten, Position } from '../model.ts'
-import { buchungenQuery, prototypStammdatenQuery } from '../queries.ts'
+import type { BuchungArt, BuchungStatus, Einzelposten, Kategorie, Partner, Position } from '../model.ts'
 import { prototypRoutes } from '../routes.ts'
 import { buchungStatus, type BuchungenSuche } from '../search.ts'
 import { BuchungenFilter, wholeYear, type FilterCounts, type FilterOptions } from './buchungen/BuchungenFilter.tsx'
 import { BuchungenLegend } from './buchungen/BuchungenLegend.tsx'
 import { BuchungenTable, type SumKey } from './buchungen/BuchungenTable.tsx'
-import { buildRows, filterRows, nachDatum, signed, sortAus, sortierungAus, type BuchungRow, type FilterContext } from './buchungen/list.ts'
+import { buildRows, filterRows, nachDatum, postenDerZeilen, signed, sortAus, sortierungAus, type BuchungRow, type FilterContext } from './buchungen/list.ts'
 
 type StatKey = 'einnahmen' | 'ausgaben' | 'differenz'
 
 const filterKeys = ['zeitraum', 'art', 'status', 'partner', 'kategorie', 'suche', 'ohneBeleg'] as const satisfies readonly (keyof BuchungenSuche)[]
 
+/** Partners and Kategorien that occur in the year, named as the server sent them with the Buchungen. */
+function namenAus(buchungen: readonly EchteBuchung[]): { partner: Partner[]; kategorien: Kategorie[] } {
+  const partner = new Map<string, Partner>()
+  const kategorien = new Map<string, Kategorie>()
+  for (const buchung of buchungen) {
+    partner.set(buchung.partnerId, { id: buchung.partnerId, name: buchung.partnerName || 'Unbekannter Partner', anschrift: [] })
+    for (const position of buchung.positionen) {
+      const art: BuchungArt = buchung.art
+      kategorien.set(position.kategorieId, { id: position.kategorieId, name: buchung.kategorieNamen[position.kategorieId] || 'Ohne Kategorie', art, nichtAnsetzbar: false })
+    }
+  }
+  return { partner: [...partner.values()], kategorien: [...kategorien.values()].sort((a, b) => a.name.localeCompare(b.name, 'de-AT')) }
+}
+
 /**
  * The Buchungsliste: every income and expense of the year as a list like the familiar Excel
  * sheets, with filters kept in the address, the sums of exactly what is shown, and every sum
- * opening the positions it is made of.
+ * opening the positions it is made of. The Buchungen of the year come from the server; filters,
+ * search, order and the display sums stay in the browser.
  */
 export function BuchungenPage() {
   const mandantId = useMandantId()
@@ -37,8 +52,9 @@ export function BuchungenPage() {
   const search = prototypRoutes.buchungen.useSearch()
   const navigateList = prototypRoutes.buchungen.useNavigate()
   const navigate = useNavigate()
-  const buchungen = useQuery(buchungenQuery(mandantId, jahr))
-  const stammdaten = useQuery(prototypStammdatenQuery(mandantId))
+  const jahresliste = useQuery(buchungenJahrQuery(mandantId, jahr))
+  const buchungen = useMemo(() => (jahresliste.data ? jahresliste.data.buchungen.map(zuBuchung) : undefined), [jahresliste.data])
+  const namen = useMemo(() => namenAus(buchungen ?? []), [buchungen])
 
   const [openSum, setOpenSum] = useState<SumKey | StatKey | null>(null)
   const searchField = useRef<HTMLInputElement>(null)
@@ -64,12 +80,9 @@ export function BuchungenPage() {
   const shownZeitraum = zeitraeume.find((entry) => entry.id === shownFilter.zeitraum)
   const zeitraumLabel = zeitraum?.bezeichnung ?? `Jahr ${jahr}`
 
-  const allRows = useMemo(
-    () => (buchungen.data && stammdaten.data ? buildRows(buchungen.data, stammdaten.data) : []),
-    [buchungen.data, stammdaten.data],
-  )
-  const kategorieNamen = useMemo(() => new Map((stammdaten.data?.kategorien ?? []).map((kategorie) => [kategorie.id, kategorie.name])), [stammdaten.data])
-  const context: FilterContext = useMemo(() => ({ zeitraum: shownZeitraum, kategorieNamen }), [shownZeitraum, kategorieNamen])
+  const allRows = useMemo(() => (buchungen ? buildRows(buchungen) : []), [buchungen])
+  const kategorieNamen = useMemo(() => new Map(namen.kategorien.map((kategorie) => [kategorie.id, kategorie.name])), [namen])
+  const context: FilterContext = useMemo(() => ({ zeitraum: shownZeitraum }), [shownZeitraum])
 
   const shown = useMemo(() => filterRows(allRows, shownFilter, context), [allRows, shownFilter, context])
   const sort = sortAus(search.sortierung)
@@ -80,7 +93,7 @@ export function BuchungenPage() {
     return {
       zeitraum: Object.fromEntries([
         [wholeYear, ohneZeitraum.length],
-        ...zeitraeume.map((entry) => [entry.id, ohneZeitraum.filter((row) => inZeitraum(stichtag(row.buchung), entry.von, entry.bis)).length]),
+        ...zeitraeume.map((entry) => [entry.id, ohneZeitraum.filter((row) => inZeitraum(row.buchung.periodenTag, entry.von, entry.bis)).length]),
       ]),
       art: {
         alle: ohneArt.length,
@@ -99,18 +112,15 @@ export function BuchungenPage() {
     return {
       zeitraeume,
       status: buchungStatus.filter((entry) => status.has(entry)),
-      partner: (stammdaten.data?.partner ?? []).filter((partner) => used(partnerIds, filter.partner)(partner.id)).sort((a, b) => a.name.localeCompare(b.name, 'de-AT')),
-      kategorien: (stammdaten.data?.kategorien ?? []).filter((kategorie) => used(kategorieIds, filter.kategorie)(kategorie.id)),
+      partner: namen.partner.filter((partner) => used(partnerIds, filter.partner)(partner.id)).sort((a, b) => a.name.localeCompare(b.name, 'de-AT')),
+      kategorien: namen.kategorien.filter((kategorie) => used(kategorieIds, filter.kategorie)(kategorie.id)),
     }
-  }, [allRows, stammdaten.data, zeitraeume, filter.status, filter.partner, filter.kategorie])
+  }, [allRows, namen, zeitraeume, filter.status, filter.partner, filter.kategorie])
 
-  // Every sum on this page is the sum of its Einzelposten, built from exactly the rows shown.
+  // Every sum on this page is the sum of its Einzelposten, built from exactly the positions shown:
+  // plain display sums of what the server sent, added in whole cents.
   const posten = useMemo(() => {
-    const shownPositions = new Set(shown.flatMap((row) => row.positionen.map((position) => position.id)))
-    const buchungenShown = shown.map((row) => row.buchung)
-    const partner = stammdaten.data?.partner ?? []
-    const of = (betragVon: (buchung: Buchung, position: Position) => number | undefined) =>
-      einzelposten(buchungenShown, partner, (buchung, position) => (shownPositions.has(position.id) ? betragVon(buchung, position) : undefined))
+    const of = (betragVon: (buchung: EchteBuchung, position: Position) => number | undefined) => postenDerZeilen(shown, betragVon)
     const netto = of((buchung, position) => signed(buchung.art, position.netto))
     return {
       einnahmen: of((buchung, position) => (buchung.art === 'Einnahme' ? position.netto : undefined)),
@@ -121,14 +131,18 @@ export function BuchungenPage() {
       ust: of((buchung, position) => (position.ust === 0 ? undefined : signed(buchung.art, position.ust))),
       brutto: of((buchung, position) => signed(buchung.art, position.brutto)),
     } satisfies Record<SumKey | StatKey, Einzelposten[]>
-  }, [shown, stammdaten.data])
+  }, [shown])
 
   const sums = useMemo(
     () => ({ netto: summeEinzelposten(posten.netto), ust: summeEinzelposten(posten.ust), brutto: summeEinzelposten(posten.brutto) }),
     [posten],
   )
 
-  const partnerName = stammdaten.data?.partner.find((partner) => partner.id === filter.partner)?.name
+  // What lacks a Beleg is counted like on the start page: the gross amounts of the documents added
+  // up, income and expense alike. Income minus expense would say nothing about what is missing.
+  const ohneBelegBrutto = useMemo(() => (filter.ohneBeleg ? summeEinzelposten(postenDerZeilen(shown, (_, position) => position.brutto)) : 0), [filter.ohneBeleg, shown])
+
+  const partnerName = namen.partner.find((partner) => partner.id === filter.partner)?.name
   const kategorieName = filter.kategorie ? kategorieNamen.get(filter.kategorie) : undefined
   const filtered = filterKeys.some((key) => filter[key] !== undefined && !(key === 'zeitraum' && !zeitraum))
 
@@ -168,8 +182,8 @@ export function BuchungenPage() {
   useHotkey('/', () => searchField.current?.focus())
 
   const sorted = sort.key !== nachDatum.key || sort.descending !== nachDatum.descending
-  const loading = buchungen.isPending || stammdaten.isPending
-  const error = buchungen.error ?? stammdaten.error
+  const loading = jahresliste.isPending
+  const error = jahresliste.error
 
   const einnahmen = shown.filter((row) => row.buchung.art === 'Einnahme').length
   const ausgaben = shown.length - einnahmen
@@ -193,7 +207,6 @@ export function BuchungenPage() {
 
   return (
     <>
-      <PrototypeNotice />
       <PageHeader
         title="Buchungen"
         lead={`Alle Einnahmen und Ausgaben ${jahr} in Listenform. Jede Summe zeigt auf Klick, woraus sie besteht.`}
@@ -258,6 +271,12 @@ export function BuchungenPage() {
               {/* With nothing shown, the empty list itself offers the way out. */}
               {filtered && shown.length > 0 ? <TextButton onClick={resetFilters}>Filter zurücksetzen</TextButton> : null}
             </div>
+            {filter.ohneBeleg && shown.length > 0 ? (
+              <p className="text-ink-muted">
+                Ohne Beleg: zusammen <Amount value={ohneBelegBrutto} /> brutto, Einnahmen und Ausgaben zusammengezählt. Der Beleg lässt sich in der Buchung
+                nachreichen.
+              </p>
+            ) : null}
             <BuchungenTable
               rows={shown}
               sums={sums}

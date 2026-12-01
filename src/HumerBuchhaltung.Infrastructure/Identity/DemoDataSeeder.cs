@@ -7,10 +7,12 @@ using HumerBuchhaltung.Application.Identity;
 using HumerBuchhaltung.Application.Stammdaten;
 using HumerBuchhaltung.Backup;
 using HumerBuchhaltung.Domain.Backup;
+using HumerBuchhaltung.Infrastructure.Anlagen;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -69,7 +71,18 @@ internal sealed partial class DemoDataSeeder(
             LogSeeded(logger);
         }
 
+        await DemoBuchungenSeeder.SeedAsync(scope.ServiceProvider, timeProvider.GetUtcNow(), cancellationToken);
         await SeedBackupAsync(scope.ServiceProvider, context, timeProvider.GetUtcNow(), cancellationToken);
+        await Belege.DemoBelegeSeeder.SeedAsync(scopeFactory, cancellationToken);
+        await DemoAnlagenSeeder.SeedAsync(scopeFactory, cancellationToken);
+
+        // After the Belege it takes along, before the quarters are reported (it seeds a fresh database only).
+        await Buchhaltung.DemoVorschlaegeSeeder.SeedAsync(scopeFactory, cancellationToken);
+
+        // Last: reporting locks the quarters, so every other step that adds Buchungen comes first.
+        await Uva.DemoUvaSeeder.SeedAsync(scopeFactory, cancellationToken);
+        await Fahrten.DemoFahrtenSeeder.SeedAsync(scopeFactory, cancellationToken);
+        await Eigenverbrauch.DemoEigenverbrauchSeeder.SeedAsync(scopeFactory, cancellationToken);
     }
 
     /// <summary>
@@ -208,7 +221,14 @@ public static class DemoSeed
 
 public static class DemoDataExtensions
 {
-    /// <summary>Demo mode only: fills an empty demo database with fictitious data at startup.</summary>
-    public static IServiceCollection AddDemoData(this IServiceCollection services) =>
-        services.AddHostedService<DemoDataSeeder>();
+    /// <summary>
+    /// Demo mode only: fills an empty demo database with fictitious data at startup. The Belegerkennung
+    /// is replaced by a stand-in that knows the demo documents, so that nothing ever goes outside.
+    /// </summary>
+    public static IServiceCollection AddDemoData(this IServiceCollection services)
+    {
+        services.RemoveAll<Application.Belege.IBelegErkennung>();
+        services.AddSingleton<Application.Belege.IBelegErkennung, Belege.Erkennung.DemoBelegErkennung>();
+        return services.AddHostedService<DemoDataSeeder>();
+    }
 }

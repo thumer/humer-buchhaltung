@@ -5,7 +5,7 @@ import { Badge } from '../../../ui/Feedback.tsx'
 import { formatCount, formatDate } from '../../../ui/format.ts'
 import { Amount } from '../../../ui/Layout.tsx'
 import { DataTable, type Column, type TableSort } from '../../../ui/Table.tsx'
-import { fehltBeleg, stichtag } from '../../calc.ts'
+import { fehltBeleg } from '../../calc.ts'
 import type { BuchungArt } from '../../model.ts'
 import { StatusBadge } from '../../components/StatusBadge.tsx'
 import { nachBetrag, nachStichtag, type BuchungRow } from './list.ts'
@@ -113,6 +113,33 @@ function KeinBeleg() {
 }
 
 /**
+ * The day that decides the quarter. Not yet paid, the Buchung belongs to no period yet: the
+ * Belegdatum stands in and says so, in words as well as by its mark.
+ */
+function Tag({ row }: { row: BuchungRow }) {
+  const { stichtag, stichtagVorlaeufig, nachgeholtIn, nachgeholtAus } = row.buchung
+  return (
+    <span className="whitespace-nowrap tabular-nums">
+      {formatDate(stichtag)}
+      {nachgeholtIn ? (
+        <span className="block text-sm whitespace-normal text-ink-muted">
+          nachgeholt aus {nachgeholtAus} – zählt im {nachgeholtIn}
+        </span>
+      ) : null}
+      {stichtagVorlaeufig ? (
+        <>
+          <span aria-hidden="true" title="Noch nicht bezahlt: Belegdatum, das Quartal steht noch nicht fest">
+            {' '}
+            (offen)
+          </span>
+          <span className="sr-only">, noch nicht bezahlt; Belegdatum, das Quartal steht noch nicht fest</span>
+        </>
+      ) : null}
+    </span>
+  )
+}
+
+/**
  * The Buchungsliste: one row per Buchung, as in the familiar list per quarter, with the sums of
  * exactly the rows shown in the foot. Expenses carry a minus, so the sums are income minus
  * expenses. On a phone date, Beleg-Nr. and the missing Beleg move into the text column.
@@ -154,7 +181,7 @@ export function BuchungenTable({
       compare: nachStichtag,
       cell: (row) => (
         <span className="grid gap-0.5">
-          <span className="whitespace-nowrap tabular-nums">{formatDate(stichtag(row.buchung))}</span>
+          <Tag row={row} />
           <Belegnummer value={row.buchung.belegnummer} />
         </span>
       ),
@@ -173,7 +200,7 @@ export function BuchungenTable({
             {/* Date, Beleg-Nr. and the missing Beleg have no column of their own on a phone. */}
             <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-muted tabular-nums sm:hidden">
               <span>
-                {formatDate(stichtag(row.buchung))} · <Belegnummer value={row.buchung.belegnummer} />
+                <Tag row={row} /> · <Belegnummer value={row.buchung.belegnummer} />
               </span>
               {fehltBeleg(row.buchung) ? <KeinBeleg /> : null}
             </span>

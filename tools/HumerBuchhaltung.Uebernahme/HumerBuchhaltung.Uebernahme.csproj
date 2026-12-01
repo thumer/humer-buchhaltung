@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Runs once, locally: reads the quarterly UVA workbooks a family kept before the application
+    and writes one transfer file that the application accepts by upload (docs/UEBERNAHME.md).
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>hb-uebernahme</AssemblyName>
+    <RootNamespace>HumerBuchhaltung.Uebernahme</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Reads .xlsx and calculates formulas anew to check the stored values; the same library the export uses. -->
+    <PackageReference Include="ClosedXML" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Rounding, rule set (tax keys per year) and Meldezeitraum come from the domain, so the tool proposes what the application accepts. -->
+    <ProjectReference Include="..\..\src\HumerBuchhaltung.Domain\HumerBuchhaltung.Domain.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HumerBuchhaltung.Uebernahme.Tests" />
+  </ItemGroup>
+
+</Project>

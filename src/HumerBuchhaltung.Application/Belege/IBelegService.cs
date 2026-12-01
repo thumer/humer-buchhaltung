@@ -1,0 +1,213 @@
+using HumerBuchhaltung.Application.Uploads;
+using HumerBuchhaltung.Domain.Buchhaltung;
+
+namespace HumerBuchhaltung.Application.Belege;
+
+/// <summary>Where a Beleg stands, as the Belegprüfung sees it.</summary>
+public enum BelegZustand
+{
+    /// <summary>Waits for the Belegprüfung: laid to no Buchung and not discarded.</summary>
+    Offen,
+
+    /// <summary>Proves a Buchung.</summary>
+    Zugeordnet,
+
+    /// <summary>Discarded in the Belegprüfung; kept, not booked, can be taken back.</summary>
+    Verworfen,
+}
+
+/// <summary>Which Belege a list shows.</summary>
+public enum BelegFilter
+{
+    /// <summary>The queue of the Belegprüfung, oldest first.</summary>
+    Offen,
+    Zugeordnet,
+    Verworfen,
+
+    /// <summary>All of them, newest first; for "what was sent lately".</summary>
+    Alle,
+}
+
+/// <summary>What the application knows about a stored Beleg. The file itself comes separately.</summary>
+public sealed record BelegInfo(
+    Guid Id,
+    string? FileName,
+    string MediaType,
+    long Size,
+    string Sha256,
+    Herkunft Herkunft,
+    DateTimeOffset EingegangenAm,
+    BelegZustand Zustand,
+    Guid? BuchungId,
+    DateTimeOffset? VerworfenAm,
+    int Version)
+{
+    public static BelegInfo From(Beleg beleg)
+    {
+        ArgumentNullException.ThrowIfNull(beleg);
+        var zustand = beleg.BuchungId is not null ? BelegZustand.Zugeordnet
+            : beleg.VerworfenAm is not null ? BelegZustand.Verworfen
+            : BelegZustand.Offen;
+        return new BelegInfo(
+            beleg.Id, beleg.FileName, beleg.MediaType, beleg.Size, beleg.Sha256, beleg.Herkunft, beleg.EingegangenAm, zustand, beleg.BuchungId, beleg.VerworfenAm, beleg.Version);
+    }
+}
+
+/// <summary>
+/// One file to keep as a Beleg. <paramref name="Content"/> is read once, to its end, while the
+/// call runs; the name is only shown later, never used to decide anything.
+/// </summary>
+public sealed record BelegUpload(Stream Content, string? FileName, Herkunft Herkunft, Guid? BuchungId);
+
+public enum BelegFailure
+{
+    NotFound,
+
+    /// <summary>The Buchung named does not exist in the open Mandant.</summary>
+    BuchungNotFound,
+
+    /// <summary>The Beleg is discarded; it has to be taken back first.</summary>
+    Discarded,
+
+    /// <summary>The Beleg proves another Buchung already.</summary>
+    LinkedToOther,
+
+    /// <summary>The Beleg proves a Buchung and cannot be discarded.</summary>
+    Linked,
+
+    /// <summary>The Beleg is not discarded; there is nothing to take back.</summary>
+    NotDiscarded,
+
+    /// <summary>Someone else changed the Beleg at the same moment; reload and try again.</summary>
+    Conflict,
+
+    /// <summary>The file was refused; see <see cref="BelegUploadResult.Problem"/>.</summary>
+    Refused,
+
+    /// <summary>The content is a HEIC photo, recognised but not kept (see <see cref="BelegFiles"/>).</summary>
+    NotDisplayable,
+
+    /// <summary>The origin given is not one an upload can have (only Upload and Foto).</summary>
+    InvalidHerkunft,
+
+    /// <summary>
+    /// The Beleg is the annex a yearly transfer wrote for its Buchung (<see cref="BelegResult.Jahresuebernahme"/> names it):
+    /// it is laid off or discarded only by taking the transfer back.
+    /// </summary>
+    AnhangEinerUebernahme,
+}
+
+public sealed record BelegResult(BelegInfo? Beleg, BelegFailure? Failure, Buchhaltung.BuchungJahresuebernahme? Jahresuebernahme = null)
+{
+    public static BelegResult Ok(Beleg beleg) => new(BelegInfo.From(beleg), null);
+
+    public static BelegResult Failed(BelegFailure failure) => new(null, failure);
+}
+
+/// <summary>
+/// The outcome of an upload. <see cref="Duplicate"/> says that the same file (the same SHA-256)
+/// was there already in this Mandant: nothing new was stored, <see cref="Beleg"/> is the existing
+/// one, in whatever state it is, discarded included.
+/// </summary>
+public sealed record BelegUploadResult(BelegInfo? Beleg, bool Duplicate, BelegFailure? Failure, UploadProblem? Problem)
+{
+    public static BelegUploadResult Stored(Beleg beleg) => new(BelegInfo.From(beleg), false, null, null);
+
+    public static BelegUploadResult Existing(Beleg beleg) => new(BelegInfo.From(beleg), true, null, null);
+
+    public static BelegUploadResult Failed(BelegFailure failure) => new(null, false, failure, null);
+
+    public static BelegUploadResult Refused(UploadProblem problem) => new(null, false, BelegFailure.Refused, problem);
+}
+
+/// <summary>A stored file opened for reading; the caller disposes <see cref="Content"/>.</summary>
+public sealed record BelegFile(BelegInfo Beleg, Stream Content);
+
+/// <summary>
+/// What is known of a Buchung about to be entered for a Beleg. Every field is optional; a hint
+/// needs partner and Belegnummer, or amount and date.
+/// </summary>
+/// <param name="Brutto">The total of all Positionen, as on the Beleg.</param>
+/// <param name="Art">When given, an amount and date match only a Buchung of the same kind.</param>
+/// <param name="ExceptBuchungId">The Buchung being edited, which is no duplicate of itself.</param>
+public sealed record DuplicateHintQuery(
+    Guid? GeschaeftspartnerId,
+    string? Belegnummer,
+    DateOnly? Belegdatum,
+    decimal? Brutto,
+    BuchungArt? Art,
+    Guid? ExceptBuchungId);
+
+public enum DuplicateHintReason
+{
+    /// <summary>Same Geschäftspartner and same Belegnummer: most likely the same document.</summary>
+    SamePartnerAndBelegnummer,
+
+    /// <summary>Same total and same Belegdatum: possibly the same document entered differently.</summary>
+    SameAmountAndDate,
+}
+
+/// <summary>An existing Buchung that may stand for the same document. A hint, never a refusal.</summary>
+public sealed record DuplicateHint(
+    Guid BuchungId,
+    IReadOnlyList<DuplicateHintReason> Reasons,
+    BuchungArt Art,
+    BuchungStatus Status,
+    Guid GeschaeftspartnerId,
+    string Belegnummer,
+    DateOnly Belegdatum,
+    decimal Brutto);
+
+/// <summary>
+/// The Belege of the Mandant open in the current request: storing an uploaded file, listing,
+/// showing, laying to a Buchung, discarding. Files are written once and never deleted; a
+/// discarded Beleg stays with its file.
+/// </summary>
+public interface IBelegService
+{
+    /// <summary>The most a list returns in one answer.</summary>
+    public const int MaxListSize = 500;
+
+    /// <summary>
+    /// Checks the file by its content, stores it and records it. The same file again (same
+    /// SHA-256 in this Mandant) stores nothing and answers with the existing Beleg. With a
+    /// <see cref="BelegUpload.BuchungId"/> the new Beleg is laid to that Buchung at once; so is an
+    /// existing one that waits for the Belegprüfung, never one that is discarded or proves another Buchung.
+    /// </summary>
+    Task<BelegUploadResult> UploadAsync(BelegUpload upload, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Stores a document the application wrote itself (the annex of a yearly transfer) with the Herkunft
+    /// <see cref="Herkunft.Erzeugt"/> and lays it to <paramref name="buchungId"/>. Never reachable from an upload. The
+    /// content must differ from every stored file (for example by an identifier in its properties); otherwise the existing
+    /// Beleg is answered and nothing is laid.
+    /// </summary>
+    Task<BelegUploadResult> ErzeugtAblegenAsync(Stream content, string fileName, Guid buchungId, CancellationToken cancellationToken);
+
+    /// <summary>Belege by state (see <see cref="BelegFilter"/>), or those of one Buchung in the order they arrived.</summary>
+    Task<IReadOnlyList<BelegInfo>> ListAsync(BelegFilter filter, Guid? buchungId, int take, CancellationToken cancellationToken);
+
+    Task<BelegInfo?> GetAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>Null when there is no such Beleg in the open Mandant.</summary>
+    Task<BelegFile?> OpenFileAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>Lays the Beleg to a Buchung of the open Mandant, also to a reported one.</summary>
+    Task<BelegResult> LinkAsync(Guid id, Guid buchungId, CancellationToken cancellationToken);
+
+    /// <summary>Takes the Beleg off its Buchung; it waits for the Belegprüfung again.</summary>
+    Task<BelegResult> UnlinkAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>Marks the Beleg as not to be booked. The file stays stored.</summary>
+    Task<BelegResult> DiscardAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>Takes a discard back; the Beleg waits for the Belegprüfung again.</summary>
+    Task<BelegResult> RestoreAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Existing Buchungen that may stand for the same document (requirement C-06): same partner and
+    /// Belegnummer, or same total and Belegdatum. Stornos and Buchungen cancelled by one are left
+    /// out, because booking a document anew after a Storno is right.
+    /// </summary>
+    Task<IReadOnlyList<DuplicateHint>> FindDuplicateHintsAsync(DuplicateHintQuery query, CancellationToken cancellationToken);
+}

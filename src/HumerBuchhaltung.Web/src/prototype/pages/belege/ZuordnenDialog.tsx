@@ -1,58 +1,60 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { useLinkBeleg, type Beleg } from '../../../api/belege.ts'
+import { buchungenJahrQuery, buchungenKeys, type BuchungView } from '../../../api/buchungen.ts'
+import { errorText } from '../../../api/queries.ts'
 import { useMandantId } from '../../../app/mandantContext.ts'
 import { Button } from '../../../ui/Button.tsx'
-import { Loading, Notice } from '../../../ui/Feedback.tsx'
 import { Dialog, DialogActions } from '../../../ui/Dialog.tsx'
+import { Loading, Notice } from '../../../ui/Feedback.tsx'
 import { SelectField } from '../../../ui/Field.tsx'
 import { formatDate, formatEuro } from '../../../ui/format.ts'
-import { jahrVon, summeBuchung } from '../../calc.ts'
-import type { Beleg, Buchung, PrototypStammdaten } from '../../model.ts'
-import { buchungenQuery, useAttachBeleg } from '../../queries.ts'
+import { Segmented } from '../../../ui/Segmented.tsx'
+import { zuBuchung } from '../../buchung/echteDaten.ts'
+import { summeBuchung } from '../../calc.ts'
 
 /**
- * For a document that belongs to a Buchung booked without one (say, the invoice that followed
- * by post): lays the Beleg to that Buchung instead of booking it a second time.
+ * For a document that belongs to a Buchung booked without one (say, the invoice that followed by
+ * post): lays the Beleg to that Buchung instead of booking it a second time. Offers the stored
+ * Buchungen without a Beleg of the year chosen above and of the year before, the newest first.
  */
 export function ZuordnenDialog({
   beleg,
-  stammdaten,
+  jahr,
   onClose,
   onZugeordnet,
 }: {
   beleg: Beleg
-  stammdaten: PrototypStammdaten
+  jahr: number
   onClose: () => void
-  onZugeordnet: (buchung: Buchung) => void
+  onZugeordnet: (buchung: BuchungView) => void
 }) {
   const mandantId = useMandantId()
-  const jahr = jahrVon(beleg.vorschlag?.belegdatum ?? beleg.datum)
-  const buchungen = useQuery(buchungenQuery(mandantId, jahr))
-  const attach = useAttachBeleg(mandantId)
-  const partnerId = beleg.vorschlag?.partnerId
+  const queryClient = useQueryClient()
+  const [imJahr, setImJahr] = useState(jahr)
+  const buchungen = useQuery(buchungenJahrQuery(mandantId, imJahr))
+  const link = useLinkBeleg(mandantId)
 
-  const kandidaten = (buchungen.data ?? [])
-    .filter((buchung) => !buchung.belegId && !buchung.stornoVonId)
-    // The same partner first, then the newest.
-    .sort((a, b) => Number(b.partnerId === partnerId) - Number(a.partnerId === partnerId) || b.belegdatum.localeCompare(a.belegdatum))
-  const vorgeschlagen = kandidaten.filter((buchung) => buchung.partnerId === partnerId)
+  const kandidaten = (buchungen.data?.buchungen ?? [])
+    .filter((buchung) => buchung.belegIds.length === 0 && !buchung.stornoVonId && !buchung.storniertDurch)
+    .sort((a, b) => b.belegdatum.localeCompare(a.belegdatum))
 
-  const [gewaehlt, setGewaehlt] = useState<string | null>(null)
-  const auswahl = gewaehlt ?? (vorgeschlagen.length === 1 ? (vorgeschlagen[0]?.id ?? '') : '')
+  const [gewaehlt, setGewaehlt] = useState('')
   const [fehler, setFehler] = useState<string | null>(null)
 
-  const name = (buchung: Buchung) => stammdaten.partner.find((entry) => entry.id === buchung.partnerId)?.name ?? 'Unbekannter Partner'
-
   async function zuordnen() {
-    if (!auswahl) {
+    const buchung = kandidaten.find((entry) => entry.id === gewaehlt)
+    if (!buchung) {
       setFehler('Bitte die Buchung wählen, zu der dieser Beleg gehört.')
       return
     }
     setFehler(null)
     try {
-      onZugeordnet(await attach.mutateAsync({ buchungId: auswahl, belegId: beleg.id }))
+      await link.mutateAsync({ belegId: beleg.id, buchungId: buchung.id })
+      void queryClient.invalidateQueries({ queryKey: buchungenKeys.all(mandantId) })
+      onZugeordnet(buchung)
     } catch (error) {
-      setFehler(error instanceof Error ? error.message : 'Das hat nicht geklappt. Bitte noch einmal versuchen.')
+      setFehler(errorText(error, 'Das hat nicht geklappt. Bitte noch einmal versuchen.'))
     }
   }
 
@@ -62,31 +64,35 @@ export function ZuordnenDialog({
       description="Für einen Beleg, dessen Buchung schon ohne ihn erfasst ist. Er wird dann nicht noch einmal gebucht; die Beträge der Buchung bleiben, wie sie sind."
       onClose={onClose}
     >
-      {buchungen.isPending ? (
-        <Loading />
-      ) : buchungen.isError ? (
-        <Notice kind="error">Die Buchungen lassen sich gerade nicht laden. Bitte den Dialog schließen und noch einmal öffnen.</Notice>
-      ) : kandidaten.length === 0 ? (
-        <>
-          <p className="text-ink-muted">Im Jahr {jahr} gibt es keine Buchung ohne Beleg. Dieser Beleg lässt sich nur buchen oder vorerst überspringen.</p>
-          <DialogActions>
-            <Button variant="primary" onClick={onClose}>
-              Schließen
-            </Button>
-          </DialogActions>
-        </>
-      ) : (
-        <form
-          noValidate
-          onSubmit={(event) => {
-            event.preventDefault()
-            void zuordnen()
+      <form
+        noValidate
+        className="grid gap-5"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void zuordnen()
+        }}
+      >
+        <Segmented<string>
+          label="Jahr"
+          value={String(imJahr)}
+          onValueChange={(neu) => {
+            setImJahr(Number(neu))
+            setGewaehlt('')
+            setFehler(null)
           }}
-        >
+          options={[jahr - 1, jahr].map((option) => ({ value: String(option), label: String(option) }))}
+        />
+        {buchungen.isPending ? (
+          <Loading />
+        ) : buchungen.isError ? (
+          <Notice kind="error">Die Buchungen lassen sich gerade nicht laden. Bitte den Dialog schließen und noch einmal öffnen.</Notice>
+        ) : kandidaten.length === 0 ? (
+          <p className="text-ink-muted">Im Jahr {imJahr} gibt es keine Buchung ohne Beleg. Dieser Beleg lässt sich nur buchen oder vorerst überspringen.</p>
+        ) : (
           <SelectField
-            label={`Buchung ohne Beleg aus ${jahr}`}
-            hint={vorgeschlagen.length > 0 ? 'Buchungen desselben Partners stehen oben.' : undefined}
-            value={auswahl}
+            label={`Buchung ohne Beleg aus ${imJahr}`}
+            hint="Die neuesten stehen oben."
+            value={gewaehlt}
             error={fehler ?? undefined}
             onChange={(event) => {
               setGewaehlt(event.target.value)
@@ -96,18 +102,20 @@ export function ZuordnenDialog({
             <option value="">Bitte wählen</option>
             {kandidaten.map((buchung) => (
               <option key={buchung.id} value={buchung.id}>
-                {name(buchung)} · {buchung.belegnummer} · {formatDate(buchung.belegdatum)} · {formatEuro(summeBuchung(buchung).brutto)}
+                {buchung.partnerName} · {buchung.belegnummer} · {formatDate(buchung.belegdatum)} · {formatEuro(summeBuchung(zuBuchung(buchung)).brutto)}
               </option>
             ))}
           </SelectField>
-          <DialogActions>
-            <Button onClick={onClose}>Abbrechen</Button>
-            <Button type="submit" variant="primary" disabled={attach.isPending}>
-              {attach.isPending ? 'Wird zugeordnet …' : 'Zuordnen'}
+        )}
+        <DialogActions>
+          <Button onClick={onClose}>Abbrechen</Button>
+          {kandidaten.length > 0 ? (
+            <Button type="submit" variant="primary" disabled={link.isPending}>
+              {link.isPending ? 'Wird zugeordnet …' : 'Zuordnen'}
             </Button>
-          </DialogActions>
-        </form>
-      )}
+          ) : null}
+        </DialogActions>
+      </form>
     </Dialog>
   )
 }

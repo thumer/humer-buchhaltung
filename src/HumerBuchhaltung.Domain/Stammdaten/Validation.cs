@@ -37,6 +37,18 @@ public enum FieldErrorCode
 
     /// <summary>The combination of values contradicts itself.</summary>
     Inconsistent,
+
+    /// <summary>An amount of money has more than two decimals.</summary>
+    NotWholeCents,
+
+    /// <summary>Netto and Umsatzsteuer do not add up to Brutto, to the cent.</summary>
+    AmountsDoNotAddUp,
+
+    /// <summary>There is no rule set (Regelwerk) for the year given.</summary>
+    NoRegelwerk,
+
+    /// <summary>The rule set of the year has no such entry, or none that fits (an Ausgabe line for an Einnahme).</summary>
+    NotInRegelwerk,
 }
 
 /// <summary>Something an input refers to; it must exist within the same Mandant.</summary>
@@ -45,6 +57,9 @@ public sealed record Reference(string Field, Type EntityType, Guid Id);
 /// <summary>Collects the errors of one input. Text values are trimmed; empty text counts as "not given".</summary>
 public sealed partial class Checker
 {
+    /// <summary>Amounts of money stay below this, either way: far more than any Beleg, well within decimal(18,2), and sums cannot overflow.</summary>
+    public const decimal MaxMoney = 100_000_000_000m;
+
     private readonly List<FieldError> _errors = [];
 
     public IReadOnlyList<FieldError> Errors => _errors;
@@ -184,6 +199,47 @@ public sealed partial class Checker
 
     public Checker Year(string field, int year) =>
         year is >= 2000 and <= 2100 ? this : Add(field, FieldErrorCode.InvalidYear);
+
+    /// <summary>A day whose year lies between 2000 and 2100.</summary>
+    public Checker Day(string field, DateOnly? value, bool required)
+    {
+        if (value is not { } day)
+        {
+            return required ? Add(field, FieldErrorCode.Required) : this;
+        }
+
+        return Year(field, day.Year);
+    }
+
+    /// <summary>
+    /// An amount of money: whole cents and below one hundred billion euros either way. Negative
+    /// amounts are allowed here; a Storno or a credit note has them.
+    /// </summary>
+    public Checker Money(string field, decimal? value, bool required)
+    {
+        if (value is not { } amount)
+        {
+            return required ? Add(field, FieldErrorCode.Required) : this;
+        }
+
+        if (amount != decimal.Round(amount, 2))
+        {
+            return Add(field, FieldErrorCode.NotWholeCents);
+        }
+
+        return Math.Abs(amount) < MaxMoney ? this : Add(field, FieldErrorCode.OutOfRange);
+    }
+
+    /// <summary>A share in percent between 0 and 100 with at most two decimals.</summary>
+    public Checker Percent(string field, decimal? value)
+    {
+        if (value is not { } percent)
+        {
+            return this;
+        }
+
+        return percent is >= 0 and <= 100 && percent == decimal.Round(percent, 2) ? this : Add(field, FieldErrorCode.OutOfRange);
+    }
 
     private static bool IsValidIban(string iban)
     {

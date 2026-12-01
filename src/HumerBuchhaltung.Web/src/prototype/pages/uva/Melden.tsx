@@ -1,122 +1,146 @@
 import { useState, type Ref } from 'react'
+import { ApiError } from '../../../api/client.ts'
+import { useMeldeUva, type UvaErgebnis, type UvaZeitraum } from '../../../api/uva.ts'
 import { useMandantId } from '../../../app/mandantContext.ts'
-import { Button, TextButton } from '../../../ui/Button.tsx'
+import { Button } from '../../../ui/Button.tsx'
 import { Dialog, DialogActions } from '../../../ui/Dialog.tsx'
 import { Notice } from '../../../ui/Feedback.tsx'
-import { formatCount, formatDate, formatEuro } from '../../../ui/format.ts'
+import { DateField } from '../../../ui/Field.tsx'
+import { formatCount, formatDate } from '../../../ui/format.ts'
 import { Section } from '../../../ui/Layout.tsx'
 import { useToast } from '../../../ui/Toast.tsx'
-import type { Meldezeitraum, UvaErgebnis } from '../../model.ts'
-import { useMarkGemeldet } from '../../queries.ts'
-import { type Lage } from './uva.ts'
+import { ergebnisText, zeitraumWort } from './uva.ts'
 
 /**
- * The last step: once the figures are sent in FinanzOnline, the period is marked as reported.
- * That locks its Buchungen for good, so here, and only here, a question with the consequences
- * comes first instead of an undo. A period that has not begun cannot be marked; a running one
- * only deliberately, since what still happens in it could no longer be booked there.
+ * The last step: once the figures are sent in FinanzOnline, the period is marked as reported,
+ * with the day it was sent. That locks its Buchungen for good, so here, and only here, a
+ * question with the consequences comes first instead of an undo. A period can be marked from the
+ * day after it ended (the server says from when): until then something may still fall into it.
  */
 export function Melden({
   zeitraum,
-  lage,
+  heute,
   ergebnis,
   wartend,
   buttonRef,
   onGemeldet,
 }: {
-  zeitraum: Meldezeitraum
-  lage: Lage
+  zeitraum: UvaZeitraum
+  /** Today in Austria, as the server says: the default for the day it was sent. */
+  heute: string
+  /** Today's result, which is what gets reported. */
   ergebnis: UvaErgebnis
-  /** Open Vorgänge and Belege dated in the period, which could not be booked there afterwards. */
-  wartend: { vorgaenge: number; belege: number }
+  /** Vorschläge and Belege dated in the period, which could not be booked there afterwards. */
+  wartend: { vorschlaege: number; belege: number }
   buttonRef: Ref<HTMLButtonElement>
   onGemeldet: () => void
 }) {
   const mandantId = useMandantId()
-  const markieren = useMarkGemeldet(mandantId)
+  const melden = useMeldeUva(mandantId)
   const toast = useToast()
   const [fragen, setFragen] = useState(false)
+  const [gemeldetAm, setGemeldetAm] = useState(heute)
+  // The server refuses while Vorschläge of the period wait. The dialog names them, so confirming it confirms them too;
+  // when the server knows of more than the page (an earlier Vorschlag caught up into this period), it asks once more.
+  const [vorschlaegeNachgefragt, setVorschlaegeNachgefragt] = useState(false)
+  const wort = zeitraumWort(zeitraum)
+  const laufend = zeitraum.lage === 'Laufend' || heute < zeitraum.meldbarAb
 
   function oeffnen() {
-    markieren.reset()
+    melden.reset()
+    setGemeldetAm(heute)
+    setVorschlaegeNachgefragt(false)
     setFragen(true)
   }
 
   function abbrechen() {
-    if (markieren.isPending) return
+    if (melden.isPending) return
     setFragen(false)
   }
 
   function bestaetigen() {
-    markieren.mutate(zeitraum.id, {
-      onSuccess: () => {
-        setFragen(false)
-        toast({ text: `${zeitraum.bezeichnung} ist als gemeldet markiert.` })
-        onGemeldet()
+    melden.mutate(
+      { kennung: zeitraum.kennung, gemeldetAm, trotzOffenerVorschlaege: wartend.vorschlaege > 0 || vorschlaegeNachgefragt },
+      {
+        onSuccess: () => {
+          setFragen(false)
+          toast({ text: `${zeitraum.bezeichnung} ist als gemeldet markiert.` })
+          onGemeldet()
+        },
+        onError: (error) => {
+          if (error instanceof ApiError && error.status === 409 && error.message.startsWith('Im Eingang wart')) setVorschlaegeNachgefragt(true)
+        },
       },
-    })
+    )
   }
+
+  const fehler = melden.error
+  const feldFehler = fehler instanceof ApiError ? fehler.fieldErrors['gemeldetAm']?.[0] : undefined
 
   // The dialog stays mounted while the period turns to Gemeldet behind it, until the change is done.
   const dialog = fragen ? (
     <Dialog title={`${zeitraum.bezeichnung} als gemeldet markieren?`} onClose={abbrechen}>
-      <div className="grid gap-4">
+      <form
+        className="grid gap-4"
+        onSubmit={(event) => {
+          event.preventDefault()
+          bestaetigen()
+        }}
+      >
         <p>Bitte erst markieren, wenn die UVA in FinanzOnline abgeschickt ist. Danach gilt:</p>
         <ul className="grid list-disc gap-2 pl-5">
-          <li>Die Buchungen dieses Quartals sind gesperrt und lassen sich nicht mehr ändern.</li>
-          <li>In das Quartal lässt sich nichts mehr buchen. Fehler werden als Storno im laufenden Quartal korrigiert.</li>
-          {wartend.vorgaenge + wartend.belege > 0 ? (
+          <li>Die Buchungen dieses {wort === 'Quartal' ? 'Quartals' : 'Monats'} sind gesperrt und lassen sich nicht mehr ändern.</li>
+          <li>Fehler in einer gemeldeten Buchung werden als Storno im laufenden Zeitraum korrigiert. Fehlt ein Beleg, wird er als Nachtrag erfasst und mit einer Berichtigung nachgemeldet.</li>
+          {wartend.vorschlaege + wartend.belege > 0 ? (
             <li>
-              {[wartend.vorgaenge > 0 && `${formatCount(wartend.vorgaenge, 'Vorgang', 'Vorgänge')} im Eingang`, wartend.belege > 0 && formatCount(wartend.belege, 'Beleg', 'Belege')]
+              {[wartend.vorschlaege > 0 && `${formatCount(wartend.vorschlaege, 'Vorschlag', 'Vorschläge')} im Eingang`, wartend.belege > 0 && formatCount(wartend.belege, 'Beleg', 'Belege')]
                 .filter(Boolean)
                 .join(' und ')}{' '}
-              mit Datum in diesem Quartal {wartend.vorgaenge + wartend.belege === 1 ? 'kann' : 'können'} dann nicht mehr hierher gebucht werden.
+              aus diesem {wort} {wartend.vorschlaege + wartend.belege === 1 ? 'ist' : 'sind'} dann nur noch als Nachtrag möglich
+              {wartend.vorschlaege > 0 ? '; in den gemeldeten Werten fehlen sie' : ''}.
             </li>
           ) : null}
         </ul>
-        {lage === 'laufend' ? (
-          <Notice kind="warning">
-            Das Quartal läuft noch bis {formatDate(zeitraum.bis)}. Was bis dahin noch anfällt, kann nicht mehr in dieses Quartal.
-          </Notice>
-        ) : null}
+        <DateField
+          label="In FinanzOnline abgeschickt am"
+          value={gemeldetAm}
+          min={zeitraum.meldbarAb}
+          max={heute}
+          required
+          onChange={(event) => setGemeldetAm(event.target.value)}
+          error={feldFehler}
+        />
         <p>
-          Gemeldet wird: <strong className="tabular-nums">{ergebnis.betrag === 0 ? 'nichts zu zahlen' : `${ergebnis.art} ${formatEuro(ergebnis.betrag)}`}</strong>.
-          Das Markieren lässt sich nicht rückgängig machen.
+          Gemeldet wird: <strong className="tabular-nums">{ergebnisText(ergebnis)}</strong>. Das Markieren lässt sich nicht rückgängig machen.
         </p>
-        {markieren.error ? <Notice kind="error">{markieren.error.message}</Notice> : null}
-      </div>
-      <DialogActions>
-        <Button onClick={abbrechen} disabled={markieren.isPending}>
-          Abbrechen
-        </Button>
-        <Button variant="danger" onClick={bestaetigen} disabled={markieren.isPending}>
-          {markieren.isPending ? 'Wird markiert …' : 'Ja, als gemeldet markieren'}
-        </Button>
-      </DialogActions>
+        {fehler && !feldFehler ? <Notice kind="error">{fehler.message}</Notice> : null}
+        <DialogActions>
+          <Button onClick={abbrechen} disabled={melden.isPending}>
+            Abbrechen
+          </Button>
+          <Button type="submit" variant="danger" disabled={melden.isPending || gemeldetAm === ''}>
+            {melden.isPending ? 'Wird markiert …' : vorschlaegeNachgefragt ? 'Trotzdem als gemeldet markieren' : 'Ja, als gemeldet markieren'}
+          </Button>
+        </DialogActions>
+      </form>
     </Dialog>
   ) : null
 
   const inhalt =
-    zeitraum.status === 'Gemeldet' ? (
+    zeitraum.status !== 'Offen' ? null : zeitraum.lage === 'Kommend' ? (
       <Notice className="mt-10">
-        Gemeldet am {formatDate(zeitraum.gemeldetAm ?? zeitraum.bis)}. Diese Werte sind gesperrt; eine Korrektur wird als Storno im laufenden Quartal gebucht.
+        {wort === 'Quartal' ? 'Dieses Quartal' : 'Dieser Monat'} beginnt erst am {formatDate(zeitraum.von)}.
       </Notice>
-    ) : lage === 'kommend' ? (
-      <Notice className="mt-10">Dieses Quartal beginnt erst am {formatDate(zeitraum.von)}.</Notice>
     ) : (
       <Section
         title="Abgeschickt?"
         lead={
-          lage === 'laufend'
-            ? `Das Quartal läuft noch bis ${formatDate(zeitraum.bis)}. Gemeldet wird danach, spätestens am ${formatDate(zeitraum.faelligAm)}.`
-            : 'Sind die Werte in FinanzOnline abgeschickt, hier als gemeldet markieren. Das sperrt die Buchungen des Quartals.'
+          laufend
+            ? `${wort === 'Quartal' ? 'Das Quartal' : 'Der Monat'} läuft noch bis ${formatDate(zeitraum.bis)}. Als gemeldet markieren lässt ${wort === 'Quartal' ? 'es' : 'er'} sich ab ${formatDate(zeitraum.meldbarAb)}, gemeldet und bezahlt wird spätestens am ${formatDate(zeitraum.faelligAm)}.`
+            : `Sind die Werte in FinanzOnline abgeschickt, hier als gemeldet markieren. Das sperrt die Buchungen des ${wort === 'Quartal' ? 'Quartals' : 'Monats'}.`
         }
       >
-        {lage === 'laufend' ? (
-          <TextButton ref={buttonRef} onClick={oeffnen}>
-            Trotzdem schon als gemeldet markieren …
-          </TextButton>
-        ) : (
+        {laufend ? null : (
           <Button ref={buttonRef} variant="primary" onClick={oeffnen} className="max-sm:w-full">
             Als gemeldet markieren …
           </Button>

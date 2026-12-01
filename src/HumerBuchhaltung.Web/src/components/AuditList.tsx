@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { AuditChange, AuditEntry, AuditPage } from '../api/audit.ts'
 import { Button } from '../ui/Button.tsx'
 import { EmptyState, Loading, Notice } from '../ui/Feedback.tsx'
-import { formatDate, formatDateTime } from '../ui/format.ts'
+import { formatDate, formatDateTime, formatEuro, formatNumber } from '../ui/format.ts'
 
 const actionWords = { Created: 'angelegt', Changed: 'geändert', Deleted: 'gelöscht' } as const
 
@@ -64,9 +64,112 @@ const fieldNames: Record<string, string> = {
   Direction: 'Richtung',
   TechnischeAnlage: 'Anlage',
   Netzbetreiber: 'Netzbetreiber',
+  Versteuerungsart: 'Versteuerungsart',
+  NichtAnsetzbar: 'Nicht ansetzbar',
+  NichtAnsetzbareKostenart: 'Allgemeine Kostenart',
+  Hinweis: 'Hinweis',
+  Auswertungszeilen: 'Zeilen der Einnahmen-Ausgaben-Rechnung',
+  RegelmaessigWiederkehrend: 'Regelmäßig wiederkehrend',
+  Geschaeftspartner: 'Geschäftspartner',
+  DefaultSteuerschluessel: 'Üblicher Steuerschlüssel',
+  // Books: Buchung, Position, Beleg, Wirtschaftsgut, UVA, Vorlage
+  Art: 'Art',
+  Status: 'Status',
+  Belegnummer: 'Belegnummer',
+  Belegdatum: 'Belegdatum',
+  Leistungsdatum: 'Leistungsdatum',
+  Zahlungsdatum: 'Zahlungsdatum',
+  Zahlungsweg: 'Zahlungsweg',
+  Begruendung: 'Begründung',
+  Herkunft: 'Herkunft',
+  Urheber: 'Vorbereitet von',
+  StornoVon: 'Storno von',
+  Meldung: 'Gemeldet mit',
+  CreatedAt: 'Angelegt am',
+  ConfirmedBy: 'Bestätigt von',
+  ConfirmedAt: 'Bestätigt am',
+  Bezeichnung: 'Bezeichnung',
+  Kategorie: 'Kategorie',
+  Steuerschluessel: 'Steuerschlüssel',
+  Netto: 'Netto',
+  Brutto: 'Brutto',
+  PrivatanteilProzent: 'Privatanteil in Prozent',
+  DocumentId: 'Ablagekennung',
+  FileName: 'Dateiname',
+  MediaType: 'Dateiart',
+  Size: 'Größe in Bytes',
+  Sha256: 'Prüfsumme',
+  EingegangenAm: 'Eingegangen am',
+  Buchung: 'Buchung',
+  VerworfenAm: 'Verworfen am',
+  Lieferant: 'Lieferant',
+  Anschaffungsdatum: 'Anschaffungsdatum',
+  Inbetriebnahme: 'Inbetriebnahme',
+  Anschaffungskosten: 'Anschaffungskosten',
+  NutzungsdauerJahre: 'Nutzungsdauer in Jahren',
+  UebernahmeStichtag: 'Übernommen zum',
+  UebernahmeBuchwert: 'Buchwert bei der Übernahme',
+  UebernahmeAfaBisher: 'Abschreibung bis zur Übernahme',
+  AbgangDatum: 'Abgang am',
+  AbgangArt: 'Art des Abgangs',
+  AbgangErloes: 'Erlös beim Abgang',
+  AbgangBuchung: 'Buchung des Abgangs',
+  Jahr: 'Jahr',
+  ZeitraumArt: 'Zeitraum',
+  Periode: 'Periode',
+  GemeldetAm: 'Gemeldet am',
+  RecordedBy: 'Erfasst von',
+  RecordedAt: 'Erfasst am',
+  Ergebnis: 'Zahllast oder Guthaben',
+  Regelwerk: 'Regelwerk',
+  BerichtigtMeldung: 'Berichtigung von',
+  Rhythmus: 'Rhythmus',
+  ErwartetBrutto: 'Erwarteter Bruttobetrag',
+  ErwartetAb: 'Erwartet ab',
+  // Fahrtenliste: routes, trips, the transfer of a year
+  Datum: 'Datum',
+  Strecke: 'Strecke',
+  Von: 'Von',
+  Nach: 'Nach',
+  KmEinfach: 'Kilometer einfach',
+  HinUndZurueck: 'Hin und zurück',
+  Zweck: 'Zweck',
+  Fahrer: 'Gefahren von',
+  Mitfahrer: 'Mitfahrer',
+  MitfahrerNamen: 'Namen der Mitfahrer',
+  UebernommenVon: 'Übernommen von',
+  UebernommenAm: 'Übernommen am',
+  AnzahlFahrten: 'Anzahl der Fahrten',
+  KmGefahren: 'Kilometer gefahren',
+  KmAngesetzt: 'Kilometer mit Kilometergeld',
+  Betrag: 'Betrag',
+  MitfahrerZuschlag: 'Zuschlag für Mitfahrer',
+  RatePerKm: 'Kilometergeld je km',
+  MitfahrerSurchargePerKm: 'Zuschlag je Mitfahrer und km',
+  MaxKmPerJahr: 'Höchstens km im Jahr',
+  // Eigenverbrauch: the year of a site, its sources and the supplier's invoices
+  Methode: 'Bewertung',
+  EigenerWert: 'Eigener Wert je kWh',
+  Preisbestandteile: 'Preisbestandteile',
+  PreisbestandteileBegruendung: 'Begründung der Preisbestandteile',
+  UmsatzsteuerBegruendung: 'Begründung zur Umsatzsteuer',
+  ErgebnisKwh: 'Eigenverbrauch in kWh',
+  ErgebnisPreis: 'Preis je kWh',
+  ErgebnisNetto: 'Betrag netto',
+  ErgebnisUmsatzsteuer: 'Umsatzsteuer darauf',
+  ErgebnisBrutto: 'Betrag brutto',
+  AnhangDocumentId: 'Anhang',
+  Menge: 'Menge',
+  Kwh: 'kWh',
+  ZaehlerstandBeginn: 'Zählerstand am Beginn',
+  ZaehlerstandEnde: 'Zählerstand am Ende',
+  Bis: 'Bis',
+  Gewaehlt: 'Gilt',
+  EnergiekostenNetto: 'Energiekosten netto',
+  Beleg: 'Beleg',
 }
 
-/** German names of the kinds of master data, with the article-free form used in "… angelegt". */
+/** German names of the kinds of master data and records of the books, in the form used in "… angelegt". */
 const typeNames: Record<string, string> = {
   MandantStammdaten: 'Stammdaten',
   Person: 'Person',
@@ -78,9 +181,73 @@ const typeNames: Record<string, string> = {
   Standort: 'Standort',
   TechnischeAnlage: 'Anlage',
   Zaehlpunkt: 'Zählpunkt',
+  Vorlage: 'Vorlage',
+  Buchung: 'Buchung',
+  BuchungPosition: 'Position',
+  Beleg: 'Beleg',
+  Wirtschaftsgut: 'Wirtschaftsgut',
+  UvaMeldung: 'UVA',
+  Strecke: 'Strecke',
 }
 
-const dateFields = new Set(['FoundedOn', 'BirthDate', 'ValidFrom', 'InOperationSince'])
+const dateFields = new Set([
+  'FoundedOn',
+  'BirthDate',
+  'ValidFrom',
+  'InOperationSince',
+  'Belegdatum',
+  'Leistungsdatum',
+  'Zahlungsdatum',
+  'Anschaffungsdatum',
+  'Inbetriebnahme',
+  'UebernahmeStichtag',
+  'AbgangDatum',
+  'GemeldetAm',
+  'ErwartetAb',
+  'Datum',
+  'Bis',
+])
+
+/** Moments, recorded in UTC and shown in local time. */
+const momentFields = new Set(['CreatedAt', 'ConfirmedAt', 'EingegangenAm', 'VerworfenAm', 'RecordedAt', 'UebernommenAm'])
+
+/** Amounts of money, recorded as "1234.50" and shown as "1.234,50 €". */
+const amountFields = new Set([
+  'Netto',
+  'Umsatzsteuer',
+  'Brutto',
+  'ErwartetBrutto',
+  'Anschaffungskosten',
+  'UebernahmeBuchwert',
+  'UebernahmeAfaBisher',
+  'AbgangErloes',
+  'Ergebnis',
+  'Betrag',
+  'MitfahrerZuschlag',
+  'RatePerKm',
+  'MitfahrerSurchargePerKm',
+  'ErgebnisNetto',
+  'ErgebnisUmsatzsteuer',
+  'ErgebnisBrutto',
+  'EnergiekostenNetto',
+])
+
+/** Quantities, recorded as "539.00" and shown as "539": kilometres and kWh. */
+const quantityFields = new Set(['KmEinfach', 'KmGefahren', 'KmAngesetzt', 'MaxKmPerJahr', 'Kwh', 'ErgebnisKwh', 'ZaehlerstandBeginn', 'ZaehlerstandEnde'])
+
+/** Values of choices whose technical name is written without umlauts. */
+const valueNames: Record<string, string> = {
+  Geprueft: 'Geprüft',
+  Jaehrlich: 'Jährlich',
+  PrivatAusgelegt: 'Privat ausgelegt',
+  Entnahme: 'Entnahme',
+  Ueberschuss: 'Überschuss',
+  KeineUmsatzsteuer: 'Keine Umsatzsteuer',
+  Umsatzsteuerpflichtig: 'Umsatzsteuerpflichtig',
+  Zaehlerstand: 'Zählerstand',
+  Wechselrichterportal: 'Portal des Wechselrichters',
+  AbgabenUndSteuern: 'Abgaben und Steuern',
+}
 
 /** Says in one German sentence what happened. Unknown kinds of records fall back to their technical name. */
 function describe(entry: AuditEntry): string {
@@ -102,8 +269,17 @@ function describe(entry: AuditEntry): string {
       return `Stammdaten des Mandanten ${actionWords[entry.action]}`
     case 'Beteiligung':
     case 'Steuerprofil':
-      // Their label already says what they are: "Beteiligung ab 01.04.2012".
+    case 'UvaMeldung':
+    case 'BuchungPosition':
+    case 'Fahrt':
+    case 'EigenverbrauchJahr':
+    case 'EigenverbrauchQuelle':
+    case 'EigenverbrauchRechnungszeile':
+      // Their label already says what they are: "Beteiligung ab 01.04.2012", "UVA 3. Quartal 2026",
+      // "WR-2026-117 vom 14.08.2026, Position 2", "Fahrt am 12.06.2026, Zählerstand abgelesen".
       return `${label} ${actionWords[entry.action]}`
+    case 'FahrtenJahresuebernahme':
+      return entry.action === 'Deleted' ? `Übernahme der ${label} zurückgenommen` : `${label} in die Buchhaltung übernommen`
     default:
       return `${typeNames[entry.entityType] ?? entry.entityType} „${label}“ ${actionWords[entry.action]}`
   }
@@ -123,8 +299,12 @@ function formatValue(field: string, value: string | null): string {
     // A deactivated account is locked "for ever".
     return date.getUTCFullYear() > 3000 ? 'dauerhaft (deaktiviert)' : formatDateTime(date)
   }
-  if (dateFields.has(field)) return formatDate(value)
-  return value
+  // "Von" is a place for a trip and a day for a source of the Eigenverbrauch.
+  if (dateFields.has(field) || (field === 'Von' && /^\d{4}-\d{2}-\d{2}$/.test(value))) return formatDate(value)
+  if (momentFields.has(field)) return formatDateTime(new Date(value))
+  if (amountFields.has(field) && /^-?\d+(\.\d+)?$/.test(value)) return formatEuro(Number(value))
+  if (quantityFields.has(field) && /^-?\d+(\.\d+)?$/.test(value)) return formatNumber(Number(value))
+  return valueNames[value] ?? value
 }
 
 function ChangeLine({ change, action }: { change: AuditChange; action: AuditEntry['action'] }) {

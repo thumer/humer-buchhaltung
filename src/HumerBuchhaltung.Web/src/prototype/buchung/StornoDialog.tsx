@@ -4,11 +4,11 @@ import { Dialog, DialogActions } from '../../ui/Dialog.tsx'
 import { Notice } from '../../ui/Feedback.tsx'
 import { TextAreaField } from '../../ui/Field.tsx'
 import { formatDate } from '../../ui/format.ts'
-import { heute } from '../heute.ts'
+import { heuteEcht } from './echteDaten.ts'
 
 /**
- * Asks before cancelling: a Storno cannot be taken back, so here a question is right where
- * elsewhere an undo would be. The reason is optional and stays with the Storno.
+ * Asks before cancelling: a Storno changes the figures of the running period, so here a question
+ * comes first; right afterwards „Rückgängig“ removes it again. The reason is optional and stays with the Storno.
  */
 export function StornoDialog({ titel, onClose, onStorno }: { titel: string; onClose: () => void; onStorno: (begruendung?: string) => Promise<void> }) {
   const [begruendung, setBegruendung] = useState('')
@@ -18,7 +18,7 @@ export function StornoDialog({ titel, onClose, onStorno }: { titel: string; onCl
   return (
     <Dialog
       title={`${titel} stornieren?`}
-      description={`Es entsteht eine Gegenbuchung mit umgekehrten Beträgen, datiert mit heute (${formatDate(heute)}), im laufenden Quartal. Die Buchung selbst bleibt unverändert stehen. Ein Storno lässt sich nicht zurücknehmen.`}
+      description={`Es entsteht eine Gegenbuchung mit umgekehrten Beträgen, datiert mit heute (${formatDate(heuteEcht())}), im laufenden Quartal. Die Buchung selbst bleibt unverändert stehen. Gleich danach lässt sich das Storno mit „Rückgängig“ wieder zurücknehmen.`}
       onClose={onClose}
     >
       <form

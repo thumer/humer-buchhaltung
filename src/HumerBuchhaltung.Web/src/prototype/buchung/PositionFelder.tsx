@@ -1,29 +1,30 @@
 import { Trash2 } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 import { Controller, useFormContext, useWatch } from 'react-hook-form'
+import type { PositionsBetraege } from '../../api/regelwerke.ts'
 import { TextButton } from '../../ui/Button.tsx'
 import { cx } from '../../ui/cx.ts'
 import { Notice } from '../../ui/Feedback.tsx'
 import { MoneyField, PercentField, SelectField, TextField } from '../../ui/Field.tsx'
 import { formatEuro, formatPercent } from '../../ui/format.ts'
 import { Amount } from '../../ui/Layout.tsx'
-import { abziehbareVorsteuer, betrieblicherAnteil } from '../calc.ts'
-import type { PrototypStammdaten, Sicherheit, SteuerschluesselKey } from '../model.ts'
-import { steuerschluesselVon } from '../regelwerk.ts'
+import type { PrototypStammdaten, Sicherheit } from '../model.ts'
 import { mitMarke } from './Teile.tsx'
 import { useFokusDanach } from './useFokusDanach.ts'
-import { berechneteBetraege, betraegeVon, kategorieVon, ustWeichtAb, type BuchungWerte, type FeldSicherheit } from './werte.ts'
+import { kategorieVon, schluesselVon, ustWeichtAb, type BuchungWerte, type FeldSicherheit } from './werte.ts'
 
 type MarkierbaresFeld = 'bezeichnung' | 'kategorieId' | 'steuerschluessel' | 'betrag' | 'ust'
 
 /**
  * One position: what it is (Bezeichnung, Kategorie), its tax key and its amounts. The amount is
- * typed as on the Beleg; the tax follows from the key until the tax printed on the Beleg is typed.
+ * typed as on the Beleg; the tax comes from the server by the key until the tax printed on the
+ * Beleg is typed.
  */
 export function PositionFelder({
   index,
   anzahl,
   stammdaten,
+  betraege,
   sicherheit,
   bearbeitet,
   onBearbeitet,
@@ -32,6 +33,8 @@ export function PositionFelder({
   index: number
   anzahl: number
   stammdaten: PrototypStammdaten
+  /** The server's amounts for what the position holds; null while key or amount are missing, undefined while they are asked. */
+  betraege: PositionsBetraege | null | undefined
   sicherheit?: FeldSicherheit
   /** Marks of fields the person has changed since are not shown any more. */
   bearbeitet: ReadonlySet<string>
@@ -68,14 +71,13 @@ export function PositionFelder({
   }
 
   const kategorien = stammdaten.kategorien.filter((kategorie) => kategorie.art === art)
-  const schluessel = stammdaten.steuerschluessel.filter((entry) => entry.art === art)
+  // Keys of the Eigenverbrauch only come with its transfer: shown on a Buchung that has one, never offered.
+  const schluessel = stammdaten.steuerschluessel.filter((entry) => entry.art === art && (!entry.nurFuerZeile || entry.key === position.steuerschluessel))
   const kategorie = kategorieVon(stammdaten.kategorien, position.kategorieId)
-  const gewaehlterSchluessel = position.steuerschluessel === '' ? undefined : steuerschluesselVon(position.steuerschluessel)
+  const gewaehlterSchluessel = schluesselVon(stammdaten.steuerschluessel, position.steuerschluessel)
   const ohneSteuer = gewaehlterSchluessel?.satzProzent === 0
-  const berechnet = berechneteBetraege(position, betragsart)
-  const betraege = betraegeVon(position, betragsart)
-  const angezeigteUst = position.ustManuell ? position.ust : (berechnet?.ust ?? null)
-  const abweichung = ustWeichtAb(position, betragsart)
+  const angezeigteUst = position.ustManuell ? position.ust : (betraege?.umsatzsteuer ?? null)
+  const abweichung = ustWeichtAb(position, betraege)
 
   const erklaerungId = `${id}-erklaerung`
   const schluesselFeldId = `${id}-schluessel`
@@ -177,7 +179,7 @@ export function PositionFelder({
           render={({ field, fieldState }) => (
             <MoneyField
               label="Umsatzsteuer"
-              value={ohneSteuer ? (berechnet?.ust ?? null) : angezeigteUst}
+              value={ohneSteuer ? (betraege?.umsatzsteuer ?? null) : angezeigteUst}
               disabled={ohneSteuer}
               onValueChange={(value) => {
                 field.onChange(value)
@@ -195,9 +197,9 @@ export function PositionFelder({
               hint={
                 ohneSteuer ? (
                   'Bei diesem Schlüssel fällt keine an.'
-                ) : abweichung && berechnet ? (
+                ) : abweichung && betraege ? (
                   <>
-                    Berechnet wären {formatEuro(berechnet.ust)}. Zählt der Betrag laut Beleg, passt das so.{' '}
+                    Berechnet wären {formatEuro(betraege.berechneteUmsatzsteuer)}. Zählt der Betrag laut Beleg, passt das so.{' '}
                     <TextButton
                       onClick={() => {
                         setValue(name('ustManuell'), false, { shouldDirty: true })
@@ -223,6 +225,12 @@ export function PositionFelder({
         {betraege ? (
           <p className="whitespace-nowrap">
             {betragsart === 'brutto' ? 'Netto' : 'Brutto'} <Amount value={betragsart === 'brutto' ? betraege.netto : betraege.brutto} className="text-ink" />
+          </p>
+        ) : null}
+        {betraege?.erwerbsteuer != null ? (
+          <p className="basis-full">
+            Erwerbsteuer <Amount value={betraege.erwerbsteuer} className="text-ink" />: rechnet die Anwendung, wird in der UVA gemeldet (Kennzahl 072) und zugleich als
+            Vorsteuer abgezogen (Kennzahl 065).
           </p>
         ) : null}
       </div>
@@ -257,7 +265,7 @@ export function PositionFelder({
               )}
             />
             <div className="grid gap-1 text-sm text-ink-muted sm:pt-8">
-              <p>{privatText(position.privatanteilProzent, betraege, position.steuerschluessel)}</p>
+              <p>{privatText(position.privatanteilProzent, betraege)}</p>
               <p>
                 <TextButton
                   onClick={() => {
@@ -291,14 +299,13 @@ export function PositionFelder({
   )
 }
 
-/** What a private share means in euro: only the business part counts. */
-function privatText(prozent: number | null, betraege: ReturnType<typeof betraegeVon>, key: SteuerschluesselKey | ''): string {
+/** What a private share means in euro, as the server calculated it per position: only the business part counts. */
+function privatText(prozent: number | null, betraege: PositionsBetraege | null | undefined): string {
   if (prozent === null || prozent <= 0 || prozent > 100) return 'Nur der betriebliche Teil zählt als Ausgabe und für die Vorsteuer.'
   const betrieblich = `${formatPercent(100 - prozent)}`
-  if (!betraege || key === '') return `Betrieblich zählen ${betrieblich}.`
-  const netto = betrieblicherAnteil(betraege.netto, prozent)
-  const vorsteuer = abziehbareVorsteuer({ bezeichnung: '', kategorieId: '', steuerschluessel: key, ...betraege, privatanteilProzent: prozent })
-  return steuerschluesselVon(key).kennzahl === '060'
-    ? `Betrieblich zählen ${betrieblich}: ${formatEuro(netto)} als Ausgabe und ${formatEuro(vorsteuer)} Vorsteuer.`
-    : `Betrieblich zählen ${betrieblich}: ${formatEuro(netto)} als Ausgabe.`
+  if (betraege?.betrieblichNetto == null) return `Betrieblich zählen ${betrieblich}.`
+  const netto = formatEuro(betraege.betrieblichNetto)
+  return betraege.abziehbareVorsteuer
+    ? `Betrieblich zählen ${betrieblich}: ${netto} als Ausgabe und ${formatEuro(betraege.abziehbareVorsteuer)} Vorsteuer.`
+    : `Betrieblich zählen ${betrieblich}: ${netto} als Ausgabe.`
 }

@@ -1,59 +1,53 @@
 import { useNavigate } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
+import type { UvaNochOffen } from '../../../api/uva.ts'
 import { useMandantId } from '../../../app/mandantContext.ts'
-import { Badge, Notice } from '../../../ui/Feedback.tsx'
+import { Badge } from '../../../ui/Feedback.tsx'
 import { formatCount } from '../../../ui/format.ts'
 import { RowButton, RowList, RowTitle, Section } from '../../../ui/Layout.tsx'
-import type { Einzelposten } from '../../model.ts'
+import { anzahlBuchungen } from './uva.ts'
 
 /**
- * What belongs to the period but does not count yet (waiting in the Eingang or the
- * Belegprüfung), and Buchungen that count but lack their Beleg. Shown so that nobody reports
- * too early; each row leads to where it is dealt with.
+ * What belongs to the period but does not count yet (Vorschläge, Belege waiting for the
+ * Belegprüfung, unpaid Buchungen), and Buchungen that count but lack their Beleg. Shown so that
+ * nobody reports too early; each row leads to where it is dealt with or shows the Buchungen.
  */
 export function NochOffen({
   gemeldet,
-  vorgaenge,
-  belege,
-  ohneBeleg,
-  fehler,
+  wort,
+  offen,
   onOhneBeleg,
+  onUnbezahlt,
 }: {
   gemeldet: boolean
-  vorgaenge: number
-  belege: number
-  ohneBeleg: readonly Einzelposten[]
-  /** Something could not be loaded: then nobody may rely on "nothing is waiting". */
-  fehler: boolean
+  /** "Quartal" or "Monat". */
+  wort: string
+  offen: UvaNochOffen
   onOhneBeleg: () => void
+  onUnbezahlt: () => void
 }) {
   const mandantId = useMandantId()
   const navigate = useNavigate()
-
-  if (fehler) {
-    return (
-      <Notice kind="warning" className="mt-8">
-        Ob im Eingang oder in der Belegprüfung noch etwas für dieses Quartal wartet, ließ sich nicht laden. Bitte dort nachsehen, bevor gemeldet wird.
-      </Notice>
-    )
-  }
-  if (vorgaenge === 0 && belege === 0 && ohneBeleg.length === 0) return null
+  const { vorschlaege, belegeZuPruefen: belege, ohneBeleg, unbezahlt } = offen
+  if (vorschlaege === 0 && belege === 0 && ohneBeleg.length === 0 && unbezahlt.length === 0) return null
 
   const lead = gemeldet
-    ? 'Ins gemeldete Quartal lässt sich nichts mehr buchen. Was hier noch wartet, ist entweder doppelt oder wird als Korrektur im laufenden Quartal erfasst.'
-    : 'Was im Eingang oder in der Belegprüfung wartet, zählt noch nicht mit. Erst wenn es gebucht ist, stimmen die Werte unten.'
+    ? `In den gemeldeten Werten nicht enthalten. Gehört etwas davon doch in ${wort === 'Quartal' ? 'dieses Quartal' : 'diesen Monat'}, wird es unten als Nachtrag erfasst.`
+    : 'Was im Eingang oder in der Belegprüfung wartet und was noch nicht bezahlt ist, zählt noch nicht mit. Erst wenn es gebucht und bezahlt ist, stimmen die Werte unten.'
 
   const nichtDabei = gemeldet ? 'in den gemeldeten Werten nicht enthalten' : 'zählen noch nicht mit'
   const badge = gemeldet ? 'Nicht enthalten' : 'Zählt noch nicht'
+  const unbezahlteBuchungen = anzahlBuchungen(unbezahlt)
+  const ohneBelegBuchungen = anzahlBuchungen(ohneBeleg)
 
   return (
-    <Section title={gemeldet ? 'Noch offen zu diesem Quartal' : 'Vor dem Melden erledigen'} lead={lead}>
+    <Section title={gemeldet ? `Noch offen zu diesem ${wort}` : 'Vor dem Melden erledigen'} lead={lead}>
       <RowList>
-        {vorgaenge > 0 ? (
+        {vorschlaege > 0 ? (
           <Zeile
             onClick={() => void navigate({ to: '/m/$mandantId/eingang', params: { mandantId } })}
-            title={`${formatCount(vorgaenge, 'Vorgang', 'Vorgänge')} im Eingang`}
-            sub={`Mit Datum in diesem Quartal, noch nicht bestätigt – ${nichtDabei}.`}
+            title={`${formatCount(vorschlaege, 'Vorschlag', 'Vorschläge')} im Eingang`}
+            sub={`Mit Datum in diesem ${wort}, noch nicht bestätigt – ${nichtDabei}.`}
             badge={badge}
             tone="warning"
             text="Zum Eingang"
@@ -63,16 +57,26 @@ export function NochOffen({
           <Zeile
             onClick={() => void navigate({ to: '/m/$mandantId/belege', params: { mandantId } })}
             title={`${formatCount(belege, 'Beleg', 'Belege')} zu prüfen`}
-            sub={`Hochgeladen, aber noch nicht angesehen – ${nichtDabei}.`}
+            sub={`In diesem ${wort} eingegangen, noch keiner Buchung zugeordnet – ${nichtDabei}.`}
             badge={badge}
             tone="warning"
             text="Zur Belegprüfung"
           />
         ) : null}
-        {ohneBeleg.length > 0 ? (
+        {unbezahlteBuchungen > 0 ? (
+          <Zeile
+            onClick={onUnbezahlt}
+            title={`${formatCount(unbezahlteBuchungen, 'Buchung', 'Buchungen')} noch nicht bezahlt`}
+            sub={`Mit Belegdatum in diesem ${wort}. Bei der Ist-Besteuerung zählen sie erst im Zeitraum der Zahlung.`}
+            badge={badge}
+            tone="warning"
+            text="Anzeigen"
+          />
+        ) : null}
+        {ohneBelegBuchungen > 0 ? (
           <Zeile
             onClick={onOhneBeleg}
-            title={`${formatCount(ohneBeleg.length, 'Buchung', 'Buchungen')} ohne Beleg`}
+            title={`${formatCount(ohneBelegBuchungen, 'Buchung', 'Buchungen')} ohne Beleg`}
             sub="Zählen schon mit; die Rechnung dazu sollte noch nachgereicht werden."
             badge="Beleg fehlt"
             tone="neutral"
