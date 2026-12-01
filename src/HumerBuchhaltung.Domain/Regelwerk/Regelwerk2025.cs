@@ -22,6 +22,9 @@ namespace HumerBuchhaltung.Domain.Regelwerk;
 /// and as Vorsteuer into 065 (Art. 1, 3 and 12 Binnenmarktregelung). 10 % and 13 % (073, 008) are not modelled.</item>
 /// <item>Grundfreibetrag: 15 % of a profit up to 33.000 €, at most 4.950 € (§ 10 Abs. 1 Z 2 EStG; the base was raised from
 /// 30.000 € to 33.000 € from 2024).</item>
+/// <item>Kleinunternehmerregelung new from 2025: 55.000 € gross with a tolerance of 10 % (§ 6 Abs. 1 Z 27 UStG, UStR 2000
+/// Rz 994–999); invoices up to 400 € gross as Kleinbetragsrechnung, the recipient's UID above 10.000 € gross
+/// (<see cref="RegelwerkBausteine.RechnungenAb2025"/>). The income of a Kleinunternehmer carries „KU“.</item>
 /// </list>
 /// </summary>
 internal static class Regelwerk2025
@@ -39,6 +42,7 @@ internal static class Regelwerk2025
                 "Nullsteuersatz für Lieferung und Installation von Photovoltaikmodulen bis 35 kWp; galt nur bis 31. März 2025.",
                 [new("000", UvaQuelle.Net)]),
             RC(),
+            KU(),
             EigenverbrauchOhneUmsatzsteuer(), EigenverbrauchMitUmsatzsteuer(),
             VSt20(),
             VSt10(),
@@ -51,5 +55,6 @@ internal static class Regelwerk2025
         new Kilometergeld(ratePerKm: 0.50m, mitfahrerSurchargePerKm: 0.15m, maxKmPerJahr: 30_000),
         Abschreibungsregeln.Standard,
         new GeringwertigeWirtschaftsgueter(grenze: 1_000m),
-        new GrundfreibetragRegel(Prozent: 15m, HoechstBemessungsgrundlage: 33_000m));
+        new GrundfreibetragRegel(Prozent: 15m, HoechstBemessungsgrundlage: 33_000m),
+        RechnungenAb2025());
 }

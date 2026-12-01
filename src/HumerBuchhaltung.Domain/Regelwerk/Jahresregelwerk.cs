@@ -27,7 +27,8 @@ public sealed class Jahresregelwerk
         Kilometergeld kilometergeld,
         Abschreibungsregeln abschreibung,
         GeringwertigeWirtschaftsgueter geringwertigeWirtschaftsgueter,
-        GrundfreibetragRegel grundfreibetrag)
+        GrundfreibetragRegel grundfreibetrag,
+        Rechnungsregeln? rechnungen = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(jahr, 2000);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(jahr, 2100);
@@ -49,6 +50,7 @@ public sealed class Jahresregelwerk
         Abschreibung = abschreibung;
         GeringwertigeWirtschaftsgueter = geringwertigeWirtschaftsgueter;
         Grundfreibetrag = grundfreibetrag;
+        Rechnungen = rechnungen;
 
         _steuerschluessel = UniqueByCode(Steuerschluessel, key => key.Code, "Steuerschluessel", nameof(steuerschluessel));
         _nichtAnsetzbar = UniqueByCode(NichtAnsetzbareKostenarten, kostenart => kostenart.Code, "NichtAnsetzbareKostenart", nameof(nichtAnsetzbareKostenarten));
@@ -88,6 +90,12 @@ public sealed class Jahresregelwerk
 
     /// <summary>The Grundfreibetrag of the Gewinnfreibetrag that the Einnahmen-Ausgaben-Rechnung of the year deducts.</summary>
     public GrundfreibetragRegel Grundfreibetrag { get; }
+
+    /// <summary>
+    /// The rules for outgoing invoices and the Kleinunternehmerregelung of the year; null for a rule set built without them
+    /// (tests of other parts). Invoices are issued only in a year that has them.
+    /// </summary>
+    public Rechnungsregeln? Rechnungen { get; }
 
     public bool TryGetSteuerschluessel(string code, out Steuerschluessel steuerschluessel)
     {

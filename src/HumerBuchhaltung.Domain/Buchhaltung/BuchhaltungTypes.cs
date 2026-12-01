@@ -140,6 +140,18 @@ public enum RuleViolation
 
     /// <summary>The dates of the Buchung do not allow counting it in another year of the Einnahmen-Ausgaben-Rechnung.</summary>
     JahreswechselNichtMoeglich,
+
+    /// <summary>The invoice is issued: it has its number and never changes again; a correction is a Stornorechnung.</summary>
+    RechnungAusgestellt,
+
+    /// <summary>The invoice is not in the state this step starts from (not paid, cancelled already, no draft).</summary>
+    RechnungFalscherStatus,
+
+    /// <summary>The Vermittlungsfall is settled by an invoice or a credit note; only its note still changes.</summary>
+    FallAbgerechnet,
+
+    /// <summary>The Vermittlungsfall has no order yet (still „beraten“) and cannot be settled.</summary>
+    FallOhneAuftrag,
 }
 
 /// <summary>A change the books refuse because a rule forbids it, not because an input is malformed.</summary>

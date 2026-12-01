@@ -83,6 +83,9 @@ internal sealed partial class DemoDataSeeder(
         await Uva.DemoUvaSeeder.SeedAsync(scopeFactory, cancellationToken);
         await Fahrten.DemoFahrtenSeeder.SeedAsync(scopeFactory, cancellationToken);
         await Eigenverbrauch.DemoEigenverbrauchSeeder.SeedAsync(scopeFactory, cancellationToken);
+
+        // After the reported quarters: its invoices lie in the fourth quarter, the open one.
+        await Rechnungen.DemoRechnungenSeeder.SeedAsync(scopeFactory, cancellationToken);
     }
 
     /// <summary>

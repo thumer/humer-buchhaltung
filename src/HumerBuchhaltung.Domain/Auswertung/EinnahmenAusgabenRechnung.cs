@@ -33,6 +33,9 @@ public enum PostenHinweis
 
     /// <summary>The Wirtschaftsgut left with proceeds, but no Buchung of the proceeds is named: they may be missing in the income.</summary>
     ErloesNichtGebucht,
+
+    /// <summary>The Vorsteuer of this Ausgabe cannot be deducted (Kleinunternehmer): it counts gross, its Umsatzsteuer is part of the expense.</summary>
+    OhneVorsteuerabzug,
 }
 
 /// <summary>Why a Position counts in no line of the year.</summary>

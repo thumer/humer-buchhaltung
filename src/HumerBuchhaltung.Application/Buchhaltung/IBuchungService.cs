@@ -61,7 +61,8 @@ public sealed record BuchungView(
     string? NachgeholtAus = null,
     int? EaJahr = null,
     DateOnly? PeriodenTag = null,
-    string? Zeitraum = null);
+    string? Zeitraum = null,
+    BuchungRechnung? Rechnung = null);
 
 /// <summary>A Meldezeitraum with a UVA report: nothing is booked into it or changed in it any more.</summary>
 public sealed record GemeldeterZeitraum(string Bezeichnung, DateOnly Von, DateOnly Bis, DateOnly GemeldetAm);

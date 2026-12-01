@@ -86,6 +86,7 @@ internal static class StammdatenModel
             entity.Property(e => e.Name).HasMaxLength(Limits.Text);
             entity.Property(e => e.Uid).HasMaxLength(20);
             Address(entity);
+            entity.Property(e => e.AddressAddition).HasMaxLength(Limits.Text);
             entity.Property(e => e.Country).HasMaxLength(2);
             entity.Property(e => e.Email).HasMaxLength(256);
             JsonList(entity.Property(e => e.Ibans));

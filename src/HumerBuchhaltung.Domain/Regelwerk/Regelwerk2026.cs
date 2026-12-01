@@ -17,18 +17,22 @@ namespace HumerBuchhaltung.Domain.Regelwerk;
 /// <item>Innergemeinschaftlicher Erwerb at 20 % as in 2025 („IGE20“, Kennzahlen 070, 072 and 065).</item>
 /// <item>Grundfreibetrag: 15 % of a profit up to 33.000 €, at most 4.950 € (§ 10 Abs. 1 Z 2 EStG as far as known; the
 /// changes announced for the investment-based part from 2027 do not touch 2026).</item>
+/// <item>Outgoing invoices and the Kleinunternehmerregelung as in 2025 (<see cref="RegelwerkBausteine.RechnungenAb2025"/>):
+/// no change to § 6 Abs. 1 Z 27 or § 11 Abs. 6 UStG was enacted for 2026 as far as checked on 1 December 2026. The income of a
+/// Kleinunternehmer carries „KU“.</item>
 /// </list>
 /// </summary>
 internal static class Regelwerk2026
 {
     public static Jahresregelwerk Create() => new(
         2026,
-        [USt20(), USt10(), RC(), EigenverbrauchOhneUmsatzsteuer(), EigenverbrauchMitUmsatzsteuer(), VSt20(), VSt10(), VSt0(), IGE20()],
+        [USt20(), USt10(), RC(), KU(), EigenverbrauchOhneUmsatzsteuer(), EigenverbrauchMitUmsatzsteuer(), VSt20(), VSt10(), VSt0(), IGE20()],
         new UvaFormular([Kz000(), Kz001(), Kz021(), Kz022(), Kz029(), Kz070(), Kz072(), Kz060(), Kz065(), Kz095()]),
         new EinnahmenAusgabenGliederung(Auswertungszeilen()),
         NichtAnsetzbareKostenarten(),
         new Kilometergeld(ratePerKm: 0.50m, mitfahrerSurchargePerKm: 0.15m, maxKmPerJahr: 30_000),
         Abschreibungsregeln.Standard,
         new GeringwertigeWirtschaftsgueter(grenze: 1_000m),
-        new GrundfreibetragRegel(Prozent: 15m, HoechstBemessungsgrundlage: 33_000m));
+        new GrundfreibetragRegel(Prozent: 15m, HoechstBemessungsgrundlage: 33_000m),
+        RechnungenAb2025());
 }

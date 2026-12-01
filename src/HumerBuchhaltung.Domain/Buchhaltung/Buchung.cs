@@ -210,9 +210,10 @@ public sealed class Buchung : IBuchhaltungsdaten
     /// Cancels <paramref name="original"/> with a new Buchung of the same Positionen with negated
     /// amounts, dated <paramref name="datum"/> so that it lands in the open period. The original,
     /// possibly reported, is not touched; whether it is cancelled already is for the database to
-    /// say (one Storno per Buchung).
+    /// say (one Storno per Buchung). <paramref name="belegnummer"/> is the number of the document that cancels, when it has
+    /// one of its own (a Stornorechnung); otherwise the Storno repeats the Belegnummer of its original.
     /// </summary>
-    public static Buchung Storno(Guid id, Buchung original, DateOnly datum, DateOnly? zahlungsdatum, string? begruendung, Confirmation confirmation)
+    public static Buchung Storno(Guid id, Buchung original, DateOnly datum, DateOnly? zahlungsdatum, string? begruendung, Confirmation confirmation, string? belegnummer = null)
     {
         ArgumentNullException.ThrowIfNull(original);
         if (original.IsStorno)
@@ -228,7 +229,8 @@ public sealed class Buchung : IBuchhaltungsdaten
         var check = new Checker()
             .Day("belegdatum", datum, required: true)
             .Day("zahlungsdatum", zahlungsdatum, required: false)
-            .Optional("begruendung", begruendung, Limits.Note);
+            .Optional("begruendung", begruendung, Limits.Note)
+            .Optional("belegnummer", belegnummer, Limits.Number);
         ThrowIfInvalid(check.Errors);
         if (id == Guid.Empty || id == original.Id)
         {
@@ -241,7 +243,7 @@ public sealed class Buchung : IBuchhaltungsdaten
             MandantId = original.MandantId,
             Art = original.Art,
             GeschaeftspartnerId = original.GeschaeftspartnerId,
-            Belegnummer = original.Belegnummer,
+            Belegnummer = Checker.Clean(belegnummer) ?? original.Belegnummer,
             Belegdatum = datum,
             Leistungsdatum = datum,
             Zahlungsdatum = zahlungsdatum,
@@ -290,6 +292,34 @@ public sealed class Buchung : IBuchhaltungsdaten
         Apply(data);
         SetNachgeholt(vorsteuerNachgeholtAb);
         if (EaJahr is not null && !BehaeltEaJahr(Zahlungsdatum, Leistungsdatum, jahreswechselErlaubt))
+        {
+            EaJahr = null;
+        }
+
+        SetConfirmed(confirmation);
+        Version++;
+    }
+
+    /// <summary>
+    /// Records or takes back the payment of a confirmed Buchung, Storno included, and nothing else: the day the money flowed
+    /// and how. For a Buchung whose content is owned by another document (an issued invoice) that confirms the payment
+    /// itself. Refused once locked; the confirmation names the person, the assignment to another year
+    /// (<see cref="EaJahr"/>) stays only while the new dates still allow it. Whether the period of the new day is open is
+    /// for the rules of the periods to say.
+    /// </summary>
+    public void ZahlungSetzen(DateOnly? zahlungsdatum, Zahlungsweg zahlungsweg, Confirmation confirmation)
+    {
+        EnsureNotLocked();
+        if (Status != BuchungStatus.Geprueft)
+        {
+            throw Transition("Only a confirmed Buchung is paid.");
+        }
+
+        var check = new Checker().Day("zahlungsdatum", zahlungsdatum, required: false).Defined("zahlungsweg", (Zahlungsweg?)zahlungsweg);
+        ThrowIfInvalid(check.Errors);
+        Zahlungsdatum = zahlungsdatum;
+        Zahlungsweg = zahlungsweg;
+        if (EaJahr is { } jahr && Periodenzuordnung.JahreswechselJahr(Zahlungsdatum, Leistungsdatum) != jahr)
         {
             EaJahr = null;
         }
