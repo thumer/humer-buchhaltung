@@ -339,7 +339,8 @@ internal static class EinnahmenAusgabenRechner
         var abweichend = zugaenge
             .Where(entry => entry.Position.StornoVonId is null)
             .GroupBy(entry => entry.Position.BuchungId)
-            .Where(group => kosten.TryGetValue(group.Key, out var summe) && group.Sum(entry => entry.Position.Netto) != summe)
+            // Without Vorsteuerabzug (a Kleinunternehmer) the Umsatzsteuer belongs to the Anschaffungskosten (§ 6 Z 11 EStG).
+            .Where(group => kosten.TryGetValue(group.Key, out var summe) && group.Sum(entry => entry.Position.ZaehltBrutto ? entry.Position.Netto + entry.Position.Umsatzsteuer : entry.Position.Netto) != summe)
             .Select(group => group.Key)
             .ToHashSet();
 

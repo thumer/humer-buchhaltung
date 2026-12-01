@@ -53,7 +53,17 @@ internal static class RechnungAnswers
                 title: "Vermittlungsfall schon abgerechnet"),
             RechnungFailure.NichtsOffen => Conflict(
                 "Nichts offen",
-                "Dieser Kunde hat keine offene Rechnung. Eine Zahlungserinnerung gibt es nur für ausgestellte, noch nicht bezahlte Rechnungen."),
+                "Dieser Kunde hat keine überfällige Rechnung. Eine Zahlungserinnerung gibt es für ausgestellte, noch nicht bezahlte Rechnungen; ohne Auswahl für die überfälligen."),
+            RechnungFailure.NummerLuecke => TypedResults.ValidationProblem(
+                new Dictionary<string, string[]>
+                {
+                    ["nummer"] = [$"Die nächste Nummer dieses Jahres wäre {result.ErwarteteNummer}. Mit dieser Nummer bliebe eine Lücke (oder sie füllt eine). Stimmt die Nummer so, wie sie auf der Rechnung steht, bitte bestätigen."],
+                },
+                title: "Nummer bitte bestätigen",
+                extensions: new Dictionary<string, object?> { ["erwarteteNummer"] = result.ErwarteteNummer }),
+            RechnungFailure.NichtZurueckzunehmen => Conflict(
+                "Nicht mehr zurückzunehmen",
+                "Diese übernommene Rechnung lässt sich nicht mehr zurücknehmen: Nach ihr wurde im selben Jahr schon eine Rechnung ausgestellt, oder ihre Buchung ist gemeldet oder festgeschrieben. Ist sie falsch, wird sie mit einer Stornorechnung korrigiert."),
             _ => throw UnexpectedOutcome.Of(result.Failure),
         };
     }
@@ -66,8 +76,13 @@ internal static class RechnungAnswers
         ("datum", FieldErrorCode.OutOfRange) => "Die Stornorechnung wird an ihrem Tag ausgestellt, nicht im Voraus. Bitte ein Datum bis heute angeben.",
         ("datum", FieldErrorCode.Inconsistent) => "Die Stornorechnung kann nicht vor der Rechnung liegen, die sie aufhebt, und nicht vor der zuletzt ausgestellten Rechnung des Jahres.",
         ("faelligAm", FieldErrorCode.Inconsistent) => "Fällig wird eine Rechnung frühestens an ihrem Datum.",
-        ("bezahltAm", FieldErrorCode.OutOfRange) => "Bitte den Tag angeben, an dem das Geld eingegangen ist: nicht in der Zukunft und nicht vor dem Rechnungsdatum.",
-        ("bezahltAm", FieldErrorCode.Inconsistent) => "Eine Rechnung wird nicht vor ihrem Datum bezahlt.",
+        ("bezahltAm", FieldErrorCode.OutOfRange) => "Bitte den Tag angeben, an dem das Geld eingegangen ist; er liegt nicht in der Zukunft.",
+        ("bezahltAm", FieldErrorCode.Inconsistent) => "Die gewählte Buchung nennt einen anderen Zahlungstag. Bei einer schon gebuchten Einnahme gilt deren Tag; bitte das Feld leer lassen oder dort korrigieren.",
+        ("zahlungUebertragen", FieldErrorCode.InvalidValue) => "Hier gibt es keine Zahlung zu übertragen: Die stornierte Rechnung war nicht bezahlt, oder ihr Geld wurde schon zurückgezahlt.",
+        ("zahlungUebertragen", FieldErrorCode.Inconsistent) => "Die Zahlung lässt sich nur übertragen, wenn die neue Rechnung denselben Gesamtbetrag hat. Sonst fließt der Unterschied wirklich: bitte die Rückzahlung bei der Stornorechnung und die Zahlung bei dieser Rechnung je mit ihrem Tag bestätigen.",
+        ("buchungId", FieldErrorCode.UnknownReference) => "Diese Buchung gibt es in diesem Mandanten nicht.",
+        ("buchungId", FieldErrorCode.InvalidValue) => "Diese Buchung lässt sich nicht übernehmen: Es muss eine bestätigte Einnahme dieses Kunden sein, weder storniert noch ein Storno, und noch zu keiner Rechnung oder Jahresübernahme gehörig.",
+        ("buchungId", FieldErrorCode.Inconsistent) => "Der Betrag dieser Buchung stimmt nicht mit dem Gesamtbetrag der Rechnung überein.",
         ("bezahltAm", FieldErrorCode.Required) => "Bitte den Tag angeben, an dem das Geld eingegangen ist.",
         ("zahlungsweg", FieldErrorCode.InvalidValue) => "Bitte Bank oder bar wählen; eine Rechnung wird mit Geld bezahlt.",
         ("leistungBis", FieldErrorCode.Inconsistent) => "Das Ende des Leistungszeitraums liegt vor seinem Beginn.",

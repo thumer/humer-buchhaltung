@@ -303,28 +303,48 @@ public sealed class Buchung : IBuchhaltungsdaten
     /// <summary>
     /// Records or takes back the payment of a confirmed Buchung, Storno included, and nothing else: the day the money flowed
     /// and how. For a Buchung whose content is owned by another document (an issued invoice) that confirms the payment
-    /// itself. Refused once locked; the confirmation names the person, the assignment to another year
-    /// (<see cref="EaJahr"/>) stays only while the new dates still allow it. Whether the period of the new day is open is
-    /// for the rules of the periods to say.
+    /// itself. The assignment to another year (<see cref="EaJahr"/>) stays only while <paramref name="jahreswechselErlaubt"/>
+    /// and the new dates still allow it, as with <see cref="Change"/> (whether it may be let go – the year assigned to is
+    /// closed – the caller asks first with <see cref="VerliertEaJahr"/>). Whether the period of the new day is open is for
+    /// the rules of the periods to say.
+    /// <para>
+    /// Refused once festgeschrieben. Once Gemeldet only with <paramref name="gemeldetOhneKennzahl"/>: the caller has made sure
+    /// that the day of payment feeds no reported figure (Sollbesteuerung: the period follows the service, the payment counts
+    /// only in the Einnahmen-Ausgaben-Rechnung). Then nothing but the payment changes – not even the confirmation.
+    /// </para>
     /// </summary>
-    public void ZahlungSetzen(DateOnly? zahlungsdatum, Zahlungsweg zahlungsweg, Confirmation confirmation)
+    public void ZahlungSetzen(DateOnly? zahlungsdatum, Zahlungsweg zahlungsweg, Confirmation confirmation, bool jahreswechselErlaubt, bool gemeldetOhneKennzahl = false)
     {
-        EnsureNotLocked();
-        if (Status != BuchungStatus.Geprueft)
+        var gemeldet = Status == BuchungStatus.Gemeldet && gemeldetOhneKennzahl;
+        if (!gemeldet)
         {
-            throw Transition("Only a confirmed Buchung is paid.");
+            EnsureNotLocked();
+            if (Status != BuchungStatus.Geprueft)
+            {
+                throw Transition("Only a confirmed Buchung is paid.");
+            }
         }
 
         var check = new Checker().Day("zahlungsdatum", zahlungsdatum, required: false).Defined("zahlungsweg", (Zahlungsweg?)zahlungsweg);
         ThrowIfInvalid(check.Errors);
+        if (gemeldet && EaJahr is not null && !BehaeltEaJahr(zahlungsdatum, Leistungsdatum, jahreswechselErlaubt))
+        {
+            // A reported Buchung changes its payment and nothing else.
+            throw new RuleViolationException(RuleViolation.BuchungLocked, "The Buchung is reported; its assignment to another year is not changed with its payment.");
+        }
+
         Zahlungsdatum = zahlungsdatum;
         Zahlungsweg = zahlungsweg;
-        if (EaJahr is { } jahr && Periodenzuordnung.JahreswechselJahr(Zahlungsdatum, Leistungsdatum) != jahr)
+        if (EaJahr is not null && !BehaeltEaJahr(Zahlungsdatum, Leistungsdatum, jahreswechselErlaubt))
         {
             EaJahr = null;
         }
 
-        SetConfirmed(confirmation);
+        if (!gemeldet)
+        {
+            SetConfirmed(confirmation);
+        }
+
         Version++;
     }
 

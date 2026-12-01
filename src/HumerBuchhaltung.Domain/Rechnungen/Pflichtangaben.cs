@@ -60,6 +60,21 @@ public enum PflichtangabeCode
 
     /// <summary>A case on the invoice belongs to another Auftraggeber than the customer.</summary>
     FallAndererAuftraggeber,
+
+    /// <summary>With this invoice the turnover of the year reaches the warning level of the Kleinunternehmer limit. A hint.</summary>
+    KleinunternehmerNaehertSich,
+
+    /// <summary>With this invoice the turnover passes the limit, not its tolerance: still exempt this year, not next year. A hint.</summary>
+    KleinunternehmerGrenzeUeberschritten,
+
+    /// <summary>
+    /// With this invoice the turnover passes the limit plus tolerance: the exemption ends with this very turnover (UStR 2000
+    /// Rz 996). Issued without Umsatzsteuer only when confirmed.
+    /// </summary>
+    KleinunternehmerToleranzUeberschritten,
+
+    /// <summary>The turnover of the previous year passed the limit: no exemption this year. Issued without Umsatzsteuer only when confirmed.</summary>
+    KleinunternehmerVorjahr,
 }
 
 /// <summary>One finding: its code, the field of the draft it belongs to, and whether it keeps the invoice from being issued.</summary>
@@ -199,6 +214,50 @@ public static class Pflichtangaben
         if (pruefung.Positionen.Count > 0 && pruefung.Brutto <= 0m)
         {
             Fehlt(PflichtangabeCode.BetragNichtPositiv, "positionen");
+        }
+
+        return befunde;
+    }
+
+    /// <summary>The codes a person may confirm away (<see cref="Kleinunternehmergrenze"/>): issuing without Umsatzsteuer all the same.</summary>
+    public static bool IstBestaetigbar(PflichtangabeCode code) =>
+        code is PflichtangabeCode.KleinunternehmerToleranzUeberschritten or PflichtangabeCode.KleinunternehmerVorjahr;
+
+    /// <summary>
+    /// What the invoice of a Kleinunternehmer means for the limit of its year (§ 6 Abs. 1 Z 27 UStG; UStR 2000 Rz 996):
+    /// <paramref name="stand"/> is the counter of the year of its service without it, <paramref name="brutto"/> its amount.
+    /// <list type="bullet">
+    /// <item>Reaching the warning level or passing the limit within the tolerance: a hint. Within the tolerance the exemption
+    /// stays to the end of the year and ends with the next year.</item>
+    /// <item>Passing limit plus tolerance: the exemption ends with this turnover, in its full amount, and applies to nothing
+    /// performed later; earlier turnovers of the year stay exempt (Rz 996, example 2). Blocking unless confirmed: the
+    /// invoice belongs under Regelbesteuerung, with Umsatzsteuer – the Steuerprofil is changed first. Confirming is for a
+    /// counter that is too high (a Hilfsgeschäft, which does not count, is in it).</item>
+    /// <item>The previous year passed the limit: no exemption this year at all. Blocking unless confirmed, as above.</item>
+    /// </list>
+    /// </summary>
+    public static IReadOnlyList<Pflichtangabe> Kleinunternehmergrenze(KleinunternehmerStand stand, decimal brutto)
+    {
+        ArgumentNullException.ThrowIfNull(stand);
+        var regel = stand.Regel;
+        var danach = stand.Umsatz + brutto;
+        var befunde = new List<Pflichtangabe>();
+        if (stand.VorjahrUeberschritten)
+        {
+            befunde.Add(new Pflichtangabe(PflichtangabeCode.KleinunternehmerVorjahr, "grenzeBestaetigt", true));
+        }
+
+        if (danach > regel.Toleranzgrenze)
+        {
+            befunde.Add(new Pflichtangabe(PflichtangabeCode.KleinunternehmerToleranzUeberschritten, "grenzeBestaetigt", true));
+        }
+        else if (danach > regel.Umsatzgrenze)
+        {
+            befunde.Add(new Pflichtangabe(PflichtangabeCode.KleinunternehmerGrenzeUeberschritten, "grenzeBestaetigt", false));
+        }
+        else if (danach >= regel.Warngrenze)
+        {
+            befunde.Add(new Pflichtangabe(PflichtangabeCode.KleinunternehmerNaehertSich, "grenzeBestaetigt", false));
         }
 
         return befunde;

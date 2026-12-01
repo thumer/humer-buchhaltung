@@ -91,6 +91,7 @@ internal sealed class VermittlungsfallService(AppDbContext context, MandantScope
         }
 
         context.Entry(fall).Property(entity => entity.Version).OriginalValue = version;
+        await GutschriftLoesenWennStorniertAsync([fall], cancellationToken);
         try
         {
             fall.Change(data);
@@ -117,6 +118,7 @@ internal sealed class VermittlungsfallService(AppDbContext context, MandantScope
             return VermittlungsfallResult<VermittlungsfallView>.Failed(VermittlungsfallFailure.Stale);
         }
 
+        await GutschriftLoesenWennStorniertAsync([fall], cancellationToken);
         if (fall.IsAbgerechnet)
         {
             return VermittlungsfallResult<VermittlungsfallView>.Failed(VermittlungsfallFailure.Abgerechnet);
@@ -217,6 +219,7 @@ internal sealed class VermittlungsfallService(AppDbContext context, MandantScope
             return new(null, VermittlungsfallFailure.Invalid, [new FieldError("fallIds", FieldErrorCode.Inconsistent)]);
         }
 
+        await GutschriftLoesenWennStorniertAsync(faelle, cancellationToken);
         try
         {
             faelle.ForEach(fall => fall.GutschriftZuordnen(buchungId));
@@ -284,6 +287,31 @@ internal sealed class VermittlungsfallService(AppDbContext context, MandantScope
         return VermittlungsfallResult<VermittlungsfallView>.Ok((await ViewsAsync([fall], cancellationToken))[0]);
     }
 
+    /// <summary>
+    /// A credit note cancelled since it was assigned settles nothing: lets go of it on these cases (recorded in the change log
+    /// with the next save), so that they can be changed and settled anew.
+    /// </summary>
+    private async Task GutschriftLoesenWennStorniertAsync(IReadOnlyList<Vermittlungsfall> faelle, CancellationToken cancellationToken)
+    {
+        var storniert = await StornierteAsync(context, faelle.Select(fall => fall.GutschriftBuchungId).OfType<Guid>(), cancellationToken);
+        foreach (var fall in faelle.Where(fall => fall.GutschriftBuchungId is { } buchungId && storniert.Contains(buchungId)))
+        {
+            fall.GutschriftLoesen();
+        }
+    }
+
+    /// <summary>Which of the Buchungen are cancelled by a Storno.</summary>
+    internal static async Task<HashSet<Guid>> StornierteAsync(AppDbContext context, IEnumerable<Guid> buchungIds, CancellationToken cancellationToken)
+    {
+        var ids = buchungIds.Distinct().ToList();
+        return ids.Count == 0
+            ? []
+            : [.. await context.Set<Buchung>().IgnoreAutoIncludes().AsNoTracking()
+                .Where(storno => storno.StornoVonId != null && ids.Contains(storno.StornoVonId.Value))
+                .Select(storno => storno.StornoVonId!.Value)
+                .ToListAsync(cancellationToken)];
+    }
+
     /// <summary>The shape of the input and its Auftraggeber within the open Mandant.</summary>
     private async Task<List<FieldError>> CheckAsync(VermittlungsfallData data, CancellationToken cancellationToken)
     {
@@ -335,6 +363,8 @@ internal sealed class VermittlungsfallService(AppDbContext context, MandantScope
         var gutschriften = await context.Set<Buchung>().IgnoreAutoIncludes().AsNoTracking()
             .Where(buchung => gutschriftIds.Contains(buchung.Id))
             .ToDictionaryAsync(buchung => buchung.Id, buchung => new GutschriftVerweis(buchung.Id, buchung.Belegnummer, buchung.Belegdatum, buchung.Zahlungsdatum), cancellationToken);
+        var storniert = await StornierteAsync(context, gutschriftIds, cancellationToken);
+        gutschriften = gutschriften.ToDictionary(entry => entry.Key, entry => entry.Value with { Storniert = storniert.Contains(entry.Key) });
 
         return
         [
@@ -342,7 +372,7 @@ internal sealed class VermittlungsfallService(AppDbContext context, MandantScope
             {
                 var rechnung = fall.RechnungId is { } rechnungId ? rechnungen.GetValueOrDefault(rechnungId) : null;
                 var gutschrift = fall.GutschriftBuchungId is { } buchungId ? gutschriften.GetValueOrDefault(buchungId) : null;
-                var bezahlt = rechnung?.Status == RechnungStatus.Bezahlt || gutschrift?.Zahlungsdatum is not null;
+                var bezahlt = rechnung?.Status == RechnungStatus.Bezahlt || gutschrift is { Storniert: false, Zahlungsdatum: not null };
                 var provision = fall.Provision;
                 return new VermittlungsfallView(
                     fall.Id,
@@ -359,7 +389,7 @@ internal sealed class VermittlungsfallService(AppDbContext context, MandantScope
                     provision.Betrag,
                     provision.Ueberschrieben,
                     fall.Stand,
-                    fall.Status(bezahlt),
+                    fall.Status(bezahlt, gutschrift?.Storniert == true),
                     fall.Notiz,
                     rechnung is null ? null : new RechnungVerweis(rechnung.Id, rechnung.Art, rechnung.Nummer, rechnung.Rechnungsdatum),
                     [.. entwuerfe[fall.Id]],

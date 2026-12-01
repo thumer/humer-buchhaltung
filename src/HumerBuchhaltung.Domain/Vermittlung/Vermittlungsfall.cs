@@ -230,10 +230,12 @@ public sealed class Vermittlungsfall : IBuchhaltungsdaten
 
     /// <summary>
     /// The status as the screens show it: what a person set, unless an invoice or credit note settles the case; then
-    /// <see cref="VermittlungsfallStatus.Bezahlt"/> when that is paid (<paramref name="bezahlt"/>), else Abgerechnet.
+    /// <see cref="VermittlungsfallStatus.Bezahlt"/> when that is paid (<paramref name="bezahlt"/>), else Abgerechnet. A credit
+    /// note that was cancelled since (<paramref name="gutschriftStorniert"/>) settles nothing: the case is open again; the
+    /// services let go of such a credit note before the case is settled anew.
     /// </summary>
-    public VermittlungsfallStatus Status(bool bezahlt) =>
-        IsAbgerechnet
+    public VermittlungsfallStatus Status(bool bezahlt, bool gutschriftStorniert = false) =>
+        RechnungId is not null || (GutschriftBuchungId is not null && !gutschriftStorniert)
             ? (bezahlt ? VermittlungsfallStatus.Bezahlt : VermittlungsfallStatus.Abgerechnet)
             : (Stand == VermittlungsfallStand.AuftragErteilt ? VermittlungsfallStatus.AuftragErteilt : VermittlungsfallStatus.Beraten);
 

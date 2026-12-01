@@ -336,6 +336,7 @@ public sealed class RechnungenTests
             positionen = new[] { new { bezeichnung = "Vermittlungsprovision November 2026", einzelpreis = 380m } },
             bezahltAm = "2026-12-10",
             belegId,
+            nummerBestaetigt = true,
         });
         var fremdeForm = await PostOkAsync(books.Client, $"{books.Rechnungen}/uebernahme", new
         {
@@ -407,13 +408,18 @@ public sealed class RechnungenTests
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, await response.Content.ReadAsStringAsync());
         using var document = PdfDocument.Open(await response.Content.ReadAsByteArrayAsync());
         var text = string.Join(' ', document.GetPages().Select(page => string.Join(' ', page.GetWords().Select(word => word.Text))));
-        foreach (var expected in new[] { "Zahlungserinnerung", "2026-001", "2026-002", "300,00 €", "als gegenstandslos" })
+        foreach (var expected in new[] { "Zahlungserinnerung", "2026-001", "210,00 €", "als gegenstandslos" })
         {
             Assert.Contains(expected, text);
         }
 
+        Assert.DoesNotContain("2026-002", text, "Without a choice only what is overdue.");
         Assert.AreEqual("2026-12-15", (await books.Client.GetFromJsonAsync<JsonElement>($"{books.Rechnungen}/{alt.GetProperty("id").GetGuid()}")).GetProperty("letzteErinnerungAm").GetString());
-        Assert.AreEqual("2026-12-15", (await books.Client.GetFromJsonAsync<JsonElement>($"{books.Rechnungen}/{neu.GetProperty("id").GetGuid()}")).GetProperty("letzteErinnerungAm").GetString());
+        Assert.AreEqual(JsonValueKind.Null, (await books.Client.GetFromJsonAsync<JsonElement>($"{books.Rechnungen}/{neu.GetProperty("id").GetGuid()}")).GetProperty("letzteErinnerungAm").ValueKind);
+
+        // Named explicitly, an invoice not yet due is reminded of too.
+        using var gewaehlt = await books.Client.PostAsJsonAsync($"{books.Rechnungen}/zahlungserinnerung", new { geschaeftspartnerId = books.Anlagenbau, rechnungIds = new[] { neu.GetProperty("id").GetGuid() } });
+        Assert.AreEqual(HttpStatusCode.OK, gewaehlt.StatusCode, await gewaehlt.Content.ReadAsStringAsync());
     }
 
     [TestMethod]

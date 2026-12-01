@@ -292,6 +292,19 @@ public sealed class Rechnung : IBuchhaltungsdaten
     public void EnsureDeletable() => EnsureEntwurf();
 
     /// <summary>
+    /// A taken-over invoice that is not cancelled may be withdrawn when it was taken over by mistake (a wrong number): it never
+    /// came from this application, so its number was never given here. Whether anything was issued after it, or its Buchung is
+    /// reported, is for the caller to check.
+    /// </summary>
+    public void EnsureZuruecknehmbar()
+    {
+        if (!Uebernommen || Art != RechnungArt.Rechnung || Status is not (RechnungStatus.Ausgestellt or RechnungStatus.Bezahlt))
+        {
+            throw Falsch("Only a taken-over invoice that is not cancelled is withdrawn.");
+        }
+    }
+
+    /// <summary>
     /// Draft → Ausgestellt. The lines must be complete (text, Steuerschlüssel, Kategorie) and the amounts must be those of
     /// these lines; customer and service period must be given. Checking the mandatory details as a whole is the job of
     /// <see cref="Pflichtangaben"/> before; this guards the invariants.
@@ -409,11 +422,7 @@ public sealed class Rechnung : IBuchhaltungsdaten
             throw new ArgumentException("An invoice is paid with money, never by an Entnahme.", nameof(zahlungsweg));
         }
 
-        if (am < Rechnungsdatum)
-        {
-            throw new ArgumentException("An invoice is not paid before its date.", nameof(am));
-        }
-
+        // A customer may pay before the invoice is written (on the order); the screen says so, the books take the real day.
         Status = RechnungStatus.Bezahlt;
         BezahltAm = am;
         Zahlungsweg = zahlungsweg;

@@ -102,7 +102,9 @@ public sealed class RechnungTests
 
         rechnung.ZahlungZuruecknehmen();
         Assert.AreEqual((RechnungStatus.Ausgestellt, (DateOnly?)null), (rechnung.Status, rechnung.BezahltAm));
-        Assert.ThrowsExactly<ArgumentException>(() => rechnung.Bezahlen(new DateOnly(2026, 12, 2), Zahlungsweg.Bank), "Not before its date.");
+        rechnung.Bezahlen(new DateOnly(2026, 11, 20), Zahlungsweg.Bank);
+        Assert.AreEqual(new DateOnly(2026, 11, 20), rechnung.BezahltAm, "A customer may pay on the order, before the invoice.");
+        Assert.ThrowsExactly<ArgumentException>(() => Ausgestellt().Bezahlen(new DateOnly(2026, 12, 10), Zahlungsweg.Entnahme), "Paid with money.");
     }
 
     [TestMethod]

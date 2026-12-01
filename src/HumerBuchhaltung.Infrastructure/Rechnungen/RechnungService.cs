@@ -13,6 +13,7 @@ using HumerBuchhaltung.Domain.Stammdaten;
 using HumerBuchhaltung.Domain.Vermittlung;
 using HumerBuchhaltung.Infrastructure.Buchhaltung;
 using HumerBuchhaltung.Infrastructure.Persistence;
+using HumerBuchhaltung.Infrastructure.Vermittlung;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
@@ -144,37 +145,22 @@ internal sealed class RechnungService(
     public async Task<KleinunternehmerView?> KleinunternehmerAsync(int jahr, CancellationToken cancellationToken)
     {
         _ = MandantId;
-        if (!Regelwerke.Exists(jahr) || Regelwerke.ForJahr(jahr).Rechnungen is not { } regeln)
+        if (!Regelwerke.Exists(jahr))
         {
             return null;
         }
 
-        // The turnovers performed in the year and the year before: confirmed Einnahmen by their Leistungsdatum (else their
-        // Belegdatum), gross; a Storno counts on the day its original was performed, so that it takes back what it cancels.
-        var von = new DateOnly(jahr - 1, 1, 1);
-        var bis = new DateOnly(jahr, 12, 31);
-        var einnahmen = await context.Set<Buchung>().AsNoTracking()
-            .Where(buchung => buchung.Art == BuchungArt.Einnahme && buchung.Status != BuchungStatus.Vorschlag)
-            .ToListAsync(cancellationToken);
-        var nachId = einnahmen.ToDictionary(buchung => buchung.Id);
-        DateOnly Ausfuehrung(Buchung buchung) =>
-            buchung.StornoVonId is { } original && nachId.TryGetValue(original, out var urspruenglich)
-                ? urspruenglich.Leistungsdatum ?? urspruenglich.Belegdatum
-                : buchung.Leistungsdatum ?? buchung.Belegdatum;
-        var umsaetze = einnahmen
-            .Select(buchung => new KleinunternehmerUmsatz(buchung.Id, Ausfuehrung(buchung), buchung.Positionen.Sum(position => position.Brutto)))
-            .Where(umsatz => umsatz.Ausfuehrung >= von && umsatz.Ausfuehrung <= bis)
-            .ToList();
-        var stand = KleinunternehmerZaehler.Berechnen(jahr, regeln.Kleinunternehmer, umsaetze);
-
+        var regel = Regelwerke.ForJahr(jahr).Rechnungen.Kleinunternehmer;
+        var umsaetze = await UmsaetzeAsync(jahr, cancellationToken);
+        var stand = KleinunternehmerZaehler.Berechnen(jahr, regel, umsaetze);
         var entwuerfe = await context.Set<Rechnung>().AsNoTracking().Where(rechnung => rechnung.Status == RechnungStatus.Entwurf).ToListAsync(cancellationToken);
         var profile = await context.Set<Steuerprofil>().AsNoTracking().ToListAsync(cancellationToken);
-        var stichtag = jahr == Heute.Year ? Heute : bis;
+        var stichtag = jahr == Heute.Year ? Heute : new DateOnly(jahr, 12, 31);
         return new KleinunternehmerView(
             jahr,
-            regeln.Kleinunternehmer.Umsatzgrenze,
-            regeln.Kleinunternehmer.Toleranzgrenze,
-            regeln.Kleinunternehmer.Warngrenze,
+            regel.Umsatzgrenze,
+            regel.Toleranzgrenze,
+            regel.Warngrenze,
             stand.Umsatz,
             stand.UmsatzVorjahr,
             stand.Stufe,
@@ -188,6 +174,40 @@ internal sealed class RechnungService(
             umsaetze.Count(umsatz => umsatz.Ausfuehrung.Year == jahr));
     }
 
+    /// <summary>The Kleinunternehmer counter of a year as it stands now; null for a year without rule set.</summary>
+    private async Task<KleinunternehmerStand?> StandAsync(int jahr, CancellationToken cancellationToken) =>
+        Regelwerke.Exists(jahr)
+            ? KleinunternehmerZaehler.Berechnen(jahr, Regelwerke.ForJahr(jahr).Rechnungen.Kleinunternehmer, await UmsaetzeAsync(jahr, cancellationToken))
+            : null;
+
+    /// <summary>
+    /// The turnovers performed in <paramref name="jahr"/> and the year before, as the Kleinunternehmer limit counts them: every
+    /// confirmed Einnahme by its Leistungsdatum (else Belegdatum), gross, and the Stornos of these on the day of their
+    /// original, so that they take back what they cancel. Read for these two years only. Left out are positions with the key of
+    /// the Eigenverbrauch without Umsatzsteuer („EVohneUSt“: by the stated choice no turnover). What the application cannot
+    /// tell apart counts: Hilfsgeschäfte (a sale of a Wirtschaftsgut), compensations without supply in „Übrige Erträge“.
+    /// </summary>
+    private async Task<List<KleinunternehmerUmsatz>> UmsaetzeAsync(int jahr, CancellationToken cancellationToken)
+    {
+        var von = new DateOnly(jahr - 1, 1, 1);
+        var bis = new DateOnly(jahr, 12, 31);
+        var einnahmen = await context.Set<Buchung>().AsNoTracking()
+            .Where(buchung => buchung.Art == BuchungArt.Einnahme && buchung.Status != BuchungStatus.Vorschlag && buchung.StornoVonId == null)
+            .Where(buchung => (buchung.Leistungsdatum ?? buchung.Belegdatum) >= von && (buchung.Leistungsdatum ?? buchung.Belegdatum) <= bis)
+            .ToListAsync(cancellationToken);
+        var ids = einnahmen.Select(buchung => buchung.Id).ToList();
+        var stornos = await context.Set<Buchung>().AsNoTracking()
+            .Where(storno => storno.StornoVonId != null && ids.Contains(storno.StornoVonId.Value) && storno.Status != BuchungStatus.Vorschlag)
+            .ToListAsync(cancellationToken);
+        var tage = einnahmen.ToDictionary(buchung => buchung.Id, buchung => buchung.Leistungsdatum ?? buchung.Belegdatum);
+        static decimal Umsatz(Buchung buchung) =>
+            buchung.Positionen.Where(position => position.Steuerschluessel != Domain.Eigenverbrauch.EigenverbrauchJahr.SteuerschluesselOhneUmsatzsteuer).Sum(position => position.Brutto);
+        return
+        [
+            .. einnahmen.Select(buchung => new KleinunternehmerUmsatz(buchung.Id, tage[buchung.Id], Umsatz(buchung))),
+            .. stornos.Select(storno => new KleinunternehmerUmsatz(storno.Id, tage[storno.StornoVonId!.Value], Umsatz(storno))),
+        ];
+    }
     // --- Drafts ---------------------------------------------------------------------------------------------------------
 
     public async Task<RechnungResult<RechnungView>> CreateAsync(RechnungEingabe eingabe, CancellationToken cancellationToken)
@@ -309,12 +329,12 @@ internal sealed class RechnungService(
         }
 
         var confirmation = Confirm();
-        var result = await context.Database.CreateExecutionStrategy().ExecuteAsync(() => AusstellenInTransaktionAsync(id, version, datum, eingabe.FaelligAm, confirmation, cancellationToken));
+        var result = await context.Database.CreateExecutionStrategy().ExecuteAsync(() => AusstellenInTransaktionAsync(id, version, datum, eingabe, confirmation, cancellationToken));
         context.ChangeTracker.Clear();
         return result ?? RechnungResult<RechnungView>.Ok((await GetAsync(id, cancellationToken))!);
     }
 
-    private async Task<RechnungResult<RechnungView>?> AusstellenInTransaktionAsync(Guid id, int version, DateOnly datum, DateOnly? faelligAm, Confirmation confirmation, CancellationToken cancellationToken)
+    private async Task<RechnungResult<RechnungView>?> AusstellenInTransaktionAsync(Guid id, int version, DateOnly datum, AusstellenEingabe eingabe, Confirmation confirmation, CancellationToken cancellationToken)
     {
         context.ChangeTracker.Clear();
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
@@ -335,7 +355,8 @@ internal sealed class RechnungService(
         }
 
         var grundlagen = await GrundlagenAsync(cancellationToken, faelleVerfolgen: true);
-        var vorbereitung = Vorbereiten(rechnung.ToData(), grundlagen, datum, rechnung.Id);
+        var stand = await StandAsync((rechnung.LeistungBis ?? datum).Year, cancellationToken);
+        var vorbereitung = Vorbereiten(rechnung.ToData(), grundlagen, datum, rechnung.Id, stand, eingabe.GrenzeBestaetigt);
         if (vorbereitung.Pflichtangaben.Any(befund => befund.Blockiert))
         {
             return RechnungResult<RechnungView>.Unvollstaendig(vorbereitung.Pflichtangaben);
@@ -347,12 +368,38 @@ internal sealed class RechnungService(
             return RechnungResult<RechnungView>.Invalid([new FieldError("rechnungsdatum", FieldErrorCode.Inconsistent)]);
         }
 
-        var faellig = faelligAm ?? datum.AddDays(grundlagen.Einstellungen.ZahlungszielTage ?? Rechnungseinstellungen.StandardZahlungszielTage);
+        var betraege = vorbereitung.Betraege!;
+        Uebertragung? uebertragung = null;
+        if (eingabe.ZahlungUebertragen)
+        {
+            var (gefunden, fehler) = await UebertragungAsync(rechnung, betraege.Brutto, cancellationToken);
+            if (fehler is not null)
+            {
+                return RechnungResult<RechnungView>.Invalid([fehler]);
+            }
+
+            uebertragung = gefunden;
+        }
+
+        var faellig = eingabe.FaelligAm ?? datum.AddDays(grundlagen.Einstellungen.ZahlungszielTage ?? Rechnungseinstellungen.StandardZahlungszielTage);
         var nummer = await NaechsteAsync(grundlagen.Nummernkreis, datum.Year, cancellationToken);
         rechnung.ChangeEntwurf(vorbereitung.Daten);
-        var betraege = vorbereitung.Betraege!;
 
-        var buchung = await buchungen.CreateAsync(BuchungFor(vorbereitung.Daten, betraege, nummer.Text, datum, null, Zahlungsweg.Bank), cancellationToken);
+        // The Stornorechnung of the paid original is settled on its own day; the money counts for this invoice from that day on.
+        if (uebertragung is { } zahlung)
+        {
+            var settled = await buchungen.ZahlungFuerRechnungAsync(zahlung.Storno.BuchungId!.Value, zahlung.Tag, zahlung.Weg, cancellationToken);
+            if (settled.Value is null)
+            {
+                return RechnungResult<RechnungView>.Refused(settled);
+            }
+
+            zahlung.Storno.Bezahlen(zahlung.Tag, zahlung.Weg);
+        }
+
+        var buchung = await buchungen.CreateFuerRechnungAsync(
+            BuchungFor(vorbereitung.Daten, betraege, nummer.Text, datum, uebertragung?.Tag, uebertragung?.Weg ?? Zahlungsweg.Bank, grundlagen),
+            cancellationToken);
         if (buchung.Value is not { } gebucht)
         {
             return RechnungResult<RechnungView>.Refused(buchung);
@@ -360,7 +407,7 @@ internal sealed class RechnungService(
 
         var empfaenger = Empfaenger(grundlagen.Partner[vorbereitung.Daten.GeschaeftspartnerId!.Value]);
         var status = vorbereitung.Status!.Value;
-        var hinweis = status == UmsatzsteuerStatus.Kleinunternehmer ? vorbereitung.Regelwerk!.Rechnungen!.Kleinunternehmer.Befreiungshinweis : null;
+        var hinweis = status == UmsatzsteuerStatus.Kleinunternehmer ? vorbereitung.Regelwerk!.Rechnungen.Kleinunternehmer.Befreiungshinweis : null;
         var pdf = RechnungPdf.Render(new RechnungPdfDaten(
             rechnung.Id,
             RechnungArt.Rechnung,
@@ -389,20 +436,59 @@ internal sealed class RechnungService(
         }
 
         rechnung.Ausstellen(new RechnungAusstellung(nummer, datum, faellig, empfaenger, status, hinweis, betraege, gebucht.Id, belegId, confirmation));
+        if (uebertragung is { } bezahlt)
+        {
+            rechnung.Bezahlen(bezahlt.Tag, bezahlt.Weg);
+        }
+
         if (Abrechnen(rechnung, grundlagen) is { Count: > 0 } vergeben)
         {
             return new RechnungResult<RechnungView>(null, RechnungFailure.FallVergeben, vergeben, []);
         }
 
-        if (await SpeichernAsync(cancellationToken) is { } fehler)
+        if (await SpeichernAsync(cancellationToken) is { } speicherfehler)
         {
-            return fehler.As<RechnungView>();
+            return speicherfehler.As<RechnungView>();
         }
 
         await transaction.CommitAsync(cancellationToken);
         return null;
     }
 
+    /// <summary>The payment of a cancelled, paid invoice carried over to its correction: its Stornorechnung, the day and the way.</summary>
+    private sealed record Uebertragung(Rechnung Storno, DateOnly Tag, Zahlungsweg Weg);
+
+    /// <summary>
+    /// Whether the payment of the original of the correction <paramref name="korrektur"/> can be carried over to it, and how.
+    /// <para>
+    /// The money came once, on the day the original was paid. Cancelling a paid invoice and writing it anew with the same amount
+    /// is no change of the Entgelt (§ 16 Abs. 1 UStG works only from the period of a change, UStR 2000 Rz 1533 and 2386): the
+    /// original period stays as it is, and in the period of the correction the Stornorechnung and the new invoice cancel out. So
+    /// the Stornorechnung counts as settled on its own day, and the new invoice as paid on that same day: in the
+    /// Einnahmen-Ausgaben-Rechnung and the UVA the original stays one income on the real payment day, and the day of the
+    /// correction adds −X + X = 0. A different amount is a different Entgelt: then the difference really flows and is paid or
+    /// refunded on its own day, so carrying over is refused (no partial payments in these books).
+    /// </para>
+    /// </summary>
+    private async Task<(Uebertragung? Uebertragung, FieldError? Fehler)> UebertragungAsync(Rechnung korrektur, decimal brutto, CancellationToken cancellationToken)
+    {
+        if (korrektur.KorrekturVonId is not { } originalId)
+        {
+            return (null, new FieldError("zahlungUebertragen", FieldErrorCode.InvalidValue));
+        }
+
+        var original = await context.Set<Rechnung>().IgnoreAutoIncludes().AsNoTracking().SingleAsync(entry => entry.Id == originalId, cancellationToken);
+        var storno = await context.Set<Rechnung>().SingleOrDefaultAsync(entry => entry.StornoVonId == originalId, cancellationToken);
+        if (original is not { BezahltAm: not null, Zahlungsweg: { } weg } || storno is not { Status: RechnungStatus.Ausgestellt, Rechnungsdatum: { } tag })
+        {
+            // Nothing to carry over: the original was not paid, or its money was paid back already.
+            return (null, new FieldError("zahlungUebertragen", FieldErrorCode.InvalidValue));
+        }
+
+        return original.SummeBrutto != brutto
+            ? (null, new FieldError("zahlungUebertragen", FieldErrorCode.Inconsistent))
+            : (new Uebertragung(storno, tag, weg), null);
+    }
     // --- Payment ----------------------------------------------------------------------------------------------------------
 
     public async Task<RechnungResult<RechnungView>> ZahlungAsync(Guid id, ZahlungEingabe eingabe, CancellationToken cancellationToken)
@@ -472,11 +558,6 @@ internal sealed class RechnungService(
             return RechnungResult<RechnungView>.Failed(RechnungFailure.FalscherStatus);
         }
 
-        if (bezahltAm is { } am && am < rechnung.Rechnungsdatum)
-        {
-            return RechnungResult<RechnungView>.Invalid([new FieldError("bezahltAm", FieldErrorCode.Inconsistent)]);
-        }
-
         var buchung = await buchungen.ZahlungFuerRechnungAsync(buchungId, bezahltAm, zahlungsweg, cancellationToken);
         if (buchung.Value is null)
         {
@@ -537,7 +618,7 @@ internal sealed class RechnungService(
         var storno = (await GetAsync(stornoId, cancellationToken))!;
         var original = (await GetAsync(id, cancellationToken))!;
         var korrektur = korrekturId is { } neu ? await GetAsync(neu, cancellationToken) : null;
-        return RechnungResult<StornoErgebnis>.Ok(new StornoErgebnis(storno, original, korrektur));
+        return RechnungResult<StornoErgebnis>.Ok(new StornoErgebnis(storno, original, korrektur, original.BezahltAm is not null));
     }
 
     private async Task<RechnungResult<StornoErgebnis>?> StornoInTransaktionAsync(Guid id, int version, DateOnly datum, string? text, Guid stornoId, Guid? korrekturId, Confirmation confirmation, CancellationToken cancellationToken)
@@ -654,7 +735,8 @@ internal sealed class RechnungService(
             check.Add("rechnungsdatum", FieldErrorCode.OutOfRange);
         }
 
-        if (eingabe.BezahltAm is { } bezahlt && (bezahlt > Heute || bezahlt < eingabe.Rechnungsdatum))
+        // A customer may pay on the order, before the invoice; never in the future.
+        if (eingabe.BezahltAm is { } bezahlt && bezahlt > Heute)
         {
             check.Add("bezahltAm", FieldErrorCode.OutOfRange);
         }
@@ -708,6 +790,16 @@ internal sealed class RechnungService(
             return RechnungResult<RechnungView>.Failed(RechnungFailure.NummerVergeben);
         }
 
+        // A number that is not the next of its year leaves a gap for good (or fills one): only when the person confirms it.
+        if (nummer.Laufend is { } belegt && !eingabe.NummerBestaetigt)
+        {
+            var naechste = await NaechsteAsync(grundlagen.Nummernkreis, nummer.Jahr, cancellationToken);
+            if (naechste.Laufend != belegt)
+            {
+                return new RechnungResult<RechnungView>(null, RechnungFailure.NummerLuecke, [], [], ErwarteteNummer: naechste.Text);
+            }
+        }
+
         // What the books need; the issuer's details are on the invoice written outside and are not asked for here.
         var vorbereitung = Vorbereiten(data, grundlagen, datum, id);
         var blockiert = vorbereitung.Pflichtangaben
@@ -718,28 +810,50 @@ internal sealed class RechnungService(
             return RechnungResult<RechnungView>.Unvollstaendig(blockiert);
         }
 
-        var zahlungsweg = eingabe.Zahlungsweg ?? Zahlungsweg.Bank;
         var betraege = vorbereitung.Betraege!;
-        var buchung = await buchungen.CreateAsync(BuchungFor(vorbereitung.Daten, betraege, text, datum, eingabe.BezahltAm, zahlungsweg), cancellationToken);
-        if (buchung.Value is not { } gebucht)
+        var bezahltAm = eingabe.BezahltAm;
+        var zahlungsweg = eingabe.Zahlungsweg ?? Zahlungsweg.Bank;
+        Guid buchungId;
+        if (eingabe.BuchungId is { } vorhandeneId)
         {
-            return RechnungResult<RechnungView>.Refused(buchung);
+            // The income is in the books already (the takeover of the workbooks, or entered by hand): the invoice takes that
+            // Buchung over instead of counting the income twice. It decides the payment.
+            var (vorhanden, fehler) = await VorhandeneBuchungAsync(vorhandeneId, data.GeschaeftspartnerId!.Value, betraege.Brutto, bezahltAm, cancellationToken);
+            if (fehler is not null)
+            {
+                return RechnungResult<RechnungView>.Invalid([fehler]);
+            }
+
+            buchungId = vorhanden!.Id;
+            bezahltAm = vorhanden.Zahlungsdatum;
+            zahlungsweg = vorhanden.Zahlungsweg;
+        }
+        else
+        {
+            // Herkunft „Erzeugt“: this Buchung was written for the take-over and goes with it when the take-over is withdrawn.
+            var buchung = await buchungen.CreateFuerRechnungAsync(BuchungFor(vorbereitung.Daten, betraege, text, datum, bezahltAm, zahlungsweg, grundlagen, Herkunft.Erzeugt), cancellationToken);
+            if (buchung.Value is not { } gebucht)
+            {
+                return RechnungResult<RechnungView>.Refused(buchung);
+            }
+
+            buchungId = gebucht.Id;
         }
 
-        if (eingabe.BelegId is { } belegId && (await belege.LinkAsync(belegId, gebucht.Id, cancellationToken)).Beleg is null)
+        if (eingabe.BelegId is { } belegId && (await belege.LinkAsync(belegId, buchungId, cancellationToken)).Beleg is null)
         {
             return RechnungResult<RechnungView>.Failed(RechnungFailure.Beleg);
         }
 
         var status = vorbereitung.Status!.Value;
-        var hinweis = status == UmsatzsteuerStatus.Kleinunternehmer ? vorbereitung.Regelwerk!.Rechnungen!.Kleinunternehmer.Befreiungshinweis : null;
+        var hinweis = status == UmsatzsteuerStatus.Kleinunternehmer ? vorbereitung.Regelwerk!.Rechnungen.Kleinunternehmer.Befreiungshinweis : null;
         var faellig = eingabe.FaelligAm ?? datum.AddDays(grundlagen.Einstellungen.ZahlungszielTage ?? Rechnungseinstellungen.StandardZahlungszielTage);
         var rechnung = Rechnung.Uebernehmen(
             id,
             mandantId,
             vorbereitung.Daten,
-            new RechnungAusstellung(nummer, datum, faellig, Empfaenger(grundlagen.Partner[data.GeschaeftspartnerId!.Value]), status, hinweis, betraege, gebucht.Id, eingabe.BelegId, confirmation),
-            eingabe.BezahltAm,
+            new RechnungAusstellung(nummer, datum, faellig, Empfaenger(grundlagen.Partner[data.GeschaeftspartnerId!.Value]), status, hinweis, betraege, buchungId, eingabe.BelegId, confirmation),
+            bezahltAm,
             zahlungsweg,
             confirmation.At);
         context.Add(rechnung);
@@ -748,15 +862,144 @@ internal sealed class RechnungService(
             return new RechnungResult<RechnungView>(null, RechnungFailure.FallVergeben, faelle, []);
         }
 
-        if (await SpeichernAsync(cancellationToken) is { } fehler)
+        if (await SpeichernAsync(cancellationToken) is { } speicherfehler)
         {
-            return fehler.Failure == RechnungFailure.Stale ? RechnungResult<RechnungView>.Failed(RechnungFailure.NummerVergeben) : fehler;
+            return speicherfehler.Failure == RechnungFailure.Stale ? RechnungResult<RechnungView>.Failed(RechnungFailure.NummerVergeben) : speicherfehler;
         }
 
         await transaction.CommitAsync(cancellationToken);
         return null;
     }
 
+    /// <summary>
+    /// A Buchung a taken-over invoice may take over: a confirmed Einnahme of the customer that is no Storno, not cancelled, no
+    /// other invoice's and no yearly transfer's, with the gross amount of the invoice. A payment day given must be its own.
+    /// </summary>
+    private async Task<(Buchung? Buchung, FieldError? Fehler)> VorhandeneBuchungAsync(Guid id, Guid kunde, decimal brutto, DateOnly? bezahltAm, CancellationToken cancellationToken)
+    {
+        var buchung = await context.Set<Buchung>().AsNoTracking().SingleOrDefaultAsync(candidate => candidate.Id == id, cancellationToken);
+        if (buchung is null)
+        {
+            return (null, new FieldError("buchungId", FieldErrorCode.UnknownReference));
+        }
+
+        var geeignet = buchung is { Art: BuchungArt.Einnahme, StornoVonId: null } && buchung.Status != BuchungStatus.Vorschlag && buchung.GeschaeftspartnerId == kunde
+            && !await context.Set<Buchung>().IgnoreAutoIncludes().AnyAsync(storno => storno.StornoVonId == id, cancellationToken)
+            && await Rechnungsbuchungen.FuerBuchungAsync(context, id, cancellationToken) is null
+            && await Jahresuebernahmen.FuerBuchungAsync(context, id, cancellationToken) is null;
+        if (!geeignet)
+        {
+            return (null, new FieldError("buchungId", FieldErrorCode.InvalidValue));
+        }
+
+        if (buchung.Positionen.Sum(position => position.Brutto) != brutto)
+        {
+            return (null, new FieldError("buchungId", FieldErrorCode.Inconsistent));
+        }
+
+        return bezahltAm is { } tag && tag != buchung.Zahlungsdatum
+            ? (null, new FieldError("bezahltAm", FieldErrorCode.Inconsistent))
+            : (buchung, null);
+    }
+
+    public async Task<RechnungResult<RechnungView>> UebernahmeZuruecknehmenAsync(Guid id, int? version, CancellationToken cancellationToken)
+    {
+        _ = MandantId;
+        if (version is not { } expected)
+        {
+            return RechnungResult<RechnungView>.Invalid([new FieldError("version", FieldErrorCode.Required)]);
+        }
+
+        var view = await GetAsync(id, cancellationToken);
+        if (view is null)
+        {
+            return RechnungResult<RechnungView>.Failed(RechnungFailure.NotFound);
+        }
+
+        var result = await context.Database.CreateExecutionStrategy().ExecuteAsync(() => ZuruecknehmenInTransaktionAsync(id, expected, cancellationToken));
+        context.ChangeTracker.Clear();
+        return result ?? RechnungResult<RechnungView>.Ok(view);
+    }
+
+    /// <summary>
+    /// The take-over goes as a whole: invoice and lines (the change log keeps them), its PDF back to the Belegprüfung, the cases
+    /// open again, its own Buchung deleted through the books (refused there once reported or festgeschrieben); a Buchung it
+    /// adopted stays as it was before.
+    /// </summary>
+    private async Task<RechnungResult<RechnungView>?> ZuruecknehmenInTransaktionAsync(Guid id, int version, CancellationToken cancellationToken)
+    {
+        context.ChangeTracker.Clear();
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        var rechnung = await context.Set<Rechnung>().SingleOrDefaultAsync(candidate => candidate.Id == id, cancellationToken);
+        if (rechnung is null)
+        {
+            return RechnungResult<RechnungView>.Failed(RechnungFailure.NotFound);
+        }
+
+        if (rechnung.Version != version)
+        {
+            return RechnungResult<RechnungView>.Failed(RechnungFailure.Stale);
+        }
+
+        try
+        {
+            rechnung.EnsureZuruecknehmbar();
+        }
+        catch (RuleViolationException)
+        {
+            return RechnungResult<RechnungView>.Failed(RechnungFailure.FalscherStatus);
+        }
+
+        // Nothing issued after it in its year: its number may already be what later numbers continue from.
+        var spaeter = await context.Set<Rechnung>().IgnoreAutoIncludes()
+            .AnyAsync(
+                other => other.Id != id && other.Status != RechnungStatus.Entwurf && other.NummerJahr == rechnung.NummerJahr
+                    && (other.AusgestelltAm > rechnung.AusgestelltAm || (rechnung.NummerLaufend != null && other.NummerLaufend > rechnung.NummerLaufend)),
+                cancellationToken);
+        var buchung = await context.Set<Buchung>().AsNoTracking().SingleAsync(entry => entry.Id == rechnung.BuchungId, cancellationToken);
+        if (spaeter || buchung.IsLocked)
+        {
+            return RechnungResult<RechnungView>.Failed(RechnungFailure.NichtZurueckzunehmen);
+        }
+
+        foreach (var fall in await context.Set<Vermittlungsfall>().Where(fall => fall.RechnungId == id).ToListAsync(cancellationToken))
+        {
+            fall.RechnungFreigeben(id);
+        }
+
+        var belegIds = await context.Set<Beleg>().AsNoTracking().Where(beleg => beleg.BuchungId == buchung.Id).Select(beleg => beleg.Id).ToListAsync(cancellationToken);
+        context.Remove(rechnung);
+        if (await SpeichernAsync(cancellationToken) is { } fehler)
+        {
+            return fehler;
+        }
+
+        if (buchung.Herkunft == Herkunft.Erzeugt)
+        {
+            // Its own Buchung: the Belege go back to the Belegprüfung, the Buchung is taken back by the books.
+            foreach (var belegId in belegIds)
+            {
+                if ((await belege.UnlinkAsync(belegId, cancellationToken)).Failure is not null)
+                {
+                    return RechnungResult<RechnungView>.Failed(RechnungFailure.Beleg);
+                }
+            }
+
+            var geloescht = await buchungen.DeleteAsync(buchung.Id, null, cancellationToken);
+            if (geloescht.Value is null)
+            {
+                return RechnungResult<RechnungView>.Failed(RechnungFailure.NichtZurueckzunehmen);
+            }
+        }
+        else if (rechnung.BelegId is { } pdf && (await belege.UnlinkAsync(pdf, cancellationToken)).Failure is not null)
+        {
+            // An adopted Buchung keeps its own Belege; only the PDF taken over with the invoice goes back.
+            return RechnungResult<RechnungView>.Failed(RechnungFailure.Beleg);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return null;
+    }
     // --- Reminder ---------------------------------------------------------------------------------------------------------
 
     public async Task<RechnungResult<RechnungDatei>> ZahlungserinnerungAsync(ZahlungserinnerungEingabe eingabe, CancellationToken cancellationToken)
@@ -782,6 +1025,12 @@ internal sealed class RechnungService(
             }
 
             offen = [.. offen.Where(rechnung => ids.Contains(rechnung.Id))];
+        }
+        else
+        {
+            // Without a choice: what is overdue; an invoice not yet due is no reason to remind.
+            var stichtag = Heute;
+            offen = [.. offen.Where(rechnung => rechnung.FaelligAm < stichtag)];
         }
 
         if (offen.Count == 0)
@@ -829,7 +1078,8 @@ internal sealed class RechnungService(
         List<Steuerprofil> Profile,
         Dictionary<Guid, Geschaeftspartner> Partner,
         Dictionary<Guid, Kategorie> Kategorien,
-        Dictionary<Guid, Vermittlungsfall> Faelle)
+        Dictionary<Guid, Vermittlungsfall> Faelle,
+        HashSet<Guid> StornierteGutschriften)
     {
         public Zahlungskonto? Konto => Bank is { } bank ? new Zahlungskonto(bank.Iban, bank.Bic, bank.BankName, bank.AccountHolder) : null;
 
@@ -849,7 +1099,7 @@ internal sealed class RechnungService(
         var bank = einstellungen.BankkontoId is { } bankId
             ? await context.Set<Bankkonto>().AsNoTracking().SingleOrDefaultAsync(konto => konto.Id == bankId, cancellationToken)
             : null;
-        var faelle = faelleVerfolgen ? context.Set<Vermittlungsfall>() : context.Set<Vermittlungsfall>().AsNoTracking();
+        var faelle = await (faelleVerfolgen ? context.Set<Vermittlungsfall>() : context.Set<Vermittlungsfall>().AsNoTracking()).ToDictionaryAsync(fall => fall.Id, cancellationToken);
         return new Grundlagen(
             stammdaten,
             einstellungen,
@@ -858,7 +1108,8 @@ internal sealed class RechnungService(
             await context.Set<Steuerprofil>().AsNoTracking().ToListAsync(cancellationToken),
             await context.Set<Geschaeftspartner>().AsNoTracking().ToDictionaryAsync(partner => partner.Id, cancellationToken),
             await context.Set<Kategorie>().AsNoTracking().ToDictionaryAsync(kategorie => kategorie.Id, cancellationToken),
-            await faelle.ToDictionaryAsync(fall => fall.Id, cancellationToken));
+            faelle,
+            await VermittlungsfallService.StornierteAsync(context, faelle.Values.Select(fall => fall.GutschriftBuchungId).OfType<Guid>(), cancellationToken));
     }
 
     /// <summary>A draft as it would be issued on <paramref name="datum"/>: its lines completed, its figures, what is missing.</summary>
@@ -869,9 +1120,12 @@ internal sealed class RechnungService(
         Rechnungsbetraege? Betraege,
         IReadOnlyList<Pflichtangabe> Pflichtangaben);
 
-    private static Vorbereitung Vorbereiten(RechnungData data, Grundlagen grundlagen, DateOnly datum, Guid rechnungId)
+    /// <param name="stand">The Kleinunternehmer counter of the year of the service, without this invoice; null: not checked.</param>
+    /// <param name="grenzeBestaetigt">The person confirmed issuing without Umsatzsteuer although the limit is passed.</param>
+    private static Vorbereitung Vorbereiten(RechnungData data, Grundlagen grundlagen, DateOnly datum, Guid rechnungId, KleinunternehmerStand? stand = null, bool grenzeBestaetigt = false)
     {
-        var status = Steuerprofil.ValidOn(grundlagen.Profile, datum)?.Umsatzsteuer;
+        // Taxed as the Mandant was taxed when it rendered the service (the end of the period), like the counter and the books.
+        var status = Steuerprofil.ValidOn(grundlagen.Profile, data.LeistungBis ?? datum)?.Umsatzsteuer;
         var regelwerk = Regelwerke.Exists(datum.Year) ? Regelwerke.ForJahr(datum.Year) : null;
         var standardSchluessel = status is { } bekannt ? Rechnungssteuer.Standard(bekannt) : null;
         var positionen = (data.Positionen ?? [])
@@ -907,7 +1161,8 @@ internal sealed class RechnungService(
             }
 
             var feld = string.Create(CultureInfo.InvariantCulture, $"positionen.{index}.vermittlungsfallId");
-            var vergeben = fall.GutschriftBuchungId is not null || (fall.RechnungId is { } andere && andere != rechnungId);
+            var gutschrift = fall.GutschriftBuchungId is { } gutschriftId && !grundlagen.StornierteGutschriften.Contains(gutschriftId);
+            var vergeben = gutschrift || (fall.RechnungId is { } andere && andere != rechnungId);
             if (vergeben || fall.Stand != VermittlungsfallStand.AuftragErteilt || fall.Provision.Betrag is null)
             {
                 befunde.Add(new Pflichtangabe(PflichtangabeCode.FallNichtAbrechenbar, feld, Blockiert: true));
@@ -916,6 +1171,12 @@ internal sealed class RechnungService(
             {
                 befunde.Add(new Pflichtangabe(PflichtangabeCode.FallAndererAuftraggeber, feld, Blockiert: true));
             }
+        }
+
+        if (status == UmsatzsteuerStatus.Kleinunternehmer && stand is not null)
+        {
+            befunde.AddRange(Pflichtangaben.Kleinunternehmergrenze(stand, brutto)
+                .Select(befund => grenzeBestaetigt && Pflichtangaben.IstBestaetigbar(befund.Code) ? befund with { Blockiert = false } : befund));
         }
 
         return new Vorbereitung(vollstaendig, status, regelwerk, betraege, befunde);
@@ -947,6 +1208,8 @@ internal sealed class RechnungService(
             Auftragssumme = fall.Auftragssumme,
             ProvisionssatzProzent = fall.ProvisionssatzProzent,
         };
+
+    private static string Kuerzen(string text) => text.Length > Limits.Text ? text[..Limits.Text] : text;
 
     /// <summary>„Vermittlungsprovision PV-Anlage Musterhof (Erika Beispiel, Musterort)“, at most as long as a line may be.</summary>
     internal static string Provisionstext(Vermittlungsfall fall)
@@ -1023,6 +1286,12 @@ internal sealed class RechnungService(
 
             try
             {
+                // A credit note cancelled since settles nothing: let go of it first.
+                if (fall.GutschriftBuchungId is { } gutschrift && grundlagen.StornierteGutschriften.Contains(gutschrift))
+                {
+                    fall.GutschriftLoesen();
+                }
+
                 fall.AbrechnenMitRechnung(rechnung.Id);
             }
             catch (RuleViolationException)
@@ -1098,9 +1367,18 @@ internal sealed class RechnungService(
     ];
 
     /// <summary>The Einnahme of an invoice: its number as Belegnummer, its date, the end of the service period, one line per invoice line.</summary>
-    private static BuchungEingabe BuchungFor(RechnungData data, Rechnungsbetraege betraege, string nummer, DateOnly datum, DateOnly? bezahltAm, Zahlungsweg zahlungsweg)
+    /// <remarks>
+    /// A commission line goes into the books as „Vermittlungsprovision <project>, Auftrag <number>“: the name and place of the
+    /// end customer stay on the invoice and its PDF and never reach the Buchungsliste, the Einnahmen-Ausgaben-Rechnung or the
+    /// exports.
+    /// </remarks>
+    private static BuchungEingabe BuchungFor(RechnungData data, Rechnungsbetraege betraege, string nummer, DateOnly datum, DateOnly? bezahltAm, Zahlungsweg zahlungsweg, Grundlagen grundlagen, Herkunft herkunft = Herkunft.Manuell)
     {
         var positionen = data.Positionen!;
+        string? Buchungstext(RechnungPositionData position) =>
+            position.VermittlungsfallId is { } fallId && grundlagen.Faelle.TryGetValue(fallId, out var fall)
+                ? Kuerzen($"Vermittlungsprovision {fall.Bezeichnung}{(fall.Auftragsnummer is { } auftrag ? $", Auftrag {auftrag}" : string.Empty)}")
+                : position.Bezeichnung;
         return new BuchungEingabe(
             BuchungArt.Einnahme,
             data.GeschaeftspartnerId,
@@ -1113,7 +1391,7 @@ internal sealed class RechnungService(
             null,
             [
                 .. positionen.Select((position, index) => new BuchungPositionData(
-                    position.Bezeichnung,
+                    Buchungstext(position),
                     position.KategorieId,
                     position.Steuerschluessel,
                     betraege.Positionen[index].Netto,
@@ -1121,7 +1399,7 @@ internal sealed class RechnungService(
                     betraege.Positionen[index].Brutto,
                     null)),
             ],
-            Herkunft.Manuell);
+            herkunft);
     }
 
     /// <summary>Stores the PDF as the Beleg of the Buchung; null when it did not end up there.</summary>
@@ -1185,14 +1463,47 @@ internal sealed class RechnungService(
         var userIds = rechnungen.Select(rechnung => rechnung.AusgestelltVon).OfType<Guid>().Distinct().ToList();
         var namen = await context.Users.AsNoTracking().Where(user => userIds.Contains(user.Id)).ToDictionaryAsync(user => user.Id, user => user.DisplayName, cancellationToken);
 
-        // Whether a payment can be taken back is what the books say about its Buchung.
-        var bezahlteBuchungen = rechnungen.Where(rechnung => rechnung.Status == RechnungStatus.Bezahlt).Select(rechnung => rechnung.BuchungId).OfType<Guid>().ToList();
-        var gesperrt = new HashSet<Guid>();
-        if (bezahlteBuchungen.Count > 0)
+        // What the books say about the Buchung: a Nachtrag waiting for its Berichtigung, whether the payment can be taken back.
+        var buchungIds = rechnungen.Select(rechnung => rechnung.BuchungId).OfType<Guid>().ToList();
+        var zusatz = new Zusatz([], [], [], []);
+        if (buchungIds.Count > 0)
         {
             var perioden = await BuchungenQuery.PeriodenAsync(context, cancellationToken);
-            var gebucht = await context.Set<Buchung>().AsNoTracking().Where(buchung => bezahlteBuchungen.Contains(buchung.Id)).ToListAsync(cancellationToken);
-            gesperrt = [.. (await BuchungViews.ToViewsAsync(context, gebucht, perioden, cancellationToken)).Where(view => view.Gesperrt).Select(view => view.Id)];
+            var gebucht = await context.Set<Buchung>().AsNoTracking().Where(buchung => buchungIds.Contains(buchung.Id)).ToListAsync(cancellationToken);
+            foreach (var view in await BuchungViews.ToViewsAsync(context, gebucht, perioden, cancellationToken))
+            {
+                if (view.Status == BuchungStatus.Geprueft && view.GemeldetIn is { } zeitraum)
+                {
+                    zusatz.Nachtrag[view.Id] = zeitraum;
+                }
+
+                var soll = perioden.VersteuerungsartFor(view.Belegdatum, view.Leistungsdatum) == Versteuerungsart.Sollbesteuerung;
+                if (view.Status == BuchungStatus.Geprueft || (view.Status == BuchungStatus.Gemeldet && soll))
+                {
+                    zusatz.ZahlungAenderbar.Add(view.Id);
+                }
+            }
+        }
+
+        // A correction of a paid invoice whose money was not paid back: the payment can be carried over to it.
+        var korrekturVon = rechnungen.Where(rechnung => rechnung.IsEntwurf).Select(rechnung => rechnung.KorrekturVonId).OfType<Guid>().ToList();
+        if (korrekturVon.Count > 0)
+        {
+            var bezahlt = await context.Set<Rechnung>().IgnoreAutoIncludes().AsNoTracking()
+                .Where(original => korrekturVon.Contains(original.Id) && original.BezahltAm != null)
+                .Select(original => original.Id)
+                .ToListAsync(cancellationToken);
+            var offen = await context.Set<Rechnung>().IgnoreAutoIncludes().AsNoTracking()
+                .Where(storno => storno.StornoVonId != null && bezahlt.Contains(storno.StornoVonId.Value) && storno.Status == RechnungStatus.Ausgestellt)
+                .Select(storno => storno.StornoVonId!.Value)
+                .ToListAsync(cancellationToken);
+            zusatz.Uebertragbar.UnionWith(offen);
+        }
+
+        // The Kleinunternehmer counter of each year a draft's service falls into, for its hints.
+        foreach (var jahr in rechnungen.Where(rechnung => rechnung.IsEntwurf).Select(rechnung => (rechnung.LeistungBis ?? heute).Year).Distinct())
+        {
+            zusatz.Staende[jahr] = await StandAsync(jahr, cancellationToken);
         }
 
         var vorschauNummern = new Dictionary<int, string>();
@@ -1201,9 +1512,15 @@ internal sealed class RechnungService(
             vorschauNummern[heute.Year] = (await NaechsteAsync(grundlagen.Nummernkreis, heute.Year, cancellationToken)).Text;
         }
 
-        return [.. rechnungen.Select(rechnung => View(rechnung, grundlagen, heute, verweise, storniertDurch, namen, gesperrt, vorschauNummern.GetValueOrDefault(heute.Year)))];
+        return [.. rechnungen.Select(rechnung => View(rechnung, grundlagen, heute, verweise, storniertDurch, namen, zusatz, vorschauNummern.GetValueOrDefault(heute.Year)))];
     }
 
+    /// <summary>What a view needs besides the invoice: Nachträge and changeable payments by Buchung, correctable originals, counters by year.</summary>
+    private sealed record Zusatz(
+        Dictionary<Guid, string> Nachtrag,
+        HashSet<Guid> ZahlungAenderbar,
+        HashSet<Guid> Uebertragbar,
+        Dictionary<int, KleinunternehmerStand?> Staende);
     private static RechnungView View(
         Rechnung rechnung,
         Grundlagen grundlagen,
@@ -1211,7 +1528,7 @@ internal sealed class RechnungService(
         Dictionary<Guid, RechnungVerweis> verweise,
         Dictionary<Guid, RechnungVerweis> storniertDurch,
         Dictionary<Guid, string> namen,
-        HashSet<Guid> gesperrt,
+        Zusatz zusatz,
         string? vorschau)
     {
         var partner = rechnung.GeschaeftspartnerId is { } partnerId ? grundlagen.Partner.GetValueOrDefault(partnerId) : null;
@@ -1222,7 +1539,7 @@ internal sealed class RechnungService(
         var status = rechnung.Umsatzsteuer;
         if (rechnung.IsEntwurf)
         {
-            var vorbereitung = Vorbereiten(rechnung.ToData(), grundlagen, heute, rechnung.Id);
+            var vorbereitung = Vorbereiten(rechnung.ToData(), grundlagen, heute, rechnung.Id, zusatz.Staende.GetValueOrDefault((rechnung.LeistungBis ?? heute).Year));
             daten = vorbereitung.Daten.Positionen ?? [];
             betraege = vorbereitung.Betraege;
             befunde = [.. vorbereitung.Pflichtangaben.Select(PflichtangabeTexte.View)];
@@ -1295,7 +1612,9 @@ internal sealed class RechnungService(
             rechnung.IsEntwurf ? vorschau : null,
             rechnung.AusgestelltAm,
             rechnung.AusgestelltVon is { } von ? namen.GetValueOrDefault(von) : null,
-            rechnung.Status == RechnungStatus.Bezahlt && rechnung.BuchungId is { } buchungId && !gesperrt.Contains(buchungId),
-            rechnung.Version);
+            rechnung.Status == RechnungStatus.Bezahlt && rechnung.BuchungId is { } buchungId && zusatz.ZahlungAenderbar.Contains(buchungId),
+            rechnung.Version,
+            rechnung.BuchungId is { } nachtragId ? zusatz.Nachtrag.GetValueOrDefault(nachtragId) : null,
+            rechnung.KorrekturVonId is { } originalId && zusatz.Uebertragbar.Contains(originalId));
     }
 }

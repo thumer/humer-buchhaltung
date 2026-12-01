@@ -61,6 +61,14 @@ public static class PflichtangabeTexte
                 "Dieser Vermittlungsfall lässt sich nicht abrechnen: Es fehlt der Auftrag oder die Provision, oder er ist schon mit einer Rechnung oder Gutschrift abgerechnet.",
             PflichtangabeCode.FallAndererAuftraggeber =>
                 "Dieser Vermittlungsfall gehört zu einem anderen Auftraggeber als dem Kunden dieser Rechnung.",
+            PflichtangabeCode.KleinunternehmerNaehertSich =>
+                "Mit dieser Rechnung nähern sich die Umsätze des Jahres der Umsatzgrenze für Kleinunternehmer (80 % erreicht). Bitte die Entwicklung im Blick behalten und rechtzeitig mit der Steuerberatung sprechen.",
+            PflichtangabeCode.KleinunternehmerGrenzeUeberschritten =>
+                "Mit dieser Rechnung übersteigen die Umsätze des Jahres die Umsatzgrenze für Kleinunternehmer, aber nicht die Toleranz von 10 %. Für dieses Jahr bleibt es bei der Befreiung; im nächsten Jahr gilt sie nicht mehr – bitte mit der Steuerberatung das Steuerprofil ab 1. Jänner planen.",
+            PflichtangabeCode.KleinunternehmerToleranzUeberschritten =>
+                "Mit dieser Rechnung übersteigen die Umsätze des Jahres die Umsatzgrenze samt 10 % Toleranz. Die Befreiung endet dann mit genau diesem Umsatz: Diese Leistung und alles, was danach geleistet wird, ist umsatzsteuerpflichtig (frühere Umsätze des Jahres bleiben befreit). Bitte zuerst mit der Steuerberatung sprechen und das Steuerprofil ab dem Tag dieser Leistung auf Regelbesteuerung ändern; dann wird die Rechnung mit Umsatzsteuer ausgestellt. Ohne Umsatzsteuer nur, wenn der Zähler zu hoch ist (etwa weil ein Hilfsgeschäft mitgezählt ist) – dann bitte ausdrücklich bestätigen.",
+            PflichtangabeCode.KleinunternehmerVorjahr =>
+                "Im Vorjahr lagen die Umsätze über der Umsatzgrenze für Kleinunternehmer; in diesem Jahr gilt die Befreiung dann nicht. Bitte mit der Steuerberatung das Steuerprofil prüfen. Ohne Umsatzsteuer nur, wenn der Zähler des Vorjahres zu hoch ist – dann bitte ausdrücklich bestätigen.",
             _ => "Diese Angabe fehlt noch.",
         };
     }

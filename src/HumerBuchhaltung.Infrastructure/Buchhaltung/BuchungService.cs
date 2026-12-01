@@ -512,12 +512,15 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
         if (art == BuchungArt.Ausgabe && Regelwerke.Exists(eaJahr))
         {
             var regelwerk = Regelwerke.ForJahr(eaJahr);
+
+            // Without Vorsteuerabzug (a Kleinunternehmer on the day of payment) the limit is compared with the gross amount (§ 6 Z 11 EStG, EStR 2000 Rz 740).
+            var ohneVorsteuerabzug = perioden.UmsatzsteuerStatusOn(frage.Zahlungsdatum ?? belegdatum) is UmsatzsteuerStatus.Kleinunternehmer or UmsatzsteuerStatus.KeinUnternehmer;
             for (var index = 0; index < positionen.Count; index++)
             {
                 if (positionen[index] is { KategorieId: { } kategorieId, Netto: { } netto }
                     && kategorien.TryGetValue(kategorieId, out var kategorie)
                     && !kategorie.NichtAnsetzbar
-                    && regelwerk.GeringwertigeWirtschaftsgueter.WirktWieAnlagenkauf(EinnahmenAusgabenKategorie.From(kategorie).ZeileFor(eaJahr), netto))
+                    && regelwerk.GeringwertigeWirtschaftsgueter.WirktWieAnlagenkauf(EinnahmenAusgabenKategorie.From(kategorie).ZeileFor(eaJahr), ohneVorsteuerabzug ? netto + (positionen[index].Umsatzsteuer ?? 0m) : netto))
                 {
                     gwg.Add(new EinordnungGwg(index, kategorie.Name, regelwerk.GeringwertigeWirtschaftsgueter.Grenze));
                 }
@@ -549,8 +552,15 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
 
     /// <summary>
     /// Records or takes back the payment of the Buchung of an invoice (or of its Stornorechnung: the refund), as the invoice
-    /// confirmed it. The same rules as a change in the Buchungsliste: neither out of a reported period nor into one, the
-    /// rules of the year of its new Stichtag; an Einnahme of a reported period is refused (it would be a Nachtrag).
+    /// confirmed it, with the rules of the year of its new Stichtag.
+    /// <list type="bullet">
+    /// <item>A payment day in a reported period is recorded as a Nachtrag of that period on this very Buchung: it stays
+    /// Geprueft, the UVA page shows the difference and the Berichtigung reports it (the money came then; the invoice must not
+    /// stay open for ever). Until that Berichtigung it may be taken back or moved like every Nachtrag.</item>
+    /// <item>Once reported itself (Gemeldet) the payment changes only under Sollbesteuerung, where it feeds no reported figure
+    /// (<see cref="Buchung.ZahlungSetzen"/>); under Istbesteuerung the reported payment stays, a correction is a Storno.</item>
+    /// <item>An assignment to another year of the Einnahmen-Ausgaben-Rechnung is not let go into or out of a closed year.</item>
+    /// </list>
     /// </summary>
     internal async Task<BuchungResult> ZahlungFuerRechnungAsync(Guid id, DateOnly? zahlungsdatum, Zahlungsweg zahlungsweg, CancellationToken cancellationToken)
     {
@@ -561,52 +571,47 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
             return BuchungResult.Failed(BuchungFailure.NotFound);
         }
 
-        if (buchung.IsLocked)
+        var perioden = await BuchungenQuery.PeriodenAsync(context, cancellationToken);
+        var soll = perioden.VersteuerungsartFor(buchung.Belegdatum, buchung.Leistungsdatum) == Versteuerungsart.Sollbesteuerung;
+        var gemeldetOhneKennzahl = buchung.Status == BuchungStatus.Gemeldet && soll;
+        if (buchung.Status == BuchungStatus.Festgeschrieben || (buchung.IsLocked && !gemeldetOhneKennzahl))
         {
             return BuchungResult.Locked(new BuchungSperre(null, null, buchung.Status));
         }
 
-        if (buchung.Status != BuchungStatus.Geprueft)
+        if (buchung.Status is not (BuchungStatus.Geprueft or BuchungStatus.Gemeldet))
         {
             return BuchungResult.Failed(BuchungFailure.NotPossible);
-        }
-
-        var perioden = await BuchungenQuery.PeriodenAsync(context, cancellationToken);
-        if (BuchungChecks.Sperre(perioden.Stichtag(buchung), "zahlungsdatum", perioden) is { } alt)
-        {
-            return BuchungResult.Locked(alt);
         }
 
         var data = buchung.ToData() with { Zahlungsdatum = zahlungsdatum, Zahlungsweg = zahlungsweg };
         if (buchung.IsStorno)
         {
             // A Storno mirrors its original's keys (see StornoAsync); its own year needs only a rule set.
-            var stichtag = perioden.Stichtag(buchung.Art, buchung.Belegdatum, buchung.Leistungsdatum, zahlungsdatum) with { OhneUva = perioden.Stichtag(buchung).OhneUva };
+            var stichtag = perioden.Stichtag(buchung.Art, buchung.Belegdatum, buchung.Leistungsdatum, zahlungsdatum);
             if (!Regelwerke.Exists(stichtag.Tag.Year))
             {
                 return BuchungResult.Invalid([], [new BuchungRuleError("zahlungsdatum", BuchungRule.KeinRegelwerk, Jahr: stichtag.Tag.Year)]);
             }
-
-            if (BuchungChecks.Sperre(stichtag, "zahlungsdatum", perioden) is { } sperre)
-            {
-                return BuchungResult.Locked(sperre);
-            }
         }
         else
         {
-            var (invalid, stichtag) = await _checks.CheckAsync(data, perioden, [], cancellationToken);
+            var (invalid, _) = await _checks.CheckAsync(data, perioden, [], cancellationToken);
             if (invalid is not null)
             {
                 return invalid;
             }
-
-            if (BuchungChecks.Einordnen(data, stichtag!, "zahlungsdatum", perioden).Sperre is { } neu)
-            {
-                return BuchungResult.Locked(neu);
-            }
         }
 
-        buchung.ZahlungSetzen(zahlungsdatum, zahlungsweg, BuchungChecks.Confirm(actors, time));
+        var jahreswechselErlaubt = await _checks.AlleWiederkehrendAsync(buchung.Positionen.Select(position => position.KategorieId), cancellationToken);
+        if (buchung.EaJahr is { } eaJahr
+            && buchung.VerliertEaJahr(data, jahreswechselErlaubt)
+            && (gemeldetOhneKennzahl || (await BuchungenQuery.AbgeschlosseneJahreAsync(context, cancellationToken)).Contains(eaJahr)))
+        {
+            return BuchungResult.Invalid([], [new BuchungRuleError("zahlungsdatum", BuchungRule.JahrAbgeschlossen, Jahr: eaJahr)]);
+        }
+
+        buchung.ZahlungSetzen(zahlungsdatum, zahlungsweg, BuchungChecks.Confirm(actors, time), jahreswechselErlaubt, gemeldetOhneKennzahl);
         try
         {
             await context.SaveChangesAsync(cancellationToken);
@@ -617,6 +622,31 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
         }
 
         return BuchungResult.Ok((await BuchungViews.ToViewsAsync(context, [buchung], perioden, cancellationToken))[0]);
+    }
+
+    /// <summary>
+    /// Books the Einnahme of an issued or taken-over invoice: into an open period as usual, into a reported one as a Nachtrag
+    /// of that period (a service under Sollbesteuerung whose quarter was reported before the invoice was written, a taken-over
+    /// invoice paid in a reported period). The Nachtrag is confirmed and waits for the Berichtigung, as on the UVA page.
+    /// </summary>
+    internal async Task<BuchungResult> CreateFuerRechnungAsync(BuchungEingabe eingabe, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(eingabe);
+        _ = MandantId;
+        var perioden = await BuchungenQuery.PeriodenAsync(context, cancellationToken);
+        if (eingabe is { Art: { } art, Belegdatum: { } belegdatum, Positionen: { Count: > 0 } positionen }
+            && positionen.All(position => position?.Steuerschluessel is not null))
+        {
+            var codes = positionen.Select(position => Checker.Clean(position.Steuerschluessel)).ToList();
+            var stichtag = perioden.Stichtag(art, belegdatum, eingabe.Leistungsdatum, eingabe.Zahlungsdatum, codes);
+            stichtag = stichtag with { OhneUva = BuchungPerioden.BeruehrtKeineKennzahl(codes.OfType<string>(), stichtag.Tag.Year) };
+            if (!stichtag.Vorlaeufig && perioden.GemeldetIn(stichtag) is not null && perioden.ZeitraumOf(stichtag.Tag) is { } zeitraum)
+            {
+                return await RecordAsync(eingabe, zeitraum, cancellationToken);
+            }
+        }
+
+        return await RecordAsync(eingabe, nachtragIn: null, cancellationToken);
     }
 
     /// <summary>

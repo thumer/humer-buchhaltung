@@ -87,6 +87,11 @@ public sealed class RechnungenController(IRechnungService rechnungen) : MandantS
     public async Task<Results<Ok<RechnungView>, ValidationProblem, ProblemHttpResult>> UebernehmenAsync([FromBody] RechnungUebernahmeEingabe eingabe, CancellationToken cancellationToken) =>
         RechnungAnswers.From(await rechnungen.UebernehmenAsync(eingabe, cancellationToken));
 
+    [HttpDelete("{id:guid}/uebernahme", Name = "WithdrawRechnungUebernahme")]
+    [EndpointSummary("Withdraws a taken-over invoice with its own Buchung while nothing was issued after it and nothing of it is reported.")]
+    public async Task<Results<Ok<RechnungView>, ValidationProblem, ProblemHttpResult>> UebernahmeZuruecknehmenAsync(Guid id, [FromQuery] int? version, CancellationToken cancellationToken) =>
+        RechnungAnswers.From(await rechnungen.UebernahmeZuruecknehmenAsync(id, version, cancellationToken));
+
     [HttpGet("offen", Name = "ListOffeneRechnungen")]
     [EndpointSummary("Lists the open invoices, the earliest due first, with the days overdue and the sums.")]
     public async Task<Ok<OffeneRechnungen>> OffeneAsync(CancellationToken cancellationToken) =>

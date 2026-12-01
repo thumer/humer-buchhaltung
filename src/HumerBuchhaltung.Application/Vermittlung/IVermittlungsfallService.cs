@@ -4,8 +4,12 @@ using HumerBuchhaltung.Domain.Vermittlung;
 
 namespace HumerBuchhaltung.Application.Vermittlung;
 
-/// <summary>The installer's credit note that settles a case: its Buchung, as the Buchungsliste names it, and whether it is paid.</summary>
-public sealed record GutschriftVerweis(Guid BuchungId, string Belegnummer, DateOnly Belegdatum, DateOnly? Zahlungsdatum);
+/// <summary>
+/// The installer's credit note that settles a case: its Buchung, as the Buchungsliste names it, and whether it is paid.
+/// <see cref="Storniert"/>: the Buchung was cancelled since; it settles nothing any more and the case is open again (the screen
+/// says so; the next change or settlement of the case lets go of it).
+/// </summary>
+public sealed record GutschriftVerweis(Guid BuchungId, string Belegnummer, DateOnly Belegdatum, DateOnly? Zahlungsdatum, bool Storniert = false);
 
 /// <summary>
 /// A Vermittlungsfall as the screens read it. <see cref="Provision"/> is what an invoice takes (set by hand or calculated),

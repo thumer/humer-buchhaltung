@@ -76,7 +76,9 @@ public sealed record RechnungView(
     DateTimeOffset? AusgestelltAm,
     string? AusgestelltVon,
     bool ZahlungZuruecknehmbar,
-    int Version);
+    int Version,
+    string? NachtragIn = null,
+    bool ZahlungUebertragbar = false);
 
 /// <summary>A line as a person enters it; a line with a Vermittlungsfall takes price and order details from the case.</summary>
 public sealed record RechnungPositionEingabe(
@@ -98,8 +100,13 @@ public sealed record RechnungEingabe(
     IReadOnlyList<RechnungPositionEingabe>? Positionen,
     int? Version = null);
 
-/// <summary>Issuing a draft: without <see cref="Rechnungsdatum"/> it is dated today, without <see cref="FaelligAm"/> due after the days of the settings.</summary>
-public sealed record AusstellenEingabe(DateOnly? Rechnungsdatum, DateOnly? FaelligAm, int? Version);
+/// <summary>
+/// Issuing a draft: without <see cref="Rechnungsdatum"/> it is dated today, without <see cref="FaelligAm"/> due after the days of
+/// the settings. <see cref="GrenzeBestaetigt"/> confirms issuing without Umsatzsteuer although the Kleinunternehmer limit is
+/// passed beyond its tolerance (or was passed in the previous year). <see cref="ZahlungUebertragen"/>, for the correction of a
+/// paid invoice (<see cref="RechnungView.ZahlungUebertragbar"/>): the payment of the cancelled invoice counts for this one.
+/// </summary>
+public sealed record AusstellenEingabe(DateOnly? Rechnungsdatum, DateOnly? FaelligAm, int? Version, bool GrenzeBestaetigt = false, bool ZahlungUebertragen = false);
 
 /// <summary>Confirming that the full amount arrived (for a Stornorechnung: was paid back).</summary>
 public sealed record ZahlungEingabe(DateOnly? BezahltAm, Zahlungsweg? Zahlungsweg, int? Version);
@@ -113,6 +120,9 @@ public sealed record RechnungStornoEingabe(DateOnly? Datum, string? Text, bool K
 /// <summary>
 /// An invoice written outside the application (requirement H-12), with its number as printed. <see cref="BelegId"/> is its
 /// PDF uploaded before through the Belege and waiting in the Belegprüfung; it becomes the Beleg of the invoice.
+/// <see cref="BuchungId"/> names a confirmed Einnahme booked already for it (from the takeover of the workbooks or by hand):
+/// the invoice takes it over instead of booking the income a second time. <see cref="NummerBestaetigt"/> confirms a number
+/// that is not the next of its year (it leaves a gap or fills one).
 /// </summary>
 public sealed record RechnungUebernahmeEingabe(
     string? Nummer,
@@ -126,13 +136,19 @@ public sealed record RechnungUebernahmeEingabe(
     IReadOnlyList<RechnungPositionEingabe>? Positionen,
     DateOnly? BezahltAm,
     Zahlungsweg? Zahlungsweg,
-    Guid? BelegId);
+    Guid? BelegId,
+    Guid? BuchungId = null,
+    bool NummerBestaetigt = false);
 
 /// <summary>A payment reminder for the open invoices of one customer; all of them, or those named.</summary>
 public sealed record ZahlungserinnerungEingabe(Guid? GeschaeftspartnerId, IReadOnlyList<Guid>? RechnungIds);
 
-/// <summary>What a Stornorechnung did: the Stornorechnung, the original now cancelled, and the correction draft if asked for.</summary>
-public sealed record StornoErgebnis(RechnungView Stornorechnung, RechnungView Original, RechnungView? Korrektur);
+/// <summary>
+/// What a Stornorechnung did: the Stornorechnung, the original now cancelled, and the correction draft if asked for.
+/// <see cref="RueckzahlungOffen"/>: the original was paid; the money is either paid back (confirm „bezahlt am“ on the
+/// Stornorechnung with the day of the refund) or carried over to the correction when it is issued.
+/// </summary>
+public sealed record StornoErgebnis(RechnungView Stornorechnung, RechnungView Original, RechnungView? Korrektur, bool RueckzahlungOffen = false);
 
 /// <summary>The open invoices, the earliest due first, with their sum and the sum of those overdue.</summary>
 public sealed record OffeneRechnungen(IReadOnlyList<RechnungView> Rechnungen, decimal Summe, decimal SummeUeberfaellig);
@@ -197,8 +213,14 @@ public enum RechnungFailure
     /// <summary>A case of the invoice is settled already by another invoice or a credit note (see the field errors).</summary>
     FallVergeben,
 
-    /// <summary>The customer has no open invoice to remind of.</summary>
+    /// <summary>The customer has no open invoice to remind of (none overdue, unless invoices were named).</summary>
     NichtsOffen,
+
+    /// <summary>A taken-over number is not the next of its year; see <see cref="RechnungResult{T}.ErwarteteNummer"/>. Confirm it to take it.</summary>
+    NummerLuecke,
+
+    /// <summary>A taken-over invoice can no longer be withdrawn: an invoice was issued after it, or its Buchung is reported.</summary>
+    NichtZurueckzunehmen,
 }
 
 /// <summary>The outcome of a step on an invoice.</summary>
@@ -207,7 +229,8 @@ public sealed record RechnungResult<T>(
     RechnungFailure? Failure,
     IReadOnlyList<FieldError> Errors,
     IReadOnlyList<Pflichtangabe> Pflichtangaben,
-    BuchungResult? Buchung = null)
+    BuchungResult? Buchung = null,
+    string? ErwarteteNummer = null)
     where T : class
 {
     public static RechnungResult<T> Ok(T value) => new(value, null, [], []);
@@ -221,7 +244,7 @@ public sealed record RechnungResult<T>(
     public static RechnungResult<T> Refused(BuchungResult buchung) => new(null, RechnungFailure.Buchung, [], [], buchung);
 
     public RechnungResult<TOther> As<TOther>()
-        where TOther : class => new(null, Failure, Errors, Pflichtangaben, Buchung);
+        where TOther : class => new(null, Failure, Errors, Pflichtangaben, Buchung, ErwarteteNummer);
 }
 
 /// <summary>
@@ -258,6 +281,13 @@ public interface IRechnungService
 
     /// <summary>Takes over an invoice written outside the application with its number; it books like an issued one.</summary>
     Task<RechnungResult<RechnungView>> UebernehmenAsync(RechnungUebernahmeEingabe eingabe, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Withdraws a taken-over invoice that was taken over by mistake: the invoice goes (the change log keeps it), its own Buchung
+    /// with it, an adopted Buchung and its PDF stay. Only while no invoice of its year was issued after it and its Buchung is
+    /// neither reported nor festgeschrieben.
+    /// </summary>
+    Task<RechnungResult<RechnungView>> UebernahmeZuruecknehmenAsync(Guid id, int? version, CancellationToken cancellationToken);
 
     /// <summary>The PDF of an issued invoice; null when there is no such invoice or it has none (a draft).</summary>
     Task<RechnungDatei?> PdfAsync(Guid id, CancellationToken cancellationToken);
