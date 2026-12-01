@@ -225,6 +225,7 @@ Zusätzlich von Hand, mindestens einmal im Jahr und nach jeder größeren Änder
 
 - Die Anwendung selbst und die Azure-Infrastruktur: Beides steht vollständig in diesem Repository und wird per Workflow ausgerollt.
 - Einstellungen in GitHub (Variablen des Repositorys) und die Anmeldung der Workflows bei Azure.
+- Endgültig gelöschte Belege ab ihrer Löschung: Ein Beleg, der keine Buchung belegt (wartend, verworfen oder nur an einem unbestätigten Vorschlag der Belegerkennung), lässt sich samt Datei endgültig löschen. Sicherungen von davor enthalten ihn weiterhin, bis sie nach der Staffelung wegfallen; das Änderungsprotokoll behält den gelöschten Beleg mit seinen Angaben. Im Blob-Speicher bleibt die Datei noch so lange wiederherstellbar, wie der Speicher gelöschte Dateien aufhebt (30 Tage).
 
 Unabhängig davon hebt Azure SQL von sich aus Stände der letzten Tage auf. Das ist eine zweite Linie, kein Ersatz: Sie liegt beim selben Anbieter und im selben Konto.
 
