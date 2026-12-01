@@ -116,7 +116,8 @@ function KeinBeleg() {
  * The day that decides the quarter. Not yet paid, the Buchung belongs to no period yet: the
  * Belegdatum stands in and says so, in words as well as by its mark.
  */
-function Tag({ row }: { row: BuchungRow }) {
+function Tag({ row, ohneUva }: { row: BuchungRow; ohneUva?: boolean }) {
+  const offen = ohneUva ? 'Noch nicht bezahlt: Belegdatum; es zählt erst der Tag der Zahlung' : 'Noch nicht bezahlt: Belegdatum, das Quartal steht noch nicht fest'
   const { stichtag, stichtagVorlaeufig, nachgeholtIn, nachgeholtAus } = row.buchung
   return (
     <span className="whitespace-nowrap tabular-nums">
@@ -128,11 +129,11 @@ function Tag({ row }: { row: BuchungRow }) {
       ) : null}
       {stichtagVorlaeufig ? (
         <>
-          <span aria-hidden="true" title="Noch nicht bezahlt: Belegdatum, das Quartal steht noch nicht fest">
+          <span aria-hidden="true" title={offen}>
             {' '}
             (offen)
           </span>
-          <span className="sr-only">, noch nicht bezahlt; Belegdatum, das Quartal steht noch nicht fest</span>
+          <span className="sr-only">, {offen.charAt(0).toLowerCase() + offen.slice(1)}</span>
         </>
       ) : null}
     </span>
@@ -146,6 +147,7 @@ function Tag({ row }: { row: BuchungRow }) {
  */
 export function BuchungenTable({
   rows,
+  ohneUva,
   sums,
   sort,
   onSortChange,
@@ -155,6 +157,8 @@ export function BuchungenTable({
   empty,
 }: {
   rows: BuchungRow[]
+  /** A Mandant without UVA: the date says what counts, not which quarter. */
+  ohneUva?: boolean
   sums: Record<SumKey, number>
   sort: TableSort
   onSortChange: (sort: TableSort) => void
@@ -181,7 +185,7 @@ export function BuchungenTable({
       compare: nachStichtag,
       cell: (row) => (
         <span className="grid gap-0.5">
-          <Tag row={row} />
+          <Tag row={row} ohneUva={ohneUva} />
           <Belegnummer value={row.buchung.belegnummer} />
         </span>
       ),
@@ -200,7 +204,7 @@ export function BuchungenTable({
             {/* Date, Beleg-Nr. and the missing Beleg have no column of their own on a phone. */}
             <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-muted tabular-nums sm:hidden">
               <span>
-                <Tag row={row} /> · <Belegnummer value={row.buchung.belegnummer} />
+                <Tag row={row} ohneUva={ohneUva} /> · <Belegnummer value={row.buchung.belegnummer} />
               </span>
               {fehltBeleg(row.buchung) ? <KeinBeleg /> : null}
             </span>

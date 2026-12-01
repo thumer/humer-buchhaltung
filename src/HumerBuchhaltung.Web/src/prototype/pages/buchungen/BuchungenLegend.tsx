@@ -15,7 +15,7 @@ function Entry({ term, children }: { term: ReactNode; children: ReactNode }) {
 }
 
 /** What the columns and marks of the list mean, right below it: no term without an explanation. */
-export function BuchungenLegend() {
+export function BuchungenLegend({ ohneUva }: { ohneUva?: boolean }) {
   return (
     <section aria-labelledby="buchungen-legende" className="grid gap-3 text-sm text-ink-muted">
       <h2 id="buchungen-legende" className="text-base font-semibold text-ink">
@@ -23,8 +23,9 @@ export function BuchungenLegend() {
       </h2>
       <dl className="grid gap-2.5">
         <Entry term="Datum">
-          Der Tag, der das Quartal bestimmt: bei Einnahmen der Zahlungseingang, bei Ausgaben die Zahlung, frühestens aber das Belegdatum. Ist noch nicht
-          bezahlt, steht das Belegdatum mit „(offen)“ da – das Quartal steht dann noch nicht fest.
+          {ohneUva
+            ? 'Der Tag, der zählt: bei Einnahmen der Zahlungseingang, bei Ausgaben die Zahlung, frühestens aber das Belegdatum. Ist noch nicht bezahlt, steht das Belegdatum mit „(offen)“ da – gezählt wird erst mit der Zahlung.'
+            : 'Der Tag, der das Quartal bestimmt: bei Einnahmen der Zahlungseingang, bei Ausgaben die Zahlung, frühestens aber das Belegdatum. Ist noch nicht bezahlt, steht das Belegdatum mit „(offen)“ da – das Quartal steht dann noch nicht fest.'}
         </Entry>
         <Entry
           term={
@@ -36,17 +37,21 @@ export function BuchungenLegend() {
           Einnahme und Ausgabe. Ausgaben stehen mit Minus, damit jede Summe unten „Einnahmen minus Ausgaben“ ergibt.
         </Entry>
         <Entry term="Netto · USt · Brutto">
-          Die Beträge laut Beleg, bei mehreren Positionen zusammengezählt. Die Summe der USt ist Umsatzsteuer der Einnahmen minus Umsatzsteuer auf den
-          Ausgaben; was an das Finanzamt geht, rechnet die UVA (dort zählen zum Beispiel Privatanteile nicht).
+          {ohneUva
+            ? 'Die Beträge laut Beleg, bei mehreren Positionen zusammengezählt. Ohne Vorsteuerabzug (Kleinunternehmer) ist die Umsatzsteuer auf einer Ausgabe Teil der Ausgabe; es zählt der Betrag brutto.'
+            : 'Die Beträge laut Beleg, bei mehreren Positionen zusammengezählt. Die Summe der USt ist Umsatzsteuer der Einnahmen minus Umsatzsteuer auf den Ausgaben; was an das Finanzamt geht, rechnet die UVA (dort zählen zum Beispiel Privatanteile nicht).'}
         </Entry>
         <Entry
           term={
             <>
-              <StatusBadge status="Geprueft" /> <StatusBadge status="Gemeldet" />
+              <StatusBadge status="Geprueft" />
+              {ohneUva ? null : <StatusBadge status="Gemeldet" />}
             </>
           }
         >
-          Geprüft heißt bestätigt und noch änderbar. Gemeldet heißt: in einer abgegebenen UVA enthalten und gesperrt – korrigiert wird mit einem Storno.
+          {ohneUva
+            ? 'Geprüft heißt bestätigt und noch änderbar; korrigiert wird eine gesperrte Buchung mit einem Storno.'
+            : 'Geprüft heißt bestätigt und noch änderbar. Gemeldet heißt: in einer abgegebenen UVA enthalten und gesperrt – korrigiert wird mit einem Storno.'}
         </Entry>
         <Entry
           term={

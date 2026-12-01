@@ -1,15 +1,15 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import { errorText } from '../api/queries.ts'
-import { gutschriftenQuery, useGutschriftZuordnen, type VermittlungsfallView } from '../api/vermittlungsfaelle.ts'
+import { gutschriftenQuery, summeDerAuswahl, useGutschriftZuordnen, type VermittlungsfallView } from '../api/vermittlungsfaelle.ts'
 import { Button } from '../ui/Button.tsx'
-import { cx } from '../ui/cx.ts'
+import { ChoiceCards } from '../ui/ChoiceCards.tsx'
 import { Dialog, DialogActions } from '../ui/Dialog.tsx'
 import { EmptyState, Loading, Notice } from '../ui/Feedback.tsx'
 import { formatDate, formatEuro } from '../ui/format.ts'
 import { Amount } from '../ui/Layout.tsx'
-import { faelleAnzahl, summeProvision } from './texte.ts'
+import { faelleAnzahl } from './texte.ts'
 
 /**
  * Settling cases with the installer's own credit note instead of an invoice (H-08): the credit note is booked as an
@@ -36,8 +36,7 @@ export function GutschriftDialog({
   const zuordnen = useGutschriftZuordnen(mandantId)
   const [gewaehlt, setGewaehlt] = useState<string | null>(null)
   const [fehler, setFehler] = useState<string | null>(null)
-  const name = useId()
-  const auswahl = kandidaten.data?.find((kandidat) => kandidat.buchungId === gewaehlt)
+  const auswahl = kandidaten.data?.kandidaten.find((kandidat) => kandidat.buchungId === gewaehlt)
 
   function bestaetigen() {
     if (!auswahl) {
@@ -64,7 +63,7 @@ export function GutschriftDialog({
       <p>
         {faelle.length === 1 ? `Für „${faelle[0]?.bezeichnung}“` : `Für ${faelleAnzahl(faelle.length)}`} von{' '}
         {faelle[0]?.auftraggeberName ?? 'diesem Auftraggeber'}, Provision {faelle.length === 1 ? '' : 'zusammen '}
-        <Amount value={summeProvision(faelle)} />.
+        <Amount value={summeDerAuswahl(faelle)} />.
       </p>
 
       <div className="mt-5">
@@ -72,7 +71,7 @@ export function GutschriftDialog({
           <Loading>Die Gutschriften des Auftraggebers werden gesucht …</Loading>
         ) : kandidaten.isError ? (
           <Notice kind="error">{errorText(kandidaten.error)}</Notice>
-        ) : kandidaten.data.length === 0 ? (
+        ) : kandidaten.data.kandidaten.length === 0 ? (
           <EmptyState
             title="Keine passende Gutschrift gebucht"
             action={
@@ -85,37 +84,27 @@ export function GutschriftDialog({
             den Eingang oder die Buchungen. Danach erscheint sie hier.
           </EmptyState>
         ) : (
-          <fieldset className="grid gap-2">
-            <legend className="mb-2 text-[0.9375rem] font-semibold">Gutschrift</legend>
-            {kandidaten.data.map((kandidat) => (
-              <label
-                key={kandidat.buchungId}
-                className={cx(
-                  'grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3 rounded-control border px-3.5 py-3',
-                  gewaehlt === kandidat.buchungId ? 'border-accent bg-accent-soft' : 'border-line hover:bg-sunken',
-                )}
-              >
-                <input
-                  type="radio"
-                  name={name}
-                  value={kandidat.buchungId}
-                  checked={gewaehlt === kandidat.buchungId}
-                  onChange={() => setGewaehlt(kandidat.buchungId)}
-                  className="mt-1 size-4 accent-accent"
-                />
-                <span className="grid min-w-0 gap-0.5">
-                  <span className="font-semibold [overflow-wrap:anywhere]">
-                    {kandidat.belegnummer} vom {formatDate(kandidat.belegdatum)}
-                  </span>
-                  <span className="text-sm text-ink-muted [overflow-wrap:anywhere]">
-                    {kandidat.text ?? 'Einnahme'} · {kandidat.zahlungsdatum ? `bezahlt am ${formatDate(kandidat.zahlungsdatum)}` : 'noch nicht bezahlt'}
-                    {kandidat.faelle > 0 ? ` · rechnet schon ${faelleAnzahl(kandidat.faelle)} ab` : ''}
-                  </span>
-                </span>
-                <Amount value={kandidat.brutto} />
-              </label>
-            ))}
-          </fieldset>
+          <>
+            <ChoiceCards
+              legend="Gutschrift"
+              value={gewaehlt ?? ''}
+              onChange={setGewaehlt}
+              options={kandidaten.data.kandidaten.map((kandidat) => ({
+                value: kandidat.buchungId,
+                title: `${kandidat.belegnummer} vom ${formatDate(kandidat.belegdatum)} · ${formatEuro(kandidat.brutto)}`,
+                description: [
+                  kandidat.text ?? 'Einnahme',
+                  kandidat.zahlungsdatum ? `bezahlt am ${formatDate(kandidat.zahlungsdatum)}` : 'noch nicht bezahlt',
+                  kandidat.faelle > 0 ? `rechnet schon ${faelleAnzahl(kandidat.faelle)} ab` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · '),
+              }))}
+            />
+            {kandidaten.data.weitere ? (
+              <p className="mt-2 text-sm text-ink-muted">Es gibt ältere Gutschriften dieses Auftraggebers; gezeigt sind die neuesten.</p>
+            ) : null}
+          </>
         )}
       </div>
 
@@ -123,7 +112,7 @@ export function GutschriftDialog({
         <p className="mt-4 text-sm text-ink-muted">
           Die Fälle gelten dann als abgerechnet
           {auswahl.zahlungsdatum ? ' und bezahlt' : ', bezahlt, sobald die Gutschrift als bezahlt gebucht ist'}. Gutschrift {formatEuro(auswahl.brutto)},
-          Provision laut Fällen {formatEuro(summeProvision(faelle))}. Lösen geht jederzeit am Fall.
+          Provision der gewählten Fälle {formatEuro(summeDerAuswahl(faelle))}. Lösen geht jederzeit am Fall.
         </p>
       ) : null}
       {fehler ? (
@@ -136,7 +125,7 @@ export function GutschriftDialog({
         <Button onClick={onClose} disabled={zuordnen.isPending}>
           Abbrechen
         </Button>
-        <Button variant="primary" onClick={bestaetigen} disabled={zuordnen.isPending || (kandidaten.data?.length ?? 0) === 0}>
+        <Button variant="primary" onClick={bestaetigen} disabled={zuordnen.isPending || (kandidaten.data?.kandidaten.length ?? 0) === 0}>
           {zuordnen.isPending ? 'Wird zugeordnet …' : 'Gutschrift zuordnen'}
         </Button>
       </DialogActions>

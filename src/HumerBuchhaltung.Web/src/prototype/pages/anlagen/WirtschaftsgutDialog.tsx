@@ -136,7 +136,7 @@ function Inhalt({
             <Angabe label="Lieferant">{detail.lieferant?.bezeichnung ?? 'Unbekannt'}</Angabe>
             <Angabe label="In Betrieb seit">{data.inbetriebnahme ? formatDate(data.inbetriebnahme) : '–'}</Angabe>
             <Angabe label="Angeschafft am">{data.anschaffungsdatum ? formatDate(data.anschaffungsdatum) : 'Nicht angegeben'}</Angabe>
-            <Angabe label="Anschaffungskosten" hint="Was die Anschaffung netto gekostet hat; das wird über die Jahre abgeschrieben.">
+            <Angabe label="Anschaffungskosten" hint="Was die Anschaffung gekostet hat (netto, als Kleinunternehmer mit Umsatzsteuer); das wird über die Jahre abgeschrieben.">
               <Amount value={data.anschaffungskosten ?? 0} />
             </Angabe>
             <Angabe label="Nutzungsdauer" hint="So viele Jahre wird das Wirtschaftsgut voraussichtlich genutzt – und so lange abgeschrieben.">

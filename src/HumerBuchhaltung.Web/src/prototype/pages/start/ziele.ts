@@ -17,8 +17,11 @@ export type Ziel =
   | { seite: 'vermittlung'; abrechnen?: boolean }
   /** One invoice or draft, on the page of the invoices. */
   | { seite: 'rechnung'; rechnungId: string }
-  /** The invoices of the chosen year, drafts and open ones on top. */
-  | { seite: 'rechnungen' }
+  /**
+   * The invoices. With stand the list shows only those of that state: open and overdue ones of every year (a December
+   * invoice is still overdue in January), drafts whatever their year; without it the invoices of the chosen year.
+   */
+  | { seite: 'rechnungen'; stand?: 'offen' | 'ueberfaellig' | 'entwurf' }
 
 /** Returns the function that opens a Ziel, through the typed routes and search parameters. */
 export function useGeheZu(): (ziel: Ziel) => void {
@@ -52,12 +55,11 @@ export function useGeheZu(): (ziel: Ziel) => void {
       case 'vermittlung':
         void navigate({ to: '/m/$mandantId/vermittlungsfaelle', params, search: ziel.abrechnen ? { abrechnen: true } : {} })
         return
-      // The pages of the invoices belong to the invoices; they are reached by their address.
       case 'rechnung':
-        void navigate({ to: `/m/${mandantId}/rechnungen/${ziel.rechnungId}` } as never)
+        void navigate({ to: '/m/$mandantId/rechnungen/$rechnungId', params: { mandantId, rechnungId: ziel.rechnungId } })
         return
       case 'rechnungen':
-        void navigate({ to: `/m/${mandantId}/rechnungen` } as never)
+        void navigate({ to: '/m/$mandantId/rechnungen', params, search: ziel.stand ? { stand: ziel.stand } : {} })
         return
     }
   }

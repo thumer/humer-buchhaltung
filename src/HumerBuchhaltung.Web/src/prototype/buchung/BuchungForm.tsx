@@ -199,11 +199,6 @@ function Formular({
   const belegnummer = useWatch({ control, name: 'belegnummer' })
   const alleWerte = useWatch({ control, name: 'positionen' })
 
-  // A Kleinunternehmer deducts no Vorsteuer: the positions say that the tax is part of the expense. The profile of the
-  // day the server counts by: payment, else performance, else the Beleg.
-  const mandantIdHier = useParams({ strict: false }).mandantId
-  const profile = useQuery({ ...stammdatenQuery(mandantIdHier ?? '', 'steuerprofile'), enabled: mandantIdHier !== undefined })
-  const ohneVorsteuerabzug = art === 'Ausgabe' && ohneVorsteuerabzugAm(profile.data ?? [], zahlungsdatum || leistungsdatum || belegdatum || '')
 
   // The amounts from the server, asked once typing pauses; meanwhile the last answer stays.
   const anfrage = useVerzoegert(betragsEingaben(alleWerte, betragsart), 200)
@@ -254,6 +249,15 @@ function Formular({
   )
   const einordnung = useQuery({ ...einordnungQuery(dublettenHinweise?.mandantId ?? '', einordnungFrage), placeholderData: keepPreviousData })
   const hinweis = dublettenHinweise ? einordnung.data : undefined
+
+  // A Kleinunternehmer deducts no Vorsteuer: the positions say that the tax is part of the expense. The server says so
+  // in the Einordnung (`ohneVorsteuerabzug`).
+  // TODO remove the fallback below once every server sends `ohneVorsteuerabzug`: it repeats the server's rule in the
+  // browser (the Steuerprofil of the day of payment, else performance, else the Beleg).
+  const mandantIdHier = useParams({ strict: false }).mandantId
+  const profile = useQuery({ ...stammdatenQuery(mandantIdHier ?? '', 'steuerprofile'), enabled: mandantIdHier !== undefined && einordnung.data?.ohneVorsteuerabzug === undefined })
+  const ohneVorsteuerabzug =
+    art === 'Ausgabe' && (einordnung.data?.ohneVorsteuerabzug ?? ohneVorsteuerabzugAm(profile.data ?? [], zahlungsdatum || leistungsdatum || belegdatum || ''))
 
   // The page keeps the draft, so that the form comes back as it was left.
   const alles = useWatch({ control })
@@ -631,16 +635,19 @@ function Formular({
             )}
           />
 
-          <div className="grid items-start gap-5 sm:grid-cols-2">
-            <SelectField label="Technische Anlage" hint="Optional, für die Auswertung je Anlage." {...register('anlageId')}>
-              <option value="">Keine bestimmte Anlage</option>
-              {stammdaten.anlagen.map((anlage) => (
-                <option key={anlage.id} value={anlage.id}>
-                  {anlage.name} ({anlage.standort})
-                </option>
-              ))}
-            </SelectField>
-          </div>
+          {/* Only where the Mandant has technische Anlagen (a PV business); a Vermittlung has none to choose. */}
+          {stammdaten.anlagen.length > 0 || startwerte.anlageId ? (
+            <div className="grid items-start gap-5 sm:grid-cols-2">
+              <SelectField label="Technische Anlage" hint="Optional, für die Auswertung je Anlage." {...register('anlageId')}>
+                <option value="">Keine bestimmte Anlage</option>
+                {stammdaten.anlagen.map((anlage) => (
+                  <option key={anlage.id} value={anlage.id}>
+                    {anlage.name} ({anlage.standort})
+                  </option>
+                ))}
+              </SelectField>
+            </div>
+          ) : null}
         </div>
 
         <section aria-labelledby={`${id}-positionen`} className="grid gap-5">
