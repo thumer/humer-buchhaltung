@@ -34,6 +34,6 @@ public sealed class RegelwerkeController : ApiController
             : TypedResults.Problem(
                 statusCode: StatusCodes.Status404NotFound,
                 title: "Kein Regelwerk",
-                detail: $"Für das Jahr {jahr} gibt es kein Regelwerk; vorhanden sind {string.Join(" und ", RegelwerkAuskunft.Jahre)}.");
+                detail: $"Für das Jahr {jahr} gibt es kein Regelwerk; vorhanden sind {Stammdaten.FieldErrorMessages.JahreMitRegelwerk()}.");
     }
 }
