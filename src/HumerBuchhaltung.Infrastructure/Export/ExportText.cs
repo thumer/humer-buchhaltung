@@ -80,6 +80,7 @@ internal static class ExportText
         PostenHinweis.UeberGwgGrenze => "über der Grenze für geringwertige Wirtschaftsgüter – bitte prüfen",
         PostenHinweis.AnschaffungskostenWeichenAb => "Anschaffungskosten weichen von der Buchung ab – bitte prüfen",
         PostenHinweis.ErloesNichtGebucht => "Erlös aus dem Abgang ist nicht gebucht – bitte prüfen",
+        PostenHinweis.OhneVorsteuerabzug => "brutto angesetzt: keine Vorsteuer als Kleinunternehmer",
         _ => hinweis.ToString(),
     };
 

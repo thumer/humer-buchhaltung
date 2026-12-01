@@ -17,7 +17,10 @@ namespace HumerBuchhaltung.Domain.Auswertung;
 /// year of its own payment; a Vorschlag never counts.</item>
 /// <item><b>What amount</b>: the net amount (net method: the Umsatzsteuer is neither income nor
 /// expense), less the private share of an Ausgabe, rounded per Position to the cent
-/// (<see cref="Privatanteil.BusinessShare"/>). Every sum is a sum of these rounded amounts.</item>
+/// (<see cref="Privatanteil.BusinessShare"/>). Every sum is a sum of these rounded amounts. An Ausgabe whose Vorsteuer the
+/// Mandant cannot deduct – the Steuerprofil on the day of payment is that of a Kleinunternehmer – counts gross: the
+/// Umsatzsteuer is then part of the expense (§ 6 Z 11 EStG, EStR 2000 Rz 737 and 748–749). A Kleinunternehmer has no
+/// Umsatzsteuer on its income, so its Einnahmen are the same either way.</item>
 /// <item><b>Which line</b>: the line the Kategorie names for the year. A Position without a line that
 /// fits counts nowhere and stands under „nicht zugeordnet“; the statement is then incomplete rather
 /// than silently wrong.</item>
@@ -72,6 +75,11 @@ internal static class EinnahmenAusgabenRechner
             if (zaehltIn is { } year && year != position.Zahlungsdatum!.Value.Year)
             {
                 hinweise.Add(PostenHinweis.FuenfzehnTageRegel);
+            }
+
+            if (position.ZaehltBrutto)
+            {
+                hinweise.Add(PostenHinweis.OhneVorsteuerabzug);
             }
 
             EinnahmenAusgabenPosten Posten(Guid? wirtschaftsgutId = null) => new(
@@ -198,7 +206,11 @@ internal static class EinnahmenAusgabenRechner
                     entry.Positionen.Sum(Betrag))),
         ];
 
-    /// <summary>The net amount less the private share, to the cent. A private share exists only on an Ausgabe.</summary>
+    /// <summary>
+    /// The net amount less the private share, to the cent. A private share exists only on an Ausgabe. An Ausgabe whose
+    /// Vorsteuer cannot be deducted (<see cref="EinnahmenAusgabenPosition.ZaehltBrutto"/>, a Kleinunternehmer) counts gross:
+    /// its Umsatzsteuer is part of the expense (§ 6 Z 11 EStG).
+    /// </summary>
     private static decimal Betrag(EinnahmenAusgabenPosition position)
     {
         var privatanteil = position.PrivatanteilProzent ?? 0m;
@@ -208,7 +220,8 @@ internal static class EinnahmenAusgabenRechner
             throw new ArgumentException($"Position {position.BuchungId}/{position.Nr}: a Privatanteil applies to an Ausgabe only.", nameof(position));
         }
 
-        return Privatanteil.BusinessShare(position.Netto, privatanteil);
+        var grundbetrag = position.ZaehltBrutto ? position.Netto + position.Umsatzsteuer : position.Netto;
+        return Privatanteil.BusinessShare(grundbetrag, privatanteil);
     }
 
     private static (Auswertungszeile? Zeile, NichtZugeordnetGrund? Grund) Zuordnen(EinnahmenAusgabenKategorie kategorie, KategorieKind seite, EinnahmenAusgabenGliederung gliederung, int jahr)

@@ -39,9 +39,10 @@ internal sealed class EinnahmenAusgabenService(AppDbContext context, MandantScop
         var gueter = await context.Set<Wirtschaftsgut>().AsNoTracking().ToDictionaryAsync(gut => gut.Id, cancellationToken);
         var beteiligungen = await context.Set<Beteiligung>().AsNoTracking().ToListAsync(cancellationToken);
         var personen = await context.Set<Person>().AsNoTracking().ToDictionaryAsync(person => person.Id, person => person.DisplayLabel, cancellationToken);
+        var profile = await context.Set<Steuerprofil>().AsNoTracking().ToListAsync(cancellationToken);
 
         var grundlagen = new EinnahmenAusgabenGrundlagen(
-            [.. buchungen.SelectMany(EinnahmenAusgabenPosition.From)],
+            [.. buchungen.SelectMany(buchung => EinnahmenAusgabenPosition.From(buchung, profile))],
             [.. kategorien.Values.Select(EinnahmenAusgabenKategorie.From)],
             [.. verzeichnis.Zeilen.Where(eintrag => gueter.ContainsKey(eintrag.Id)).Select(eintrag => AbschreibungImJahr.From(gueter[eintrag.Id], eintrag.Zeile))],
             [.. gueter.Values.Where(gut => gut.BuchungId is not null).Select(gut => new Anschaffung(gut.Id, gut.BuchungId!.Value, gut.Anschaffungskosten))],
