@@ -222,15 +222,20 @@ internal static class PdfAuswertungen
                 PdfBericht.Kennzahlen(column, [("Ergebnis", Ergebnis(ergebnis))]);
             }
 
-            if (kennzahlen.FirstOrDefault(kennzahl => kennzahl.Nummer == "000") is { } gesamt)
+            foreach (var (nummer, titel, summeLabel) in ExcelMappe.UvaEinnahmenAbschnitte)
             {
-                PdfBericht.Abschnitt(column, "Einnahmen");
+                if (kennzahlen.FirstOrDefault(kennzahl => kennzahl.Nummer == nummer) is not { } gesamt || (nummer != "000" && gesamt.Posten.Count == 0))
+                {
+                    continue;
+                }
+
+                PdfBericht.Abschnitt(column, titel);
                 var zeilen = gesamt.Posten.Select(posten =>
                 {
                     var position = positionen.GetValueOrDefault((posten.BuchungId, posten.PositionNr));
                     return new PdfZeile([Datum(posten.Datum), posten.PartnerName, posten.Bezeichnung, posten.Belegnummer, Betrag(posten.Betrag), position?.SatzProzent is { } satz ? Prozent(satz) : string.Empty, position is null ? string.Empty : Betrag(position.Umsatzsteuer)]);
                 }).ToList();
-                zeilen.Add(new PdfZeile([string.Empty, $"Einnahmen netto (Kennzahl {gesamt.Nummer})", string.Empty, string.Empty, Betrag(gesamt.Betrag), string.Empty, string.Empty], Summe: true));
+                zeilen.Add(new PdfZeile([string.Empty, $"{summeLabel} (Kennzahl {gesamt.Nummer})", string.Empty, string.Empty, Betrag(gesamt.Betrag), string.Empty, string.Empty], Summe: true));
                 PdfBericht.Tabelle(column, UvaSpalten(), zeilen);
             }
 
@@ -240,7 +245,7 @@ internal static class PdfAuswertungen
                 var zeilen = vorsteuer.Posten.Select(posten =>
                 {
                     var position = positionen.GetValueOrDefault((posten.BuchungId, posten.PositionNr));
-                    var privat = position?.PrivatanteilProzent is { } anteil and > 0m ? $" (ohne {Prozent(anteil)} Privatanteil)" : string.Empty;
+                    var privat = position?.PrivatanteilProzent is { } anteil and > 0m ? $" (ohne {Prozent(anteil)} Privatanteil{(position.Erwerb ? " der Erwerbsteuer" : string.Empty)})" : string.Empty;
                     return new PdfZeile([Datum(posten.Datum), posten.PartnerName, posten.Bezeichnung + privat, posten.Belegnummer, position is null ? string.Empty : Betrag(position.Netto), position?.SatzProzent is { } satz ? Prozent(satz) : string.Empty, Betrag(posten.Betrag)]);
                 }).ToList();
                 zeilen.Add(new PdfZeile([string.Empty, $"Vorsteuer (Kennzahl {vorsteuer.Nummer})", string.Empty, string.Empty, string.Empty, string.Empty, Betrag(vorsteuer.Betrag)], Summe: true));

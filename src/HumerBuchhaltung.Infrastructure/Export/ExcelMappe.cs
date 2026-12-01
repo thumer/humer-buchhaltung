@@ -323,11 +323,17 @@ internal static class ExcelMappe
         var kopfzeile = blatt.Spaltenkopf();
         blatt.Sheet.Column(8).Style.Alignment.WrapText = true;
 
-        // The sum of the items of each Kennzahl that lists them, by its number: 000 and every Kennzahl of Vorsteuer.
+        // The sum of the items of each Kennzahl that lists them, by its number: 000, the Eigenverbrauch 001 and every
+        // Kennzahl of Vorsteuer.
         var summen = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (kennzahlen.FirstOrDefault(kennzahl => kennzahl.Nummer == "000") is { } gesamt)
+        foreach (var (nummer, titel, summeLabel) in UvaEinnahmenAbschnitte)
         {
-            blatt.Abschnitt("Einnahmen");
+            if (kennzahlen.FirstOrDefault(kennzahl => kennzahl.Nummer == nummer) is not { } gesamt || (nummer != "000" && gesamt.Posten.Count == 0))
+            {
+                continue;
+            }
+
+            blatt.Abschnitt(titel);
             var erste = blatt.Zeile;
             foreach (var posten in gesamt.Posten)
             {
@@ -343,7 +349,7 @@ internal static class ExcelMappe
                 blatt.Weiter();
             }
 
-            summen[gesamt.Nummer] = blatt.Summe($"Einnahmen netto (Kennzahl {gesamt.Nummer})", 4, erste, blatt.Zeile - 1, doppelt: true);
+            summen[gesamt.Nummer] = blatt.Summe($"{summeLabel} (Kennzahl {gesamt.Nummer})", 4, erste, blatt.Zeile - 1, doppelt: true);
             blatt.Leerzeile();
         }
 
@@ -361,7 +367,10 @@ internal static class ExcelMappe
                     blatt.Text(5, position.SatzProzent is { } satz ? ExportText.Prozent(satz) : null);
                     if (position.PrivatanteilProzent is { } privat and > 0m)
                     {
-                        blatt.Text(8, $"ohne {ExportText.Prozent(privat)} Privatanteil; Umsatzsteuer lt. Beleg {ExportText.Betrag(position.Umsatzsteuer)}", umbrechen: true);
+                        // An Erwerb has no Umsatzsteuer on the Beleg; its Erwerbsteuer is calculated, less the private share.
+                        blatt.Text(8, position.Erwerb
+                            ? $"ohne {ExportText.Prozent(privat)} Privatanteil der Erwerbsteuer"
+                            : $"ohne {ExportText.Prozent(privat)} Privatanteil; Umsatzsteuer lt. Beleg {ExportText.Betrag(position.Umsatzsteuer)}", umbrechen: true);
                     }
                 }
 
@@ -380,6 +389,13 @@ internal static class ExcelMappe
         blatt.Druck(daten.Kopf, $"UVA {zeitraum.Bezeichnung}", quer: true, kopfzeile, eineSeite: blatt.Zeile < 90);
         return new UvaZellen(blatt, periode, kennzahlen, summen);
     }
+
+    /// <summary>The Kennzahlen of Einnahmen whose items are listed with a sum check: all Einnahmen, and the Eigenverbrauch when there is one.</summary>
+    internal static readonly (string Nummer, string Titel, string SummeLabel)[] UvaEinnahmenAbschnitte =
+    [
+        ("000", "Einnahmen", "Einnahmen netto"),
+        ("001", "Eigenverbrauch", "Eigenverbrauch netto"),
+    ];
 
     private static void UvaPostenZeile(ExcelBlatt blatt, UvaPostenView posten)
     {

@@ -93,7 +93,7 @@ export const belegErkennungQuery = (mandantId: string, belegId: string) =>
  * The refusal when the Beleg was read already (its result is kept, or its Vorschlag waits in the
  * Eingang): reading again costs again and replaces it, so only with `ersetzen`.
  */
-export const istErsetzbar = (error: unknown) => error instanceof ApiError && error.status === 409 && error.problem['ersetzbar'] === true
+export const istErsetzbar = (error: unknown) => error instanceof ApiError && error.status === 409 && error.extensions['ersetzbar'] === true
 
 /**
  * Reads the Beleg (takes seconds). The result is kept by the server, also when the page is left

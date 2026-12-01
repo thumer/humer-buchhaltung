@@ -18,7 +18,9 @@ namespace HumerBuchhaltung.Domain.Regelwerk;
 /// <item>Abschreibung by today's rules (<see cref="Abschreibungsregeln.Standard"/>): Halbjahresregel of § 7 Abs. 2 EStG
 /// in the first year and, mirrored, in the year of an Abgang.</item>
 /// <item>Geringwertige Wirtschaftsgüter up to 1.000 € (§ 13 EStG, since 2023).</item>
-/// <item>Innergemeinschaftlicher Erwerb at 20 % ( 15 % of a profit up to 33.000 €, at most 4.950 € (§ 10 Abs. 1 Z 2 EStG; the base was raised from
+/// <item>Innergemeinschaftlicher Erwerb at 20 % („IGE20“): the base into Kennzahl 070 and 072, the Erwerbsteuer beside 072
+/// and as Vorsteuer into 065 (Art. 1, 3 and 12 Binnenmarktregelung). 10 % and 13 % (073, 008) are not modelled.</item>
+/// <item>Grundfreibetrag: 15 % of a profit up to 33.000 €, at most 4.950 € (§ 10 Abs. 1 Z 2 EStG; the base was raised from
 /// 30.000 € to 33.000 € from 2024).</item>
 /// </list>
 /// </summary>

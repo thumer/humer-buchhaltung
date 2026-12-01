@@ -73,11 +73,19 @@ public sealed class BuchungPerioden
 
     /// <summary>
     /// The Stichtag of a stored Buchung, with the period its Vorsteuer was caught up in, if any, and whether it touches the
-    /// UVA at all (read with its Positionen; without them it counts as touching it).
+    /// UVA at all. Both depend on the keys of its Positionen (an innergemeinschaftlicher Erwerb has its own tax point), so
+    /// the Positionen must be loaded: every Buchung has at least one, and a Buchung read without them
+    /// (<c>IgnoreAutoIncludes</c>) is refused instead of silently answering with the ordinary rule.
     /// </summary>
+    /// <exception cref="InvalidOperationException">The Positionen of the Buchung are not loaded.</exception>
     public BuchungStichtag Stichtag(Buchung buchung)
     {
         ArgumentNullException.ThrowIfNull(buchung);
+        if (buchung.Positionen.Count == 0)
+        {
+            throw new InvalidOperationException("The Stichtag of a Buchung depends on the keys of its Positionen; read it with them (without IgnoreAutoIncludes).");
+        }
+
         var stichtag = BuchungStichtag.Of(VersteuerungsartFor(buchung.Belegdatum, buchung.Leistungsdatum), buchung, IstErwerb(buchung.Positionen.Select(position => position.Steuerschluessel), buchung.Belegdatum));
         return stichtag with { OhneUva = BeruehrtKeineKennzahl(buchung.Positionen.Select(position => position.Steuerschluessel), stichtag.Tag.Year) };
     }
@@ -183,7 +191,14 @@ public sealed class BuchungPerioden
             return new Einordnung(null, null);
         }
 
-        if (!Regelwerke.Exists(stichtag.Tag.Year) || !Regelwerke.ForJahr(stichtag.Tag.Year).KannVorsteuerNachholen(UvaPositionen(positionen)))
+        // While no position has a key yet (the form while typing), what the positions feed is not known: nothing decided.
+        var uvaPositionen = UvaPositionen(positionen);
+        if (uvaPositionen.Count == 0)
+        {
+            return new Einordnung(gemeldet, null, Offen: true);
+        }
+
+        if (!Regelwerke.Exists(stichtag.Tag.Year) || !Regelwerke.ForJahr(stichtag.Tag.Year).KannVorsteuerNachholen(uvaPositionen))
         {
             return new Einordnung(gemeldet, null);
         }
@@ -255,10 +270,11 @@ public sealed class BuchungPerioden
 
 /// <summary>
 /// Where a Buchung goes in the UVA by its own dates: <see cref="Gemeldet"/> is the report of its own period when that is
-/// reported; <see cref="NachholenIn"/> the open period its Vorsteuer is caught up in instead.
+/// reported; <see cref="NachholenIn"/> the open period its Vorsteuer is caught up in instead. <see cref="Offen"/>: no position
+/// has a Steuerschlüssel yet, so whether it can be caught up is not decided.
 /// </summary>
-public sealed record Einordnung(UvaMeldung? Gemeldet, Voranmeldungszeitraum? NachholenIn)
+public sealed record Einordnung(UvaMeldung? Gemeldet, Voranmeldungszeitraum? NachholenIn, bool Offen = false)
 {
     /// <summary>Its period is reported and nothing can be caught up: it goes there only as a Nachtrag.</summary>
-    public bool NurNachtrag => Gemeldet is not null && NachholenIn is null;
+    public bool NurNachtrag => Gemeldet is not null && NachholenIn is null && !Offen;
 }

@@ -433,7 +433,7 @@ public sealed class EigenverbrauchRechnerTests
     }
 
     [TestMethod]
-    public void Berechnen_WithAnOwnValue_RoundsTheValueToATenthOfACent_AndTheAmountOnceToTheCent()
+    public void Berechnen_WithAnOwnValue_TakesTheValueAsEntered_AndRoundsOnlyTheAmountOnceToTheCent()
     {
         // 8.945 kWh at the house. 5,9 Cent: 527,755 € – kaufmännisch 527,76 €; in binary floating point 527,75 €.
         // Produced 12.405 kWh, fed in 3.460 kWh.
@@ -445,15 +445,40 @@ public sealed class EigenverbrauchRechnerTests
         ];
         var glatt = EigenverbrauchRechner.Berechnen(EigenerWert(5.9m) with { Quellen = quellen });
 
-        // 5,85 Cent as entered is rounded once, away from zero, to 5,9 Cent (to even it would be 5,8): the same 527,76 €.
-        var genau = EigenverbrauchRechner.Berechnen(EigenerWert(5.85m) with { Quellen = quellen });
+        // A feed-in tariff with two decimals in Cent, and one with three: never cut to a tenth of a cent.
+        var zwei = EigenverbrauchRechner.Berechnen(EigenerWert(5.85m) with { Quellen = quellen });
+        var drei = EigenverbrauchRechner.Berechnen(EigenerWert(5.853m) with { Quellen = quellen });
 
         Assert.AreEqual(new EigenverbrauchErgebnis(8_945m, 0.059m, 527.76m, 0m, 527.76m), glatt.Ergebnis);
         Assert.AreNotEqual(527.76, Math.Round(8_945d * 0.059d, 2), "The trap the decimal arithmetic avoids.");
-        Assert.AreEqual(new EigenverbrauchErgebnis(8_945m, 0.059m, 527.76m, 0m, 527.76m), genau.Ergebnis);
-        Assert.AreEqual(523.28m, genau.BetragMitExaktemPreis, "8.945 × 0,0585 = 523,2825 → 523,28 €, for information.");
-        Assert.Contains("ungerundeten Wert von 5,85 Cent wären es 523,28 € statt 527,76 €", Befunde(genau, EigenverbrauchBefundCode.ExakterPreis).Single().Text);
-        Assert.IsEmpty(Befunde(glatt, EigenverbrauchBefundCode.ExakterPreis), "A value of whole tenths of a cent needs no such note.");
+        Assert.AreEqual(new EigenverbrauchErgebnis(8_945m, 0.0585m, 523.28m, 0m, 523.28m), zwei.Ergebnis, "8.945 × 0,0585 = 523,2825 → 523,28 €.");
+        Assert.AreEqual(new EigenverbrauchErgebnis(8_945m, 0.05853m, 523.55m, 0m, 523.55m), drei.Ergebnis, "8.945 × 0,05853 = 523,54785 → 523,55 €.");
+        foreach (var berechnung in new[] { glatt, zwei, drei })
+        {
+            Assert.IsEmpty(Befunde(berechnung, EigenverbrauchBefundCode.ExakterPreis), "Nothing is rounded, so there is no unrounded amount to show.");
+            Assert.AreEqual(EigenverbrauchRechner.RundungsregelEigenerWert, berechnung.Rundungsregel);
+        }
+    }
+
+    [TestMethod]
+    public void Berechnen_WhileTheYearRuns_SourcesUpToNow_GiveOneCalmLine_AfterTheYearTheFindingsPerQuantity()
+    {
+        // Every source read on 27 November: 34 days of the year are missing.
+        IReadOnlyList<EigenverbrauchQuelleSnapshot> quellen =
+        [
+            .. new[] { (EigenverbrauchMenge.Zukauf, 2_600m), (EigenverbrauchMenge.Erzeugung, 6_500m), (EigenverbrauchMenge.Verkauf, 3_300m) }
+                .Select(entry => new EigenverbrauchQuelleSnapshot(Guid.CreateVersion7(), entry.Item1, EigenverbrauchQuellenArt.Wechselrichterportal, entry.Item2, null, null, new DateOnly(2026, 1, 1), new DateOnly(2026, 11, 27), true, null)),
+        ];
+
+        var laufend = EigenverbrauchRechner.Berechnen(Haus(quellen: quellen, heute: new DateOnly(2026, 12, 1)));
+        var danach = EigenverbrauchRechner.Berechnen(Haus(quellen: quellen));
+
+        var ruhig = Befunde(laufend, EigenverbrauchBefundCode.QuelleDecktJahrNichtAb).Single();
+        Assert.AreEqual((EigenverbrauchBefundStufe.Information, EigenverbrauchBereich.Ergebnis), (ruhig.Stufe, ruhig.Bereich));
+        Assert.AreEqual("Zukauf, Erzeugung und Verkauf (Einspeisung): Stand bis 27.11.2026. Nach dem Jahresende bitte die Mengen des ganzen Jahres eintragen.", ruhig.Text);
+        var befunde = Befunde(danach, EigenverbrauchBefundCode.QuelleDecktJahrNichtAb);
+        Assert.HasCount(3, befunde, "After the year, each quantity says it again.");
+        Assert.IsTrue(befunde.All(befund => befund.Stufe == EigenverbrauchBefundStufe.Pruefen && befund.Text.Contains("fehlen 34 Tage", StringComparison.Ordinal)));
     }
 
     [TestMethod]
