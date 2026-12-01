@@ -55,11 +55,16 @@ internal static class ExcelMappe
     private static EaZellen EinnahmenAusgaben(IXLWorksheet sheet, Jahresdaten daten)
     {
         var rechnung = daten.Rechnung;
-        var blatt = new ExcelBlatt(sheet, ("Datum", 11), ("Name", 26), ("Art", 34), ("Netto", 13), ("Beleg-Nr.", 18), ("Anlage", 24), ("Hinweis", 44)).Rechts(4);
+        var blatt = new ExcelBlatt(sheet, ("Datum", 11), ("Name", 26), ("Art", 34), (ExportText.BetragSpalte(rechnung.Vorsteuerabzug), 13), ("Beleg-Nr.", 18), ("Anlage", 24), ("Hinweis", 44)).Rechts(4);
         blatt.Kopf($"Einnahmen-Ausgaben-Rechnung {daten.Kopf.Jahr}", daten.Kopf);
         if (!rechnung.Vollstaendig)
         {
             blatt.Warnung($"Achtung: {ExportText.Anzahl(rechnung.NichtZugeordnet.Count, "Posten ist", "Posten sind")} keiner Zeile zugeordnet (siehe unten). Das Ergebnis ist vorläufig.");
+        }
+
+        if (ExportText.AusgabenBasis(rechnung.Vorsteuerabzug) is { } basis)
+        {
+            blatt.Info(basis);
         }
 
         blatt.Leerzeile();
@@ -237,8 +242,12 @@ internal static class ExcelMappe
     /// </summary>
     private static void Begruendungen(IXLWorksheet sheet, Jahresdaten daten)
     {
-        var blatt = new ExcelBlatt(sheet, ("Datum", 11), ("Name", 26), ("Art", 32), ("Netto", 13), ("Begründung", 70)).Rechts(4);
+        var blatt = new ExcelBlatt(sheet, ("Datum", 11), ("Name", 26), ("Art", 32), (ExportText.BetragSpalte(daten.Rechnung.Vorsteuerabzug), 13), ("Begründung", 70)).Rechts(4);
         blatt.Kopf($"Einnahmen-Ausgaben-Rechnung {daten.Kopf.Jahr}: Ausgaben mit Begründung", daten.Kopf);
+        if (ExportText.AusgabenBasis(daten.Rechnung.Vorsteuerabzug) is { } basis)
+        {
+            blatt.Info(basis);
+        }
         blatt.Leerzeile();
         var kopfzeile = blatt.Spaltenkopf();
         blatt.Sheet.Column(5).Style.Alignment.WrapText = true;
@@ -626,8 +635,9 @@ internal static class ExcelMappe
         blatt.Info("Die Zahlen stammen aus der Anwendung zum Zeitpunkt des Exports. Spätere Änderungen in der Anwendung ändern diese Datei nicht.");
         blatt.Info("Summen auf den Blättern sind Formeln über die Posten darüber; die Spalte „Differenz“ zeigt, dass sie die Zahlen der Anwendung ergeben.");
 
-        // Whatever of the rule set of the year is still provisional, said once for the whole Mappe.
-        foreach (var punkt in RegelwerkAuskunft.Vorlaeufig(kopf.Jahr))
+        // Whatever of the rule set of the year is still provisional, said once for the whole Mappe; the GSVG limit is no part of
+        // the books handed to the Steuerberatung.
+        foreach (var punkt in RegelwerkAuskunft.Vorlaeufig(kopf.Jahr).Where(punkt => punkt.Bereich != RegelwerkBereich.Sozialversicherung))
         {
             blatt.Info(punkt.Text);
         }

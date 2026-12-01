@@ -208,6 +208,7 @@ public sealed class RegelwerkeTests
             template.Kilometergeld,
             template.Abschreibung,
             template.GeringwertigeWirtschaftsgueter,
-            template.Grundfreibetrag);
+            template.Grundfreibetrag,
+            template.Rechnungen);
     }
 }

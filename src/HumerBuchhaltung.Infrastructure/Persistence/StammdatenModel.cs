@@ -57,6 +57,12 @@ internal static class StammdatenModel
             entity.HasIndex(e => new { e.MandantId, e.ValidFrom }).IsUnique();
         });
 
+        builder.Entity<GsvgAusnahme>(entity =>
+        {
+            Table(entity, "GsvgAusnahmen");
+            entity.HasIndex(e => new { e.MandantId, e.Von }).IsUnique();
+        });
+
         builder.Entity<Bankkonto>(entity =>
         {
             Table(entity, "Bankkonten");
@@ -86,6 +92,7 @@ internal static class StammdatenModel
             entity.Property(e => e.Name).HasMaxLength(Limits.Text);
             entity.Property(e => e.Uid).HasMaxLength(20);
             Address(entity);
+            entity.Property(e => e.AddressAddition).HasMaxLength(Limits.Text);
             entity.Property(e => e.Country).HasMaxLength(2);
             entity.Property(e => e.Email).HasMaxLength(256);
             JsonList(entity.Property(e => e.Ibans));

@@ -90,7 +90,9 @@ internal sealed class StammdatenImportService(AppDbContext context, TimeProvider
 
         Each(seed.Steuerprofile, (profile, index) => Add<Steuerprofil, SteuerprofilData>(profile, $"steuerprofile[{index}]", mandantId, errors, records));
         Each(seed.Bankkonten, (account, index) => Add<Bankkonto, BankkontoData>(account, $"bankkonten[{index}]", mandantId, errors, records));
+        Each(seed.GsvgAusnahmen, (ausnahme, index) => Add<GsvgAusnahme, GsvgAusnahmeData>(ausnahme, $"gsvgAusnahmen[{index}]", mandantId, errors, records));
         Unique(seed.Steuerprofile?.Select(profile => profile.ValidFrom), "steuerprofile", errors);
+        Unique(seed.GsvgAusnahmen?.Select(ausnahme => ausnahme.Von), "gsvgAusnahmen", errors);
         Unique(seed.Verteilungen?.Select(key => key.ValidFrom), "verteilungen", errors);
 
         Each(seed.Verteilungen, (key, index) =>

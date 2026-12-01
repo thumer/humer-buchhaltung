@@ -47,6 +47,23 @@ public sealed class BuchungPerioden
     public Versteuerungsart VersteuerungsartFor(DateOnly belegdatum, DateOnly? leistungsdatum) =>
         Steuerprofil.VersteuerungsartOn(_profile, leistungsdatum ?? belegdatum);
 
+    /// <summary>
+    /// Whether the Mandant may not deduct the Vorsteuer of this Buchung, by the one rule of the Fachkern
+    /// (<see cref="Domain.Auswertung.VorsteuerabzugRegel.OhneAbzug"/>) that the Einnahmen-Ausgaben-Rechnung follows too.
+    /// </summary>
+    public bool OhneVorsteuerabzug(Buchung buchung)
+    {
+        ArgumentNullException.ThrowIfNull(buchung);
+        return OhneVorsteuerabzug(buchung.Belegdatum, buchung.Leistungsdatum, buchung.Zahlungsdatum);
+    }
+
+    /// <summary>The same for a Buchung being typed, from its dates.</summary>
+    public bool OhneVorsteuerabzug(DateOnly belegdatum, DateOnly? leistungsdatum, DateOnly? zahlungsdatum) =>
+        Domain.Auswertung.VorsteuerabzugRegel.OhneAbzug(_profile, belegdatum, leistungsdatum, zahlungsdatum);
+
+    /// <summary>The Umsatzsteuer status valid on <paramref name="day"/>; null without a Steuerprofil then.</summary>
+    public UmsatzsteuerStatus? UmsatzsteuerStatusOn(DateOnly day) => Steuerprofil.ValidOn(_profile, day)?.Umsatzsteuer;
+
     /// <summary>The Versteuerungsart valid on <paramref name="day"/>, for what a screen says about the books in general.</summary>
     public Versteuerungsart VersteuerungsartOn(DateOnly day) => Steuerprofil.VersteuerungsartOn(_profile, day);
 

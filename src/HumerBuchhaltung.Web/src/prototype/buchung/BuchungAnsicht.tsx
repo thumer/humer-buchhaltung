@@ -29,7 +29,7 @@ export function BuchungAnsicht({ eingabe, stammdaten }: { eingabe: BuchungEingab
           {zahlungswege[eingabe.zahlungsweg].label}
           {eingabe.zahlungsdatum ? ` am ${formatDate(eingabe.zahlungsdatum)}` : ''}
         </Angabe>
-        <Angabe label="Technische Anlage">{anlage?.name ?? 'Keine bestimmte'}</Angabe>
+        {anlage || stammdaten.anlagen.length > 0 ? <Angabe label="Technische Anlage">{anlage?.name ?? 'Keine bestimmte'}</Angabe> : null}
         {eingabe.begruendung ? (
           <Angabe label="Begründung" breit>
             {eingabe.begruendung}

@@ -32,6 +32,12 @@ internal static class UvaCalculator
             var affectsResult = false;
             foreach (var zuordnung in key.UvaZuordnungen)
             {
+                if (position.OhneVorsteuerabzug && zuordnung.Quelle is UvaQuelle.AbziehbareVorsteuer or UvaQuelle.AbziehbareErwerbsteuer)
+                {
+                    // No right to deduct: the Vorsteuer is part of the expense, never of the UVA.
+                    continue;
+                }
+
                 var kennzahl = formular.Get(zuordnung.Kennzahl);
                 var amount = zuordnung.Quelle switch
                 {

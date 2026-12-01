@@ -78,10 +78,14 @@ public static class SteuerschluesselWahl
         return new SteuerschluesselTreffer(chosen, calculated, befunde);
     }
 
-    /// <summary>The keys of <paramref name="kind"/> a choice by amounts may land on: no key reserved for one line, no Erwerb.</summary>
-    public static IReadOnlyList<Steuerschluessel> Waehlbar(Jahresregelwerk regelwerk, KategorieKind kind)
+    /// <summary>
+    /// The keys of <paramref name="kind"/> a choice by amounts may land on: no key reserved for one line, no Erwerb, and a key
+    /// reserved for one Umsatzsteuer status (<see cref="Steuerschluessel.NurFuerUmsatzsteuer"/>, „KU“) only when
+    /// <paramref name="status"/> is that one – unknown, never.
+    /// </summary>
+    public static IReadOnlyList<Steuerschluessel> Waehlbar(Jahresregelwerk regelwerk, KategorieKind kind, UmsatzsteuerStatus? status = null)
     {
         ArgumentNullException.ThrowIfNull(regelwerk);
-        return [.. regelwerk.SteuerschluesselFor(kind).Where(key => key.NurFuerZeile is null && !key.IsInnergemeinschaftlicherErwerb)];
+        return [.. regelwerk.SteuerschluesselFor(kind).Where(key => key.NurFuerZeile is null && !key.IsInnergemeinschaftlicherErwerb && (key.NurFuerUmsatzsteuer is null || key.NurFuerUmsatzsteuer == status))];
     }
 }

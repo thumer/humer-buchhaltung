@@ -1,4 +1,4 @@
-import type { Frist, NaechsterSchritt, OffenePunkte } from '../../../api/offenePunkte.ts'
+import type { Frist, Kleinunternehmerstand, NaechsterSchritt, OffenePunkte } from '../../../api/offenePunkte.ts'
 import { formatCount, formatDate, formatEuro } from '../../../ui/format.ts'
 import type { Ziel } from './ziele.ts'
 
@@ -32,6 +32,24 @@ function fristSatz(tage: number): string {
 /** Where a deadline leads: a UVA deadline to the UVA of its period, in the year of that period. */
 export function fristZiel(frist: Frist): Ziel | undefined {
   return frist.art === 'Uva' && frist.zeitraum ? { seite: 'uva', zeitraum: frist.zeitraum, jahr: frist.jahr } : undefined
+}
+
+/**
+ * What the counter of the Kleinunternehmer limit means, in words, from what the server reports: its level, what follows,
+ * and its amounts. Nothing is calculated here.
+ */
+export function kleinunternehmerFolge(zaehler: Kleinunternehmerstand): string {
+  const umsatz = `${formatEuro(zaehler.umsatz)} Umsatz ${zaehler.jahr}`
+  switch (zaehler.folge) {
+    case 'EndetSofort':
+      return `${umsatz}, mehr als die Toleranz von ${formatEuro(zaehler.toleranzgrenze)}${zaehler.toleranzUeberschrittenAm ? ` (seit ${formatDate(zaehler.toleranzUeberschrittenAm)})` : ''}. Die Befreiung endet damit sofort: Ab dem Umsatz, der darüber liegt, gehört auf jede Rechnung Umsatzsteuer. Bitte gleich mit der Steuerberatung besprechen.`
+    case 'EndetMitJahresende':
+      return `${umsatz}, mehr als die Grenze von ${formatEuro(zaehler.umsatzgrenze)}, aber innerhalb der Toleranz bis ${formatEuro(zaehler.toleranzgrenze)}. Bis Jahresende bleibt die Befreiung; im nächsten Jahr gilt sie nicht mehr. Am besten mit der Steuerberatung besprechen.`
+    case 'Keine':
+      return zaehler.stufe === 'NaehertSich'
+        ? `${umsatz} von ${formatEuro(zaehler.umsatzgrenze)}: Bis zur Grenze fehlen noch ${formatEuro(zaehler.bisZurGrenze)}.`
+        : `${umsatz} von ${formatEuro(zaehler.umsatzgrenze)}.`
+  }
 }
 
 export function naechsterSchritt(punkte: OffenePunkte): Schritt {
@@ -74,6 +92,80 @@ export function naechsterSchritt(punkte: OffenePunkte): Schritt {
         }
       }
       break
+    }
+
+    case 'Kleinunternehmer': {
+      const zaehler = punkte.kleinunternehmer
+      if (zaehler) {
+        return {
+          art: 'Kleinunternehmer',
+          titel: `Die Kleinunternehmergrenze ${zaehler.jahr} ist überschritten`,
+          text: kleinunternehmerFolge(zaehler),
+          aktion: { label: 'Rechnungen öffnen', ziel: { seite: 'rechnungen' } },
+        }
+      }
+      break
+    }
+
+    case 'Sozialversicherung': {
+      const gsvg = punkte.gsvg
+      if (gsvg?.stufe && gsvg.hinweis) {
+        return {
+          art: 'Sozialversicherung',
+          titel:
+            gsvg.stufe === 'Ueberschritten'
+              ? `Die Grenze der Ausnahme von der Pflichtversicherung ${gsvg.jahr} ist überschritten`
+              : `Die Grenze der Ausnahme von der Pflichtversicherung ${gsvg.jahr} rückt näher`,
+          text: gsvg.hinweis,
+          aktion: { label: 'Rechnungen öffnen', ziel: { seite: 'rechnungen' } },
+        }
+      }
+      break
+    }
+
+    case 'Ueberfaellig': {
+      const { ueberfaellig, summeUeberfaellig, aelteste } = punkte.rechnungen
+      if (aelteste) {
+        const seit = formatCount(aelteste.ueberfaelligTage, 'Tag', 'Tagen')
+        return ueberfaellig === 1
+          ? {
+              art: 'Ueberfaellig',
+              titel: `${aelteste.nummer ? `Rechnung ${aelteste.nummer}` : '1 Rechnung'} ist seit ${seit} fällig`,
+              text: `Fällig war sie am ${formatDate(aelteste.faelligAm)}. Ist das Geld schon da, bei der Rechnung „bezahlt“ bestätigen; sonst hilft eine freundliche Zahlungserinnerung.`,
+              aktion: { label: 'Rechnung öffnen', ziel: { seite: 'rechnung', rechnungId: aelteste.id } },
+            }
+          : {
+              art: 'Ueberfaellig',
+              titel: `${ueberfaellig} Rechnungen sind überfällig`,
+              text: `Zusammen ${formatEuro(summeUeberfaellig)}; die älteste ist seit ${seit} fällig. Ist das Geld schon da, bei der Rechnung „bezahlt“ bestätigen; sonst hilft eine freundliche Zahlungserinnerung.`,
+              aktion: { label: 'Überfällige Rechnungen', ziel: { seite: 'rechnungen', stand: 'ueberfaellig' } },
+            }
+      }
+      break
+    }
+
+    case 'Abrechnen': {
+      const { anzahl, provision, auftraggeber } = punkte.abrechnen
+      return {
+        art: 'Abrechnen',
+        titel: `${formatCount(anzahl, 'Auftrag wartet', 'Aufträge warten')} auf die Rechnung – ${formatEuro(provision)} Provision`,
+        text:
+          'Der Endkunde hat beim Anlagenbauer bestellt, die Provision ist verdient. „Abrechnen“ macht daraus einen Rechnungsentwurf an den Auftraggeber' +
+          (auftraggeber > 1 ? `, je Auftraggeber einen (es sind ${auftraggeber}).` : '.'),
+        aktion: { label: 'Abrechnen', ziel: { seite: 'vermittlung', abrechnen: true } },
+      }
+    }
+
+    case 'Entwurf': {
+      const { anzahl, einzigerId } = punkte.entwuerfe
+      return {
+        art: 'Entwurf',
+        titel: `${formatCount(anzahl, 'Rechnungsentwurf wartet', 'Rechnungsentwürfe warten')} aufs Ausstellen`,
+        text: 'Ein Entwurf ist noch keine Rechnung: Erst beim Ausstellen bekommt er seine Nummer, wird gebucht und lässt sich als PDF verschicken.',
+        aktion: einzigerId
+          ? { label: 'Entwurf öffnen', ziel: { seite: 'rechnung', rechnungId: einzigerId } }
+          : { label: 'Entwürfe öffnen', ziel: { seite: 'rechnungen', stand: 'entwurf' } },
+      }
     }
 
     case 'Fehlend': {

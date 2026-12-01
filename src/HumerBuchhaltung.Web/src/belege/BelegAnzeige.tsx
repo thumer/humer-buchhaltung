@@ -119,7 +119,8 @@ function Bild({ url, name, gross }: { url: string; name: string; gross: boolean 
   )
 }
 
-function PdfRahmen({ url, name, hoehe }: { url: string; name: string; hoehe: string }) {
+/** A PDF in a frame of the browser's own viewer; the server allows its own pages to frame a stored file. */
+export function PdfRahmen({ url, name, hoehe }: { url: string; name: string; hoehe: string }) {
   const [geladen, setGeladen] = useState(false)
   return (
     <div className="relative">

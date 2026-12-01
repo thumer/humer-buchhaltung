@@ -1,4 +1,5 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
+import type { BuchungJahresuebernahme } from './buchungen.ts'
 import { api, ApiError, sessionEndedEvent } from './client.ts'
 
 /** Where a Beleg stands: waits for the Belegprüfung, proves a Buchung, or was discarded (kept, not booked). */
@@ -26,6 +27,13 @@ export interface Beleg {
   buchungId: string | null
   verworfenAm: string | null
   version: number
+  /**
+   * Set when the Beleg goes only with what wrote it, as on its Buchung: the annex of a yearly transfer, or the PDF of an
+   * issued invoice. Such a Beleg is neither laid off nor discarded. Filled by lists and single reads, not by the answers
+   * of a change.
+   */
+  jahresuebernahme?: BuchungJahresuebernahme | null
+  rechnung?: { id: string; nummer: string | null; stornorechnung: boolean } | null
 }
 
 /** The answer to an upload. `duplicate`: the same file was there already in this Mandant; `beleg` is that one, in whatever state. */

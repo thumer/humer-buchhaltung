@@ -474,7 +474,8 @@ internal sealed class UvaService(AppDbContext context, MandantScope scope, IActo
                     entry.Value.Position.Netto,
                     entry.Value.Position.Umsatzsteuer,
                     entry.Value.Position.PrivatanteilProzent ?? 0m,
-                    daten.OriginalJahre.TryGetValue(entry.Value.Buchung.Id, out var originalJahr) ? originalJahr : null)))
+                    daten.OriginalJahre.TryGetValue(entry.Value.Buchung.Id, out var originalJahr) ? originalJahr : null,
+                    daten.Perioden.OhneVorsteuerabzug(entry.Value.Buchung))))
             : null;
         return new Berechnung(daten, imZeitraum, positionen, auswertung);
     }

@@ -11,7 +11,20 @@ export type Seite = 'Einnahme' | 'Ausgabe'
 export type PostenQuelle = 'Buchung' | 'Abschreibung' | 'Restbuchwert'
 
 /** Something about an item a person should look at; the item counts as shown all the same. */
-export type PostenHinweis = 'FuenfzehnTageRegel' | 'AnschaffungAlsAusgabe' | 'UeberGwgGrenze' | 'AnschaffungskostenWeichenAb' | 'ErloesNichtGebucht'
+export type PostenHinweis =
+  | 'FuenfzehnTageRegel'
+  | 'AnschaffungAlsAusgabe'
+  | 'UeberGwgGrenze'
+  | 'AnschaffungskostenWeichenAb'
+  | 'ErloesNichtGebucht'
+  /** A Kleinunternehmer's Ausgabe: no Vorsteuer, it counts with its Umsatzsteuer (gross). */
+  | 'OhneVorsteuerabzug'
+
+/**
+ * How the Ausgaben of the year count: net while the Vorsteuer is deducted (Ja), gross for a Kleinunternehmer
+ * (Nein), or each by the Steuerprofil on its day of payment when it changes in the year (Teilweise).
+ */
+export type Vorsteuerabzug = 'Ja' | 'Nein' | 'Teilweise'
 
 /** Why a Position counts in no line of the year. */
 export type NichtZugeordnetGrund = 'KeineZeile' | 'ZeileNichtImRegelwerk' | 'ZeilePasstNichtZurArt' | 'NichtAnsetzbar'
@@ -35,7 +48,7 @@ export interface EaPosten {
   anlage: string | null
   netto: number
   privatanteilProzent: number | null
-  /** What the item counts with: net, less the private share. */
+  /** What the item counts with: net (gross for a Kleinunternehmer's Ausgabe), less the private share. */
   betrag: number
   storno: boolean
   hinweise: PostenHinweis[]
@@ -156,6 +169,7 @@ export interface EinnahmenAusgabenRechnung {
   jahreswechsel: JahreswechselPosten[]
   /** Deliberately not entered: listed for information; the statement is complete with them. */
   nichtAngesetzt: NichtAngesetzt[]
+  vorsteuerabzug: Vorsteuerabzug
 }
 
 export const einnahmenAusgabenKeys = {

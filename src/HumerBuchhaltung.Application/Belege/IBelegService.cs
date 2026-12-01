@@ -28,7 +28,13 @@ public enum BelegFilter
     Alle,
 }
 
-/// <summary>What the application knows about a stored Beleg. The file itself comes separately.</summary>
+/// <summary>
+/// What the application knows about a stored Beleg. The file itself comes separately. A Beleg that goes only with what wrote
+/// it names it, as its Buchung does: <see cref="Jahresuebernahme"/> for the annex of a yearly transfer (Fahrtenliste,
+/// Eigenverbrauch), <see cref="Rechnung"/> for the PDF of an issued invoice or Stornorechnung. Such a Beleg is neither laid off
+/// nor discarded (<see cref="BelegFailure.AnhangEinerUebernahme"/>, <see cref="BelegFailure.BelegEinerRechnung"/>); lists and
+/// single reads fill both, the answers of a change do not.
+/// </summary>
 public sealed record BelegInfo(
     Guid Id,
     string? FileName,
@@ -40,7 +46,9 @@ public sealed record BelegInfo(
     BelegZustand Zustand,
     Guid? BuchungId,
     DateTimeOffset? VerworfenAm,
-    int Version)
+    int Version,
+    Buchhaltung.BuchungJahresuebernahme? Jahresuebernahme = null,
+    Buchhaltung.BuchungRechnung? Rechnung = null)
 {
     public static BelegInfo From(Beleg beleg)
     {
@@ -113,6 +121,8 @@ public enum BelegFailure
 
     /// <summary>A recognition of this Mandant runs right now; the Beleg is deleted afterwards.</summary>
     ErkennungLaeuft,
+    /// <summary>The Beleg is the PDF of an issued invoice or Stornorechnung: it proves the invoice and stays with its Buchung.</summary>
+    BelegEinerRechnung,
 }
 
 public sealed record BelegResult(BelegInfo? Beleg, BelegFailure? Failure, Buchhaltung.BuchungJahresuebernahme? Jahresuebernahme = null)

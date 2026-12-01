@@ -25,6 +25,7 @@ export function PositionFelder({
   anzahl,
   stammdaten,
   betraege,
+  ohneVorsteuerabzug,
   sicherheit,
   bearbeitet,
   onBearbeitet,
@@ -35,6 +36,8 @@ export function PositionFelder({
   stammdaten: PrototypStammdaten
   /** The server's amounts for what the position holds; null while key or amount are missing, undefined while they are asked. */
   betraege: PositionsBetraege | null | undefined
+  /** The Mandant deducts no Vorsteuer for this Ausgabe (Kleinunternehmer): the tax on the Beleg is part of the expense. */
+  ohneVorsteuerabzug?: boolean
   sicherheit?: FeldSicherheit
   /** Marks of fields the person has changed since are not shown any more. */
   bearbeitet: ReadonlySet<string>
@@ -220,7 +223,12 @@ export function PositionFelder({
 
       <div className="-mt-1 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 text-sm text-ink-muted">
         <p id={erklaerungId} className="max-w-prose">
-          {gewaehlterSchluessel ? `${gewaehlterSchluessel.label}: ${gewaehlterSchluessel.erklaerung}` : 'Der Steuerschlüssel sagt, wie viel Umsatzsteuer auf dem Beleg steht.'}
+          {gewaehlterSchluessel
+            ? ohneVorsteuerabzug && !ohneSteuer
+              ? // The rule set explains the key for a business that deducts Vorsteuer; below stands what applies instead.
+                `${gewaehlterSchluessel.label}: so viel Umsatzsteuer steht auf dem Beleg.`
+              : `${gewaehlterSchluessel.label}: ${gewaehlterSchluessel.erklaerung}`
+            : 'Der Steuerschlüssel sagt, wie viel Umsatzsteuer auf dem Beleg steht.'}
         </p>
         {betraege ? (
           <p className="whitespace-nowrap">
@@ -234,6 +242,14 @@ export function PositionFelder({
           </p>
         ) : null}
       </div>
+
+      {ohneVorsteuerabzug && gewaehlterSchluessel && !ohneSteuer ? (
+        <Notice>
+          <span className="font-semibold">Keine Vorsteuer.</span> Als Kleinunternehmer wird keine Vorsteuer abgezogen: Die Umsatzsteuer auf dem Beleg ist Teil der
+          Ausgabe und zählt mit{betraege ? <> (brutto <Amount value={betraege.brutto} className="text-ink" />)</> : null}. Den Steuerschlüssel trotzdem wie auf dem Beleg
+          wählen; er hält fest, wie viel Steuer darauf steht.
+        </Notice>
+      ) : null}
 
       {kategorie?.nichtAnsetzbar ? (
         // Kept for information only: it counts in no result and gives no Vorsteuer, so only a key without one fits.

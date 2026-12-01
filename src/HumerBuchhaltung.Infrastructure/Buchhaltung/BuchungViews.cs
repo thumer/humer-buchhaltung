@@ -46,6 +46,7 @@ internal static class BuchungViews
         // A Vorschlag is shown as confirming it would book it: an Ausgabe of a reported period caught up in the open one.
         var stichtage = buchungen.ToDictionary(buchung => buchung.Id, perioden.StichtagWieBestaetigt);
         var jahresuebernahmen = await Jahresuebernahmen.FuerBuchungenAsync(context, ids, cancellationToken);
+        var rechnungen = await Rechnungsbuchungen.FuerBuchungenAsync(context, ids, cancellationToken);
 
         return
         [
@@ -95,7 +96,8 @@ internal static class BuchungViews
                         stichtag.Nachgeholt ? perioden.ZeitraumOf(stichtag.Tag)?.Label : null,
                         buchung.EaJahr,
                         stichtag.Vorlaeufig ? null : stichtag.PeriodenTag,
-                        stichtag.Vorlaeufig ? null : perioden.ZeitraumOf(stichtag.PeriodenTag)?.Kennung);
+                        stichtag.Vorlaeufig ? null : perioden.ZeitraumOf(stichtag.PeriodenTag)?.Kennung,
+                        rechnungen.GetValueOrDefault(buchung.Id));
                 })
                 .OrderBy(view => view.Stichtag)
                 .ThenBy(view => view.Belegnummer, StringComparer.Create(CultureInfo.GetCultureInfo("de-AT"), CompareOptions.NumericOrdering | CompareOptions.IgnoreCase))

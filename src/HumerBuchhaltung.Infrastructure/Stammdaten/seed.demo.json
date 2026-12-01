@@ -54,7 +54,7 @@
       "geschaeftspartner": [
         { "key": "stromabnehmer", "defaultKategorie": "einspeisung", "data": { "name": "Stromabnehmer Muster AG", "uid": "ATU87654321", "street": "Abnehmerstraße 5", "postalCode": "1010", "city": "Wien", "country": "AT", "isCustomer": true, "isSupplier": false, "senderAddresses": ["abrechnung@abnehmer.example.invalid"], "defaultSteuerschluessel": "RC" } },
         { "key": "netz", "defaultKategorie": "netzkosten", "data": { "name": "Netzbetreiber Beispiel GmbH", "city": "Linz", "country": "AT", "isCustomer": false, "isSupplier": true, "ibans": ["DE89 3704 0044 0532 0130 00"], "defaultSteuerschluessel": "VSt20" } },
-        { "key": "elektro", "defaultKategorie": "instandhaltung", "data": { "name": "Elektro Probe", "city": "Wels", "country": "AT", "isCustomer": true, "isSupplier": true, "defaultSteuerschluessel": "VSt20" } },
+        { "key": "elektro", "defaultKategorie": "instandhaltung", "data": { "name": "Elektro Probe", "street": "Werkstattgasse 2", "postalCode": "4600", "city": "Wels", "country": "AT", "isCustomer": true, "isSupplier": true, "defaultSteuerschluessel": "VSt20" } },
         { "key": "solartechnik", "defaultKategorie": "anlagenzugang", "data": { "name": "Solartechnik Muster GmbH", "street": "Sonnenallee 9", "postalCode": "4600", "city": "Wels", "country": "AT", "isCustomer": false, "isSupplier": true, "defaultSteuerschluessel": "VSt20" } },
         { "key": "versicherung", "defaultKategorie": "versicherung", "data": { "name": "Versicherung Muster AG", "street": "Polizzenplatz 1", "postalCode": "1030", "city": "Wien", "country": "AT", "isCustomer": false, "isSupplier": true, "defaultSteuerschluessel": "VSt0" } },
         { "key": "reinigung", "defaultKategorie": "wartung", "data": { "name": "Modulreinigung Beispiel e.U.", "street": "Glanzweg 4", "postalCode": "4070", "city": "Musterau", "country": "AT", "isCustomer": false, "isSupplier": true, "defaultSteuerschluessel": "VSt20" } },
@@ -100,25 +100,33 @@
         "street": "Musterweg 1",
         "postalCode": "4000",
         "city": "Musterdorf",
+        "phone": "0000 654321",
+        "email": "bernd.beispiel@example.invalid",
         "steuernummer": "00 000/0002",
         "finanzamt": "Finanzamt Österreich",
-        "foundedOn": "2026-12-01"
+        "foundedOn": "2026-09-01"
       },
       "personen": [
         { "key": "bernd", "data": { "firstName": "Bernd", "lastName": "Beispiel", "birthDate": "1962-09-30" } }
       ],
       "verteilungen": [
-        { "validFrom": "2026-12-01", "anteile": [ { "person": "bernd", "sharePercent": 100 } ] }
+        { "validFrom": "2026-09-01", "anteile": [ { "person": "bernd", "sharePercent": 100 } ] }
       ],
       "steuerprofile": [
-        { "validFrom": "2026-12-01", "gewinnermittlung": "EinnahmenAusgabenRechnung", "umsatzsteuer": "Kleinunternehmer", "verzichtAufKleinunternehmerbefreiung": false, "uvaZeitraum": "Keiner" }
+        { "validFrom": "2026-09-01", "gewinnermittlung": "EinnahmenAusgabenRechnung", "umsatzsteuer": "Kleinunternehmer", "verzichtAufKleinunternehmerbefreiung": false, "uvaZeitraum": "Keiner" }
+      ],
+      "gsvgAusnahmen": [
+        { "von": "2026-09-01", "note": "Ausnahme von der Pflichtversicherung in der Kranken- und Pensionsversicherung (Kleinunternehmer, SVS)." }
+      ],
+      "bankkonten": [
+        { "label": "Privatkonto", "iban": "AT61 1904 3002 3457 3201", "bankName": "Beispielbank", "accountHolder": "Bernd Beispiel", "isActive": true, "note": "Die Provisionen kommen auf das private Konto." }
       ],
       "kategorien": [
-        { "key": "provision", "data": { "name": "Provision", "kind": "Einnahme", "isActive": true, "sortOrder": 10, "auswertungszeilen": [ { "jahr": 2026, "zeile": "Erloese" } ] } },
-        { "key": "fahrten", "data": { "name": "Fahrtkosten", "kind": "Ausgabe", "isActive": true, "sortOrder": 10, "auswertungszeilen": [ { "jahr": 2026, "zeile": "ReiseUndFahrtspesen" } ] } }
+        { "key": "provision", "data": { "name": "Provision", "kind": "Einnahme", "isActive": true, "sortOrder": 10, "auswertungszeilen": [ { "jahr": 2026, "zeile": "Erloese" }, { "jahr": 2027, "zeile": "Erloese" } ] } },
+        { "key": "fahrten", "data": { "name": "Fahrtkosten", "kind": "Ausgabe", "isActive": true, "sortOrder": 10, "auswertungszeilen": [ { "jahr": 2026, "zeile": "ReiseUndFahrtspesen" }, { "jahr": 2027, "zeile": "ReiseUndFahrtspesen" } ] } }
       ],
       "geschaeftspartner": [
-        { "defaultKategorie": "provision", "data": { "name": "Anlagenbau Muster GmbH", "uid": "ATU11223344", "city": "Wels", "country": "AT", "isCustomer": true, "isSupplier": false } }
+        { "defaultKategorie": "provision", "data": { "name": "Anlagenbau Muster GmbH", "uid": "ATU11223344", "addressAddition": "z. Hd. Buchhaltung", "street": "Industriestraße 3", "postalCode": "4600", "city": "Wels", "country": "AT", "isCustomer": true, "isSupplier": false } }
       ]
     },
     {

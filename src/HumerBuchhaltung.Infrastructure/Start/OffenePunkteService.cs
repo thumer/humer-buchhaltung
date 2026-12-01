@@ -1,10 +1,17 @@
 using HumerBuchhaltung.Application.Belege;
 using HumerBuchhaltung.Application.Buchhaltung;
 using HumerBuchhaltung.Application.Mandanten;
+using HumerBuchhaltung.Application.Rechnungen;
+using HumerBuchhaltung.Application.Sozialversicherung;
 using HumerBuchhaltung.Application.Start;
 using HumerBuchhaltung.Application.Uva;
+using HumerBuchhaltung.Application.Vermittlung;
 using HumerBuchhaltung.Application.Vorlagen;
 using HumerBuchhaltung.Domain.Buchhaltung;
+using HumerBuchhaltung.Domain.Rechnungen;
+using HumerBuchhaltung.Domain.Regelwerk;
+using HumerBuchhaltung.Domain.Stammdaten;
+using HumerBuchhaltung.Domain.Vermittlung;
 using HumerBuchhaltung.Infrastructure.Buchhaltung;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -16,7 +23,9 @@ namespace HumerBuchhaltung.Infrastructure.Start;
 /// Buchungen without Beleg are those of <see cref="IBuchungService.ListAsync"/> (the Buchungsliste) by
 /// <see cref="BelegPflicht"/>, the waiting Belege those of the Belegprüfung, missing Buchungen and the
 /// progress of the running period come from <see cref="IVorlagenService"/>, deadlines and the result so far
-/// from <see cref="IUvaService.StandAsync"/>, which calculates only the running period. Only the Eingang
+/// from <see cref="IUvaService.StandAsync"/>, which calculates only the running period, open invoices, drafts and the
+/// Kleinunternehmer counter from <see cref="IRechnungService"/>, the cases waiting for an invoice from
+/// <see cref="IVermittlungsfallService"/>. Only the Eingang
 /// has no service of its own yet; it is read here in one query by its rule (status Vorschlag).
 /// Everything runs one after the other on the context of the request, with a fixed number of queries
 /// whatever the number of Buchungen.
@@ -27,7 +36,10 @@ internal sealed class OffenePunkteService(
     IBuchungService buchungen,
     IBelegService belege,
     IVorlagenService vorlagen,
-    IUvaService uva) : IOffenePunkteService
+    IUvaService uva,
+    IRechnungService rechnungen,
+    IVermittlungsfallService faelle,
+    IGsvgAusnahmeService gsvgAusnahme) : IOffenePunkteService
 {
     public async Task<OffenePunkteView?> GetAsync(int jahr, CancellationToken cancellationToken)
     {
@@ -67,6 +79,16 @@ internal sealed class OffenePunkteService(
         ];
 
         var laufend = heute.Year == jahr ? await LaufendAsync(stand, cancellationToken) : null;
+        var offeneRechnungen = await OffeneRechnungenAsync(cancellationToken);
+        var zahl = await rechnungen.EntwuerfeAsync(cancellationToken);
+        var entwuerfe = new RechnungsentwuerfeStand(zahl.Anzahl, zahl.EinzigerId);
+        var abrechnen = await AbrechnenAsync(cancellationToken);
+
+        // The counter only speaks to a Kleinunternehmer: the Steuerprofil is read first, the turnovers only for one.
+        var kleinunternehmer = await rechnungen.KleinunternehmerAsync(jahr, nurFuerKleinunternehmer: true, cancellationToken);
+
+        // The GSVG exemption only for a Mandant with a period of it in the year; its figures only then.
+        var gsvg = await gsvgAusnahme.GetAsync(jahr, cancellationToken) is { Ausgenommen: true } ausnahme ? ausnahme : null;
 
         return new OffenePunkteView(
             jahr,
@@ -77,7 +99,45 @@ internal sealed class OffenePunkteService(
             fehlend,
             fristen,
             laufend,
-            NaechsterSchrittRegel.Bestimme(eingang.Anzahl, belegeWartend.Anzahl, fristen.FirstOrDefault(), fehlend.Count, ohneBeleg.Anzahl));
+            offeneRechnungen,
+            entwuerfe,
+            abrechnen,
+            kleinunternehmer,
+            gsvg,
+            NaechsterSchrittRegel.Bestimme(
+                eingang.Anzahl,
+                belegeWartend.Anzahl,
+                fristen.FirstOrDefault(),
+                fehlend.Count,
+                ohneBeleg.Anzahl,
+                offeneRechnungen.Ueberfaellig,
+                abrechnen.Anzahl,
+                entwuerfe.Anzahl,
+                kleinunternehmer?.Stufe == KleinunternehmerStufe.Ueberschritten,
+                gsvg?.Stufe));
+    }
+
+    /// <summary>The open invoices as their list shows them, with the one overdue longest.</summary>
+    private async Task<OffeneRechnungenStand> OffeneRechnungenAsync(CancellationToken cancellationToken)
+    {
+        var offen = await rechnungen.OffeneAsync(cancellationToken);
+        var ueberfaellig = offen.Rechnungen.Where(rechnung => rechnung.UeberfaelligTage > 0).ToList();
+        var aelteste = ueberfaellig.MaxBy(rechnung => rechnung.UeberfaelligTage);
+        return new OffeneRechnungenStand(
+            offen.Rechnungen.Count,
+            offen.Summe,
+            ueberfaellig.Count,
+            offen.SummeUeberfaellig,
+            aelteste is { FaelligAm: { } faellig, UeberfaelligTage: { } tage } ? new UeberfaelligeRechnung(aelteste.Id, aelteste.Nummer, faellig, tage) : null);
+    }
+
+    /// <summary>The cases with an order and a commission that nothing settles and no draft names yet.</summary>
+    private async Task<AbzurechnendeFaelle> AbrechnenAsync(CancellationToken cancellationToken)
+    {
+        var warten = (await faelle.ListAsync(VermittlungsfallStatus.AuftragErteilt, null, ohneEntwurf: true, cancellationToken))
+            .Where(fall => fall.Abrechenbar)
+            .ToList();
+        return new AbzurechnendeFaelle(warten.Count, warten.Sum(fall => fall.Provision!.Value), warten.Select(fall => fall.AuftraggeberId).Distinct().Count());
     }
 
     /// <summary>The Vorschläge waiting in the Eingang for a confirmation, whatever their year, in one query.</summary>

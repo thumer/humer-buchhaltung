@@ -14,6 +14,9 @@ public enum RegelwerkBereich
 
     /// <summary>The Anlagenverzeichnis: the rules of depreciation.</summary>
     Anlagen,
+
+    /// <summary>The limits of the exemption from the GSVG pension and health insurance (§ 4 Abs. 1 Z 7 GSVG).</summary>
+    Sozialversicherung,
 }
 
 /// <summary>

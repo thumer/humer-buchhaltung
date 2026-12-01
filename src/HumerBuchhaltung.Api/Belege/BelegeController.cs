@@ -221,6 +221,7 @@ public sealed class BelegeController(IBelegService belege) : MandantScopedContro
         BelegFailure.BelegteGemeldeteBuchung => Refusal("Der Beleg hat eine Buchung belegt, die inzwischen gemeldet oder festgeschrieben ist. Er bleibt aufbewahrt; verwerfen geht."),
         BelegFailure.GehoertZuVorschlag => Refusal("Der Beleg gehört zu einem Vorschlag im Eingang. Bitte den Vorschlag zuerst ablehnen; danach lässt sich der Beleg endgültig löschen."),
         BelegFailure.ErkennungLaeuft => Refusal("Gerade wird ein Beleg dieses Mandanten gelesen. Bitte einen Moment warten und es dann noch einmal versuchen."),
+        BelegFailure.BelegEinerRechnung => Refusal("Dieser Beleg ist das PDF einer ausgestellten Rechnung und bleibt bei ihrer Buchung. Korrigiert wird eine Rechnung mit einer Stornorechnung auf der Seite „Rechnungen“."),
         _ => throw UnexpectedOutcome.Of(failure),
     };
 

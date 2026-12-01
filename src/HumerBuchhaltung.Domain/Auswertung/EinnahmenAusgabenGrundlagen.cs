@@ -12,6 +12,11 @@ namespace HumerBuchhaltung.Domain.Auswertung;
 /// <param name="Storno">Set on a Storno: the Buchung it cancels. Its amounts are negative already.</param>
 /// <param name="Netto">Net amount as on the Beleg, negative on a Storno. The Umsatzsteuer is no income and no expense (net method).</param>
 /// <param name="EaJahr">The neighbouring year a person assigned the Buchung to (<see cref="Buchung.EaJahr"/>); null: the year of payment.</param>
+/// <param name="Umsatzsteuer">The Umsatzsteuer as on the Beleg, negative on a Storno.</param>
+/// <param name="VorsteuerAbziehbar">
+/// False when the Mandant may not deduct Vorsteuer for this Ausgabe (a Kleinunternehmer, or no Unternehmer at all): its
+/// Umsatzsteuer is then part of the expense (§ 6 Z 11 EStG; EStR 2000 Rz 737, 748–749), so it counts gross.
+/// </param>
 public sealed record EinnahmenAusgabenPosition(
     Guid BuchungId,
     int Nr,
@@ -25,9 +30,28 @@ public sealed record EinnahmenAusgabenPosition(
     Guid? TechnischeAnlageId,
     decimal Netto,
     decimal? PrivatanteilProzent,
-    int? EaJahr = null)
+    int? EaJahr = null,
+    decimal Umsatzsteuer = 0m,
+    bool VorsteuerAbziehbar = true)
 {
     public KategorieKind Seite => Art == BuchungArt.Einnahme ? KategorieKind.Einnahme : KategorieKind.Ausgabe;
+
+    /// <summary>An Ausgabe whose Umsatzsteuer is part of the expense: it counts gross.</summary>
+    public bool ZaehltBrutto => Art == BuchungArt.Ausgabe && !VorsteuerAbziehbar && Umsatzsteuer != 0m;
+
+    /// <summary>
+    /// The positions of a Buchung, with whether the Mandant may deduct their Vorsteuer: not when the Steuerprofil valid on the
+    /// day of payment (before payment: the Leistungsdatum, else the Belegdatum) is that of a Kleinunternehmer or of no
+    /// Unternehmer. That is the day the Einnahmen-Ausgaben-Rechnung counts it, and under Istbesteuerung the day the UVA would
+    /// count its Vorsteuer. Without any Steuerprofil on that day the Vorsteuer counts as deductible, as before.
+    /// </summary>
+    public static IEnumerable<EinnahmenAusgabenPosition> From(Buchung buchung, IReadOnlyList<Steuerprofil> profile)
+    {
+        ArgumentNullException.ThrowIfNull(buchung);
+        ArgumentNullException.ThrowIfNull(profile);
+        var abziehbar = !VorsteuerabzugRegel.OhneAbzug(profile, buchung.Belegdatum, buchung.Leistungsdatum, buchung.Zahlungsdatum);
+        return From(buchung).Select(position => position with { VorsteuerAbziehbar = abziehbar });
+    }
 
     public static IEnumerable<EinnahmenAusgabenPosition> From(Buchung buchung)
     {
@@ -45,7 +69,8 @@ public sealed record EinnahmenAusgabenPosition(
             buchung.TechnischeAnlageId,
             position.Netto,
             position.PrivatanteilProzent,
-            buchung.EaJahr));
+            buchung.EaJahr,
+            position.Umsatzsteuer));
     }
 }
 

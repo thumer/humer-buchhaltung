@@ -7,6 +7,8 @@ import { useCreateWirtschaftsgut, useUpdateWirtschaftsgut, type WirtschaftsgutIn
 import { ApiError } from '../../../api/client.ts'
 import { errorText } from '../../../api/queries.ts'
 import { stammdatenQuery } from '../../../api/stammdaten.ts'
+import { useJahr } from '../../../app/mandantContext.ts'
+import { anschaffungskostenText, useVorsteuerabzug } from '../../../auswertung/vorsteuerabzug.ts'
 import { Button, TextButton } from '../../../ui/Button.tsx'
 import { cx } from '../../../ui/cx.ts'
 import { Dialog, DialogActions } from '../../../ui/Dialog.tsx'
@@ -37,7 +39,7 @@ const schema = z
   })
   .superRefine((values, context) => {
     if (values.anschaffungskosten === null || values.anschaffungskosten <= 0) {
-      context.addIssue({ code: 'custom', path: ['anschaffungskosten'], message: 'Bitte die Anschaffungskosten netto angeben, mehr als 0 €.' })
+      context.addIssue({ code: 'custom', path: ['anschaffungskosten'], message: 'Bitte die Anschaffungskosten angeben, mehr als 0 €.' })
     }
     if (values.herkunft === 'uebernommen' && values.stichtag === '') {
       context.addIssue({ code: 'custom', path: ['stichtag'], message: 'Bitte den Stichtag angeben, für diese Bücher den 31.12.2025.' })
@@ -134,6 +136,10 @@ export function WirtschaftsgutForm({
     formState: { errors, isSubmitting, isDirty },
   } = useForm<Werte>({ defaultValues: werteAus(stand, herkunft), resolver: zodResolver(schema) })
   const gewaehlt = useWatch({ control, name: 'herkunft' })
+  // Net only where the Vorsteuer is deducted: the year of the purchase, else the chosen one, as the server counts it.
+  const angeschafft = useWatch({ control, name: 'anschaffungsdatum' })
+  const gewaehltesJahr = useJahr()
+  const kosten = anschaffungskostenText(useVorsteuerabzug(mandantId, /^\d{4}-/.test(angeschafft) ? Number(angeschafft.slice(0, 4)) : gewaehltesJahr))
 
   const lieferanten = (partner.data ?? []).filter((entry) => entry.data['isSupplier'] === true || entry.id === stand?.data.lieferantId)
   const titel = stand ? `${stand.data.bezeichnung ?? 'Wirtschaftsgut'} ändern` : herkunft === 'uebernommen' ? 'Bestand übernehmen' : 'Wirtschaftsgut erfassen'
@@ -204,7 +210,7 @@ export function WirtschaftsgutForm({
             name="anschaffungskosten"
             render={({ field }) => (
               <MoneyField
-                label="Anschaffungskosten netto"
+                label={kosten.label}
                 allowNegative={false}
                 value={field.value}
                 onValueChange={field.onChange}
@@ -212,7 +218,7 @@ export function WirtschaftsgutForm({
                 name={field.name}
                 ref={field.ref}
                 error={errors.anschaffungskosten?.message}
-                hint="Ohne Umsatzsteuer, wenn die Vorsteuer abgezogen wurde."
+                hint={kosten.hint}
               />
             )}
           />

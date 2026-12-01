@@ -127,6 +127,48 @@ internal sealed class StammdatenService(AppDbContext context, MandantScope scope
         return StammdatenResult<MandantStammdatenData>.Ok(id, stored.ToData());
     }
 
+    public async Task<RechnungseinstellungenData> GetRechnungseinstellungenAsync(CancellationToken cancellationToken)
+    {
+        var id = MandantId;
+        var stored = await context.Set<Rechnungseinstellungen>().AsNoTracking().SingleOrDefaultAsync(entity => entity.Id == id, cancellationToken);
+        return stored?.ToData() ?? Rechnungseinstellungen.Standard;
+    }
+
+    public async Task<StammdatenResult<RechnungseinstellungenData>> SaveRechnungseinstellungenAsync(
+        Func<RechnungseinstellungenData, RechnungseinstellungenData> change,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        var id = MandantId;
+        var stored = await context.Set<Rechnungseinstellungen>().SingleOrDefaultAsync(entity => entity.Id == id, cancellationToken);
+        var data = change(stored?.ToData() ?? Rechnungseinstellungen.Standard);
+        var errors = (await CheckAsync<Rechnungseinstellungen, RechnungseinstellungenData>(data, cancellationToken)).ToList();
+        if (errors.Count == 0 && data.KategorieId is { } kategorieId
+            && await context.Set<Kategorie>().AsNoTracking().Where(kategorie => kategorie.Id == kategorieId).Select(kategorie => kategorie.Kind).SingleAsync(cancellationToken) != KategorieKind.Einnahme)
+        {
+            // Invoices are Einnahmen.
+            errors.Add(new FieldError("kategorieId", FieldErrorCode.NotInRegelwerk));
+        }
+
+        if (errors.Count > 0)
+        {
+            return StammdatenResult<RechnungseinstellungenData>.Invalid(errors);
+        }
+
+        if (stored is null)
+        {
+            stored = Rechnungseinstellungen.Create(id, id, data);
+            context.Add(stored);
+        }
+        else
+        {
+            stored.Apply(data);
+        }
+
+        await context.SaveChangesAsync(cancellationToken);
+        return StammdatenResult<RechnungseinstellungenData>.Ok(id, stored.ToData());
+    }
+
     public async Task<IReadOnlyList<VerteilungData>> ListVerteilungenAsync(CancellationToken cancellationToken)
     {
         _ = MandantId;

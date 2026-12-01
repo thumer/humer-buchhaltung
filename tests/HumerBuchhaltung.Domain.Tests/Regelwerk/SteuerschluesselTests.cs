@@ -20,6 +20,8 @@ public sealed class SteuerschluesselTests
     [DataRow(2026, "USt20", KategorieKind.Einnahme, "20", "000:Net,022:Net,022:Umsatzsteuer")]
     [DataRow(2026, "USt10", KategorieKind.Einnahme, "10", "000:Net,029:Net,029:Umsatzsteuer")]
     [DataRow(2026, "RC", KategorieKind.Einnahme, "0", "000:Net,021:Net")]
+    [DataRow(2025, "KU", KategorieKind.Einnahme, "0", "")]
+    [DataRow(2026, "KU", KategorieKind.Einnahme, "0", "")]
     [DataRow(2026, "EVohneUSt", KategorieKind.Einnahme, "0", "")]
     [DataRow(2026, "EVUSt20", KategorieKind.Einnahme, "20", "001:Net,022:Net,022:Umsatzsteuer")]
     [DataRow(2026, "VSt20", KategorieKind.Ausgabe, "20", "060:AbziehbareVorsteuer")]
@@ -41,7 +43,7 @@ public sealed class SteuerschluesselTests
     {
         var codes = Regelwerke.ForJahr(2025).Steuerschluessel.Select(key => key.Code).ToArray();
 
-        CollectionAssert.AreEqual(new[] { "USt20", "USt10", "USt0", "RC", "EVohneUSt", "EVUSt20", "VSt20", "VSt10", "VSt0", "IGE20" }, codes);
+        CollectionAssert.AreEqual(new[] { "USt20", "USt10", "USt0", "RC", "KU", "EVohneUSt", "EVUSt20", "VSt20", "VSt10", "VSt0", "IGE20" }, codes);
     }
 
     [TestMethod]
@@ -49,7 +51,7 @@ public sealed class SteuerschluesselTests
     {
         var regelwerk = Regelwerke.ForJahr(2026);
 
-        CollectionAssert.AreEqual(new[] { "USt20", "USt10", "RC", "EVohneUSt", "EVUSt20", "VSt20", "VSt10", "VSt0", "IGE20" }, regelwerk.Steuerschluessel.Select(key => key.Code).ToArray());
+        CollectionAssert.AreEqual(new[] { "USt20", "USt10", "RC", "KU", "EVohneUSt", "EVUSt20", "VSt20", "VSt10", "VSt0", "IGE20" }, regelwerk.Steuerschluessel.Select(key => key.Code).ToArray());
         Assert.IsFalse(regelwerk.TryGetSteuerschluessel("USt0", out _));
         var exception = Assert.ThrowsExactly<KeyNotFoundException>(() => regelwerk.GetSteuerschluessel("USt0"));
         Assert.Contains("2026", exception.Message);
@@ -69,7 +71,7 @@ public sealed class SteuerschluesselTests
     {
         var regelwerk = Regelwerke.ForJahr(2026);
 
-        CollectionAssert.AreEqual(new[] { "USt20", "USt10", "RC", "EVohneUSt", "EVUSt20" }, regelwerk.SteuerschluesselFor(KategorieKind.Einnahme).Select(key => key.Code).ToArray());
+        CollectionAssert.AreEqual(new[] { "USt20", "USt10", "RC", "KU", "EVohneUSt", "EVUSt20" }, regelwerk.SteuerschluesselFor(KategorieKind.Einnahme).Select(key => key.Code).ToArray());
         CollectionAssert.AreEqual(new[] { "VSt20", "VSt10", "VSt0", "IGE20" }, regelwerk.SteuerschluesselFor(KategorieKind.Ausgabe).Select(key => key.Code).ToArray());
     }
 

@@ -1,5 +1,6 @@
 import { queryOptions, useQuery } from '@tanstack/react-query'
 import { api } from './client.ts'
+import type { GsvgAusnahmeStand } from './gsvg.ts'
 import type { UvaZeitraum } from './uva.ts'
 import type { FehlendeBuchung } from './vorlagen.ts'
 
@@ -53,8 +54,60 @@ export interface LaufenderZeitraum {
   vorlagen: VorlagenStand
 }
 
-/** What the start page puts first; the server decides by the accepted order. */
-export type NaechsterSchritt = 'Eingang' | 'Belege' | 'Frist' | 'Fehlend' | 'OhneBeleg' | 'Erledigt'
+/** What the start page puts first; the server decides by the accepted order (NaechsterSchrittRegel). */
+export type NaechsterSchritt = 'Eingang' | 'Belege' | 'Frist' | 'Kleinunternehmer' | 'Sozialversicherung' | 'Ueberfaellig' | 'Abrechnen' | 'Entwurf' | 'Fehlend' | 'OhneBeleg' | 'Erledigt'
+
+/** The open invoice overdue longest: where „ist seit 7 Tagen fällig“ leads. */
+export interface UeberfaelligeRechnung {
+  id: string
+  nummer: string | null
+  faelligAm: string
+  ueberfaelligTage: number
+}
+
+/** Issued invoices not paid yet: how many and their gross sum, and how many of them are overdue. */
+export interface OffeneRechnungenStand {
+  anzahl: number
+  summe: number
+  ueberfaellig: number
+  summeUeberfaellig: number
+  aelteste: UeberfaelligeRechnung | null
+}
+
+/** Invoice drafts, whatever their year; `einzigerId` when there is exactly one, to open it. */
+export interface RechnungsentwuerfeStand {
+  anzahl: number
+  einzigerId: string | null
+}
+
+/** Cases whose order came through and that no invoice or draft has yet; their commission added up by the server. */
+export interface AbzurechnendeFaelle {
+  anzahl: number
+  provision: number
+  /** The installers they belong to: one invoice each. */
+  auftraggeber: number
+}
+
+export type KleinunternehmerStufe = 'ImRahmen' | 'NaehertSich' | 'Ueberschritten'
+export type KleinunternehmerFolge = 'Keine' | 'EndetMitJahresende' | 'EndetSofort'
+
+/** The counter of the Kleinunternehmer limit of the year, as the service of the invoices reports it. */
+export interface Kleinunternehmerstand {
+  jahr: number
+  umsatzgrenze: number
+  toleranzgrenze: number
+  warngrenze: number
+  umsatz: number
+  umsatzVorjahr: number
+  stufe: KleinunternehmerStufe
+  folge: KleinunternehmerFolge
+  vorjahrUeberschritten: boolean
+  bisZurGrenze: number
+  grenzeUeberschrittenAm: string | null
+  toleranzUeberschrittenAm: string | null
+  imEntwurf: number
+  anzahl: number
+}
 
 export interface OffenePunkte {
   jahr: number
@@ -71,6 +124,15 @@ export interface OffenePunkte {
   fristen: Frist[]
   /** Only when today lies in the chosen year. */
   laufend: LaufenderZeitraum | null
+  /** Open invoices of today, whatever year is chosen. */
+  rechnungen: OffeneRechnungenStand
+  entwuerfe: RechnungsentwuerfeStand
+  /** Orders waiting for their invoice, whatever year is chosen. */
+  abrechnen: AbzurechnendeFaelle
+  /** Only for a Kleinunternehmer in a year with rule set. */
+  kleinunternehmer: Kleinunternehmerstand | null
+  /** The GSVG exemption counter of the year; only when an exemption period touches it. */
+  gsvg: GsvgAusnahmeStand | null
   naechsterSchritt: NaechsterSchritt
 }
 

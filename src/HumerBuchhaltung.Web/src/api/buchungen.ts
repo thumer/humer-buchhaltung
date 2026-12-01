@@ -79,6 +79,8 @@ export interface BuchungView {
   version: number
   positionen: BuchungPositionView[]
   jahresuebernahme: BuchungJahresuebernahme | null
+  /** The invoice the Buchung belongs to; it is changed or cancelled only there (Stornorechnung). */
+  rechnung?: { id: string; nummer: string | null; stornorechnung: boolean } | null
   /** An Ausgabe of a reported period: the open period its Vorsteuer is caught up in, „4. Quartal 2026“. */
   nachgeholtIn: string | null
   /** The reported period it belongs to by its own dates, when caught up. */
@@ -207,6 +209,11 @@ export interface BuchungEinordnung {
   erwerbAus: string | null
   /** An Erwerb shares the Buchung with a position whose key feeds other Kennzahlen: saving refuses it. */
   erwerbGemischt: boolean
+  /**
+   * By these dates no Vorsteuer is deducted (Kleinunternehmer or no Unternehmer on the day of payment, before payment the
+   * Leistungsdatum, else the Belegdatum): an Ausgabe counts with its Umsatzsteuer. The one rule of the server.
+   */
+  ohneVorsteuerabzug: boolean
 }
 
 /** Asked once typing pauses; nothing is saved. Without Art or Belegdatum there is nothing to say. */

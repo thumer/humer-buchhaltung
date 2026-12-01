@@ -36,20 +36,28 @@ internal static class Regelwerk2027
 {
     public static Jahresregelwerk Create() => new(
         2027,
-        [USt20(), USt10(), RC(), EigenverbrauchOhneUmsatzsteuer(), EigenverbrauchMitUmsatzsteuer(), VSt20(), VSt10(), VSt0(), IGE20()],
+        [USt20(), USt10(), RC(), KU(), EigenverbrauchOhneUmsatzsteuer(), EigenverbrauchMitUmsatzsteuer(), VSt20(), VSt10(), VSt0(), IGE20()],
         new UvaFormular([Kz000(), Kz001(), Kz021(), Kz022(), Kz029(), Kz070(), Kz072(), Kz060(), Kz065(), Kz067(), Kz090(), Kz095()]),
         new EinnahmenAusgabenGliederung(Auswertungszeilen()),
         NichtAnsetzbareKostenarten(),
         new Kilometergeld(ratePerKm: 0.50m, mitfahrerSurchargePerKm: 0.15m, maxKmPerJahr: 30_000),
         Abschreibungsregeln.Standard,
         new GeringwertigeWirtschaftsgueter(grenze: 1_000m),
-        new GrundfreibetragRegel(Prozent: 15m, HoechstBemessungsgrundlage: 33_000m))
+        new GrundfreibetragRegel(Prozent: 15m, HoechstBemessungsgrundlage: 33_000m),
+        RechnungenAb2025())
     {
+        // § 4 Abs. 1 Z 7 GSVG: the Geringfügigkeitsgrenze 2027 stays at 551,10 € by the Budgetbegleitgesetz 2027–2028 as
+        // announced (KPMG, Forvis Mazars, October 2026), but the values of 2027 were not published in the Bundesgesetzblatt by
+        // 1 December 2026, and the SVS lists no value for 2027 yet: carried forward from 2026 as provisional.
+        GsvgAusnahme = new(Einkuenfte: 6_613.20m, Umsatz: 55_000m),
         Vorlaeufig =
         [
             new VorlaeufigerPunkt(
                 RegelwerkBereich.Uva,
                 "Regelwerk 2027 vorläufig: Das Formular U 30 für 2027 ist noch nicht veröffentlicht (Stand 1. Dezember 2026). Die Kennzahlen folgen dem Formular 2026; bitte vor der ersten Meldung 2027 mit FinanzOnline vergleichen."),
+            new VorlaeufigerPunkt(
+                RegelwerkBereich.Sozialversicherung,
+                "Einkunftsgrenze 2027 vorläufig: Die Geringfügigkeitsgrenze 2027 ist noch nicht kundgemacht (Stand 1. Dezember 2026). Verwendet wird der Wert von 2026, 6.613,20 € im Jahr (12 × 551,10 €); angekündigt ist, dass er gleich bleibt. Bitte mit dem Wert der SVS vergleichen."),
         ],
     };
 }

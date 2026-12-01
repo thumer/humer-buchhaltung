@@ -9,8 +9,11 @@ using HumerBuchhaltung.Domain.Eigenverbrauch;
 using HumerBuchhaltung.Domain.Fahrten;
 using HumerBuchhaltung.Domain.Mandanten;
 using HumerBuchhaltung.Domain.Meldungen;
+using HumerBuchhaltung.Domain.Rechnungen;
+using HumerBuchhaltung.Domain.Regelwerk;
 using HumerBuchhaltung.Domain.Stammdaten;
 using HumerBuchhaltung.Domain.Uebernahmen;
+using HumerBuchhaltung.Domain.Vermittlung;
 using HumerBuchhaltung.Infrastructure.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -74,6 +77,7 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
 
         await EnsureReportedStaysAsync(context, changed, cancellationToken);
         await UebernommenBleibtStehen.EnsureAsync(context, changed, cancellationToken);
+        await AusgestelltBleibtStehen.EnsureAsync(context, changed, cancellationToken);
         var names = await NameLookup.LoadAsync(context, changed, cancellationToken);
         var actor = actors.Current;
         var now = time.GetUtcNow();
@@ -258,6 +262,17 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
             Uebernahme uebernahme => Of(uebernahme, uebernahme.Id.ToString(), uebernahme.DisplayLabel, await AllFieldChangesAsync(context, entry, keys, cancellationToken)),
             UebernahmeKontrollsumme summe => Of(summe, summe.Id.ToString(), summe.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, nameof(UebernahmeKontrollsumme.UebernahmeId)], cancellationToken)),
             UebernahmeZeile zeile => Of(zeile, zeile.Id.ToString(), zeile.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, nameof(UebernahmeZeile.UebernahmeId), nameof(UebernahmeZeile.ErsetztDurchUebernahmeId)], cancellationToken)),
+
+            // Invoices and their lines, like a Buchung: every field, the recipient and the amounts included.
+            Rechnung rechnung => Of(rechnung, rechnung.Id.ToString(), rechnung.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version], cancellationToken)),
+            RechnungPosition position => Of(
+                position,
+                $"{position.RechnungId}/{position.Nr.ToString(CultureInfo.InvariantCulture)}",
+                $"{(await TrackedOrFindAsync<Rechnung>(context, position.RechnungId, cancellationToken))?.DisplayLabel ?? position.RechnungId.ToString()}, {position.DisplayLabel}",
+                await AllFieldChangesAsync(context, entry, [.. keys, nameof(RechnungPosition.RechnungId), nameof(RechnungPosition.Nr)], cancellationToken)),
+
+            // The end customer is recorded like every field of the books: the change log is the history of the case.
+            Vermittlungsfall fall => Of(fall, fall.Id.ToString(), fall.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version], cancellationToken)),
             _ => null,
         };
 
@@ -293,7 +308,14 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
                         && OriginalStatus(entry) == BuchungStatus.Gemeldet
                         && (BuchungStatus)entry.Property(nameof(Buchung.Status)).CurrentValue! == BuchungStatus.Gemeldet
                         && entry.Properties.Where(property => property.IsModified).All(property => property.Metadata.Name is nameof(Buchung.EaJahr) or nameof(Buchung.Version));
-                    if (!festschreiben && !eaJahr)
+                    // Under Sollbesteuerung the period follows the service: the payment of a reported Buchung feeds no reported
+                    // figure, only the Einnahmen-Ausgaben-Rechnung. It may be recorded then, nothing else with it.
+                    var zahlung = entry.State == EntityState.Modified
+                        && OriginalStatus(entry) == BuchungStatus.Gemeldet
+                        && (BuchungStatus)entry.Property(nameof(Buchung.Status)).CurrentValue! == BuchungStatus.Gemeldet
+                        && entry.Properties.Where(property => property.IsModified).All(property => property.Metadata.Name is nameof(Buchung.Zahlungsdatum) or nameof(Buchung.Zahlungsweg) or nameof(Buchung.Version))
+                        && await SollbesteuertAsync(context, (Buchung)entry.Entity, cancellationToken);
+                    if (!festschreiben && !eaJahr && !zahlung)
                     {
                         throw new InvalidOperationException("A reported Buchung is never changed or deleted; a correction is a Storno of its own.");
                     }
@@ -321,6 +343,13 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
             entry.State == EntityState.Added ? null : (BuchungStatus)entry.Property(nameof(Buchung.Status)).OriginalValue!;
 
         static bool IsLocked(BuchungStatus? status) => status is BuchungStatus.Gemeldet or BuchungStatus.Festgeschrieben;
+    }
+
+    /// <summary>Whether the Versteuerungsart on the day of the service (else the Belegdatum) of the Buchung is the Sollbesteuerung.</summary>
+    private static async Task<bool> SollbesteuertAsync(DbContext context, Buchung buchung, CancellationToken cancellationToken)
+    {
+        var profile = await context.Set<Steuerprofil>().AsNoTracking().Where(profil => profil.MandantId == buchung.MandantId).ToListAsync(cancellationToken);
+        return Steuerprofil.VersteuerungsartOn(profile, buchung.Leistungsdatum ?? buchung.Belegdatum) == Versteuerungsart.Sollbesteuerung;
     }
 
     /// <summary>„Eigenverbrauch 2026, Wohnhaus“: the year with the name of its site.</summary>
