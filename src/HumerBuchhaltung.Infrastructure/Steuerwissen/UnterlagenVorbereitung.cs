@@ -14,7 +14,7 @@ namespace HumerBuchhaltung.Infrastructure.Steuerwissen;
 /// <summary>The Unterlagen waiting for their vectors: the Mandant (none for a general one) and the ID.</summary>
 internal sealed class UnterlagenWarteschlange
 {
-    private readonly Channel<(Guid? MandantId, Guid UnterlageId)> _kanal = Channel.CreateUnbounded<(Guid?, Guid)>(new UnboundedChannelOptions { SingleReader = true });
+    private readonly Channel<(Guid? MandantId, Guid UnterlageId)> _kanal = Channel.CreateUnbounded<(Guid?, Guid)>();
 
     public void Einreihen(Guid? mandantId, Guid unterlageId) => _kanal.Writer.TryWrite((mandantId, unterlageId));
 
@@ -47,8 +47,9 @@ internal sealed partial class UnterlagenVorbereitung(UnterlagenWarteschlange war
 
                     await scope.ServiceProvider.GetRequiredService<UnterlagenEinbettung>().VorbereitenAsync(mandantId is not null, unterlageId, stoppingToken);
                 }
-                catch (Exception exception) when (exception is not OperationCanceledException)
+                catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
                 {
+                    // Nothing may end the loop or the application: the Unterlage stays where it was and can be prepared again.
                     LogFailed(logger, unterlageId, exception.GetType().Name);
                 }
             }
