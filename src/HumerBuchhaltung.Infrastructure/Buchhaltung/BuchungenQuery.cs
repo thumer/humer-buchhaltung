@@ -84,21 +84,13 @@ internal static class BuchungenQuery
     }
 
     /// <summary>
-    /// The years that are closed, the one notion for Buchungen, the Einnahmen-Ausgaben-Rechnung and the Anlagen: a Buchung
-    /// of the year is festgeschrieben with the annual declaration. A Buchung belongs to the year it counts in for the
-    /// Einnahmen-Ausgaben-Rechnung: the year it is consciously assigned to (<see cref="Buchung.EaJahr"/>), else the year of
-    /// its payment, else of its Belegdatum – so a January payment assigned to the old year closes the old year, not the new.
-    /// Until closing a year is an explicit record of its own (S1-14), this is derived; nothing of such a year changes any more.
+    /// The years that are closed, the one notion for Buchungen, the Einnahmen-Ausgaben-Rechnung and the Anlagen: the years a
+    /// person closed explicitly (<see cref="Jahresabschluss.Jahresabschluesse"/>, S1-14). Nothing of such a year changes any
+    /// more. A January payment assigned to the old year counts in the old year's Einnahmen-Ausgaben-Rechnung, but closes nothing:
+    /// only the record of the closing does.
     /// </summary>
-    public static async Task<IReadOnlySet<int>> AbgeschlosseneJahreAsync(AppDbContext context, CancellationToken cancellationToken)
-    {
-        var jahre = await context.Set<Buchung>().IgnoreAutoIncludes().AsNoTracking()
-            .Where(buchung => buchung.Status == BuchungStatus.Festgeschrieben)
-            .Select(buchung => buchung.EaJahr ?? (buchung.Zahlungsdatum ?? buchung.Belegdatum).Year)
-            .Distinct()
-            .ToListAsync(cancellationToken);
-        return jahre.ToHashSet();
-    }
+    public static Task<IReadOnlySet<int>> AbgeschlosseneJahreAsync(AppDbContext context, CancellationToken cancellationToken) =>
+        Jahresabschluss.Jahresabschluesse.JahreAsync(context, cancellationToken);
 
     /// <summary>Today in Austria, where the books are kept.</summary>
     public static DateOnly Today(TimeProvider time) => DateOnly.FromDateTime(InAustria(time.GetUtcNow()).DateTime);

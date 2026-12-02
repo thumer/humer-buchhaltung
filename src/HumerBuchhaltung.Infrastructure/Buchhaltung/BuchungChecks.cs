@@ -1,6 +1,7 @@
 using System.Globalization;
 using HumerBuchhaltung.Application.Audit;
 using HumerBuchhaltung.Application.Buchhaltung;
+using HumerBuchhaltung.Application.Jahresabschluss;
 using HumerBuchhaltung.Domain.Audit;
 using HumerBuchhaltung.Domain.Buchhaltung;
 using HumerBuchhaltung.Domain.Regelwerk;
@@ -117,6 +118,43 @@ internal sealed class BuchungChecks(AppDbContext context)
         }
 
         return errors;
+    }
+
+    /// <summary>
+    /// The lock of a closed year (S1-14): the first closed year among those a Buchung with these dates counts in
+    /// (<see cref="JahresabschlussRegel.Jahre(BuchungStichtag, BuchungPerioden, int?, DateOnly?)"/>)
+    /// and the <paramref name="weitere"/> years the step names itself (the date of a document the application writes now);
+    /// null when none is closed. <paramref name="field"/> is the date that put it there; a closed year of payment names the
+    /// Zahlungsdatum.
+    /// </summary>
+    public async Task<BuchungSperre?> AbgeschlossenAsync(
+        BuchungStichtag stichtag,
+        BuchungPerioden perioden,
+        int? eaJahr,
+        DateOnly? zahlungsdatum,
+        string? field,
+        CancellationToken cancellationToken,
+        params int[] weitere)
+    {
+        var abgeschlossen = await Jahresabschluss.Jahresabschluesse.JahreAsync(context, cancellationToken);
+        var jahre = JahresabschlussRegel.Jahre(stichtag, perioden, eaJahr, zahlungsdatum).Concat(weitere);
+        return JahresabschlussRegel.ErstesAbgeschlossenes(jahre, abgeschlossen) is { } jahr
+            ? new BuchungSperre(null, field is null ? null : eaJahr is null && zahlungsdatum?.Year == jahr ? "zahlungsdatum" : field, null, jahr)
+            : null;
+    }
+
+    /// <summary>
+    /// The lock of a closed year for a stored Buchung as it counts now; see
+    /// <see cref="AbgeschlossenAsync(BuchungStichtag, BuchungPerioden, int?, DateOnly?, string?, CancellationToken, int[])"/>.
+    /// A Vorschlag counts nowhere, so no closed year locks it: it can always be rejected (confirming it is checked anew).
+    /// </summary>
+    public async Task<BuchungSperre?> AbgeschlossenAsync(Buchung buchung, BuchungPerioden perioden, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(buchung);
+        ArgumentNullException.ThrowIfNull(perioden);
+        return buchung.Status == BuchungStatus.Vorschlag
+            ? null
+            : await AbgeschlossenAsync(perioden.Stichtag(buchung), perioden, buchung.EaJahr, buchung.Zahlungsdatum, null, cancellationToken);
     }
 
     /// <summary>The report that locks the day that decides, or null while its period is open (or it belongs to none yet).</summary>

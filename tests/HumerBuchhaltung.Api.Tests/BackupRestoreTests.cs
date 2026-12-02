@@ -78,6 +78,9 @@ public sealed class BackupRestoreTests
                 UebernahmeKontrollsumme.Create(Guid.CreateVersion7(), mandantId, uebernahme.Id, 1, UebernahmeBedeutung.Vorsteuer, null, -2.68m),
                 UebernahmeZeile.Create(Guid.CreateVersion7(), mandantId, 2026, "2026-Q1/Tabelle1/7", 1, "Tabelle1!7", sampleBooks.Open.Id, uebernahme.Id, BuchungArt.Ausgabe, 280.00m, 56.00m, new string('b', 64), ["Das Datum liegt nicht im Quartal der Mappe.", "Storniert den Beleg Übernahme 1/2026 Z8."]),
                 UebernahmeZeile.Create(Guid.CreateVersion7(), mandantId, 2026, "2026-Q1/Tabelle1/8", 1, "Tabelle1!8", Guid.CreateVersion7(), uebernahme.Id, BuchungArt.Einnahme, -120.40m, 0m, new string('c', 64), []));
+
+            // A closed year with its note (S1-14); a year long past, so that nothing else of the rehearsal falls into it.
+            books.Add(Domain.Jahresabschluss.AbgeschlossenesJahr.Create(Guid.CreateVersion7(), mandantId, 2020, "Erklärungen 2020 abgegeben", 0, BuchhaltungSamples.ByTester, new DateOnly(2021, 3, 1)));
             await books.SaveChangesAsync();
         }
 
@@ -183,6 +186,9 @@ public sealed class BackupRestoreTests
 
                          // The invoices and cases of the demo mode: taken over, issued, paid, a draft, every state of a case.
                          "Rechnungen", "RechnungPositionen", "Vermittlungsfaelle", "Rechnungseinstellungen",
+
+                         // A closed year.
+                         "AbgeschlosseneJahre",
 
                          // The invented threads of the Assistent with their answers and a card.
                          "AssistentThreads", "AssistentNachrichten", "AssistentKarten",

@@ -33,7 +33,9 @@ public enum BelegFilter
 /// it names it, as its Buchung does: <see cref="Jahresuebernahme"/> for the annex of a yearly transfer (Fahrtenliste,
 /// Eigenverbrauch), <see cref="Rechnung"/> for the PDF of an issued invoice or Stornorechnung. Such a Beleg is neither laid off
 /// nor discarded (<see cref="BelegFailure.AnhangEinerUebernahme"/>, <see cref="BelegFailure.BelegEinerRechnung"/>); lists and
-/// single reads fill both, the answers of a change do not.
+/// single reads fill both, the answers of a change do not. <see cref="AufbewahrenBis"/> is set for the Beleg of a Buchung a
+/// closed year locks: it stays with it (<see cref="BelegFailure.Festgeschrieben"/>) and is kept at least until that day
+/// (§ 132 BAO: seven years from the end of the latest year the Buchung counts in).
 /// </summary>
 public sealed record BelegInfo(
     Guid Id,
@@ -48,7 +50,8 @@ public sealed record BelegInfo(
     DateTimeOffset? VerworfenAm,
     int Version,
     Buchhaltung.BuchungJahresuebernahme? Jahresuebernahme = null,
-    Buchhaltung.BuchungRechnung? Rechnung = null)
+    Buchhaltung.BuchungRechnung? Rechnung = null,
+    DateOnly? AufbewahrenBis = null)
 {
     public static BelegInfo From(Beleg beleg)
     {
@@ -130,6 +133,9 @@ public enum BelegFailure
 
     /// <summary>The Beleg is the PDF of an issued invoice or Stornorechnung: it proves the invoice and stays with its Buchung.</summary>
     BelegEinerRechnung,
+
+    /// <summary>The Beleg proves (or once proved) a Buchung a closed year locks (S1-14): it stays with it and is kept.</summary>
+    Festgeschrieben,
 }
 
 public sealed record BelegResult(BelegInfo? Beleg, BelegFailure? Failure, Buchhaltung.BuchungJahresuebernahme? Jahresuebernahme = null)

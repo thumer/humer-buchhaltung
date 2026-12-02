@@ -24,10 +24,12 @@ export interface Bereiche {
    * for every Mandant that has a case already, whatever the year – the cases are not bound to one.
    */
   vermittlung: boolean
+  /** Closing the year: for a Mandant with a Gewinnermittlung in the year, like the other evaluations of a business. */
+  jahresabschluss: boolean
 }
 
 /** Until the Stammdaten are known everything shows, so the menu does not jump for the usual case. */
-const alle: Bereiche = { uva: true, betrieb: true, rechnungen: true, eigenverbrauch: true, vermittlung: false }
+const alle: Bereiche = { uva: true, betrieb: true, rechnungen: true, eigenverbrauch: true, vermittlung: false, jahresabschluss: true }
 
 /** The Steuerprofile in force during the year: the one valid on 1 January and every one starting later in the year. */
 export function profileImJahr(profile: readonly StoredRecord[], jahr: number): StoredRecord[] {
@@ -50,7 +52,7 @@ export function bereicheVon(mandant: Mandant, profile: readonly StoredRecord[], 
   const imJahr = profileImJahr(profile, jahr)
   const uva = imJahr.some((profil) => profil.data['uvaZeitraum'] !== 'Keiner')
   const betrieb = profile.length === 0 ? mandant.type !== 'Privatperson' : imJahr.some((profil) => profil.data['gewinnermittlung'] !== 'Keine')
-  return { uva, betrieb, rechnungen: betrieb, eigenverbrauch: betrieb && standorte.length > 0, vermittlung: hatFaelle || (betrieb && mandant.type === 'Einzelunternehmen') }
+  return { uva, betrieb, rechnungen: betrieb, eigenverbrauch: betrieb && standorte.length > 0, vermittlung: hatFaelle || (betrieb && mandant.type === 'Einzelunternehmen'), jahresabschluss: betrieb }
 }
 
 export function useBereiche(mandantId: string, jahr: number): Bereiche {

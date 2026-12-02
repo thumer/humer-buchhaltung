@@ -124,6 +124,9 @@ public enum FahrtenFailure
 
     /// <summary>The Fahrtenliste could not be laid to the Buchung as its Beleg, or not taken off it; nothing changed.</summary>
     Anhang,
+
+    /// <summary>The year (<see cref="FahrtenResult{T}.Jahr"/>) is closed (S1-14): its trips and their transfer stay as they are.</summary>
+    JahrAbgeschlossen,
 }
 
 public sealed record FahrtenResult<T>(T? Value, FahrtenFailure? Failure, IReadOnlyList<FieldError> Errors, int? Jahr = null, BuchungResult? Buchung = null)

@@ -292,6 +292,23 @@ public sealed partial class UebernahmeTests
     }
 
     [TestMethod]
+    public async Task ClosedYear_IsRefusedInTheTrialRun_AndWhenHandedIn()
+    {
+        using var books = await NewBooksAsync();
+        await JahresabschlussSamples.SchliessenAsync(s_factory.ConnectionString, books.MandantId, 2026);
+
+        var (pruefen, _, pruefenErrors) = await ProblemAsync(await books.Client.PostAsJsonAsync($"{books.Uebernahme}/pruefen", new { datei = Datei(Q1()) }));
+        using var einreichen = await books.Client.PostAsJsonAsync(books.Uebernahme, new { datei = Datei(Q1()), partner = Array.Empty<object>(), anlagen = Array.Empty<object>() });
+        var vorschlaege = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/vorschlaege");
+
+        Assert.AreEqual(HttpStatusCode.BadRequest, pruefen);
+        StringAssert.Contains(pruefenErrors["datei"][0], "Das Jahr 2026 ist abgeschlossen");
+        Assert.AreEqual(HttpStatusCode.Conflict, einreichen.StatusCode, await einreichen.Content.ReadAsStringAsync());
+        StringAssert.Contains(await einreichen.Content.ReadAsStringAsync(), "abgeschlossen");
+        Assert.AreEqual(0, vorschlaege.GetArrayLength(), "Nothing came into the Eingang.");
+    }
+
+    [TestMethod]
     public async Task Uebernahme_IsClosedToOtherMandanten_ToAdministrators_ToPasswordOnlySessions_AndWithoutSession()
     {
         using var books = await NewBooksAsync();
