@@ -278,7 +278,7 @@ internal sealed class JahresabschlussService(
     }
 
     /// <summary>
-    /// The bank lines dated in the year that are still open, by the rules of the bank statements (<c>BankDaten</c>, as
+    /// The bank lines dated in the year that are still open, by the rules of the bank statements (<c>BankStaende</c>, as
     /// <see cref="Application.Bank.IBankService.WartendAsync"/> counts them); nothing for a Mandant without imported lines.
     /// </summary>
     private async Task<List<Pruefpunkt>> BankAsync(int jahr, CancellationToken cancellationToken)
@@ -288,8 +288,8 @@ internal sealed class JahresabschlussService(
             return [];
         }
 
-        var daten = await Bank.BankDaten.LesenAsync(context, null, cancellationToken);
-        return [JahresabschlussTexte.Bank(jahr, daten.Zeilen.Count(zeile => zeile.Buchungsdatum.Year == jahr && daten.Stand(zeile) == Domain.Bank.BankbewegungStand.Offen))];
+        var staende = await Bank.BankStaende.LesenAsync(context, null, cancellationToken);
+        return [JahresabschlussTexte.Bank(jahr, staende.Count(zeile => zeile.Buchungsdatum.Year == jahr && zeile.Stand == Domain.Bank.BankbewegungStand.Offen))];
     }
 
     private async Task<List<Pruefpunkt>> AnlagenAsync(int jahr, CancellationToken cancellationToken)
