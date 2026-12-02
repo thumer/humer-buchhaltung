@@ -49,6 +49,7 @@ public sealed class BelegerkennungController(IBelegerkennungService erkennung) :
             detail: "Diesen Beleg gibt es in diesem Mandanten nicht."),
         BelegErkennungFehler.Discarded => Refusal("Der Beleg ist verworfen. Bitte ihn zuerst wiederherstellen."),
         BelegErkennungFehler.Gebucht => Refusal("Der Beleg gehört schon zu einer bestätigten Buchung; erkannt wird nur, was noch nicht gebucht ist."),
+        BelegErkennungFehler.BeimLohnzettel => Refusal("Der Beleg ist als PDF eines Lohnzettels eingetragen; erkannt wird nur, was gebucht werden soll."),
         BelegErkennungFehler.AndererVorschlag => Refusal("Der Beleg gehört zu einem Vorschlag aus der Übernahme. Bitte diesen im Eingang bestätigen oder ablehnen."),
         BelegErkennungFehler.VorschlagVorhanden => TypedResults.Problem(
             statusCode: StatusCodes.Status409Conflict,

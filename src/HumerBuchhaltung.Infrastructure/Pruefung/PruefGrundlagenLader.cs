@@ -200,11 +200,15 @@ internal sealed class PruefGrundlagenLader(
             });
     }
 
-    /// <summary>The Belege waiting for the Belegprüfung and those of the Buchungen of the scope.</summary>
+    /// <summary>
+    /// The Belege waiting for the Belegprüfung and those of the Buchungen of the scope. The PDF of a Lohnzettel is zugeordnet
+    /// there and waits for nothing, so it is not read.
+    /// </summary>
     private async Task<List<PruefBeleg>> BelegeAsync(List<Guid> buchungIds, CancellationToken cancellationToken)
     {
+        var lohnzettel = BelegZuordnung.BeimLohnzettel(context);
         var belege = await context.Set<Beleg>().AsNoTracking()
-            .Where(beleg => (beleg.BuchungId == null && beleg.VerworfenAm == null) || (beleg.BuchungId != null && buchungIds.Contains(beleg.BuchungId.Value)))
+            .Where(beleg => (beleg.BuchungId == null && beleg.VerworfenAm == null && !lohnzettel.Contains(beleg.Id)) || (beleg.BuchungId != null && buchungIds.Contains(beleg.BuchungId.Value)))
             .Select(beleg => new { beleg.Id, beleg.FileName, beleg.EingegangenAm, beleg.BuchungId, beleg.VerworfenAm })
             .ToListAsync(cancellationToken);
         return

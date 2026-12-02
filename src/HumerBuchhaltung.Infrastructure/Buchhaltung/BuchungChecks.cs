@@ -212,7 +212,8 @@ internal sealed class BuchungChecks(AppDbContext context)
     /// <summary>
     /// The Belege a new Buchung or Vorschlag takes along, tracked so that they are laid to it with the
     /// same save. Each must be in the open Mandant (the context sees no other), wait for the
-    /// Belegprüfung and not be discarded; otherwise the whole input is refused and nothing changes.
+    /// Belegprüfung, not be discarded and not be the PDF of a Lohnzettel; otherwise the whole input is refused and nothing
+    /// changes.
     /// </summary>
     public async Task<(BuchungResult? Invalid, List<Beleg> Belege)> BelegeZumErfassenAsync(IReadOnlyList<Guid>? ids, CancellationToken cancellationToken)
     {
@@ -231,6 +232,7 @@ internal sealed class BuchungChecks(AppDbContext context)
         BuchungRule? rule = belege.Count < wanted.Count ? BuchungRule.BelegUnbekannt
             : belege.Any(beleg => beleg.VerworfenAm is not null) ? BuchungRule.BelegVerworfen
             : belege.Any(beleg => beleg.BuchungId is not null) ? BuchungRule.BelegSchonZugeordnet
+            : await Belege.BelegZuordnung.BeimLohnzettel(context).AnyAsync(id => wanted.Contains(id), cancellationToken) ? BuchungRule.BelegBeimLohnzettel
             : null;
         return rule is { } broken ? (BuchungResult.Invalid([], [new BuchungRuleError(BelegIdsField, broken)]), []) : (null, belege);
     }
