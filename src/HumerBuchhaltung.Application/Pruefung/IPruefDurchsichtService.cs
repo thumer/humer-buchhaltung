@@ -7,6 +7,9 @@ namespace HumerBuchhaltung.Application.Pruefung;
 /// </summary>
 public sealed record PruefDurchsichtErgebnis(string? Problem, PruefDurchsichtLetzte? Letzte);
 
+/// <summary>Whether a review by the language model runs for the Mandant right now; the page asks until it ended.</summary>
+public sealed record PruefDurchsichtLaeuft(bool Laeuft);
+
 /// <summary>
 /// The review of the Buchungen of a scope by the language model of the Assistent (I-04, second part), only when a person asks for
 /// it on the page of the Prüfung: the Buchungen of the scope go to the model in Azure (EU) and cost tokens of the monthly limit.
@@ -20,4 +23,7 @@ public interface IPruefDurchsichtService
     /// is gone; one review per Mandant at a time (<see cref="PruefungFailure.Laeuft"/>).
     /// </summary>
     Task<PruefungResult<PruefDurchsichtErgebnis>> DurchsehenAsync(int? jahr, string? zeitraum, CancellationToken cancellationToken);
+
+    /// <summary>Whether a review runs for the open Mandant now; reads nothing of the books and records nothing.</summary>
+    PruefDurchsichtLaeuft Laeuft();
 }

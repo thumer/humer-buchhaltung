@@ -3,8 +3,11 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using HumerBuchhaltung.Application.Assistent;
+using HumerBuchhaltung.Domain.Assistent;
 using HumerBuchhaltung.Infrastructure.Identity;
+using HumerBuchhaltung.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -14,7 +17,9 @@ namespace HumerBuchhaltung.Api.Tests;
 /// <summary>
 /// The review of the Prüfung by the language model (I-04, second part) through the API, with a model the tests steer: what is
 /// taken over of its answer, that it is never an error and never counted against „sauber“, that a decision outlives a new
-/// review, the limit, an answer that cannot be read, one review at a time, and what reaches the log. All values invented.
+/// review, that a conjecture about a corrected Buchung counts no more, the monthly limit and the estimate of a call without
+/// answer, the bound per person, an answer that cannot be read, one review at a time, the slim question whether one runs, and
+/// what reaches the log. All values invented.
 /// </summary>
 [TestClass]
 public sealed class PruefDurchsichtTests
@@ -95,17 +100,22 @@ public sealed class PruefDurchsichtTests
         return await response.Content.ReadFromJsonAsync<JsonElement>();
     }
 
+    private static Dictionary<string, object?> Buchung(Books books, string nummer, string belegdatum, decimal netto = 200m) => new()
+    {
+        ["art"] = "Ausgabe",
+        ["geschaeftspartnerId"] = books.Partner,
+        ["belegnummer"] = nummer,
+        ["belegdatum"] = belegdatum,
+        ["zahlungsdatum"] = belegdatum,
+        ["zahlungsweg"] = "Bank",
+        ["positionen"] = new object[] { new { bezeichnung = "Überspannungsableiter", kategorieId = books.Kategorie, steuerschluessel = "VSt20", netto, umsatzsteuer = netto / 5m, brutto = netto * 1.2m } },
+    };
+
     private static Task<JsonElement> BuchenAsync(Books books, string nummer, string belegdatum, decimal netto = 200m) =>
-        PostOkAsync(books.Client, $"{books.Path}/buchungen", new Dictionary<string, object?>
-        {
-            ["art"] = "Ausgabe",
-            ["geschaeftspartnerId"] = books.Partner,
-            ["belegnummer"] = nummer,
-            ["belegdatum"] = belegdatum,
-            ["zahlungsdatum"] = belegdatum,
-            ["zahlungsweg"] = "Bank",
-            ["positionen"] = new object[] { new { bezeichnung = "Überspannungsableiter", kategorieId = books.Kategorie, steuerschluessel = "VSt20", netto, umsatzsteuer = netto / 5m, brutto = netto * 1.2m } },
-        });
+        PostOkAsync(books.Client, $"{books.Path}/buchungen", Buchung(books, nummer, belegdatum, netto));
+
+    private static async Task<bool> LaeuftAsync(HttpClient client, string pruefung) =>
+        (await client.GetFromJsonAsync<JsonElement>($"{pruefung}/durchsichten/laeuft")).GetProperty("laeuft").GetBoolean();
 
     private static Task<JsonElement> DurchsehenAsync(Books books, string? zeitraum = null) =>
         PostOkAsync(books.Client, $"{books.Pruefung}/durchsichten", new { jahr = 2026, zeitraum });
@@ -233,11 +243,13 @@ public sealed class PruefDurchsichtTests
             return new StrukturierteAntwort(Antwort(new { marken = new[] { "B1" }, art = "sonstiges", gewicht = "hinweis", begruendung = "Auffällig." }), ModellVerbrauch.Keiner);
         };
 
+        var vorher = await LaeuftAsync(books.Client, books.Pruefung);
         using var abbruch = new CancellationTokenSource();
         var erste = books.Client.PostAsJsonAsync($"{books.Pruefung}/durchsichten", new { jahr = 2026 }, abbruch.Token);
         await gestartet.Task.WaitAsync(TimeSpan.FromSeconds(30));
         using var zweite = await books.Client.PostAsJsonAsync($"{books.Pruefung}/durchsichten", new { jahr = 2026 });
         var laeuft = await LaufAsync(books);
+        var laeuftKurz = await LaeuftAsync(books.Client, books.Pruefung);
         await abbruch.CancelAsync();
         freigabe.SetResult();
         await Assert.ThrowsAsync<OperationCanceledException>(async () => (await erste).Dispose());
@@ -245,14 +257,109 @@ public sealed class PruefDurchsichtTests
         Assert.AreEqual(HttpStatusCode.Conflict, zweite.StatusCode);
         Assert.AreEqual("Durchsicht läuft", (await zweite.Content.ReadFromJsonAsync<ProblemDetails>())!.Title);
         Assert.IsTrue(laeuft.GetProperty("durchsicht").GetProperty("laeuft").GetBoolean());
-        JsonElement letzte = default;
-        for (var versuch = 0; versuch < 50 && letzte.ValueKind != JsonValueKind.Object; versuch++)
+        Assert.AreEqual((false, true), (vorher, laeuftKurz), "The slim question knows it as well.");
+
+        // Waiting as the page does: the slim question until it ended, then one run.
+        var nochAmLaufen = true;
+        for (var versuch = 0; versuch < 50 && nochAmLaufen; versuch++)
         {
             await Task.Delay(100);
-            letzte = (await LaufAsync(books)).GetProperty("durchsicht").GetProperty("letzte");
+            nochAmLaufen = await LaeuftAsync(books.Client, books.Pruefung);
         }
 
+        var letzte = (await LaufAsync(books)).GetProperty("durchsicht").GetProperty("letzte");
+        Assert.IsFalse(nochAmLaufen);
         Assert.AreEqual(JsonValueKind.Object, letzte.ValueKind, "The review paid for is stored though nobody waits for it.");
+    }
+
+    [TestMethod]
+    public async Task SlimQuestion_RecordsNoRun()
+    {
+        using var books = await NewBooksAsync(s_factory);
+        await BuchenAsync(books, "RE-2026-0142", "2026-03-18");
+
+        var laeuft = await LaeuftAsync(books.Client, books.Pruefung);
+        var stand = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Pruefung}/stand?jahr=2026");
+
+        Assert.IsFalse(laeuft);
+        Assert.AreEqual(JsonValueKind.Null, stand.GetProperty("letzterLauf").ValueKind, "Asking whether a review runs is no Prüflauf.");
+    }
+
+    [TestMethod]
+    public async Task NoAnswerInTime_IsCountedAsAnEstimate_SoTriesReachTheMonthlyLimit()
+    {
+        using var books = await NewBooksAsync(s_factory);
+        await BuchenAsync(books, "RE-2026-0142", "2026-03-18");
+        StrukturierteAnfrage? gesendet = null;
+        s_modell.Skripte[books.PartnerName] = anfrage =>
+        {
+            gesendet = anfrage;
+            return new StrukturierteAntwort(null, ModellVerbrauch.Keiner, ModellProblem.NichtErreichbar);
+        };
+
+        var ergebnis = await DurchsehenAsync(books);
+
+        StringAssert.Contains(ergebnis.GetProperty("problem").GetString(), "nicht rechtzeitig");
+        Assert.AreEqual(TimeSpan.FromSeconds(180), gesendet!.Zeitlimit, "The review has a time of its own.");
+        await using var daten = StandaloneAppDbContext.Create(s_factory.ConnectionString);
+        var zeilen = await daten.Set<AssistentVerbrauch>().IgnoreQueryFilters().Where(zeile => zeile.MandantId == books.MandantId).ToListAsync();
+        var schaetzung = zeilen.Single();
+        Assert.AreEqual("pruefung_durchsicht_geschaetzt", schaetzung.Zweck, "Marked as an estimate.");
+        Assert.AreEqual(gesendet.MaxAusgabeTokens, schaetzung.AusgabeTokens);
+        Assert.IsGreaterThanOrEqualTo((gesendet.Anweisungen.Length + gesendet.Eingabe.Length) / 4, schaetzung.EingabeTokens, "The input from the length of the request.");
+    }
+
+    [TestMethod]
+    public async Task FourthReviewWithinTenMinutes_IsRefused_AndTheModelIsNotAsked()
+    {
+        using var books = await NewBooksAsync(s_factory);
+        await BuchenAsync(books, "RE-2026-0142", "2026-03-18");
+        var aufrufe = 0;
+        s_modell.Skripte[books.PartnerName] = _ =>
+        {
+            Interlocked.Increment(ref aufrufe);
+            return new StrukturierteAntwort(Antwort(), ModellVerbrauch.Keiner);
+        };
+
+        for (var nr = 0; nr < 3; nr++)
+        {
+            await DurchsehenAsync(books);
+        }
+
+        using var vierte = await books.Client.PostAsJsonAsync($"{books.Pruefung}/durchsichten", new { jahr = 2026 });
+
+        Assert.AreEqual(HttpStatusCode.TooManyRequests, vierte.StatusCode);
+        var problem = (await vierte.Content.ReadFromJsonAsync<ProblemDetails>())!;
+        Assert.AreEqual("Zu viele Durchsichten", problem.Title);
+        StringAssert.Contains(problem.Detail, "Durchsichten");
+        Assert.AreEqual(3, aufrufe, "The fourth never reaches the model.");
+    }
+
+    [TestMethod]
+    public async Task ConjectureOnACorrectedBuchung_CountsNoMore_AndIsShownApart()
+    {
+        using var books = await NewBooksAsync(s_factory);
+        var buchung = await BuchenAsync(books, "RE-2026-0142", "2026-03-18");
+        await BuchenAsync(books, "RE-2026-0143", "2026-05-18");
+        s_modell.Skripte[books.PartnerName] = _ => new StrukturierteAntwort(
+            Antwort(
+                new { marken = new[] { "B1" }, art = "vermutlich_privat", gewicht = "bitte_ansehen", begruendung = "Klingt nach privatem Bedarf." },
+                new { marken = new[] { "B2" }, art = "sonstiges", gewicht = "hinweis", begruendung = "Auffällig." }),
+            ModellVerbrauch.Keiner);
+        await DurchsehenAsync(books);
+
+        var aenderung = Buchung(books, "RE-2026-0142", "2026-03-18", netto: 150m);
+        aenderung["version"] = buchung.GetProperty("version").GetInt32();
+        using var update = await books.Client.PutAsJsonAsync($"{books.Path}/buchungen/{buchung.GetProperty("id").GetGuid()}", aenderung);
+        Assert.AreEqual(HttpStatusCode.OK, update.StatusCode, await update.Content.ReadAsStringAsync());
+        var lauf = await LaufAsync(books);
+
+        var offen = VonDerKi(lauf, "offen");
+        var ueberholt = lauf.GetProperty("ueberholt").EnumerateArray().ToList();
+        Assert.AreEqual("KiSonstiges", offen.Single().GetProperty("regel").GetString(), "Only the conjecture about the unchanged Buchung stays open.");
+        Assert.AreEqual(("KiVermutlichPrivat", "GeaendertSeitDurchsicht"), (ueberholt.Single().GetProperty("regel").GetString(), ueberholt.Single().GetProperty("zustand").GetString()));
+        Assert.AreEqual(1, lauf.GetProperty("zahlen").GetProperty("vermutungen").GetInt32());
+        Assert.IsEmpty(VonDerKi(lauf, "entschieden"));
     }
 
     [TestMethod]
@@ -290,8 +397,11 @@ public sealed class PruefDurchsichtTests
 
         using var vomFremden = await fremder.PostAsJsonAsync($"{books.Pruefung}/durchsichten", new { jahr = 2026 });
         using var vomAdmin = await admin.PostAsJsonAsync($"{books.Pruefung}/durchsichten", new { jahr = 2026 });
+        using var laeuftFremd = await fremder.GetAsync($"{books.Pruefung}/durchsichten/laeuft");
+        using var laeuftAdmin = await admin.GetAsync($"{books.Pruefung}/durchsichten/laeuft");
 
         Assert.AreEqual((HttpStatusCode.NotFound, HttpStatusCode.NotFound), (vomFremden.StatusCode, vomAdmin.StatusCode));
+        Assert.AreEqual((HttpStatusCode.NotFound, HttpStatusCode.NotFound), (laeuftFremd.StatusCode, laeuftAdmin.StatusCode), "Not even whether a review runs.");
         Assert.AreEqual(0, aufrufe);
     }
 

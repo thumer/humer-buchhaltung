@@ -1,35 +1,27 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using HumerBuchhaltung.Application.Assistent;
 using HumerBuchhaltung.Application.Audit;
 using HumerBuchhaltung.Application.Mandanten;
 using HumerBuchhaltung.Application.Pruefung;
 using HumerBuchhaltung.Domain.Pruefung;
+using HumerBuchhaltung.Infrastructure.Assistent;
 using HumerBuchhaltung.Infrastructure.Buchhaltung;
 using HumerBuchhaltung.Infrastructure.Identity;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace HumerBuchhaltung.Infrastructure.Pruefung;
 
-/// <summary>One review by the language model at a time per Mandant: a second click while one runs is refused, not charged twice.</summary>
-internal sealed class PruefDurchsichtSperre
-{
-    private readonly ConcurrentDictionary<Guid, byte> _laufend = new();
-
-    public bool TryEnter(Guid mandantId) => _laufend.TryAdd(mandantId, 0);
-
-    public void Exit(Guid mandantId) => _laufend.TryRemove(mandantId, out _);
-
-    public bool Laeuft(Guid mandantId) => _laufend.ContainsKey(mandantId);
-}
-
 /// <remarks>
 /// Uses the model every part of the application gets (<see cref="IAssistentModell"/>): behind the monthly limit of the Mandant,
-/// with the tokens recorded under <see cref="PruefDurchsichtFormat.SchemaName"/>. Once the lock is taken, nothing listens to the
-/// request any more: a review that was paid for is stored even when the page was closed. The log names the Mandant, the scope,
-/// figures and the outcome – never a text of the books, the input or the answer.
+/// with the tokens recorded under <see cref="PruefDurchsichtFormat.SchemaName"/>, with a time of its own
+/// (<see cref="PruefDurchsichtOptions.Zeitlimit"/>). A call that went out and brought no count of tokens back (it took too long,
+/// the connection broke) is recorded as an estimate (<see cref="PruefDurchsichtFormat.Schaetzung"/>), so that tries again and
+/// again still reach the monthly limit. Once the lock is taken, nothing listens to the request any more: a review that was paid
+/// for is stored even when the page was closed. The log names the Mandant, the scope, figures and the outcome – never a text of
+/// the books, the input or the answer.
 /// </remarks>
 internal sealed partial class PruefDurchsichtService(
     AppDbContext context,
@@ -38,11 +30,15 @@ internal sealed partial class PruefDurchsichtService(
     TimeProvider time,
     PruefGrundlagenLader lader,
     IAssistentModell modell,
+    AssistentVerbrauchService verbrauch,
+    IOptions<PruefDurchsichtOptions> options,
     PruefDurchsichtSperre sperre,
     ILogger<PruefDurchsichtService> logger) : IPruefDurchsichtService
 {
     private Guid MandantId =>
         scope.CurrentMandantId ?? throw new InvalidOperationException("No Mandant is open; the access check must run first.");
+
+    public PruefDurchsichtLaeuft Laeuft() => new(sperre.Laeuft(MandantId));
 
     public async Task<PruefungResult<PruefDurchsichtErgebnis>> DurchsehenAsync(int? jahr, string? zeitraum, CancellationToken cancellationToken)
     {
@@ -84,11 +80,22 @@ internal sealed partial class PruefDurchsichtService(
             return PruefungResult<PruefDurchsichtErgebnis>.Ok(new PruefDurchsichtErgebnis("Im gewählten Zeitraum gibt es keine Buchungen zum Durchsehen.", null));
         }
 
-        var antwort = await modell.StrukturiertAsync(
-            new StrukturierteAnfrage(PruefDurchsichtFormat.Anweisungen, PruefDurchsichtFormat.Eingabe(auswahl), PruefDurchsichtFormat.SchemaName, PruefDurchsichtFormat.Schema, PruefDurchsichtFormat.MaxAusgabeTokens),
-            CancellationToken.None);
+        var anfrage = new StrukturierteAnfrage(
+            PruefDurchsichtFormat.Anweisungen,
+            PruefDurchsichtFormat.Eingabe(auswahl),
+            PruefDurchsichtFormat.SchemaName,
+            PruefDurchsichtFormat.Schema,
+            PruefDurchsichtFormat.MaxAusgabeTokens,
+            options.Value.Zeitlimit);
+        var antwort = await modell.StrukturiertAsync(anfrage, CancellationToken.None);
         if (antwort.Problem is { } problem)
         {
+            // Sent, perhaps charged, but no count came back: the estimate keeps the monthly limit honest.
+            if (problem == ModellProblem.NichtErreichbar && antwort.Verbrauch.Eingabe == 0 && antwort.Verbrauch.Ausgabe == 0)
+            {
+                await verbrauch.ErfassenAsync(MandantId, PruefDurchsichtFormat.ZweckGeschaetzt, PruefDurchsichtFormat.Schaetzung(anfrage));
+            }
+
             LogEnded(logger, MandantId, umfang.Kennung, problem.ToString(), auswahl.Durchgesehen, auswahl.Gesamt, 0, 0, watch.ElapsedMilliseconds);
             return Problem(problem);
         }
@@ -109,7 +116,8 @@ internal sealed partial class PruefDurchsichtService(
             context.Add(durchsicht);
         }
 
-        durchsicht.Erfassen(wer, PruefDurchsichtRegeln.DatenStand(grundlagen), auswahl.Durchgesehen, auswahl.Gesamt, uebernahme.Vermutungen.Count, PruefDurchsichtFormat.Speichern(uebernahme.Vermutungen));
+        var vermutungen = PruefDurchsichtRegeln.MitStand(grundlagen, uebernahme.Vermutungen);
+        durchsicht.Erfassen(wer, PruefDurchsichtRegeln.DatenStand(grundlagen), auswahl.Durchgesehen, auswahl.Gesamt, vermutungen.Count, PruefDurchsichtFormat.Speichern(vermutungen));
         try
         {
             await context.SaveChangesAsync(CancellationToken.None);
@@ -141,8 +149,8 @@ internal sealed partial class PruefDurchsichtService(
         ModellProblem.Ausgelastet => "Das Sprachmodell ist gerade ausgelastet. Bitte in einer Minute noch einmal versuchen.",
         ModellProblem.Abgelehnt => "Das Sprachmodell hat die Anfrage abgelehnt. Bitte der Verwaltung Bescheid geben.",
         ModellProblem.Gefiltert => "Der Inhaltsfilter des Sprachmodells hat die Durchsicht zurückgehalten. Die festen Regeln sind davon nicht berührt.",
-        ModellProblem.ZuLang => "Die Antwort der KI wurde zu lang. Bitte einen kürzeren Zeitraum durchsehen lassen, etwa ein Quartal.",
-        _ => "Das Sprachmodell antwortet gerade nicht oder hat zu lange gebraucht. Bitte in ein paar Minuten noch einmal versuchen.",
+        ModellProblem.ZuLang => "Die KI ist mit der Durchsicht nicht fertig geworden: Sie hätte mehr schreiben müssen, als eine Durchsicht darf. Übernommen wurde nichts; die verbrauchten Tokens zählen zum Monatslimit. Wo die Seite Quartale oder Monate anbietet, bitte einen kürzeren Zeitraum durchsehen lassen.",
+        _ => "Das Sprachmodell hat nicht rechtzeitig geantwortet; übernommen wurde nichts. Der Versuch kann geschätzt zum Monatslimit zählen. Bitte in ein paar Minuten noch einmal versuchen.",
     };
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Review by the language model for Mandant {MandantId}, scope {Umfang}, ended with {Outcome}: {Durchgesehen} of {Gesamt} Buchungen sent, {Vermutungen} conjectures taken over, {Verworfen} dropped, {ElapsedMs} ms.")]

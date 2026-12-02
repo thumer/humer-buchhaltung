@@ -2,6 +2,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using HumerBuchhaltung.Application.Assistent;
 using HumerBuchhaltung.Domain.Pruefung;
 
 namespace HumerBuchhaltung.Infrastructure.Pruefung;
@@ -20,8 +21,21 @@ internal static class PruefDurchsichtFormat
     /// <summary>The name of the schema, also the purpose under which the tokens are recorded.</summary>
     public const string SchemaName = "pruefung_durchsicht";
 
-    /// <summary>The most tokens the model may write, its reasoning included.</summary>
-    public const int MaxAusgabeTokens = 8000;
+    /// <summary>
+    /// The most tokens the model may write, its reasoning included. The answer itself takes at most some 4 000:
+    /// <see cref="PruefDurchsichtRegeln.MaxVermutungen"/> entries of about 150 tokens each (up to six markers, kind, weight, a
+    /// reason of up to 300 characters, the JSON around it). The rest, about 12 000, is room for reasoning over up to
+    /// <see cref="PruefDurchsichtRegeln.MaxBuchungen"/> Buchungen; the model reasons on „low“ by default and rarely needs half of
+    /// it. Equal to the default ceiling of the Assistent (<c>Assistent:MaxAusgabeTokens</c>), which bounds it again. Tokens not
+    /// written cost nothing; an answer cut off is <see cref="ModellProblem.ZuLang"/>.
+    /// </summary>
+    public const int MaxAusgabeTokens = 16_000;
+
+    /// <summary>The purpose under which an estimate is recorded for a call that brought no count of tokens back.</summary>
+    public const string ZweckGeschaetzt = SchemaName + "_geschaetzt";
+
+    /// <summary>Characters per token assumed for the estimate; German text and JSON give about four, three is on the safe side.</summary>
+    private const int ZeichenJeToken = 3;
 
     private const string Liste = "auffaelligkeiten";
 
@@ -105,6 +119,19 @@ internal static class PruefDurchsichtFormat
                 bekannteHinweise = auswahl.Bekannt,
             },
             Json);
+    }
+
+    /// <summary>
+    /// An estimate of the tokens of a call that went out and brought no count back (it took too long, the connection broke): the
+    /// input from the length of the request, on the safe side, and the output as the most it may write. Rather too much than too
+    /// little: it is there so that tries again and again reach the monthly limit.
+    /// </summary>
+    public static ModellVerbrauch Schaetzung(StrukturierteAnfrage anfrage)
+    {
+        ArgumentNullException.ThrowIfNull(anfrage);
+        var zeichen = (long)anfrage.Anweisungen.Length + anfrage.Eingabe.Length + anfrage.Schema.Length;
+        var eingabe = (int)Math.Min(int.MaxValue, (zeichen + ZeichenJeToken - 1) / ZeichenJeToken);
+        return new ModellVerbrauch(eingabe, 0, anfrage.MaxAusgabeTokens);
     }
 
     /// <summary>The conjectures as the model wrote them, read tolerantly; null when the answer is no JSON object with the list.</summary>

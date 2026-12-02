@@ -114,7 +114,7 @@ internal sealed partial class AzureOpenAiAssistentModell : IAssistentModell
             },
         };
 
-        var (antwort, verbrauch, problem) = await SendAsync("structured", body, cancellationToken);
+        var (antwort, verbrauch, problem) = await SendAsync("structured", body, cancellationToken, anfrage.Zeitlimit);
         if (antwort is null)
         {
             return new StrukturierteAntwort(null, verbrauch, problem);
@@ -248,12 +248,12 @@ internal sealed partial class AzureOpenAiAssistentModell : IAssistentModell
 
     // --- HTTP --------------------------------------------------------------------------------------
 
-    private async Task<(JsonDocument? Antwort, ModellVerbrauch Verbrauch, ModellProblem? Problem)> SendAsync(string art, JsonObject body, CancellationToken cancellationToken)
+    private async Task<(JsonDocument? Antwort, ModellVerbrauch Verbrauch, ModellProblem? Problem)> SendAsync(string art, JsonObject body, CancellationToken cancellationToken, TimeSpan? zeitlimit = null)
     {
         var watch = Stopwatch.StartNew();
         var json = body.ToJsonString();
         using var zeit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        zeit.CancelAfter(_options.Timeout);
+        zeit.CancelAfter(zeitlimit is { } eigenes && eigenes > TimeSpan.Zero ? eigenes : _options.Timeout);
         try
         {
             for (var versuch = 1; ; versuch++)
