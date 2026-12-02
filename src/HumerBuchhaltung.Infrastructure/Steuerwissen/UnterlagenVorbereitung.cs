@@ -95,9 +95,10 @@ internal sealed partial class UnterlagenVorbereitung(
         {
             var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             foreach (var id in await context.Set<Unterlage>()
-                .Where(unterlage => unterlage.ErsetztDurchId == null
+                .Where(unterlage => (unterlage.ErsetztDurchId == null
                     && (unterlage.Vorbereitung == UnterlageVorbereitung.Wartet
                         || context.Set<UnterlageAbschnitt>().Any(abschnitt => abschnitt.UnterlageId == unterlage.Id && abschnitt.Einbettung != null && abschnitt.Einbettung.Length != laenge)))
+                    || unterlage.Texterkennung == UnterlageTexterkennung.Wartet)
                 .Select(unterlage => unterlage.Id)
                 .ToListAsync(cancellationToken))
             {
@@ -114,9 +115,10 @@ internal sealed partial class UnterlagenVorbereitung(
             scope.ServiceProvider.GetRequiredService<MandantScope>().Open(mandant);
             var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             foreach (var id in await context.Set<MandantUnterlage>()
-                .Where(unterlage => unterlage.ErsetztDurchId == null
+                .Where(unterlage => (unterlage.ErsetztDurchId == null
                     && (unterlage.Vorbereitung == UnterlageVorbereitung.Wartet
                         || context.Set<MandantUnterlageAbschnitt>().Any(abschnitt => abschnitt.UnterlageId == unterlage.Id && abschnitt.Einbettung != null && abschnitt.Einbettung.Length != laenge)))
+                    || unterlage.Texterkennung == UnterlageTexterkennung.Wartet)
                 .Select(unterlage => unterlage.Id)
                 .ToListAsync(cancellationToken))
             {
@@ -148,7 +150,8 @@ internal sealed partial class UnterlagenEinbettung(
     UnterlagenWarteschlange warteschlange,
     IOptions<AssistentOptions> options,
     TimeProvider time,
-    ILogger<UnterlagenEinbettung> logger)
+    ILogger<UnterlagenEinbettung> logger,
+    Texterkennung.UnterlagenTexterkennung texterkennung)
 {
     /// <summary>
     /// Sections per request: far below the limits of the service (2,048 inputs, 300,000 tokens), and at most about 6,400
@@ -181,6 +184,17 @@ internal sealed partial class UnterlagenEinbettung(
             ? await context.Set<MandantUnterlage>().SingleOrDefaultAsync(entry => entry.Id == unterlageId, cancellationToken)
             : await context.Set<Unterlage>().SingleOrDefaultAsync(entry => entry.Id == unterlageId, cancellationToken);
         if (unterlage is null)
+        {
+            return;
+        }
+
+        // A scan first gets its text in sections; without it there is nothing to prepare, and a failure stays visible.
+        if (unterlage.Texterkennung == UnterlageTexterkennung.Wartet && !await texterkennung.ErkennenAsync(unterlage, cancellationToken))
+        {
+            return;
+        }
+
+        if (unterlage.Texterkennung == UnterlageTexterkennung.Fehlgeschlagen)
         {
             return;
         }

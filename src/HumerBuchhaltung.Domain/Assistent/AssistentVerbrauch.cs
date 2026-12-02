@@ -32,7 +32,10 @@ public sealed class AssistentVerbrauch : IMandantOwned
 
     public int AusgabeTokens { get; private set; }
 
-    public static AssistentVerbrauch Erfassen(Guid id, Guid mandantId, DateTimeOffset am, string zweck, int eingabeTokens, int gecachteTokens, int ausgabeTokens)
+    /// <summary>Pages read by the text recognition of scanned Unterlagen (Zweck „Texterkennung“); no tokens then.</summary>
+    public int Seiten { get; private set; }
+
+    public static AssistentVerbrauch Erfassen(Guid id, Guid mandantId, DateTimeOffset am, string zweck, int eingabeTokens, int gecachteTokens, int ausgabeTokens, int seiten = 0)
     {
         if (id == Guid.Empty || mandantId == Guid.Empty)
         {
@@ -40,7 +43,7 @@ public sealed class AssistentVerbrauch : IMandantOwned
         }
 
         ArgumentException.ThrowIfNullOrWhiteSpace(zweck);
-        if (eingabeTokens < 0 || gecachteTokens < 0 || ausgabeTokens < 0 || gecachteTokens > eingabeTokens)
+        if (eingabeTokens < 0 || gecachteTokens < 0 || ausgabeTokens < 0 || seiten < 0 || gecachteTokens > eingabeTokens)
         {
             throw new ArgumentOutOfRangeException(nameof(eingabeTokens), "Token counts are not negative, and the cached ones are part of the input.");
         }
@@ -54,6 +57,7 @@ public sealed class AssistentVerbrauch : IMandantOwned
             EingabeTokens = eingabeTokens,
             GecachteTokens = gecachteTokens,
             AusgabeTokens = ausgabeTokens,
+            Seiten = seiten,
         };
     }
 }

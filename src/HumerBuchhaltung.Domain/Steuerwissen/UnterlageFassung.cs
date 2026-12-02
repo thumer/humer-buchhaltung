@@ -109,6 +109,15 @@ public abstract class UnterlageFassung
 
     public int Version { get; protected set; }
 
+    /// <summary>
+    /// For a scanned PDF: where the reading of its text stands. Null for a PDF with a text layer and a typed text. While it
+    /// waits, <see cref="Vorbereitung"/> waits too; the text it gives is marked as recognised, to be checked against the original.
+    /// </summary>
+    public UnterlageTexterkennung? Texterkennung { get; protected set; }
+
+    /// <summary>Why the recognition gave no text; only with <see cref="UnterlageTexterkennung.Fehlgeschlagen"/>.</summary>
+    public TexterkennungProblem? TexterkennungProblem { get; protected set; }
+
     /// <summary>Searched: active and not replaced.</summary>
     public bool Durchsuchbar => Aktiv && ErsetztDurchId is null;
 
@@ -217,8 +226,51 @@ public abstract class UnterlageFassung
         Version++;
     }
 
-    /// <summary>The search may begin again: the vectors are made anew.</summary>
-    public void NeuVorbereiten() => Vorbereitung = UnterlageVorbereitung.Wartet;
+    /// <summary>The search may begin again: the vectors are made anew; a failed text recognition is tried again.</summary>
+    public void NeuVorbereiten()
+    {
+        Vorbereitung = UnterlageVorbereitung.Wartet;
+        if (Texterkennung == UnterlageTexterkennung.Fehlgeschlagen)
+        {
+            Texterkennung = UnterlageTexterkennung.Wartet;
+            TexterkennungProblem = null;
+        }
+    }
+
+    /// <summary>A scanned PDF, stored without sections: its text is read in the background before it is prepared.</summary>
+    public void TextErkennen()
+    {
+        Texterkennung = UnterlageTexterkennung.Wartet;
+        TexterkennungProblem = null;
+        Vorbereitung = UnterlageVorbereitung.Wartet;
+    }
+
+    /// <summary>The text was recognised and its sections stored; the preparation for the search follows.</summary>
+    public void TextErkannt()
+    {
+        if (Texterkennung != UnterlageTexterkennung.Wartet)
+        {
+            throw new InvalidOperationException("Only a Unterlage waiting for its text can have it recognised.");
+        }
+
+        Texterkennung = UnterlageTexterkennung.Erkannt;
+        TexterkennungProblem = null;
+    }
+
+    /// <summary>The recognition gave no text: nothing is searched until „Neu vorbereiten“ tries again.</summary>
+    public void TexterkennungFehlgeschlagen(TexterkennungProblem problem, DateTimeOffset am)
+    {
+        if (Texterkennung != UnterlageTexterkennung.Wartet)
+        {
+            throw new InvalidOperationException("Only a Unterlage waiting for its text can fail to have it recognised.");
+        }
+
+        Texterkennung = UnterlageTexterkennung.Fehlgeschlagen;
+        TexterkennungProblem = problem;
+        Vorbereitung = UnterlageVorbereitung.Fehlgeschlagen;
+        Eingebettet = false;
+        VorbereitetAm = am;
+    }
 
     public void Vorbereitet(bool eingebettet, bool fehlgeschlagen, DateTimeOffset am)
     {

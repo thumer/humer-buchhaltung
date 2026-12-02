@@ -332,7 +332,7 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
                 unterlage,
                 unterlage.Id.ToString(),
                 unterlage.DisplayLabel,
-                await AllFieldChangesAsync(context, entry, [.. keys, Version, nameof(Domain.Steuerwissen.MandantUnterlage.Vorbereitung), nameof(Domain.Steuerwissen.MandantUnterlage.Eingebettet), nameof(Domain.Steuerwissen.MandantUnterlage.VorbereitetAm), nameof(Domain.Steuerwissen.MandantUnterlage.Datei)], cancellationToken)),
+                await AllFieldChangesAsync(context, entry, [.. keys, Version, nameof(Domain.Steuerwissen.MandantUnterlage.Vorbereitung), nameof(Domain.Steuerwissen.MandantUnterlage.Eingebettet), nameof(Domain.Steuerwissen.MandantUnterlage.VorbereitetAm), nameof(Domain.Steuerwissen.MandantUnterlage.Datei), nameof(Domain.Steuerwissen.MandantUnterlage.Texterkennung), nameof(Domain.Steuerwissen.MandantUnterlage.TexterkennungProblem)], cancellationToken)),
             AssistentKarte karte => Of(
                 karte,
                 karte.Id.ToString(),

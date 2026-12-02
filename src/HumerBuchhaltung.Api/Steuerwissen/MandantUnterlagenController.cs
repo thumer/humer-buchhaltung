@@ -34,7 +34,7 @@ public sealed class MandantUnterlagenController(ISteuerwissenService steuerwisse
     [TypeFilter<UnterlagenRateLimitFilter>]
     [StreamedUpload]
     [RequestSizeLimit(UnterlagenAnswers.BodyBytes)]
-    [EndpointSummary("Stores a PDF with text layer as a Unterlage of the Mandant (data as form fields before the file).")]
+    [EndpointSummary("Stores a PDF as a Unterlage of the Mandant (data as form fields before the file); a scan is read in the background.")]
     public async Task<Results<Ok<UnterlageView>, ValidationProblem, ProblemHttpResult>> HochladenAsync(CancellationToken cancellationToken) =>
         await HochladenAsync(null, cancellationToken);
 

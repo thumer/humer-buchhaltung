@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace HumerBuchhaltung.Api.Steuerwissen;
 
 /// <summary>
-/// Keeping the general Unterlagen: upload a PDF with text layer or paste a text, change the data of a version, switch it off,
+/// Keeping the general Unterlagen: upload a PDF (a scan is read in the background) or paste a text, change the data of a version, switch it off,
 /// replace it by a new version (the old one stays readable, no longer searched), prepare it again. Only administrators.
 /// The general Unterlagen give no access to data of a Mandant.
 /// </summary>
@@ -23,7 +23,7 @@ public sealed class UnterlagenAdministrationController(ISteuerwissenService steu
     [TypeFilter<UnterlagenRateLimitFilter>]
     [StreamedUpload]
     [RequestSizeLimit(UnterlagenAnswers.BodyBytes)]
-    [EndpointSummary("Stores a PDF with text layer as a general Unterlage (data as form fields before the file); its vectors are made in the background.")]
+    [EndpointSummary("Stores a PDF as a general Unterlage (data as form fields before the file); a scan is read and its vectors are made in the background.")]
     public async Task<Results<Ok<UnterlageView>, ValidationProblem, ProblemHttpResult>> HochladenAsync(CancellationToken cancellationToken) =>
         await HochladenAsync(null, cancellationToken);
 
