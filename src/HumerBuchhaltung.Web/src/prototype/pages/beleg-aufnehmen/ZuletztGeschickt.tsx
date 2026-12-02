@@ -65,7 +65,7 @@ function Zeile({ mandantId, beleg, onOpen }: { mandantId: string; beleg: Beleg; 
         <Vorschaubild mandantId={mandantId} beleg={beleg} />
         <RowTitle title={belegName(beleg)} sub={`${formatDate(beleg.eingegangenAm)} · ${stand}`} />
       </span>
-      <BelegZustandBadge zustand={beleg.zustand} />
+      <BelegZustandBadge beleg={beleg} />
     </RowButton>
   )
 }

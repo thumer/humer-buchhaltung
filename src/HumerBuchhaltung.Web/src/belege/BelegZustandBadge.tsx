@@ -1,9 +1,9 @@
-import type { BelegZustand } from '../api/belege.ts'
+import type { Beleg } from '../api/belege.ts'
 import { Badge } from '../ui/Feedback.tsx'
-import { zustandAnzeige } from './belegTexte.ts'
+import { zustandAnzeigeVon } from './belegTexte.ts'
 
-/** Where a stored Beleg stands: „Zu prüfen“, „Gebucht“ or „Verworfen“. */
-export function BelegZustandBadge({ zustand }: { zustand: BelegZustand }) {
-  const { label, tone } = zustandAnzeige[zustand]
+/** Where a stored Beleg stands: „Zu prüfen“, „Gebucht“, „Beim Lohnzettel“ or „Verworfen“. */
+export function BelegZustandBadge({ beleg }: { beleg: Pick<Beleg, 'zustand' | 'lohnzettel'> }) {
+  const { label, tone } = zustandAnzeigeVon(beleg)
   return <Badge tone={tone}>{label}</Badge>
 }
