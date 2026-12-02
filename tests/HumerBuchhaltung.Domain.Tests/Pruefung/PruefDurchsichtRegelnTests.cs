@@ -36,6 +36,20 @@ public sealed class PruefDurchsichtRegelnTests
         var auswahl = PruefDurchsichtRegeln.Auswaehlen(Grundlagen(buchungen), []);
 
         Assert.AreEqual((PruefDurchsichtRegeln.MaxBuchungen, PruefDurchsichtRegeln.MaxBuchungen + 5, true), (auswahl.Durchgesehen, auswahl.Gesamt, auswahl.Gekuerzt));
+        var gesendet = auswahl.Marken.Values.ToHashSet();
+        var letzterGesendet = auswahl.Zeilen[^1].Belegdatum;
+        Assert.IsTrue(buchungen.Where(buchung => !gesendet.Contains(buchung.Id)).All(buchung => buchung.Belegdatum >= letzterGesendet), "The earliest by Belegdatum are sent.");
+    }
+
+    [TestMethod]
+    public void Auswaehlen_IsTheSame_InWhateverOrderTheBuchungenCome()
+    {
+        var buchungen = Enumerable.Range(0, PruefDurchsichtRegeln.MaxBuchungen + 20).Select(nr => Ausgabe(Elektro, $"RE-{nr % 7}", Tag(1, 1).AddDays(nr % 3), 10m)).ToList();
+
+        var vorwaerts = PruefDurchsichtRegeln.Auswaehlen(Grundlagen(buchungen), []);
+        var rueckwaerts = PruefDurchsichtRegeln.Auswaehlen(Grundlagen([.. Enumerable.Reverse(buchungen)]), []);
+
+        CollectionAssert.AreEqual(vorwaerts.Marken.OrderBy(entry => entry.Key, StringComparer.Ordinal).ToList(), rueckwaerts.Marken.OrderBy(entry => entry.Key, StringComparer.Ordinal).ToList(), "Belegdatum, then Belegnummer, then ID.");
     }
 
     [TestMethod]
@@ -114,6 +128,55 @@ public sealed class PruefDurchsichtRegelnTests
 
         Assert.AreEqual((0, 0, 1), (zahlen.BitteAnsehen, zahlen.Offen, zahlen.Vermutungen));
         Assert.IsTrue(zahlen.Sauber);
+    }
+
+    [TestMethod]
+    public void Hinweise_ABuchungCorrectedSinceTheReview_MakesItsConjectureOutdated()
+    {
+        var buchung = Ausgabe(Elektro, "RE-1", Tag(2, 1), 100m);
+        var andere = Ausgabe(Elektro, "RE-2", Tag(3, 1), 100m);
+        var damals = Grundlagen([buchung, andere]);
+        var gespeichert = PruefDurchsichtRegeln.MitStand(damals,
+        [
+            new PruefVermutung(PruefVermutungArt.VermutlichPrivat, PruefSchwere.BitteAnsehen, "Vielleicht privat.", [buchung.Id]),
+            new PruefVermutung(PruefVermutungArt.Sonstiges, PruefSchwere.Hinweis, "Auffällig.", [andere.Id]),
+        ]);
+
+        var unveraendert = PruefDurchsichtRegeln.Hinweise(Grundlagen([buchung with { Begruendung = "Erklärt." }, andere]), gespeichert);
+        var korrigiert = PruefDurchsichtRegeln.Hinweise(Grundlagen([buchung with { Belegnummer = "RE-1a" }, andere]), gespeichert);
+
+        Assert.IsTrue(gespeichert.All(vermutung => vermutung.Stand?.Length == Pruefentscheidung.StandLength));
+        Assert.IsFalse(unveraendert.Any(hinweis => hinweis.Ueberholt), "A reason written to it is no correction.");
+        Assert.AreEqual((true, false), (korrigiert[0].Ueberholt, korrigiert[1].Ueberholt), "Only the conjecture about the corrected Buchung.");
+        Assert.AreEqual(unveraendert[0].Schluessel, korrigiert[0].Schluessel, "The key stays; only its state changes.");
+    }
+
+    [TestMethod]
+    public void Hinweise_StoredWithoutAStand_StayAsTheyAre()
+    {
+        var buchung = Ausgabe(Elektro, "RE-1", Tag(2, 1), 100m);
+
+        var hinweise = PruefDurchsichtRegeln.Hinweise(Grundlagen([buchung with { Belegnummer = "RE-1a" }]), [new PruefVermutung(PruefVermutungArt.Sonstiges, PruefSchwere.Hinweis, "Alt gespeichert.", [buchung.Id])]);
+
+        Assert.IsFalse(hinweise.Single().Ueberholt);
+    }
+
+    [TestMethod]
+    public void Bewerten_AnOutdatedConjecture_CountsNowhere_ButADecisionOnTheNewStandHolds()
+    {
+        var buchung = Ausgabe(Elektro, "RE-1", Tag(2, 1), 100m);
+        var gespeichert = PruefDurchsichtRegeln.MitStand(Grundlagen([buchung]), [new PruefVermutung(PruefVermutungArt.VermutlichAnlage, PruefSchwere.BitteAnsehen, "Anlage?", [buchung.Id])]);
+        var jetzt = Grundlagen([buchung with { Belegnummer = "RE-1a" }]);
+        var hinweis = PruefDurchsichtRegeln.Hinweise(jetzt, gespeichert).Single();
+        var wer = new Confirmation(Guid.NewGuid(), new DateTimeOffset(2026, 4, 2, 9, 0, 0, TimeSpan.Zero));
+
+        var ohne = PruefBewertung.Bewerten([hinweis], []);
+        var entschieden = PruefBewertung.Bewerten([hinweis], [Pruefentscheidung.Create(Guid.NewGuid(), Guid.NewGuid(), hinweis, "Ersatzteil.", wer)]);
+
+        Assert.AreEqual(PruefhinweisZustand.GeaendertSeitDurchsicht, ohne.Single().Zustand);
+        Assert.IsFalse(ohne.Single().IstOffen);
+        Assert.AreEqual((0, 0, 0), (PruefBewertung.Zaehlen(ohne).Vermutungen, PruefBewertung.Zaehlen(ohne).Entschieden, PruefBewertung.Zaehlen(ohne).Offen));
+        Assert.AreEqual(PruefhinweisZustand.Entschieden, entschieden.Single().Zustand, "Decided on the stand as it is now, the decision holds.");
     }
 
     [TestMethod]

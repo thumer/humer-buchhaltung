@@ -1,18 +1,22 @@
 namespace HumerBuchhaltung.Domain.Pruefung;
 
-/// <summary>Where a hint stands against the decisions: open, decided, or decided on an older stand (changed since; open again).</summary>
+/// <summary>
+/// Where a hint stands against the decisions: open, decided, decided on an older stand (changed since; open again), or – for a
+/// conjecture of the language model – about Buchungen changed since its review (shown apart, never open).
+/// </summary>
 public enum PruefhinweisZustand
 {
     Offen,
     Entschieden,
     GeaendertSeitEntscheidung,
+    GeaendertSeitDurchsicht,
 }
 
 /// <summary>A hint with the decision taken on it, if any.</summary>
 public sealed record BewerteterPruefhinweis(Pruefhinweis Hinweis, PruefhinweisZustand Zustand, Pruefentscheidung? Entscheidung)
 {
     /// <summary>Waits for a person: never decided, or changed since the decision.</summary>
-    public bool IstOffen => Zustand != PruefhinweisZustand.Entschieden;
+    public bool IstOffen => Zustand is PruefhinweisZustand.Offen or PruefhinweisZustand.GeaendertSeitEntscheidung;
 }
 
 /// <summary>
@@ -32,17 +36,34 @@ public sealed record PruefZahlen(int Fehler, int BitteAnsehen, int Hinweise, int
 /// <summary>Puts the hints of a run beside the stored decisions.</summary>
 public static class PruefBewertung
 {
+    /// <remarks>
+    /// A decision that still holds wins. Otherwise a conjecture about Buchungen changed since its review is
+    /// <see cref="PruefhinweisZustand.GeaendertSeitDurchsicht"/>, also when it was decided on the old stand: the correction
+    /// answered it, and the next review looks at the Buchung again.
+    /// </remarks>
     public static IReadOnlyList<BewerteterPruefhinweis> Bewerten(IEnumerable<Pruefhinweis> hinweise, IEnumerable<Pruefentscheidung> entscheidungen)
     {
         ArgumentNullException.ThrowIfNull(hinweise);
         ArgumentNullException.ThrowIfNull(entscheidungen);
         var nachSchluessel = entscheidungen.GroupBy(entscheidung => entscheidung.Schluessel, StringComparer.Ordinal).ToDictionary(gruppe => gruppe.Key, gruppe => gruppe.First(), StringComparer.Ordinal);
-        return
-        [
-            .. hinweise.Select(hinweis => nachSchluessel.TryGetValue(hinweis.Schluessel, out var entscheidung)
-                ? new BewerteterPruefhinweis(hinweis, entscheidung.Gilt(hinweis) ? PruefhinweisZustand.Entschieden : PruefhinweisZustand.GeaendertSeitEntscheidung, entscheidung)
-                : new BewerteterPruefhinweis(hinweis, PruefhinweisZustand.Offen, null)),
-        ];
+        return [.. hinweise.Select(hinweis => Bewerten(hinweis, nachSchluessel.GetValueOrDefault(hinweis.Schluessel)))];
+    }
+
+    private static BewerteterPruefhinweis Bewerten(Pruefhinweis hinweis, Pruefentscheidung? entscheidung)
+    {
+        if (entscheidung is not null && entscheidung.Gilt(hinweis))
+        {
+            return new BewerteterPruefhinweis(hinweis, PruefhinweisZustand.Entschieden, entscheidung);
+        }
+
+        if (hinweis.Ueberholt)
+        {
+            return new BewerteterPruefhinweis(hinweis, PruefhinweisZustand.GeaendertSeitDurchsicht, entscheidung);
+        }
+
+        return entscheidung is null
+            ? new BewerteterPruefhinweis(hinweis, PruefhinweisZustand.Offen, null)
+            : new BewerteterPruefhinweis(hinweis, PruefhinweisZustand.GeaendertSeitEntscheidung, entscheidung);
     }
 
     public static PruefZahlen Zaehlen(IEnumerable<BewerteterPruefhinweis> bewertet)
@@ -54,7 +75,7 @@ public static class PruefBewertung
             offen.Count(entry => entry.Hinweis.Schwere == PruefSchwere.Fehler),
             offen.Count(entry => entry.Hinweis.Schwere == PruefSchwere.BitteAnsehen),
             offen.Count(entry => entry.Hinweis.Schwere == PruefSchwere.Hinweis),
-            liste.Count(entry => !entry.IstOffen),
+            liste.Count(entry => entry.Zustand == PruefhinweisZustand.Entschieden),
             liste.Count(entry => entry.IstOffen && entry.Hinweis.Quelle != PruefQuelle.Regel));
     }
 }
