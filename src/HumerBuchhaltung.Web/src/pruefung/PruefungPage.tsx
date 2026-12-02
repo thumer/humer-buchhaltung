@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
-import { getRouteApi } from '@tanstack/react-router'
+import { getRouteApi, useLocation } from '@tanstack/react-router'
 import { CircleCheck, RefreshCw } from 'lucide-react'
-import { useState } from 'react'
-import { pruefungQuery, useEntscheidungZuruecknehmen, type Pruefhinweis, type Pruefung, type PruefSchwere } from '../api/pruefung.ts'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { pruefungQuery, useEntscheidungZuruecknehmen, type Pruefhinweis, type Pruefung } from '../api/pruefung.ts'
 import { errorText } from '../api/queries.ts'
 import { useJahr, useMandantId } from '../app/mandantContext.ts'
 import { Button, buttonLook, TextButton } from '../ui/Button.tsx'
+import { cx } from '../ui/cx.ts'
 import { Disclosure } from '../ui/Disclosure.tsx'
 import { Badge, Loading, Notice } from '../ui/Feedback.tsx'
 import { formatCount, formatDate, formatDateTime } from '../ui/format.ts'
@@ -13,6 +14,8 @@ import { Card, PageHeader, Section } from '../ui/Layout.tsx'
 import { Segmented } from '../ui/Segmented.tsx'
 import { useToast } from '../ui/Toast.tsx'
 import { EntscheidenDialog } from './EntscheidenDialog.tsx'
+import { ImAssistentenKlaeren } from './ImAssistentenKlaeren.tsx'
+import { KiDurchsicht } from './KiDurchsicht.tsx'
 import { schwereLead, schwereReihenfolge, schwereTitel, schwereTon, zahlenText } from './texte.ts'
 import { VerweisLink } from './VerweisLink.tsx'
 
@@ -21,17 +24,29 @@ const route = getRouteApi('/m/$mandantId/pruefung')
 /** How many hints of one rule show before „Alle anzeigen“. */
 const sichtbarJeRegel = 3
 
+/** Where the hints of the page belong: the Mandant, the scope of the run, and the hint to show again (back from the Assistent). */
+interface Ort {
+  mandantId: string
+  jahr: number
+  zeitraum: string | null
+  ziel: string | undefined
+}
+
 /**
- * The Prüfung of a year or of one Voranmeldungszeitraum: on top, calmly, where it stands; below, the open hints by severity,
- * grouped by rule, each with its sentence, the records it is about and „Bewusst so …“; at the end, folded, what was decided.
- * Opening the page runs the Prüfung; nothing here changes a Buchung.
+ * The Prüfung of a year or of one Voranmeldungszeitraum: on top, calmly, where it stands; below, the open hints of the fixed
+ * rules by severity, grouped by rule, each with its sentence, the records it is about, „Bewusst so …“ and „Im Assistenten
+ * klären“; then the review by the language model, only on request, with its conjectures; at the end, folded, what was
+ * decided. Opening the page runs the Prüfung; nothing here changes a Buchung.
  */
 export function PruefungPage() {
   const mandantId = useMandantId()
   const jahr = useJahr()
   const navigate = route.useNavigate()
   const { zeitraum } = route.useSearch()
-  const lauf = useQuery(pruefungQuery(mandantId, jahr, zeitraum))
+  // While a review by the language model runs (started here or elsewhere), the page looks again now and then for its result.
+  const lauf = useQuery({ ...pruefungQuery(mandantId, jahr, zeitraum), refetchInterval: (query) => (query.state.data?.durchsicht.laeuft ? 5000 : false) })
+  // Back from a thread of the Assistent: the hint it was about is shown and marked (handed over in the history, not the address).
+  const ziel = useLocation({ select: (location) => location.state.pruefhinweis })
   const [entscheiden, setEntscheiden] = useState<readonly Pruefhinweis[] | null>(null)
   const toast = useToast()
 
@@ -69,7 +84,7 @@ export function PruefungPage() {
         </Notice>
       ) : (
         <Inhalt
-          mandantId={mandantId}
+          ort={{ mandantId, jahr: lauf.data.jahr, zeitraum: lauf.data.zeitraum, ziel }}
           pruefung={lauf.data}
           onEntscheiden={setEntscheiden}
           onZurueckgenommen={() => toast({ text: 'Entscheidung zurückgenommen.' })}
@@ -105,17 +120,20 @@ function kurz(kennung: string, bezeichnung: string) {
 }
 
 function Inhalt({
-  mandantId,
+  ort,
   pruefung,
   onEntscheiden,
   onZurueckgenommen,
 }: {
-  mandantId: string
+  ort: Ort
   pruefung: Pruefung
   onEntscheiden: (hinweise: readonly Pruefhinweis[]) => void
   onZurueckgenommen: () => void
 }) {
-  const sauber = pruefung.offen.length === 0
+  const sauber = pruefung.zahlen.offen === 0
+  const regeln = pruefung.offen.filter((hinweis) => hinweis.quelle === 'Regel')
+  const vermutet = pruefung.offen.filter((hinweis) => hinweis.quelle !== 'Regel')
+  const zielGefunden = ort.ziel === undefined || [...pruefung.offen, ...pruefung.entschieden].some((hinweis) => hinweis.schluessel === ort.ziel)
   return (
     <>
       <Card className="mt-8 p-5 sm:p-6">
@@ -126,6 +144,7 @@ function Inhalt({
         <p className="mt-2 text-ink-muted">
           {pruefung.bezeichnung}, {formatDate(pruefung.von)} bis {formatDate(pruefung.bis)}
           {pruefung.zahlen.entschieden > 0 ? ` · ${formatCount(pruefung.zahlen.entschieden, 'Hinweis', 'Hinweise')} bewusst so entschieden` : ''}
+          {pruefung.zahlen.vermutungen > 0 ? ` · ${formatCount(pruefung.zahlen.vermutungen, 'Vermutung', 'Vermutungen')} der KI` : ''}
           {pruefung.vorherigerLauf ? ` · zuletzt geprüft ${formatDateTime(pruefung.vorherigerLauf.am)}${pruefung.vorherigerLauf.von ? ` von ${pruefung.vorherigerLauf.von}` : ''}` : ''}
         </p>
         {!pruefung.regelwerk ? (
@@ -133,62 +152,47 @@ function Inhalt({
             Für {pruefung.jahr} gibt es noch kein Regelwerk; Steuersätze und Grenzen dieses Jahres werden deshalb nicht geprüft.
           </Notice>
         ) : null}
+        {!zielGefunden ? (
+          <Notice kind="info" className="mt-4">
+            Der Prüfhinweis aus dem Assistenten wird hier nicht mehr gefunden. Vermutlich ist er inzwischen erledigt.
+          </Notice>
+        ) : null}
       </Card>
 
       {schwereReihenfolge.map((schwere) => {
-        const hinweise = pruefung.offen.filter((hinweis) => hinweis.schwere === schwere)
+        const hinweise = regeln.filter((hinweis) => hinweis.schwere === schwere)
         return hinweise.length === 0 ? null : (
-          <Schwere key={schwere} mandantId={mandantId} jahr={pruefung.jahr} schwere={schwere} hinweise={hinweise} onEntscheiden={onEntscheiden} />
+          <Section key={schwere} title={`${schwereTitel[schwere]} (${hinweise.length})`} lead={schwereLead[schwere]}>
+            <Gruppen ort={ort} hinweise={hinweise} onEntscheiden={onEntscheiden} />
+          </Section>
         )
       })}
 
-      {pruefung.entschieden.length > 0 ? (
-        <Entschieden mandantId={mandantId} jahr={pruefung.jahr} hinweise={pruefung.entschieden} onZurueckgenommen={onZurueckgenommen} />
-      ) : null}
+      <KiDurchsicht mandantId={ort.mandantId} pruefung={pruefung}>
+        {vermutet.length > 0 ? <Gruppen ort={ort} hinweise={vermutet} onEntscheiden={onEntscheiden} /> : null}
+      </KiDurchsicht>
+
+      {pruefung.entschieden.length > 0 ? <Entschieden ort={ort} hinweise={pruefung.entschieden} onZurueckgenommen={onZurueckgenommen} /> : null}
     </>
   )
 }
 
-/** The open hints of one severity, grouped by rule in the order the server sends them. */
-function Schwere({
-  mandantId,
-  jahr,
-  schwere,
-  hinweise,
-  onEntscheiden,
-}: {
-  mandantId: string
-  jahr: number
-  schwere: PruefSchwere
-  hinweise: readonly Pruefhinweis[]
-  onEntscheiden: (hinweise: readonly Pruefhinweis[]) => void
-}) {
+/** Open hints grouped by rule in the order the server sends them. */
+function Gruppen({ ort, hinweise, onEntscheiden }: { ort: Ort; hinweise: readonly Pruefhinweis[]; onEntscheiden: (hinweise: readonly Pruefhinweis[]) => void }) {
   const gruppen = new Map<string, Pruefhinweis[]>()
   hinweise.forEach((hinweis) => gruppen.set(hinweis.regel, [...(gruppen.get(hinweis.regel) ?? []), hinweis]))
-
   return (
-    <Section title={`${schwereTitel[schwere]} (${hinweise.length})`} lead={schwereLead[schwere]}>
-      <div className="grid gap-6">
-        {[...gruppen.values()].map((gruppe) => (
-          <Regelgruppe key={gruppe[0]!.regel} mandantId={mandantId} jahr={jahr} hinweise={gruppe} onEntscheiden={onEntscheiden} />
-        ))}
-      </div>
-    </Section>
+    <div className="grid gap-6">
+      {[...gruppen.values()].map((gruppe) => (
+        <Regelgruppe key={gruppe[0]!.regel} ort={ort} hinweise={gruppe} onEntscheiden={onEntscheiden} />
+      ))}
+    </div>
   )
 }
 
-function Regelgruppe({
-  mandantId,
-  jahr,
-  hinweise,
-  onEntscheiden,
-}: {
-  mandantId: string
-  jahr: number
-  hinweise: readonly Pruefhinweis[]
-  onEntscheiden: (hinweise: readonly Pruefhinweis[]) => void
-}) {
-  const [alle, setAlle] = useState(false)
+function Regelgruppe({ ort, hinweise, onEntscheiden }: { ort: Ort; hinweise: readonly Pruefhinweis[]; onEntscheiden: (hinweise: readonly Pruefhinweis[]) => void }) {
+  // A hint to show again further down the group opens the whole group.
+  const [alle, setAlle] = useState(() => hinweise.findIndex((hinweis) => hinweis.schluessel === ort.ziel) >= sichtbarJeRegel)
   const erster = hinweise[0]!
   const sichtbar = alle ? hinweise : hinweise.slice(0, sichtbarJeRegel)
   return (
@@ -206,7 +210,7 @@ function Regelgruppe({
       <ul className="grid gap-3">
         {sichtbar.map((hinweis) => (
           <li key={hinweis.schluessel}>
-            <HinweisKarte mandantId={mandantId} jahr={jahr} hinweis={hinweis} onEntscheiden={() => onEntscheiden([hinweis])} />
+            <HinweisKarte ort={ort} hinweis={hinweis} onEntscheiden={() => onEntscheiden([hinweis])} />
           </li>
         ))}
       </ul>
@@ -219,56 +223,71 @@ function Regelgruppe({
   )
 }
 
-function HinweisKarte({ mandantId, jahr, hinweis, onEntscheiden }: { mandantId: string; jahr: number; hinweis: Pruefhinweis; onEntscheiden: () => void }) {
+function HinweisKarte({ ort, hinweis, onEntscheiden }: { ort: Ort; hinweis: Pruefhinweis; onEntscheiden: () => void }) {
   const [hauptVerweis, ...weitere] = hinweis.verweise
+  const { mandantId, jahr } = ort
+  const markiert = istZiel(ort, hinweis)
+  const ref = useZiel(markiert)
   return (
-    <Card className="grid gap-3 p-4">
-      <p className="[overflow-wrap:anywhere]">{hinweis.text}</p>
-      {hinweis.zustand === 'GeaendertSeitEntscheidung' && hinweis.entscheidung ? (
-        <p className="rounded-control bg-warning-soft px-3 py-2 text-sm [overflow-wrap:anywhere]">
-          Seit der Entscheidung geändert. Damals vermerkt: „{hinweis.entscheidung.begruendung}“ ({hinweis.entscheidung.von ? `${hinweis.entscheidung.von}, ` : ''}
-          {formatDate(hinweis.entscheidung.am)})
-        </p>
-      ) : null}
-      {weitere.length > 0 ? (
-        <p className="text-sm text-ink-muted">
-          Betrifft auch:{' '}
-          {weitere.map((verweis, index) => (
-            <span key={`${verweis.art}:${verweis.kennung}`}>
-              {index > 0 ? ', ' : null}
-              <VerweisLink mandantId={mandantId} jahr={jahr} verweis={verweis} />
-            </span>
-          ))}
-        </p>
-      ) : null}
-      <div className="flex flex-wrap gap-2 max-sm:[&>*]:flex-1">
-        {hauptVerweis ? (
-          <VerweisLink mandantId={mandantId} jahr={jahr} verweis={hauptVerweis} className={buttonLook({ size: 'sm' })}>
-            Zum Vorgang
-            <span className="sr-only">: {hauptVerweis.bezeichnung}</span>
-          </VerweisLink>
+    <div ref={ref}>
+      <Card className={cx('grid gap-3 p-4', markiert && 'ring-2 ring-accent')}>
+        {markiert ? <p className="text-sm text-ink-muted">Der Prüfhinweis aus dem Assistenten:</p> : null}
+        <p className="[overflow-wrap:anywhere]">{hinweis.text}</p>
+        {hinweis.zustand === 'GeaendertSeitEntscheidung' && hinweis.entscheidung ? (
+          <p className="rounded-control bg-warning-soft px-3 py-2 text-sm [overflow-wrap:anywhere]">
+            Seit der Entscheidung geändert. Damals vermerkt: „{hinweis.entscheidung.begruendung}“ ({hinweis.entscheidung.von ? `${hinweis.entscheidung.von}, ` : ''}
+            {formatDate(hinweis.entscheidung.am)})
+          </p>
         ) : null}
-        <Button size="sm" variant="ghost" onClick={onEntscheiden}>
-          Bewusst so …
-        </Button>
-      </div>
-    </Card>
+        {weitere.length > 0 ? (
+          <p className="text-sm text-ink-muted">
+            Betrifft auch:{' '}
+            {weitere.map((verweis, index) => (
+              <span key={`${verweis.art}:${verweis.kennung}`}>
+                {index > 0 ? ', ' : null}
+                <VerweisLink mandantId={mandantId} jahr={jahr} verweis={verweis} />
+              </span>
+            ))}
+          </p>
+        ) : null}
+        <div className="flex flex-wrap gap-2 max-sm:[&>*]:flex-1">
+          {hauptVerweis ? (
+            <VerweisLink mandantId={mandantId} jahr={jahr} verweis={hauptVerweis} className={buttonLook({ size: 'sm' })}>
+              Zum Vorgang
+              <span className="sr-only">: {hauptVerweis.bezeichnung}</span>
+            </VerweisLink>
+          ) : null}
+          <Button size="sm" variant="ghost" onClick={onEntscheiden}>
+            Bewusst so …
+          </Button>
+          <ImAssistentenKlaeren mandantId={mandantId} jahr={jahr} zeitraum={ort.zeitraum} hinweis={hinweis} />
+        </div>
+      </Card>
+    </div>
   )
 }
 
+/** Whether this is the hint to show again (back from the Assistent). */
+function istZiel(ort: Ort, hinweis: Pruefhinweis) {
+  return ort.ziel !== undefined && ort.ziel === hinweis.schluessel
+}
+
+/** The element of the hint to show again, scrolled into view once. */
+function useZiel(markiert: boolean) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!markiert) return
+    // After the router has restored the scroll position of the new page; otherwise it would scroll back to the top.
+    const zeit = window.setTimeout(() => ref.current?.scrollIntoView({ block: 'center' }), 150)
+    return () => window.clearTimeout(zeit)
+  }, [markiert])
+  return ref
+}
+
 /** What was decided „bewusst so“, folded away; each decision can be taken back. */
-function Entschieden({
-  mandantId,
-  jahr,
-  hinweise,
-  onZurueckgenommen,
-}: {
-  mandantId: string
-  jahr: number
-  hinweise: readonly Pruefhinweis[]
-  onZurueckgenommen: () => void
-}) {
-  const [offen, setOffen] = useState(false)
+function Entschieden({ ort, hinweise, onZurueckgenommen }: { ort: Ort; hinweise: readonly Pruefhinweis[]; onZurueckgenommen: () => void }) {
+  const { mandantId } = ort
+  const [offen, setOffen] = useState(() => hinweise.some((hinweis) => hinweis.schluessel === ort.ziel))
   const zuruecknehmen = useEntscheidungZuruecknehmen(mandantId)
   const [fehler, setFehler] = useState<string | null>(null)
   return (
@@ -283,21 +302,7 @@ function Entschieden({
         <ul className="grid gap-3">
           {hinweise.map((hinweis) => (
             <li key={hinweis.schluessel}>
-              <Card className="grid gap-2 p-4">
-                <p className="flex flex-wrap items-center gap-2">
-                  <Badge>{hinweis.titel}</Badge>
-                  {hinweis.verweise[0] ? <VerweisLink mandantId={mandantId} jahr={jahr} verweis={hinweis.verweise[0]} /> : null}
-                </p>
-                <p className="text-sm text-ink-muted [overflow-wrap:anywhere]">{hinweis.text}</p>
-                {hinweis.entscheidung ? (
-                  <p className="[overflow-wrap:anywhere]">
-                    „{hinweis.entscheidung.begruendung}“{' '}
-                    <span className="text-sm text-ink-muted">
-                      ({hinweis.entscheidung.von ? `${hinweis.entscheidung.von}, ` : ''}
-                      {formatDate(hinweis.entscheidung.am)})
-                    </span>
-                  </p>
-                ) : null}
+              <EntschiedeneKarte ort={ort} hinweis={hinweis}>
                 {hinweis.entscheidung ? (
                   <div>
                     <TextButton
@@ -314,11 +319,37 @@ function Entschieden({
                     </TextButton>
                   </div>
                 ) : null}
-              </Card>
+              </EntschiedeneKarte>
             </li>
           ))}
         </ul>
       </Disclosure>
     </section>
+  )
+}
+
+function EntschiedeneKarte({ ort, hinweis, children }: { ort: Ort; hinweis: Pruefhinweis; children: ReactNode }) {
+  const markiert = istZiel(ort, hinweis)
+  const ref = useZiel(markiert)
+  return (
+    <div ref={ref}>
+      <Card className={cx('grid gap-2 p-4', markiert && 'ring-2 ring-accent')}>
+        <p className="flex flex-wrap items-center gap-2">
+          <Badge>{hinweis.titel}</Badge>
+          {hinweis.verweise[0] ? <VerweisLink mandantId={ort.mandantId} jahr={ort.jahr} verweis={hinweis.verweise[0]} /> : null}
+        </p>
+        <p className="text-sm text-ink-muted [overflow-wrap:anywhere]">{hinweis.text}</p>
+        {hinweis.entscheidung ? (
+          <p className="[overflow-wrap:anywhere]">
+            „{hinweis.entscheidung.begruendung}“{' '}
+            <span className="text-sm text-ink-muted">
+              ({hinweis.entscheidung.von ? `${hinweis.entscheidung.von}, ` : ''}
+              {formatDate(hinweis.entscheidung.am)})
+            </span>
+          </p>
+        ) : null}
+        {children}
+      </Card>
+    </div>
   )
 }

@@ -17,7 +17,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261202080018_AddJahresabschluss";
+    public override string LastMigrationId => "20261202180102_AddPruefDurchsicht";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -264,6 +264,17 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<Guid>("MandantId")
                     .HasColumnType("uniqueidentifier");
+
+                b.Property<int?>("PruefhinweisJahr")
+                    .HasColumnType("int");
+
+                b.Property<string>("PruefhinweisSchluessel")
+                    .HasMaxLength(300)
+                    .HasColumnType("nvarchar(300)");
+
+                b.Property<string>("PruefhinweisZeitraum")
+                    .HasMaxLength(10)
+                    .HasColumnType("nvarchar(10)");
 
                 b.Property<string>("Titel")
                     .IsRequired()
@@ -1599,6 +1610,55 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("UvaMeldungen", "core");
             });
 
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Pruefung.PruefDurchsicht", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Anzahl")
+                    .HasColumnType("int");
+
+                b.Property<string>("DatenStand")
+                    .IsRequired()
+                    .HasMaxLength(16)
+                    .HasColumnType("nvarchar(16)");
+
+                b.Property<int>("Durchgesehen")
+                    .HasColumnType("int");
+
+                b.Property<DateTimeOffset>("DurchgesehenAm")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("DurchgesehenVon")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Ergebnis")
+                    .IsRequired()
+                    .HasColumnType("nvarchar(max)");
+
+                b.Property<int>("Gesamt")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Umfang")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("nvarchar(10)");
+
+                b.Property<int>("Version")
+                    .IsConcurrencyToken()
+                    .HasColumnType("int");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId", "Umfang")
+                    .IsUnique();
+
+                b.ToTable("PruefDurchsichten", "core");
+            });
+
         modelBuilder.Entity("HumerBuchhaltung.Domain.Pruefung.Pruefentscheidung", b =>
             {
                 b.Property<Guid>("Id")
@@ -1675,6 +1735,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasMaxLength(10)
                     .HasColumnType("nvarchar(10)");
+
+                b.Property<int>("Vermutungen")
+                    .HasColumnType("int");
 
                 b.HasKey("Id");
 
@@ -3366,6 +3429,15 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("MandantId", "BerichtigtMeldungId")
                     .HasPrincipalKey("MandantId", "Id")
                     .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Pruefung.PruefDurchsicht", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("HumerBuchhaltung.Domain.Pruefung.Pruefentscheidung", b =>

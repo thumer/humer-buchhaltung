@@ -17,7 +17,14 @@ public sealed record AssistentThreadKopf(
     bool Archiviert,
     int Nachrichten,
     bool Laeuft,
-    int Version);
+    int Version,
+    AssistentPruefhinweisBezug? Pruefhinweis = null);
+
+/// <summary>
+/// The Prüfhinweis a thread was opened for („Im Assistenten klären“): the year and period of the Prüfung (<see cref="Zeitraum"/>
+/// null for the year) and the key of the hint, so the thread can lead back to it.
+/// </summary>
+public sealed record AssistentPruefhinweisBezug(int Jahr, string? Zeitraum, string Schluessel);
 
 /// <summary>An answer that is being written: since when, for whom, and what the Assistent does right now.</summary>
 public sealed record AssistentLaufView(DateTimeOffset Seit, string? Fuer, string? Schritt);
@@ -54,8 +61,11 @@ public sealed record AssistentNachrichtView(
 /// <summary>A thread with its messages, oldest first, and the answer that is being written, if one is.</summary>
 public sealed record AssistentThreadView(AssistentThreadKopf Kopf, IReadOnlyList<AssistentNachrichtView> Nachrichten, AssistentLaufView? Lauf);
 
-/// <summary>A new thread; without a title it is called „Neuer Thread“ until its first question names it.</summary>
-public sealed record AssistentThreadEingabe(string? Titel);
+/// <summary>
+/// A new thread; without a title it is called „Neuer Thread“ until its first question names it. With
+/// <see cref="Pruefhinweis"/> it is opened to clarify that hint; nothing is sent to the model until a person asks.
+/// </summary>
+public sealed record AssistentThreadEingabe(string? Titel, AssistentPruefhinweisBezug? Pruefhinweis = null);
 
 /// <summary>Renaming or archiving a thread (or taking it back from the archive), based on the version read.</summary>
 public sealed record AssistentThreadAenderung(string? Titel, bool? Archiviert, int? Version);

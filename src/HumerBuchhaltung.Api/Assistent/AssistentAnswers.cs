@@ -45,6 +45,7 @@ internal static class AssistentAnswers
         ("text", FieldErrorCode.TooLong) => $"Bitte die Frage auf höchstens {error.Limit} Zeichen kürzen.",
         ("titel", FieldErrorCode.Required) => "Bitte einen Titel eingeben.",
         ("titel", FieldErrorCode.TooLong) => $"Bitte einen Titel mit höchstens {error.Limit} Zeichen eingeben.",
+        (var field, _) when field.StartsWith("pruefhinweis.", StringComparison.Ordinal) => "Dieser Prüfhinweis lässt sich so nicht zuordnen. Bitte den Thread über „Im Assistenten klären“ auf der Seite Prüfung öffnen.",
         _ => FieldErrorMessages.For(error),
     };
 

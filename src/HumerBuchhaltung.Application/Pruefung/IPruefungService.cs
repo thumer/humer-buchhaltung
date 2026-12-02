@@ -56,7 +56,20 @@ public sealed record PruefungView(
     IReadOnlyList<PruefhinweisView> Offen,
     IReadOnlyList<PruefhinweisView> Entschieden,
     IReadOnlyList<PruefZeitraumWahl> Zeitraeume,
-    PruefLaufView? VorherigerLauf);
+    PruefLaufView? VorherigerLauf,
+    PruefDurchsichtStand Durchsicht);
+
+/// <summary>
+/// The last review of the scope by the language model: when and by whom, how many Buchungen it saw of how many, how many
+/// conjectures it left, and whether the Buchungen of the scope changed since (<see cref="Geaendert"/>).
+/// </summary>
+public sealed record PruefDurchsichtLetzte(DateTimeOffset Am, string? Von, int Durchgesehen, int Gesamt, int Vermutungen, bool Geaendert);
+
+/// <summary>
+/// Whether a review by the language model can be asked for (<see cref="Verfuegbar"/>: a model is set up), whether one runs for
+/// the Mandant right now, and the last one of the scope (null: none yet). Reading it sends nothing to the model.
+/// </summary>
+public sealed record PruefDurchsichtStand(bool Verfuegbar, bool Laeuft, PruefDurchsichtLetzte? Letzte);
 
 /// <summary>
 /// Where the Prüfung of a scope stands, for the UVA, the start page and the Jahresabschluss („Prüflauf sauber“): the open hints by
@@ -87,6 +100,9 @@ public enum PruefungFailure
 
     /// <summary>The decision was changed meanwhile; taking it back was based on an older version.</summary>
     Stale,
+
+    /// <summary>A review by the language model runs for the Mandant already; a second one is not started (nor charged).</summary>
+    Laeuft,
 }
 
 public sealed record PruefungResult<T>(T? Value, PruefungFailure? Failure, IReadOnlyList<FieldError> Errors)

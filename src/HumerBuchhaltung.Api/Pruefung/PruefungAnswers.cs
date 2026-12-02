@@ -33,6 +33,9 @@ internal static class PruefungAnswers
             PruefungFailure.Stale => Conflict(
                 "Inzwischen geändert",
                 "Diese Entscheidung wurde inzwischen an anderer Stelle geändert. Bitte die Prüfung neu laden und noch einmal versuchen."),
+            PruefungFailure.Laeuft => Conflict(
+                "Durchsicht läuft",
+                "Für diesen Mandanten läuft gerade schon eine Durchsicht durch die KI. Bitte warten, bis sie fertig ist; ihr Ergebnis erscheint dann auf dieser Seite."),
             _ => throw UnexpectedOutcome.Of(result.Failure),
         };
     }

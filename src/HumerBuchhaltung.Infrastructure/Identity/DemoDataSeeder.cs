@@ -240,6 +240,7 @@ public static class DemoDataExtensions
         services.RemoveAll<Application.Belege.IBelegErkennung>();
         services.AddSingleton<Application.Belege.IBelegErkennung, Belege.Erkennung.DemoBelegErkennung>();
         Assistent.AssistentSetup.AddDemoAssistent(services);
+        services.AddSingleton<Application.Assistent.IDemoStrukturierteAntwort, Pruefung.PruefDurchsichtDemoAntwort>();
         return services.AddHostedService<DemoDataSeeder>();
     }
 }

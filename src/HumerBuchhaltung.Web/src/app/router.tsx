@@ -186,4 +186,13 @@ declare module '@tanstack/react-router' {
   interface Register {
     router: ReturnType<typeof createAppRouter>
   }
+
+  /**
+   * What one page hands the next in the history, never in the address (it may hold texts of the books): the draft of a
+   * question for a new thread of the Assistent, and the key of the Prüfhinweis to show again on the page of the Prüfung.
+   */
+  interface HistoryState {
+    entwurf?: string
+    pruefhinweis?: string
+  }
 }

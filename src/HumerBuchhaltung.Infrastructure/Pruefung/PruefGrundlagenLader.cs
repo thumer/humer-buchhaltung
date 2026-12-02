@@ -177,6 +177,7 @@ internal sealed class PruefGrundlagenLader(
             IstStorno = view.StornoVonId is not null,
             IstStorniert = view.StorniertDurch is not null,
             Belege = view.BelegIds.Count,
+            Begruendung = view.Begruendung,
             BestaetigtAm = view.ConfirmedAt is { } bestaetigt ? BuchungenQuery.InAustria(bestaetigt) : null,
             Positionen = [.. view.Positionen.Select(position => new PruefPosition(position.Nr, position.Bezeichnung, position.KategorieId, position.Steuerschluessel, position.Netto, position.Umsatzsteuer, position.Brutto, position.PrivatanteilProzent))],
             ErwarteterZeitraum = erwartet,
