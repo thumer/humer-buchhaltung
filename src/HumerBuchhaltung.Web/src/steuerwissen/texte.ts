@@ -39,7 +39,7 @@ export function suchstand(unterlage: UnterlageView): { text: string; tone: 'neut
     return {
       text: 'Texterkennung fehlgeschlagen',
       tone: 'danger',
-      erklaerung: `Der Text des Scans ließ sich nicht lesen: ${grund.satz} Bis dahin wird sie nicht durchsucht.${grund.nochmals ? ' „Neu vorbereiten“ versucht es noch einmal.' : ''}`,
+      erklaerung: `Der Text des Scans ließ sich nicht lesen: ${grund.satz} Sie wird nicht durchsucht.${grund.nochmals ? ' „Neu vorbereiten“ versucht es noch einmal.' : ''}`,
     }
   }
   switch (unterlage.vorbereitung) {
