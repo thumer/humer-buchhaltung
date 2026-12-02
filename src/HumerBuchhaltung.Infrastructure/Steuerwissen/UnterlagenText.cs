@@ -9,6 +9,12 @@ namespace HumerBuchhaltung.Infrastructure.Steuerwissen;
 internal sealed record TextAbschnitt(int? Seite, string? Ueberschrift, string Text);
 
 /// <summary>
+/// What the text layer of a PDF gives: its sections (none when it has practically no text), its pages, and whether it is a
+/// scan to be read by text recognition.
+/// </summary>
+internal sealed record PdfLesung(IReadOnlyList<TextAbschnitt> Abschnitte, int Seiten, bool Scan);
+
+/// <summary>
 /// Cuts a document into the sections the Assistent searches and cites: a PDF by its paragraphs (its words from the text layer,
 /// the same reading <see cref="PdfTextschicht"/> does for bank statements), a text by its Markdown headings, both into sections
 /// of at most <see cref="UnterlagenAbschnitt.MaxZeichen"/> characters. Nothing is rewritten and nothing is left out: every
@@ -56,6 +62,37 @@ internal static class UnterlagenText
 
         var abschnitte = Schneiden(Absaetze(Zeilen(seiten)));
         return abschnitte.Sum(abschnitt => abschnitt.Text.Length + (abschnitt.Ueberschrift?.Length ?? 0)) < MindestZeichen ? null : abschnitte;
+    }
+
+    /// <summary>
+    /// What the text layer of a PDF gives: its sections, its number of pages, and whether it is a scan to be read by text
+    /// recognition (<see cref="Texterkennung.ErkannterText.IstScan"/>). Null when it cannot be read or – with
+    /// <paramref name="zuGross"/> – has more pages or words than the reader of the text layer takes.
+    /// </summary>
+    public static PdfLesung? PdfLesen(byte[] inhalt, CancellationToken cancellationToken, out bool zuGross)
+    {
+        if (PdfTextschicht.Lesen(inhalt, cancellationToken, out zuGross) is not { } seiten)
+        {
+            return null;
+        }
+
+        var zeichen = seiten.Select(seite => seite.Woerter.Sum(wort => wort.Text.Count(zeichen => !char.IsWhiteSpace(zeichen)))).ToList();
+        var abschnitte = Schneiden(Absaetze(Zeilen(seiten)));
+        var genug = abschnitte.Sum(abschnitt => abschnitt.Text.Length + (abschnitt.Ueberschrift?.Length ?? 0)) >= MindestZeichen;
+        return new PdfLesung(genug ? abschnitte : [], seiten.Count, Texterkennung.ErkannterText.IstScan(zeichen));
+    }
+
+    /// <summary>
+    /// The sections of the pages a text recognition read: each page cleaned (<see cref="Texterkennung.ErkannterText.Absaetze"/>)
+    /// and cut like every text, a new section at each page, so that every section keeps the page it stands on.
+    /// </summary>
+    public static IReadOnlyList<TextAbschnitt> AusSeiten(IReadOnlyList<Application.Steuerwissen.ErkannteSeite> seiten)
+    {
+        ArgumentNullException.ThrowIfNull(seiten);
+        var absaetze = seiten
+            .SelectMany(seite => Texterkennung.ErkannterText.Absaetze(seite.Markdown).Select(absatz => new Absatz(seite.Nummer, absatz.Text, absatz.Ueberschrift)))
+            .ToList();
+        return Schneiden(absaetze);
     }
 
     /// <summary>The sections of a text (Markdown or plain): headings start with „#“, paragraphs are parted by blank lines.</summary>

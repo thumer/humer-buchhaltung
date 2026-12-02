@@ -3,12 +3,12 @@ import { useLocation } from '@tanstack/react-router'
 import { ExternalLink, FileText } from 'lucide-react'
 import { useEffect, type ReactNode } from 'react'
 import { errorText } from '../api/queries.ts'
-import { unterlageDateiAdresse, unterlagenKeys, unterlageQuery, type UnterlagenOrt, type UnterlageView } from '../api/unterlagen.ts'
+import { unterlageDateiAdresse, unterlagenKeys, unterlageQuery, wartetAuf, type UnterlagenOrt, type UnterlageView } from '../api/unterlagen.ts'
 import { cx } from '../ui/cx.ts'
 import { Badge, Loading, Notice } from '../ui/Feedback.tsx'
 import { formatDate } from '../ui/format.ts'
 import { PageHeader } from '../ui/Layout.tsx'
-import { hinweisDauertLaenger, jahreText, suchstand, unterlageArten } from './texte.ts'
+import { hinweisDauertLaenger, hinweisErkannt, hinweisErkennungDauertLaenger, jahreText, suchstand, unterlageArten } from './texte.ts'
 import { useNachfrageFrist } from './useNachfrageFrist.ts'
 
 /**
@@ -28,7 +28,8 @@ export function UnterlageAnsicht({
   neuere: (unterlage: UnterlageView) => ReactNode
 }) {
   const detail = useQuery(unterlageQuery(ort, id))
-  const dauertLaenger = useNachfrageFrist(unterlagenKeys.detail(ort, id), detail.data?.unterlage.vorbereitung === 'Wartet')
+  const warten = wartetAuf(detail.data ? [detail.data.unterlage] : undefined)
+  const dauertLaenger = useNachfrageFrist(unterlagenKeys.detail(ort, id), warten)
   const hash = useLocation({ select: (location) => location.hash })
   const markiert = /^abschnitt-(\d+)$/.exec(hash)?.[1]
 
@@ -75,7 +76,8 @@ export function UnterlageAnsicht({
         ) : null}
       </div>
       <p className="text-sm text-ink-muted">{stand.erklaerung}</p>
-      {dauertLaenger ? <Notice kind="info">{hinweisDauertLaenger}</Notice> : null}
+      {unterlage.texterkennung === 'Erkannt' ? <Notice kind="warning">{hinweisErkannt}</Notice> : null}
+      {dauertLaenger ? <Notice kind="info">{warten === 'texterkennung' ? hinweisErkennungDauertLaenger : hinweisDauertLaenger}</Notice> : null}
       {ersetztDurch ? <Notice kind="info">Diese Fassung ist ersetzt: {neuere(ersetztDurch)}</Notice> : null}
 
       <ol className="grid gap-3" aria-label="Abschnitte">

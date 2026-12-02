@@ -124,6 +124,17 @@ export function VerweisLink({ mandantId, verweis }: { mandantId: string; verweis
       )
     case 'Unterlage':
     case 'EigeneUnterlage': {
+      // Deleted for good since: the citation stays as written, without a way to a Unterlage that is no longer there.
+      // Inline and wrapping rather than a truncated chip, so the whole name stays readable on a narrow screen.
+      if (verweis.nichtMehrHinterlegt) {
+        return (
+          <span className="mx-0.5 box-decoration-clone rounded-control border border-dashed border-line bg-sunken px-1.5 py-0.5 text-sm text-ink-muted">
+            <span className="sr-only">{verweisArten[verweis.art]}: </span>
+            {verweis.bezeichnung} <span className="text-xs whitespace-nowrap">(nicht mehr hinterlegt)</span>
+          </span>
+        )
+      }
+
       // „<Unterlage>:<Abschnitt>“: the version opens with the cited section marked.
       const [unterlageId = '', abschnitt = ''] = verweis.kennung.split(':')
       return (

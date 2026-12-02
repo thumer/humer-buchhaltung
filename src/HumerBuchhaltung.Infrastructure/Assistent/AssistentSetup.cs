@@ -79,6 +79,7 @@ internal static class AssistentSetup
         services.AddScoped<Steuerwissen.UnterlagenEinbettung>();
         services.AddHostedService<Steuerwissen.UnterlagenVorbereitung>();
         services.AddScoped<IAssistentWerkzeug, SteuerwissenWerkzeug>();
+        Steuerwissen.Texterkennung.TexterkennungSetup.AddTexterkennung(services, configuration);
         return services;
     }
 
@@ -86,6 +87,7 @@ internal static class AssistentSetup
     public static IServiceCollection AddDemoAssistent(this IServiceCollection services)
     {
         services.RemoveAllKeyed<IAssistentModell>(AssistentModellAnbindung.Schluessel);
+        Steuerwissen.Texterkennung.TexterkennungSetup.AddDemoTexterkennung(services);
         return services.AddKeyedSingleton<IAssistentModell, DemoAssistentModell>(AssistentModellAnbindung.Schluessel);
     }
 }

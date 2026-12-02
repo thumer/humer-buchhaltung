@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
-import { maxNachfragenMs, nachfragenNeuBeginnen } from '../api/unterlagen.ts'
+import { nachfrageFrist, nachfragenNeuBeginnen, type Warten } from '../api/unterlagen.ts'
 
 /**
- * Whether a page has seen a version waiting longer than it asks again (`maxNachfragenMs`); then it says so instead of
- * asking on. Opening the page starts asking anew – „später wieder ansehen“ means exactly that.
+ * Whether a page has seen a version waiting longer than it asks again (`nachfrageFrist`: two minutes for the preparation,
+ * longer while a scan is read); then it says so instead of asking on. Opening the page starts asking anew – „später
+ * wieder ansehen“ means exactly that.
  */
-export function useNachfrageFrist(queryKey: readonly unknown[], wartet: boolean): boolean {
+export function useNachfrageFrist(queryKey: readonly unknown[], warten: Warten): boolean {
   const schluessel = JSON.stringify(queryKey)
   const [abgelaufen, setAbgelaufen] = useState(false)
 
@@ -14,13 +15,13 @@ export function useNachfrageFrist(queryKey: readonly unknown[], wartet: boolean)
   }, [schluessel])
 
   useEffect(() => {
-    if (!wartet) return undefined
-    const timer = window.setTimeout(() => setAbgelaufen(true), maxNachfragenMs)
+    if (!warten) return undefined
+    const timer = window.setTimeout(() => setAbgelaufen(true), nachfrageFrist(warten))
     return () => {
       window.clearTimeout(timer)
       setAbgelaufen(false)
     }
-  }, [wartet, schluessel])
+  }, [warten, schluessel])
 
-  return wartet && abgelaufen
+  return Boolean(warten) && abgelaufen
 }

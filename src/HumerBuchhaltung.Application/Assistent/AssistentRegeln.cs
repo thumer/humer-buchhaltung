@@ -3,8 +3,11 @@ using System.Text.RegularExpressions;
 
 namespace HumerBuchhaltung.Application.Assistent;
 
-/// <summary>Prices of the model per million tokens, with the day and the source they were read from; vectors have their own.</summary>
-public sealed record AssistentPreise(decimal EingabeJeMillion, decimal GecachteEingabeJeMillion, decimal AusgabeJeMillion, string Stand, decimal EinbettungJeMillion = 0m);
+/// <summary>
+/// Prices of the model per million tokens, with the day and the source they were read from; vectors have their own, and the
+/// text recognition of scans its price per thousand pages.
+/// </summary>
+public sealed record AssistentPreise(decimal EingabeJeMillion, decimal GecachteEingabeJeMillion, decimal AusgabeJeMillion, string Stand, decimal EinbettungJeMillion = 0m, decimal TexterkennungJeTausendSeiten = 0m);
 
 /// <summary>
 /// The rules of the Assistent that need neither database nor service: how long a question may be, which citations of an
@@ -111,9 +114,10 @@ public static partial class AssistentRegeln
 
     /// <summary>
     /// What the tokens of a month roughly cost: input without the cached part, the cached part, the output and the tokens of
-    /// vectors (<paramref name="einbettung"/>), each at its price, rounded to cents. Null without prices.
+    /// vectors (<paramref name="einbettung"/>), each at its price, and the pages of text recognition (<paramref name="seiten"/>)
+    /// at the price per thousand pages, rounded to cents. Null without prices.
     /// </summary>
-    public static decimal? Euro(long eingabe, long gecacht, long ausgabe, AssistentPreise? preise, long einbettung = 0)
+    public static decimal? Euro(long eingabe, long gecacht, long ausgabe, AssistentPreise? preise, long einbettung = 0, long seiten = 0)
     {
         if (preise is null)
         {
@@ -121,7 +125,8 @@ public static partial class AssistentRegeln
         }
 
         var betrag = ((eingabe - gecacht) * preise.EingabeJeMillion + gecacht * preise.GecachteEingabeJeMillion + ausgabe * preise.AusgabeJeMillion
-            + einbettung * preise.EinbettungJeMillion) / 1_000_000m;
+            + einbettung * preise.EinbettungJeMillion) / 1_000_000m
+            + seiten * preise.TexterkennungJeTausendSeiten / 1_000m;
         return Math.Round(betrag, 2, MidpointRounding.AwayFromZero);
     }
 

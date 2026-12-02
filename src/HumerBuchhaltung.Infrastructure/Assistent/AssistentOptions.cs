@@ -40,6 +40,30 @@ public sealed class AssistentOptions
     /// </summary>
     public long MonatslimitTokensSteuerwissen { get; set; } = 3_000_000;
 
+    /// <summary>
+    /// Whether a scanned PDF (no text layer) is read by the text recognition of the Belegerkennung resource (section
+    /// <c>Belegerkennung</c>: endpoint, API version, processing location). Without that resource it is off anyway.
+    /// </summary>
+    public bool TexterkennungEnabled { get; set; } = true;
+
+    /// <summary>
+    /// The prebuilt analyzer that reads scans: <c>prebuilt-layout</c> (headings and tables, „Document Standard“) or the
+    /// cheaper <c>prebuilt-read</c> (lines only, „Document Basic“). Neither needs a language model.
+    /// </summary>
+    public string TexterkennungAnalyzer { get; set; } = "prebuilt-layout";
+
+    /// <summary>The most pages one scan may have; a longer one is refused at the upload, before anything is sent.</summary>
+    public int TexterkennungMaxSeiten { get; set; } = 200;
+
+    /// <summary>How long one recognition may take in all, sending and waiting for the result.</summary>
+    public TimeSpan TexterkennungTimeout { get; set; } = TimeSpan.FromMinutes(10);
+
+    /// <summary>The most pages of scans a Mandant may have read in a month.</summary>
+    public int MonatslimitSeitenTexterkennung { get; set; } = 500;
+
+    /// <summary>The most pages of scanned general Unterlagen read in a month, for all of them together.</summary>
+    public int MonatslimitSeitenTexterkennungAllgemein { get; set; } = 1_000;
+
     /// <summary>The scope of the Entra token. The REST reference of the v1 API names this one; the Foundry pages name <c>https://ai.azure.com/.default</c>.</summary>
     public string Scope { get; set; } = "https://cognitiveservices.azure.com/.default";
 
@@ -114,6 +138,15 @@ public sealed class AssistentOptions
         Positiv(nameof(MonatslimitTokensAllgemein), MonatslimitTokensAllgemein);
         Positiv(nameof(MonatslimitTokensSteuerwissen), MonatslimitTokensSteuerwissen);
         Positiv(nameof(EmbeddingDimensionen), EmbeddingDimensionen);
+        Positiv(nameof(TexterkennungMaxSeiten), TexterkennungMaxSeiten);
+        Positiv(nameof(TexterkennungTimeout), TexterkennungTimeout.TotalSeconds);
+        Positiv(nameof(MonatslimitSeitenTexterkennung), MonatslimitSeitenTexterkennung);
+        Positiv(nameof(MonatslimitSeitenTexterkennungAllgemein), MonatslimitSeitenTexterkennungAllgemein);
+        if (TexterkennungAnalyzer is not ("prebuilt-layout" or "prebuilt-read"))
+        {
+            fehler.Add("Assistent:TexterkennungAnalyzer must be prebuilt-layout or prebuilt-read.");
+        }
+
         if (string.IsNullOrWhiteSpace(EmbeddingDeployment))
         {
             fehler.Add("Assistent:EmbeddingDeployment must not be empty.");
@@ -123,7 +156,7 @@ public sealed class AssistentOptions
             fehler.Add("Assistent:Scope and Assistent:ReasoningEffort must not be empty.");
         }
 
-        if (Preise is { } preise && (preise.EingabeJeMillion < 0 || preise.GecachteEingabeJeMillion < 0 || preise.AusgabeJeMillion < 0 || preise.EinbettungJeMillion < 0))
+        if (Preise is { } preise && (preise.EingabeJeMillion < 0 || preise.GecachteEingabeJeMillion < 0 || preise.AusgabeJeMillion < 0 || preise.EinbettungJeMillion < 0 || preise.TexterkennungJeTausendSeiten < 0))
         {
             fehler.Add("Assistent:Preise must not be negative.");
         }
@@ -133,7 +166,7 @@ public sealed class AssistentOptions
 
     internal AssistentPreise? PreiseOderNichts =>
         Preise is { EingabeJeMillion: > 0m, AusgabeJeMillion: > 0m, Stand.Length: > 0 } preise
-            ? new AssistentPreise(preise.EingabeJeMillion, preise.GecachteEingabeJeMillion, preise.AusgabeJeMillion, preise.Stand, preise.EinbettungJeMillion)
+            ? new AssistentPreise(preise.EingabeJeMillion, preise.GecachteEingabeJeMillion, preise.AusgabeJeMillion, preise.Stand, preise.EinbettungJeMillion, preise.TexterkennungJeTausendSeiten)
             : null;
 }
 
@@ -151,6 +184,13 @@ public sealed class AssistentPreisOptions
     /// 0.13 US dollars, about 0.12 euro – to be checked against the price list like the others.
     /// </summary>
     public decimal EinbettungJeMillion { get; set; } = 0.12m;
+
+    /// <summary>
+    /// The price of text recognition per thousand pages. By default the Azure retail price of „Doc Content Extraction
+    /// Standard Pages“ (prebuilt-layout) in Sweden Central, 4.5577 euro, read on 02.12.2026; prebuilt-read („Basic
+    /// Pages“) costs 0.9115 euro.
+    /// </summary>
+    public decimal TexterkennungJeTausendSeiten { get; set; } = 4.56m;
 
     /// <summary>„Azure-Preise vom 01.12.2026 (Sweden Central, Data Zone Standard)“.</summary>
     public string Stand { get; set; } = string.Empty;

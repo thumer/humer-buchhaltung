@@ -20,6 +20,10 @@ export interface AssistentVerbrauch {
   steuerwissenTokens: number
   steuerwissenLimit: number
   steuerwissenLimitErreicht: boolean
+  /** Pages of scanned Unterlagen read this month, against a limit of their own; `euro` covers them too. */
+  texterkennungSeiten: number
+  texterkennungLimit: number
+  texterkennungLimitErreicht: boolean
 }
 
 export interface AssistentStatus {
@@ -80,6 +84,8 @@ export interface AssistentVerweis {
   kennung: string
   bezeichnung: string
   jahr: number | null
+  /** Set when the cited Unterlage was deleted for good since: the label stays, the way to it is gone. */
+  nichtMehrHinterlegt?: boolean
 }
 
 export interface KartenPosition {

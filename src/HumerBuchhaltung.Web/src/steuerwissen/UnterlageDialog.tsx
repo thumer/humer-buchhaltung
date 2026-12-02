@@ -20,7 +20,7 @@ import { Notice } from '../ui/Feedback.tsx'
 import { DateField, SelectField, TextAreaField, TextField } from '../ui/Field.tsx'
 import { FilePicker } from '../ui/FilePicker.tsx'
 import { Segmented } from '../ui/Segmented.tsx'
-import { artenAllgemein, artenMandant, hinweisDateiname, unterlageArten } from './texte.ts'
+import { artenAllgemein, artenMandant, hinweisDateiname, hinweisScan, unterlageArten } from './texte.ts'
 
 /**
  * What the dialog does: a new Unterlage, a new version of one (its data taken over, the content new), or a change of the
@@ -104,7 +104,7 @@ const datenAusWerten = (werte: Werte): UnterlageDaten => ({
   stand: werte.stand,
 })
 
-/** Adding, replacing or changing a Unterlage, in one form; the content is a PDF with text or a typed text. */
+/** Adding, replacing or changing a Unterlage, in one form; the content is a PDF (with text, or a scan) or a typed text. */
 export function UnterlageDialog({
   ort,
   auftrag,
@@ -157,7 +157,14 @@ export function UnterlageDialog({
         inhalt: quelle === 'pdf' && datei ? { datei } : { text: werte.text },
         ersetzt: auftrag.modus === 'ersetzen' ? auftrag.alte.id : undefined,
       })
-      onGespeichert(neu, auftrag.modus === 'ersetzen' ? 'Neue Fassung gespeichert; sie wird für die Suche vorbereitet.' : 'Gespeichert; sie wird für die Suche vorbereitet.')
+      onGespeichert(
+        neu,
+        neu.texterkennung === 'Wartet'
+          ? `${auftrag.modus === 'ersetzen' ? 'Neue Fassung gespeichert' : 'Gespeichert'}; der Text des Scans wird gelesen, das kann einige Minuten dauern.`
+          : auftrag.modus === 'ersetzen'
+            ? 'Neue Fassung gespeichert; sie wird für die Suche vorbereitet.'
+            : 'Gespeichert; sie wird für die Suche vorbereitet.',
+      )
     } catch (error) {
       if (error instanceof ApiError && Object.keys(error.fieldErrors).length > 0) {
         for (const [feld, saetze] of Object.entries(error.fieldErrors)) {
@@ -210,7 +217,7 @@ export function UnterlageDialog({
                 label="PDF-Datei"
                 accept="application/pdf,.pdf"
                 acceptText="PDF"
-                hint={`Ein PDF mit Text (kein Scan), höchstens ${maxUnterlageBytes / (1024 * 1024)} MB. ${hinweisDateiname}`}
+                hint={`Ein PDF, höchstens ${maxUnterlageBytes / (1024 * 1024)} MB. ${hinweisScan} ${hinweisDateiname}`}
                 error={dateiFehler}
                 onFiles={(files) => {
                   setDatei(files[0] ?? null)

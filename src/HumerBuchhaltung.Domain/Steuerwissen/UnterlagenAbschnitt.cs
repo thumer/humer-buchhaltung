@@ -125,9 +125,12 @@ public sealed class AllgemeinerVerbrauch
 
     public int AusgabeTokens { get; private set; }
 
-    public static AllgemeinerVerbrauch Erfassen(Guid id, DateTimeOffset am, string zweck, int eingabeTokens, int ausgabeTokens)
+    /// <summary>Pages read by the text recognition of scanned general Unterlagen (Zweck „Texterkennung“).</summary>
+    public int Seiten { get; private set; }
+
+    public static AllgemeinerVerbrauch Erfassen(Guid id, DateTimeOffset am, string zweck, int eingabeTokens, int ausgabeTokens, int seiten = 0)
     {
-        if (id == Guid.Empty || eingabeTokens < 0 || ausgabeTokens < 0)
+        if (id == Guid.Empty || eingabeTokens < 0 || ausgabeTokens < 0 || seiten < 0)
         {
             throw new ArgumentException("A use of the model needs its ID and token counts that are not negative.");
         }
@@ -140,6 +143,7 @@ public sealed class AllgemeinerVerbrauch
             Zweck = zweck.Length > ZweckMaxLength ? zweck[..ZweckMaxLength] : zweck,
             EingabeTokens = eingabeTokens,
             AusgabeTokens = ausgabeTokens,
+            Seiten = seiten,
         };
     }
 }

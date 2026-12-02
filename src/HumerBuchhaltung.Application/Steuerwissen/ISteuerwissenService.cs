@@ -30,7 +30,9 @@ public sealed record UnterlageView(
     bool Eingebettet,
     DateTimeOffset AngelegtAm,
     int Abschnitte,
-    int Version);
+    int Version,
+    UnterlageTexterkennung? Texterkennung = null,
+    TexterkennungProblem? TexterkennungProblem = null);
 
 /// <summary>A section word for word, as a citation opens it.</summary>
 public sealed record UnterlageAbschnittView(int Nr, int? Seite, string? Ueberschrift, string Text);
@@ -83,6 +85,9 @@ public sealed record UnterlageUpload(Stream Inhalt, string? Dateiname);
 /// <summary>The original file of a version.</summary>
 public sealed record UnterlageOriginal(string Dateiname, string MediaType, Stream Inhalt);
 
+/// <summary>A Unterlage deleted for good: the newest version it was deleted from, its title, and how many versions went.</summary>
+public sealed record UnterlageLoeschung(Guid Id, string Titel, int Fassungen);
+
 public enum UnterlageFailure
 {
     NotFound,
@@ -95,7 +100,7 @@ public enum UnterlageFailure
     /// <summary>The version was replaced already; changes and replacing go to the newer one.</summary>
     Ersetzt,
 
-    /// <summary>A PDF without a text layer (a scan): nothing to search.</summary>
+    /// <summary>A PDF without a text layer (a scan) while no text recognition is set up: nothing to search.</summary>
     KeinText,
 
     /// <summary>The file is no PDF (only PDF with a text layer is uploaded; texts are typed or pasted).</summary>
@@ -107,6 +112,12 @@ public enum UnterlageFailure
     ZuUmfangreich,
 
     Leer,
+
+    /// <summary>A scan with more pages than one text recognition reads.</summary>
+    ZuVieleSeiten,
+
+    /// <summary>A scan whose pages no longer fit into the pages of text recognition this month.</summary>
+    TexterkennungLimit,
 }
 
 public sealed record UnterlageResult<T>(T? Value, UnterlageFailure? Failure, IReadOnlyList<FieldError> Errors)
@@ -140,12 +151,12 @@ public sealed record SteuerwissenTreffer(
 public sealed record SteuerwissenSuche(int Jahr, IReadOnlyList<SteuerwissenTreffer> Treffer, IReadOnlyList<int> VorhandeneJahre);
 
 /// <summary>The use of the language model this month for what belongs to no Mandant, and its limit.</summary>
-public sealed record AllgemeinerVerbrauchView(string Monat, long Tokens, long Limit, bool LimitErreicht);
+public sealed record AllgemeinerVerbrauchView(string Monat, long Tokens, long Limit, bool LimitErreicht, long Seiten = 0, long SeitenLimit = 0, bool SeitenLimitErreicht = false);
 
 /// <summary>
 /// The Unterlagen the Assistent answers general tax questions from: general ones of the application (written only by
 /// administrators – the caller checks that), and those of the open Mandant. A new version is cut into sections at once (a
-/// PDF without text layer is refused); its vectors for the search by meaning are made in the background, and the search
+/// scanned PDF after its text is recognised in the background); its vectors for the search by meaning are made in the background, and the search
 /// falls back to words until they are there. Replacing keeps the old version readable and takes it out of the search.
 /// </summary>
 public interface ISteuerwissenService
@@ -160,7 +171,10 @@ public interface ISteuerwissenService
 
     Task<UnterlageOriginal?> OriginalAsync(UnterlagenBereich bereich, Guid id, CancellationToken cancellationToken);
 
-    /// <summary>A PDF with a text layer as a new Unterlage, or as the new version of <paramref name="ersetzt"/>.</summary>
+    /// <summary>
+    /// A PDF as a new Unterlage, or as the new version of <paramref name="ersetzt"/>: with a text layer cut at once, a scan
+    /// stored without sections and read in the background by <see cref="ITexterkennung"/>.
+    /// </summary>
     Task<UnterlageResult<UnterlageView>> HochladenAsync(UnterlagenBereich bereich, UnterlageEingabe daten, UnterlageUpload datei, Guid? ersetzt, CancellationToken cancellationToken);
 
     /// <summary>A typed note or a pasted text (Markdown) as a new Unterlage, or as the new version of <paramref name="ersetzt"/>.</summary>
@@ -170,6 +184,15 @@ public interface ISteuerwissenService
 
     /// <summary>Makes the vectors anew (after a failure, or when it waited too long), in the background.</summary>
     Task<UnterlageResult<UnterlageView>> VorbereitenAsync(UnterlagenBereich bereich, Guid id, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Deletes a Unterlage for good, with all its versions (the chain of „ersetzt durch“), their sections and vectors and their
+    /// stored files. It starts from the newest version, based on its version read, so that a version added or a change made
+    /// meanwhile is never deleted unseen. Nothing refers to a version by key: answers of the Assistent keep their citation as a
+    /// copy and show it as no longer there, and a preparation still waiting skips it. The change log keeps every version as
+    /// deleted, with its data and without its text.
+    /// </summary>
+    Task<UnterlageResult<UnterlageLoeschung>> LoeschenAsync(UnterlagenBereich bereich, Guid id, int? version, CancellationToken cancellationToken);
 
     /// <summary>
     /// The sections of searchable Unterlagen of the year – general ones and those of the open Mandant, nothing of another –

@@ -95,9 +95,10 @@ internal sealed partial class UnterlagenVorbereitung(
         {
             var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             foreach (var id in await context.Set<Unterlage>()
-                .Where(unterlage => unterlage.ErsetztDurchId == null
+                .Where(unterlage => (unterlage.ErsetztDurchId == null
                     && (unterlage.Vorbereitung == UnterlageVorbereitung.Wartet
                         || context.Set<UnterlageAbschnitt>().Any(abschnitt => abschnitt.UnterlageId == unterlage.Id && abschnitt.Einbettung != null && abschnitt.Einbettung.Length != laenge)))
+                    || unterlage.Texterkennung == UnterlageTexterkennung.Wartet)
                 .Select(unterlage => unterlage.Id)
                 .ToListAsync(cancellationToken))
             {
@@ -114,9 +115,10 @@ internal sealed partial class UnterlagenVorbereitung(
             scope.ServiceProvider.GetRequiredService<MandantScope>().Open(mandant);
             var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             foreach (var id in await context.Set<MandantUnterlage>()
-                .Where(unterlage => unterlage.ErsetztDurchId == null
+                .Where(unterlage => (unterlage.ErsetztDurchId == null
                     && (unterlage.Vorbereitung == UnterlageVorbereitung.Wartet
                         || context.Set<MandantUnterlageAbschnitt>().Any(abschnitt => abschnitt.UnterlageId == unterlage.Id && abschnitt.Einbettung != null && abschnitt.Einbettung.Length != laenge)))
+                    || unterlage.Texterkennung == UnterlageTexterkennung.Wartet)
                 .Select(unterlage => unterlage.Id)
                 .ToListAsync(cancellationToken))
             {
@@ -148,7 +150,8 @@ internal sealed partial class UnterlagenEinbettung(
     UnterlagenWarteschlange warteschlange,
     IOptions<AssistentOptions> options,
     TimeProvider time,
-    ILogger<UnterlagenEinbettung> logger)
+    ILogger<UnterlagenEinbettung> logger,
+    Texterkennung.UnterlagenTexterkennung texterkennung)
 {
     /// <summary>
     /// Sections per request: far below the limits of the service (2,048 inputs, 300,000 tokens), and at most about 6,400
@@ -181,6 +184,17 @@ internal sealed partial class UnterlagenEinbettung(
             ? await context.Set<MandantUnterlage>().SingleOrDefaultAsync(entry => entry.Id == unterlageId, cancellationToken)
             : await context.Set<Unterlage>().SingleOrDefaultAsync(entry => entry.Id == unterlageId, cancellationToken);
         if (unterlage is null)
+        {
+            return;
+        }
+
+        // A scan first gets its text in sections; without it there is nothing to prepare, and a failure stays visible.
+        if (unterlage.Texterkennung == UnterlageTexterkennung.Wartet && !await texterkennung.ErkennenAsync(unterlage, cancellationToken))
+        {
+            return;
+        }
+
+        if (unterlage.Texterkennung == UnterlageTexterkennung.Fehlgeschlagen)
         {
             return;
         }
@@ -223,7 +237,10 @@ internal sealed partial class UnterlagenEinbettung(
                 teil[i].Einbetten(SuchRegeln.AlsBytes(vektoren[i]));
             }
 
-            await context.SaveChangesAsync(cancellationToken);
+            if (!await GespeichertAsync(mandant, unterlageId, cancellationToken))
+            {
+                return;
+            }
         }
 
         // Without a model there are no vectors, and that is no failure: the search goes by words.
@@ -235,6 +252,11 @@ internal sealed partial class UnterlagenEinbettung(
         }
         catch (DbUpdateConcurrencyException)
         {
+            if (await GeloeschtAsync(mandant, unterlageId, cancellationToken))
+            {
+                return;
+            }
+
             // Changed by a person meanwhile (title, active): the state is set on the newer version.
             await context.Entry(unterlage).ReloadAsync(cancellationToken);
             unterlage.Vorbereitet(eingebettet, problem is not null and not ModellProblem.NichtEingerichtet, time.GetUtcNow());
@@ -242,6 +264,43 @@ internal sealed partial class UnterlagenEinbettung(
         }
 
         LogPrepared(logger, unterlageId, offen.Count, problem?.ToString() ?? "Embedded", watch.ElapsedMilliseconds);
+    }
+
+    /// <summary>
+    /// Saves the vectors made so far; false when the Unterlage was deleted for good meanwhile (its sections are gone, so the
+    /// save changes nothing): then there is nothing left to prepare, and that is no failure.
+    /// </summary>
+    private async Task<bool> GespeichertAsync(bool mandant, Guid unterlageId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            if (await GeloeschtAsync(mandant, unterlageId, cancellationToken))
+            {
+                return false;
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>Whether the Unterlage is no longer there – deleted for good while it was being prepared; noted in the log.</summary>
+    private async Task<bool> GeloeschtAsync(bool mandant, Guid unterlageId, CancellationToken cancellationToken)
+    {
+        var da = mandant
+            ? await context.Set<MandantUnterlage>().AsNoTracking().AnyAsync(entry => entry.Id == unterlageId, cancellationToken)
+            : await context.Set<Unterlage>().AsNoTracking().AnyAsync(entry => entry.Id == unterlageId, cancellationToken);
+        if (!da)
+        {
+            context.ChangeTracker.Clear();
+            LogGone(logger, unterlageId);
+        }
+
+        return !da;
     }
 
     /// <summary>What a section is embedded as: its heading with its text, so that a heading helps to find what stands under it.</summary>
@@ -253,4 +312,7 @@ internal sealed partial class UnterlagenEinbettung(
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Preparing Unterlage {UnterlageId}: the service gave vectors of length {Length} instead of {Expected}; nothing is stored.")]
     private static partial void LogWrongLength(ILogger logger, Guid unterlageId, int length, int expected);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Unterlage {UnterlageId} was deleted while it was being prepared; nothing left to prepare.")]
+    private static partial void LogGone(ILogger logger, Guid unterlageId);
 }

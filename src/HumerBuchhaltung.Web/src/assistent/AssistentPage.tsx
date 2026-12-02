@@ -103,7 +103,8 @@ function Verbrauch({ status }: { status: AssistentStatus }) {
     <p className="text-xs text-ink-muted">
       Diesen Monat ({monat}/{jahr}){verbrauch.euro !== null ? ` etwa ${formatEuro(verbrauch.euro)}, ` : ' '}
       {formatNumber(verbrauch.tokens)} von {formatNumber(verbrauch.limit)} Tokens · Unterlagen {formatNumber(verbrauch.steuerwissenTokens)} von{' '}
-      {formatNumber(verbrauch.steuerwissenLimit)} Tokens
+      {formatNumber(verbrauch.steuerwissenLimit)} Tokens · Texterkennung {formatNumber(verbrauch.texterkennungSeiten)} von{' '}
+      {formatNumber(verbrauch.texterkennungLimit)} Seiten
       {verbrauch.preisStand ? ` · Preise: ${verbrauch.preisStand}` : null}
       {status.quelle ? ` · ${status.quelle}` : null}
     </p>

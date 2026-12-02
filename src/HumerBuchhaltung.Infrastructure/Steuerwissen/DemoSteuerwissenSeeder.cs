@@ -10,7 +10,8 @@ namespace HumerBuchhaltung.Infrastructure.Steuerwissen;
 /// <summary>
 /// Demo mode only: an invented general instruction about an invented „Musterpauschale“ and an invented note of „Sonnenstrom
 /// Muster GesbR“ – clearly fictitious, no official or foreign text – prepared at once with the stand-in, so that the
-/// Assistent answers a question from them with a citation and says of another that it cannot support it. Runs once.
+/// Assistent answers a question from them with a citation and says of another that it cannot support it; and a scan
+/// without text layer that the stand-in of the text recognition reads. Runs once.
 /// </summary>
 internal static class DemoSteuerwissenSeeder
 {
@@ -53,6 +54,19 @@ internal static class DemoSteuerwissenSeeder
                 null,
                 cancellationToken);
             await scope.ServiceProvider.GetRequiredService<UnterlagenEinbettung>().VorbereitenAsync(mandant: false, allgemein.Value!.Id, cancellationToken);
+
+            // A scan without text layer: the stand-in of the text recognition reads it, as the service would in operation.
+            using var scan = new MemoryStream(LeererScan());
+            var gescannt = await service.HochladenAsync(
+                UnterlagenBereich.Allgemein,
+                new UnterlageEingabe("Gescannte Musteranleitung (erfunden)", UnterlageArt.Anleitung, 2026, 2026, "Demo-Redaktion (erfunden)", null, new DateOnly(2026, 1, 1)),
+                new UnterlageUpload(scan, "musteranleitung-scan.pdf"),
+                null,
+                cancellationToken);
+            if (gescannt.Value is { } unterlage)
+            {
+                await scope.ServiceProvider.GetRequiredService<UnterlagenEinbettung>().VorbereitenAsync(mandant: false, unterlage.Id, cancellationToken);
+            }
         }
 
         await using (var scope = scopeFactory.CreateAsyncScope())
@@ -72,5 +86,14 @@ internal static class DemoSteuerwissenSeeder
                 cancellationToken);
             await scope.ServiceProvider.GetRequiredService<UnterlagenEinbettung>().VorbereitenAsync(mandant: true, notiz.Value!.Id, cancellationToken);
         }
+    }
+
+    /// <summary>Two A4 pages with nothing in their text layer, as a scanner gives them.</summary>
+    private static byte[] LeererScan()
+    {
+        var builder = new UglyToad.PdfPig.Writer.PdfDocumentBuilder();
+        builder.AddPage(UglyToad.PdfPig.Content.PageSize.A4);
+        builder.AddPage(UglyToad.PdfPig.Content.PageSize.A4);
+        return builder.Build();
     }
 }

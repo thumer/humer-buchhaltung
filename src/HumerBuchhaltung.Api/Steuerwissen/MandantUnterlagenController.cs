@@ -10,7 +10,7 @@ namespace HumerBuchhaltung.Api.Steuerwissen;
 /// <summary>
 /// The Unterlagen and notes of a Mandant (Bescheide, own decisions), kept by its people and seen by nobody else, not even an
 /// administrator without assignment: the list, one version word for word, the original, upload, paste, change, replace,
-/// prepare again.
+/// prepare again, delete for good with all versions.
 /// </summary>
 [Route(MandantRoute + "/unterlagen")]
 public sealed class MandantUnterlagenController(ISteuerwissenService steuerwissen) : MandantScopedController
@@ -34,7 +34,7 @@ public sealed class MandantUnterlagenController(ISteuerwissenService steuerwisse
     [TypeFilter<UnterlagenRateLimitFilter>]
     [StreamedUpload]
     [RequestSizeLimit(UnterlagenAnswers.BodyBytes)]
-    [EndpointSummary("Stores a PDF with text layer as a Unterlage of the Mandant (data as form fields before the file).")]
+    [EndpointSummary("Stores a PDF as a Unterlage of the Mandant (data as form fields before the file); a scan is read in the background.")]
     public async Task<Results<Ok<UnterlageView>, ValidationProblem, ProblemHttpResult>> HochladenAsync(CancellationToken cancellationToken) =>
         await HochladenAsync(null, cancellationToken);
 
@@ -68,6 +68,12 @@ public sealed class MandantUnterlagenController(ISteuerwissenService steuerwisse
     [EndpointSummary("Makes the vectors of a Unterlage of the Mandant anew in the background.")]
     public async Task<Results<Ok<UnterlageView>, ValidationProblem, ProblemHttpResult>> VorbereitenAsync(Guid id, CancellationToken cancellationToken) =>
         UnterlagenAnswers.From(await steuerwissen.VorbereitenAsync(UnterlagenBereich.Mandant, id, cancellationToken));
+
+    /// <remarks>Irreversible, so the page confirms first. <c>version</c> is that of the newest version as read.</remarks>
+    [HttpDelete("{id:guid}", Name = "DeleteMandantUnterlage")]
+    [EndpointSummary("Deletes a Unterlage of the Mandant for good from its newest version, based on the version read: all its versions, their sections and files. Old answers keep their citation, shown as no longer there.")]
+    public async Task<Results<Ok<UnterlageLoeschung>, ValidationProblem, ProblemHttpResult>> LoeschenAsync(Guid id, [FromQuery] int? version, CancellationToken cancellationToken) =>
+        UnterlagenAnswers.Geloescht(await steuerwissen.LoeschenAsync(UnterlagenBereich.Mandant, id, version, cancellationToken));
 
     private async Task<Results<Ok<UnterlageView>, ValidationProblem, ProblemHttpResult>> HochladenAsync(Guid? ersetzt, CancellationToken cancellationToken)
     {

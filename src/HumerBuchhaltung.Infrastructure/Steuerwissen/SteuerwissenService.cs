@@ -36,7 +36,8 @@ internal sealed partial class SteuerwissenService(
     UnterlagenWarteschlange warteschlange,
     IOptions<AssistentOptions> options,
     TimeProvider time,
-    ILogger<SteuerwissenService> logger) : ISteuerwissenService
+    ILogger<SteuerwissenService> logger,
+    ITexterkennung texterkennung) : ISteuerwissenService
 {
     private Guid MandantId =>
         scope.CurrentMandantId ?? throw new InvalidOperationException("No Mandant is open; the access check must run first.");
@@ -126,13 +127,34 @@ internal sealed partial class SteuerwissenService(
             return UnterlageResult<UnterlageView>.Failed(UnterlageFailure.Format);
         }
 
-        var abschnitte = UnterlagenText.AusPdf(inhalt, cancellationToken, out var zuUmfangreich);
+        var lesung = UnterlagenText.PdfLesen(inhalt, cancellationToken, out var zuUmfangreich);
         if (zuUmfangreich)
         {
             return UnterlageResult<UnterlageView>.Failed(UnterlageFailure.ZuUmfangreich);
         }
 
-        if (abschnitte is not { Count: > 0 })
+        if (lesung is null)
+        {
+            return UnterlageResult<UnterlageView>.Failed(UnterlageFailure.KeinText);
+        }
+
+        if (lesung.Scan)
+        {
+            // A scan is stored without sections and read in the background. Refused, a mixed PDF keeps its text layer.
+            var ablehnung = await ScanPruefenAsync(bereich, lesung.Seiten, cancellationToken);
+            if (ablehnung is null)
+            {
+                return await SpeichernAsync(bereich, geprueft, inhalt, "application/pdf", ".pdf", datei.Dateiname, [], ersetzt, cancellationToken, texterkennung: true);
+            }
+
+            if (lesung.Abschnitte.Count == 0)
+            {
+                return UnterlageResult<UnterlageView>.Failed(ablehnung.Value);
+            }
+        }
+
+        var abschnitte = lesung.Abschnitte;
+        if (abschnitte.Count == 0)
         {
             return UnterlageResult<UnterlageView>.Failed(UnterlageFailure.KeinText);
         }
@@ -143,6 +165,26 @@ internal sealed partial class SteuerwissenService(
         }
 
         return await SpeichernAsync(bereich, geprueft, inhalt, "application/pdf", ".pdf", datei.Dateiname, abschnitte, ersetzt, cancellationToken);
+    }
+
+    /// <summary>
+    /// Why a scan of <paramref name="seiten"/> pages cannot be read now, or null: no recognition set up, more pages than one
+    /// recognition reads, or not enough pages left in the month (of the Mandant, or of the general Unterlagen).
+    /// </summary>
+    private async Task<UnterlageFailure?> ScanPruefenAsync(UnterlagenBereich bereich, int seiten, CancellationToken cancellationToken)
+    {
+        if (!texterkennung.IsAvailable)
+        {
+            return UnterlageFailure.KeinText;
+        }
+
+        if (seiten > options.Value.TexterkennungMaxSeiten)
+        {
+            return UnterlageFailure.ZuVieleSeiten;
+        }
+
+        var (verbraucht, limit) = await verbrauch.TexterkennungMonatAsync(bereich == UnterlagenBereich.Allgemein, cancellationToken);
+        return verbraucht + seiten > limit ? UnterlageFailure.TexterkennungLimit : null;
     }
 
     public async Task<UnterlageResult<UnterlageView>> TextAsync(UnterlagenBereich bereich, UnterlageTextEingabe eingabe, Guid? ersetzt, CancellationToken cancellationToken)
@@ -315,6 +357,7 @@ internal sealed partial class SteuerwissenService(
         // Last the text of the hits found by meaning or by their title alone.
         await TexteDerTrefferAsync(texte, [.. bewertet.Select(kandidat => kandidat.abschnitt)], cancellationToken);
         var treffer = bewertet
+            .Where(kandidat => texte.ContainsKey(kandidat.abschnitt.Id)) // A Unterlage deleted while the search ran has no text any more.
             .Select(kandidat => new SteuerwissenTreffer(
                 kandidat.abschnitt.Bereich,
                 kandidat.abschnitt.Unterlage.Id,
@@ -436,6 +479,126 @@ internal sealed partial class SteuerwissenService(
     /// <summary>What a search and preparation are recorded as in the use of the model.</summary>
     internal const string Zweck = "Steuerwissen";
 
+    // --- Deleting -----------------------------------------------------------------------------------
+
+    public async Task<UnterlageResult<UnterlageLoeschung>> LoeschenAsync(UnterlagenBereich bereich, Guid id, int? version, CancellationToken cancellationToken)
+    {
+        if (version is not { } gelesen)
+        {
+            return UnterlageResult<UnterlageLoeschung>.Invalid([new FieldError("version", FieldErrorCode.Required)]);
+        }
+
+        // All versions of the place, without text: a handful of rows each, and the chain is found among them.
+        var alle = await Fassungen(bereich).AsNoTracking()
+            .Select(fassung => new { fassung.Id, fassung.ErsetztDurchId, fassung.Version })
+            .ToListAsync(cancellationToken);
+        var neueste = alle.SingleOrDefault(fassung => fassung.Id == id);
+        if (neueste is null)
+        {
+            return UnterlageResult<UnterlageLoeschung>.Failed(UnterlageFailure.NotFound);
+        }
+
+        if (neueste.ErsetztDurchId is not null)
+        {
+            return UnterlageResult<UnterlageLoeschung>.Failed(UnterlageFailure.Ersetzt);
+        }
+
+        if (neueste.Version != gelesen)
+        {
+            return UnterlageResult<UnterlageLoeschung>.Failed(UnterlageFailure.Stale);
+        }
+
+        // Back along the chain: the version the newest replaced, the one that one replaced, and so on.
+        var ersetzteVon = alle.Where(fassung => fassung.ErsetztDurchId is not null).ToLookup(fassung => fassung.ErsetztDurchId!.Value, fassung => fassung.Id);
+        var kette = new HashSet<Guid>();
+        var offen = new Queue<Guid>([id]);
+        while (offen.TryDequeue(out var naechste))
+        {
+            if (kette.Add(naechste))
+            {
+                foreach (var frueher in ersetzteVon[naechste])
+                {
+                    offen.Enqueue(frueher);
+                }
+            }
+        }
+
+        var ids = kette.ToList();
+        List<UnterlageFassung>? geloescht = null;
+        var failure = await context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            context.ChangeTracker.Clear();
+            await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+            var zeilen = await Fassungen(bereich).Where(fassung => ids.Contains(fassung.Id)).ToListAsync(cancellationToken);
+            if (zeilen.Count != ids.Count || zeilen.Single(fassung => fassung.Id == id) is not { ErsetztDurchId: null } stand || stand.Version != gelesen)
+            {
+                // Replaced, changed or partly gone meanwhile: the person decides again with what is there now.
+                return UnterlageFailure.Stale;
+            }
+
+            // The sections hold the text and the vectors and are never recorded in the change log: they go in the database
+            // without being loaded. The versions go through the change log, as deleted, with their data.
+            if (bereich == UnterlagenBereich.Allgemein)
+            {
+                await context.Set<UnterlageAbschnitt>().Where(abschnitt => ids.Contains(abschnitt.UnterlageId)).ExecuteDeleteAsync(cancellationToken);
+            }
+            else
+            {
+                await context.Set<MandantUnterlageAbschnitt>().Where(abschnitt => ids.Contains(abschnitt.UnterlageId)).ExecuteDeleteAsync(cancellationToken);
+            }
+
+            context.RemoveRange(zeilen);
+            try
+            {
+                await context.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                context.ChangeTracker.Clear();
+                return UnterlageFailure.Stale;
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+            geloescht = zeilen;
+            return (UnterlageFailure?)null;
+        });
+        if (failure is { } grund)
+        {
+            return UnterlageResult<UnterlageLoeschung>.Failed(grund);
+        }
+
+        // The rows are gone; a file left behind would be one without a row, reached by nothing, so the files go now.
+        foreach (var fassung in geloescht!)
+        {
+            try
+            {
+                await documents.DeleteAsync(fassung.Datei, CancellationToken.None);
+            }
+#pragma warning disable CA1031 // The Unterlage is deleted; a file that could not be removed is only logged and stays unreachable.
+            catch (Exception exception)
+#pragma warning restore CA1031
+            {
+                LogFileNotDeleted(logger, fassung.Datei, exception.GetType().Name);
+            }
+        }
+
+        LogDeleted(logger, id, bereich.ToString(), geloescht.Count);
+        var titel = geloescht.Single(fassung => fassung.Id == id).Titel;
+        return UnterlageResult<UnterlageLoeschung>.Ok(new UnterlageLoeschung(id, titel, geloescht.Count));
+    }
+
+    /// <summary>The versions of a place: the general ones, or those of the open Mandant (the context limits them to it).</summary>
+    private IQueryable<UnterlageFassung> Fassungen(UnterlagenBereich bereich)
+    {
+        if (bereich == UnterlagenBereich.Allgemein)
+        {
+            return context.Set<Unterlage>();
+        }
+
+        _ = MandantId;
+        return context.Set<MandantUnterlage>();
+    }
+
     // --- Storing ------------------------------------------------------------------------------------
 
     private async Task<UnterlageResult<UnterlageView>> SpeichernAsync(
@@ -447,7 +610,8 @@ internal sealed partial class SteuerwissenService(
         string? dateiname,
         IReadOnlyList<TextAbschnitt> abschnitte,
         Guid? ersetzt,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool texterkennung = false)
     {
         var id = Guid.CreateVersion7();
         var mandantId = bereich == UnterlagenBereich.Mandant ? MandantId : (Guid?)null;
@@ -462,12 +626,12 @@ internal sealed partial class SteuerwissenService(
         {
             if (mandantId is { } mandant)
             {
-                context.Add(MandantUnterlage.Create(id, mandant, daten, datei, mediaType, dateiname, jetzt));
+                context.Add(Scan(MandantUnterlage.Create(id, mandant, daten, datei, mediaType, dateiname, jetzt), texterkennung));
                 context.AddRange(abschnitte.Select((abschnitt, index) => MandantUnterlageAbschnitt.Create(Guid.CreateVersion7(), mandant, id, index + 1, abschnitt.Seite, abschnitt.Ueberschrift, abschnitt.Text)));
             }
             else
             {
-                context.Add(Unterlage.Create(id, daten, datei, mediaType, dateiname, jetzt));
+                context.Add(Scan(Unterlage.Create(id, daten, datei, mediaType, dateiname, jetzt), texterkennung));
                 context.AddRange(abschnitte.Select((abschnitt, index) => UnterlageAbschnitt.Create(Guid.CreateVersion7(), id, index + 1, abschnitt.Seite, abschnitt.Ueberschrift, abschnitt.Text)));
             }
 
@@ -503,6 +667,18 @@ internal sealed partial class SteuerwissenService(
         warteschlange.Einreihen(mandantId, id);
         var gespeichert = (await LadenAsync(bereich, id, tracked: false, cancellationToken))!;
         return UnterlageResult<UnterlageView>.Ok(View(bereich, gespeichert, abschnitte.Count));
+    }
+
+    /// <summary>A scan waits for its text, read in the background before it is prepared.</summary>
+    private static T Scan<T>(T unterlage, bool texterkennung)
+        where T : UnterlageFassung
+    {
+        if (texterkennung)
+        {
+            unterlage.TextErkennen();
+        }
+
+        return unterlage;
     }
 
     /// <summary>Forgets what this request was about to store, and its file: nothing refers to it.</summary>
@@ -588,7 +764,9 @@ internal sealed partial class SteuerwissenService(
         unterlage.Eingebettet,
         unterlage.AngelegtAm,
         abschnitte,
-        unterlage.Version);
+        unterlage.Version,
+        unterlage.Texterkennung,
+        unterlage.TexterkennungProblem);
 
     // --- Checks -------------------------------------------------------------------------------------
 
@@ -645,4 +823,10 @@ internal sealed partial class SteuerwissenService(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Steuerwissen searched for {Year}: {Sections} sections, {TextsRead} texts read, {Hits} hits, by meaning {ByMeaning}.")]
     private static partial void LogSearched(ILogger logger, int year, int sections, int textsRead, int hits, bool byMeaning);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Unterlage {UnterlageId} ({Area}) deleted for good with {Versions} versions, their sections and files.")]
+    private static partial void LogDeleted(ILogger logger, Guid unterlageId, string area, int versions);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Unterlage deleted, but its file {Datei} could not be removed ({ErrorType}); it stays in the store without a row.")]
+    private static partial void LogFileNotDeleted(ILogger logger, string datei, string errorType);
 }

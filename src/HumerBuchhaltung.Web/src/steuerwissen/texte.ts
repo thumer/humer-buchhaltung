@@ -1,4 +1,4 @@
-import type { UnterlageArt, UnterlageView } from '../api/unterlagen.ts'
+import type { TexterkennungProblem, UnterlageArt, UnterlageView } from '../api/unterlagen.ts'
 
 // The words of the Unterlagen pages. Nothing here decides anything; the server says what is searched.
 
@@ -27,6 +27,21 @@ export function suchstand(unterlage: UnterlageView): { text: string; tone: 'neut
   if (!unterlage.aktiv) {
     return { text: 'Ausgeschaltet', tone: 'neutral', erklaerung: 'Ausgeschaltet; sie bleibt lesbar und wird nicht durchsucht.' }
   }
+  if (unterlage.texterkennung === 'Wartet') {
+    return {
+      text: 'Text wird erkannt',
+      tone: 'warning',
+      erklaerung: 'Der Text des Scans wird gelesen; das kann einige Minuten dauern. Danach wird sie für die Suche vorbereitet.',
+    }
+  }
+  if (unterlage.texterkennung === 'Fehlgeschlagen') {
+    const grund = texterkennungGruende[unterlage.texterkennungProblem ?? 'NichtErreichbar']
+    return {
+      text: 'Texterkennung fehlgeschlagen',
+      tone: 'danger',
+      erklaerung: `Der Text des Scans ließ sich nicht lesen: ${grund.satz} Sie wird nicht durchsucht.${grund.nochmals ? ' „Neu vorbereiten“ versucht es noch einmal.' : ''}`,
+    }
+  }
   switch (unterlage.vorbereitung) {
     case 'Wartet':
       return { text: 'Wird vorbereitet', tone: 'warning', erklaerung: 'Wird für die Suche vorbereitet; bis dahin wird sie nach Wörtern durchsucht.' }
@@ -43,9 +58,32 @@ export function suchstand(unterlage: UnterlageView): { text: string; tone: 'neut
   }
 }
 
+/** Why the text of a scan could not be read, and whether trying again can help. */
+const texterkennungGruende: Record<TexterkennungProblem, { satz: string; nochmals: boolean }> = {
+  NichtEingerichtet: { satz: 'Das Lesen gescannter Seiten ist derzeit nicht eingerichtet.', nochmals: true },
+  Abgelehnt: { satz: 'Der Dienst hat die Anfrage abgelehnt; die Verwaltung muss die Einrichtung prüfen.', nochmals: true },
+  ZuGross: { satz: 'Der Dienst hat die Datei nicht angenommen (zu groß oder nicht lesbar).', nochmals: false },
+  NichtErreichbar: { satz: 'Der Dienst war nicht erreichbar.', nochmals: true },
+  ZeitUeberschritten: { satz: 'Das Lesen hat zu lange gedauert.', nochmals: true },
+  ZuVieleSeiten: { satz: 'Der Scan hat mehr Seiten, als auf einmal gelesen werden; bitte in Teilen hochladen.', nochmals: false },
+  LimitErreicht: { satz: 'Die Seiten der Texterkennung für diesen Monat sind verbraucht.', nochmals: true },
+  KeinText: { satz: 'Auf den Seiten wurde kein Text gefunden.', nochmals: false },
+  ZuUmfangreich: { satz: 'Der erkannte Text ist zu umfangreich; bitte in Teilen hochladen.', nochmals: false },
+}
+
+/** The note on a Unterlage whose text was read from a scan. */
+export const hinweisErkannt = 'Text automatisch erkannt, bitte am Original prüfen.'
+
 /** When the preparation takes longer than a page asks again. */
 export const hinweisDauertLaenger =
   'Die Vorbereitung dauert länger. Bis dahin wird nach Wörtern gesucht; bitte die Seite später wieder ansehen. Hängt sie fest, startet „Neu vorbereiten“ sie noch einmal.'
+
+/** When reading a scan takes longer than a page asks again. */
+export const hinweisErkennungDauertLaenger =
+  'Das Lesen des Scans dauert länger. Bitte die Seite später wieder ansehen. Hängt es fest, startet „Neu vorbereiten“ es noch einmal.'
+
+/** The note in the upload dialog: what becomes of a scan. */
+export const hinweisScan = 'Auch ein Scan geht: Sein Text wird automatisch gelesen, das kann einige Minuten dauern.'
 
 /** The note in the upload dialog: the name of the file stays visible. */
 export const hinweisDateiname = 'Der Dateiname wird mit der Unterlage gespeichert und ist für alle sichtbar, die sie lesen dürfen.'

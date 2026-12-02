@@ -7,6 +7,7 @@ import {
   unterlagenQuery,
   useUnterlageAendern,
   useUnterlageVorbereiten,
+  wartetAuf,
   type UnterlagenOrt,
   type UnterlageView,
 } from '../api/unterlagen.ts'
@@ -14,15 +15,17 @@ import { buttonLook, TextButton } from '../ui/Button.tsx'
 import { Badge, Loading, Notice } from '../ui/Feedback.tsx'
 import { formatCount, formatDate } from '../ui/format.ts'
 import { Row, RowList, RowTitle } from '../ui/Layout.tsx'
-import { Menu, MenuItem } from '../ui/Menu.tsx'
+import { Menu, MenuItem, MenuSeparator } from '../ui/Menu.tsx'
 import { useToast } from '../ui/Toast.tsx'
 import { UnterlageDialog, type UnterlageDialogModus } from './UnterlageDialog.tsx'
-import { hinweisDauertLaenger, jahreText, suchstand, unterlageArten } from './texte.ts'
+import { geloeschtText, UnterlageLoeschenDialog } from './UnterlageLoeschen.tsx'
+import { hinweisDauertLaenger, hinweisErkannt, hinweisErkennungDauertLaenger, jahreText, suchstand, unterlageArten } from './texte.ts'
 import { useNachfrageFrist } from './useNachfrageFrist.ts'
 
 /**
  * The Unterlagen of a place for a year, the newest first. Earlier versions and switched-off ones are hidden until asked
- * for. With `bearbeitbar` every row offers its steps: change data, new version, switch off or on, prepare again. `link`
+ * for. With `bearbeitbar` every row offers its steps: change data, new version, switch off or on, prepare again, and – set
+ * apart, after a confirmation – delete for good with all versions. `link`
  * says where a row opens its sections word for word.
  */
 export function UnterlagenListe({
@@ -41,11 +44,10 @@ export function UnterlagenListe({
   const [alleJahre, setAlleJahre] = useState(false)
   const [fruehere, setFruehere] = useState(false)
   const liste = useQuery(unterlagenQuery(ort, alleJahre ? null : jahr))
-  const dauertLaenger = useNachfrageFrist(
-    unterlagenKeys.liste(ort, alleJahre ? null : jahr),
-    liste.data?.some((unterlage) => unterlage.vorbereitung === 'Wartet') ?? false,
-  )
+  const warten = wartetAuf(liste.data)
+  const dauertLaenger = useNachfrageFrist(unterlagenKeys.liste(ort, alleJahre ? null : jahr), warten)
   const [dialog, setDialog] = useState<UnterlageDialogModus | null>(null)
+  const [loeschen, setLoeschen] = useState<UnterlageView | null>(null)
   const [fehler, setFehler] = useState<string | null>(null)
   const aendern = useUnterlageAendern(ort)
   const vorbereiten = useUnterlageVorbereiten(ort)
@@ -79,7 +81,7 @@ export function UnterlagenListe({
   return (
     <div className="grid gap-3">
       {fehler ? <Notice kind="error">{fehler}</Notice> : null}
-      {dauertLaenger ? <Notice kind="info">{hinweisDauertLaenger}</Notice> : null}
+      {dauertLaenger ? <Notice kind="info">{warten === 'texterkennung' ? hinweisErkennungDauertLaenger : hinweisDauertLaenger}</Notice> : null}
       {sichtbar.length === 0 ? (
         <p className="text-sm text-ink-muted">
           {liste.data.length === 0 ? leer : 'Keine wird durchsucht: Alle sind ausgeschaltet oder durch eine neuere Fassung ersetzt.'}
@@ -94,8 +96,11 @@ export function UnterlagenListe({
                   title={link(unterlage)}
                   sub={
                     <>
-                      {unterlageArten[unterlage.art]} · {jahreText(unterlage)} · {unterlage.herausgeber} · Stand {formatDate(unterlage.stand)} ·{' '}
-                      {formatCount(unterlage.abschnitte, 'Abschnitt', 'Abschnitte')}
+                      {unterlageArten[unterlage.art]} · {jahreText(unterlage)} · {unterlage.herausgeber} · Stand {formatDate(unterlage.stand)}
+                      {unterlage.texterkennung === 'Erkannt' || unterlage.texterkennung == null
+                        ? ` · ${formatCount(unterlage.abschnitte, 'Abschnitt', 'Abschnitte')}`
+                        : ' · gescannt'}
+                      {unterlage.texterkennung === 'Erkannt' ? <span title={hinweisErkannt}> · Text automatisch erkannt</span> : null}
                     </>
                   }
                 />
@@ -116,6 +121,8 @@ export function UnterlagenListe({
                       {unterlage.aktiv && !(unterlage.vorbereitung === 'Bereit' && unterlage.eingebettet) ? (
                         <MenuItem onSelect={() => neuVorbereiten(unterlage)}>Neu vorbereiten</MenuItem>
                       ) : null}
+                      <MenuSeparator />
+                      <MenuItem onSelect={() => setLoeschen(unterlage)}>Endgültig löschen …</MenuItem>
                     </Menu>
                   ) : null}
                 </span>
@@ -141,6 +148,17 @@ export function UnterlagenListe({
           onGespeichert={(_, text) => {
             setDialog(null)
             toast({ text })
+          }}
+        />
+      ) : null}
+      {loeschen ? (
+        <UnterlageLoeschenDialog
+          ort={ort}
+          unterlage={loeschen}
+          onClose={() => setLoeschen(null)}
+          onGeloescht={(loeschung) => {
+            setLoeschen(null)
+            toast({ text: geloeschtText(loeschung) })
           }}
         />
       ) : null}

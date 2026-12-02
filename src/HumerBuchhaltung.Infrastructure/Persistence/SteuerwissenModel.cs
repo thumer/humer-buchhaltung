@@ -71,6 +71,8 @@ internal static class SteuerwissenModel
         entity.Property(e => e.MediaType).HasMaxLength(100);
         entity.Property(e => e.Dateiname).HasMaxLength(UnterlageFassung.DateinameMaxLength);
         entity.Property(e => e.Vorbereitung).HasConversion<string>().HasMaxLength(EnumLength);
+        entity.Property(e => e.Texterkennung).HasConversion<string>().HasMaxLength(EnumLength);
+        entity.Property(e => e.TexterkennungProblem).HasConversion<string>().HasMaxLength(EnumLength);
         entity.Property(e => e.Version).IsConcurrencyToken();
         entity.Ignore(e => e.Durchsuchbar);
     }

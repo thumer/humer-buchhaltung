@@ -7,8 +7,9 @@ using Microsoft.AspNetCore.Mvc;
 namespace HumerBuchhaltung.Api.Steuerwissen;
 
 /// <summary>
-/// Keeping the general Unterlagen: upload a PDF with text layer or paste a text, change the data of a version, switch it off,
-/// replace it by a new version (the old one stays readable, no longer searched), prepare it again. Only administrators.
+/// Keeping the general Unterlagen: upload a PDF (a scan is read in the background) or paste a text, change the data of a
+/// version, switch it off, replace it by a new version (the old one stays readable, no longer searched), prepare it again,
+/// delete it for good with all its versions. Only administrators.
 /// The general Unterlagen give no access to data of a Mandant.
 /// </summary>
 [Route("api/admin/unterlagen")]
@@ -23,7 +24,7 @@ public sealed class UnterlagenAdministrationController(ISteuerwissenService steu
     [TypeFilter<UnterlagenRateLimitFilter>]
     [StreamedUpload]
     [RequestSizeLimit(UnterlagenAnswers.BodyBytes)]
-    [EndpointSummary("Stores a PDF with text layer as a general Unterlage (data as form fields before the file); its vectors are made in the background.")]
+    [EndpointSummary("Stores a PDF as a general Unterlage (data as form fields before the file); a scan is read and its vectors are made in the background.")]
     public async Task<Results<Ok<UnterlageView>, ValidationProblem, ProblemHttpResult>> HochladenAsync(CancellationToken cancellationToken) =>
         await HochladenAsync(null, cancellationToken);
 
@@ -57,6 +58,12 @@ public sealed class UnterlagenAdministrationController(ISteuerwissenService steu
     [EndpointSummary("Makes the vectors of a general Unterlage anew in the background, after a failure or a wait too long.")]
     public async Task<Results<Ok<UnterlageView>, ValidationProblem, ProblemHttpResult>> VorbereitenAsync(Guid id, CancellationToken cancellationToken) =>
         UnterlagenAnswers.From(await steuerwissen.VorbereitenAsync(UnterlagenBereich.Allgemein, id, cancellationToken));
+
+    /// <remarks>Irreversible, so the page confirms first. <c>version</c> is that of the newest version as read.</remarks>
+    [HttpDelete("{id:guid}", Name = "DeleteUnterlage")]
+    [EndpointSummary("Deletes a general Unterlage for good from its newest version, based on the version read: all its versions, their sections and files. Old answers keep their citation, shown as no longer there.")]
+    public async Task<Results<Ok<UnterlageLoeschung>, ValidationProblem, ProblemHttpResult>> LoeschenAsync(Guid id, [FromQuery] int? version, CancellationToken cancellationToken) =>
+        UnterlagenAnswers.Geloescht(await steuerwissen.LoeschenAsync(UnterlagenBereich.Allgemein, id, version, cancellationToken));
 
     private async Task<Results<Ok<UnterlageView>, ValidationProblem, ProblemHttpResult>> HochladenAsync(Guid? ersetzt, CancellationToken cancellationToken)
     {
