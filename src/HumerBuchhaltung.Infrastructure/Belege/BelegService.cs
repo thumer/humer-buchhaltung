@@ -1,3 +1,4 @@
+using System.Globalization;
 using HumerBuchhaltung.Application.Backup;
 using HumerBuchhaltung.Application.Belege;
 using HumerBuchhaltung.Application.Buchhaltung;
@@ -22,18 +23,22 @@ namespace HumerBuchhaltung.Infrastructure.Belege;
 /// the document store under a new identifier (the store shows a file only once it is complete),
 /// and only then the row is saved. If saving fails, the file remains in the store without a row.
 /// Users never see it, because every way to a file leads through its row; the backup copies it
-/// like any other stored file. Files are never deleted, so such a file is simply kept.
+/// like any other stored file. Such a file is simply kept. A file is deleted only with its Beleg, when
+/// that is deleted for good (<see cref="DeleteAsync"/>): first the row, then the file.
 /// </para>
 /// </remarks>
 internal sealed partial class BelegService(
     AppDbContext context,
     MandantScope scope,
     IDocumentStore documents,
+    IVorschlagService vorschlaege,
+    BelegerkennungSperre erkennungen,
     TimeProvider time,
     ILogger<BelegService> logger) : IBelegService
 {
     private const int UniqueIndexViolation = 2601;
     private const int UniqueConstraintViolation = 2627;
+    private const int ReferenceViolation = 547;
 
     private Guid MandantId =>
         scope.CurrentMandantId ?? throw new InvalidOperationException("No Mandant is open; the access check must run first.");
@@ -292,6 +297,186 @@ internal sealed partial class BelegService(
     public Task<BelegResult> RestoreAsync(Guid id, CancellationToken cancellationToken) =>
         ChangeAsync(id, beleg => Done(beleg.Restore), cancellationToken);
 
+    public async Task<BelegResult> DeleteAsync(Guid id, bool mitVorschlag, CancellationToken cancellationToken)
+    {
+        var mandantId = MandantId;
+
+        // A recognition stores its result for the Beleg when it ends: never both at once (one per Mandant runs at a time).
+        if (!erkennungen.TryEnter(mandantId))
+        {
+            return BelegResult.Failed(BelegFailure.ErkennungLaeuft);
+        }
+
+        try
+        {
+            return await DeleteUnlockedAsync(id, mitVorschlag, cancellationToken);
+        }
+        finally
+        {
+            erkennungen.Exit(mandantId);
+        }
+    }
+
+    private async Task<BelegResult> DeleteUnlockedAsync(Guid id, bool mitVorschlag, CancellationToken cancellationToken)
+    {
+        var beleg = await context.Set<Beleg>().AsNoTracking().SingleOrDefaultAsync(candidate => candidate.Id == id, cancellationToken);
+        if (beleg is null)
+        {
+            return BelegResult.Failed(BelegFailure.NotFound);
+        }
+
+        // What else points to the Beleg keeps it, each with its own reason; the database refuses the rest anyway (below).
+        if (await VerwendetAsync(beleg.Id, cancellationToken) is { } verwendet)
+        {
+            return BelegResult.Failed(verwendet);
+        }
+
+        if (beleg.Herkunft == Herkunft.Erzeugt)
+        {
+            return BelegResult.Failed(BelegFailure.Erzeugt);
+        }
+
+        VorschlagVersion? vorschlag = null;
+        if (beleg.BuchungId is { } buchungId)
+        {
+            var buchung = await context.Set<Buchung>().IgnoreAutoIncludes().AsNoTracking()
+                .Where(entry => entry.Id == buchungId)
+                .Select(entry => new { entry.Status, entry.Herkunft, entry.Version })
+                .SingleAsync(cancellationToken);
+            if (buchung.Status != BuchungStatus.Vorschlag)
+            {
+                return BelegResult.Failed(BelegFailure.BelegtBuchung);
+            }
+
+            // Only the Vorschlag the recognition made of this one Beleg goes along; any other is rejected by a person first.
+            var belegeDesVorschlags = await context.Set<Beleg>().CountAsync(entry => entry.BuchungId == buchungId, cancellationToken);
+            if (buchung.Herkunft != Herkunft.Erkennung || belegeDesVorschlags != 1)
+            {
+                return BelegResult.Failed(BelegFailure.GehoertZuVorschlag);
+            }
+
+            if (!mitVorschlag)
+            {
+                return BelegResult.Failed(BelegFailure.VorschlagDerErkennung);
+            }
+
+            vorschlag = new VorschlagVersion(buchungId, buchung.Version);
+        }
+
+        if (await BelegteGemeldeteBuchungAsync(beleg.Id, cancellationToken))
+        {
+            return BelegResult.Failed(BelegFailure.BelegteGemeldeteBuchung);
+        }
+
+        // Rejecting the Vorschlag, removing the kept recognition and the row are one step; the file goes after it.
+        var geloescht = await context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            context.ChangeTracker.Clear();
+            await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+            if (vorschlag is not null && await vorschlaege.RejectAsync([vorschlag], cancellationToken) is { Succeeded: false } abgelehnt)
+            {
+                // A Storno or Wirtschaftsgut on the Vorschlag keeps it; anything else changed it meanwhile.
+                return abgelehnt.Problems.Any(problem => problem.Result.Failure == BuchungFailure.InUse)
+                    ? BelegFailure.VorschlagInVerwendung
+                    : BelegFailure.Conflict;
+            }
+
+            var row = await context.Set<Beleg>().SingleOrDefaultAsync(candidate => candidate.Id == beleg.Id, cancellationToken);
+            if (row is null || row.Version != beleg.Version + (vorschlag is null ? 0 : 1) || row.BuchungId is not null)
+            {
+                // Laid to a Buchung, discarded or changed meanwhile: the person decides again with what is there now.
+                return BelegFailure.Conflict;
+            }
+
+            context.RemoveRange(await context.Set<BelegErkennung>().Where(entry => entry.BelegId == beleg.Id).ToListAsync(cancellationToken));
+            context.Remove(row);
+            try
+            {
+                await context.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                context.ChangeTracker.Clear();
+                return BelegFailure.Conflict;
+            }
+            catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: ReferenceViolation })
+            {
+                // Something came to point to the Beleg after the checks above: name it if it is one we know.
+                context.ChangeTracker.Clear();
+                return await VerwendetAsync(beleg.Id, cancellationToken) ?? BelegFailure.Conflict;
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+            return (BelegFailure?)null;
+        });
+        if (geloescht is { } failure)
+        {
+            return BelegResult.Failed(failure);
+        }
+
+        // The row is gone; a file left behind would be one without a row (see the remarks on this class), so it goes now.
+        try
+        {
+            await documents.DeleteAsync(beleg.DocumentId, CancellationToken.None);
+        }
+#pragma warning disable CA1031 // The Beleg is deleted; a file that could not be removed is only logged and stays unreachable.
+        catch (Exception exception)
+#pragma warning restore CA1031
+        {
+            LogFileNotDeleted(logger, beleg.DocumentId, exception.GetType().Name);
+        }
+
+        LogDeleted(logger, beleg.Id);
+        return new BelegResult(BelegInfo.From(beleg), null);
+    }
+
+    /// <summary>
+    /// The refusal for a Beleg another record points to, besides its Buchung and its kept recognition (both handled by the
+    /// rules of <see cref="DeleteAsync"/>): the PDF of an invoice, and the proof of an electricity bill in an Eigenverbrauch
+    /// year. A new reference to <see cref="Beleg"/> in the model belongs here with its own refusal.
+    /// </summary>
+    private async Task<BelegFailure?> VerwendetAsync(Guid belegId, CancellationToken cancellationToken)
+    {
+        if (await context.Set<Domain.Rechnungen.Rechnung>().IgnoreAutoIncludes().AnyAsync(rechnung => rechnung.BelegId == belegId, cancellationToken))
+        {
+            return BelegFailure.BelegEinerRechnung;
+        }
+
+        return await context.Set<Domain.Eigenverbrauch.EigenverbrauchRechnungszeile>().AnyAsync(zeile => zeile.BelegId == belegId, cancellationToken)
+            ? BelegFailure.BeimEigenverbrauch
+            : null;
+    }
+
+    /// <summary>
+    /// Whether the change log shows this Beleg laid to a Buchung that is reported or festgeschrieben now.
+    /// The log names a Buchung by its label („RE-2026-0219 vom 14.08.2026“); a reported Buchung with that
+    /// label counts. A Buchung of the same label that is not reported is no reason: when in doubt, the
+    /// rule stays on the side of keeping.
+    /// </summary>
+    private async Task<bool> BelegteGemeldeteBuchungAsync(Guid belegId, CancellationToken cancellationToken)
+    {
+        var key = belegId.ToString();
+        var entries = await context.AuditEntries.AsNoTracking()
+            .Where(entry => entry.EntityType == nameof(Beleg) && entry.EntityId == key)
+            .ToListAsync(cancellationToken);
+        var labels = entries
+            .SelectMany(entry => entry.Changes)
+            .Where(change => change.Field == "Buchung")
+            .SelectMany(change => new[] { change.Before, change.After })
+            .OfType<string>()
+            .ToHashSet(StringComparer.Ordinal);
+        if (labels.Count == 0)
+        {
+            return false;
+        }
+
+        var reported = await context.Set<Buchung>().IgnoreAutoIncludes().AsNoTracking()
+            .Where(buchung => buchung.Status == BuchungStatus.Gemeldet || buchung.Status == BuchungStatus.Festgeschrieben)
+            .Select(buchung => new { buchung.Belegnummer, buchung.Belegdatum })
+            .ToListAsync(cancellationToken);
+        return reported.Any(buchung => labels.Contains(Buchung.LabelOf(buchung.Belegnummer, buchung.Belegdatum)));
+    }
+
     public async Task<IReadOnlyList<DuplicateHint>> FindDuplicateHintsAsync(DuplicateHintQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
@@ -376,6 +561,12 @@ internal sealed partial class BelegService(
     // Log lines carry identifiers and sizes, never the name or content of a file.
     [LoggerMessage(Level = LogLevel.Information, Message = "Beleg {BelegId} stored ({Size} bytes).")]
     private static partial void LogStored(ILogger logger, Guid belegId, long size);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Beleg {BelegId} deleted for good with its file.")]
+    private static partial void LogDeleted(ILogger logger, Guid belegId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Beleg deleted, but its file {DocumentId} could not be removed ({ErrorType}); it stays in the store without a row.")]
+    private static partial void LogFileNotDeleted(ILogger logger, string documentId, string errorType);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Upload matched the stored Beleg {BelegId}; nothing new was stored.")]
     private static partial void LogDuplicate(ILogger logger, Guid belegId);

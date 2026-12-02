@@ -245,3 +245,25 @@ export const useUnlinkBeleg = (mandantId: string) => useBelegChange(mandantId, (
 export const useDiscardBeleg = (mandantId: string) => useBelegChange(mandantId, (belegId: string) => discardBeleg(mandantId, belegId))
 
 export const useRestoreBeleg = (mandantId: string) => useBelegChange(mandantId, (belegId: string) => restoreBeleg(mandantId, belegId))
+
+/**
+ * Deletes a Beleg for good, with its file. Only a Beleg that never documented the books; the server
+ * refuses everything else with a sentence. `mitVorschlag` rejects the Vorschlag the recognition made
+ * of it in the same step – only after the person agreed to that in the confirmation.
+ */
+export const deleteBeleg = (mandantId: string, id: string, mitVorschlag = false) =>
+  api<Beleg>(`${base(mandantId)}/${id}${mitVorschlag ? '?mitVorschlag=true' : ''}`, { method: 'DELETE' })
+
+/** After deleting, every list of Belege and the Eingang reload; the Beleg itself is gone from the cache. */
+export function useDeleteBeleg(mandantId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ belegId, mitVorschlag }: { belegId: string; mitVorschlag?: boolean }) => deleteBeleg(mandantId, belegId, mitVorschlag),
+    onSuccess: (_beleg, { belegId }) => {
+      client.removeQueries({ queryKey: belegeKeys.detail(mandantId, belegId) })
+      client.removeQueries({ queryKey: ['mandanten', mandantId, 'belegerkennung', 'ergebnis', belegId] })
+      void client.invalidateQueries({ queryKey: belegeKeys.all(mandantId) })
+      void client.invalidateQueries({ queryKey: ['mandanten', mandantId, 'vorschlaege'] })
+    },
+  })
+}
