@@ -412,7 +412,7 @@ export function NeueBuchungDialog({
         ) : !daten ? (
           <Notice kind="error">{errorText(stammdaten.error, 'Die Stammdaten konnten nicht geladen werden. Bitte die Seite neu laden.')}</Notice>
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid items-start gap-4 sm:grid-cols-2">
             <SelectField label="Geschäftspartner" value={partnerId} onChange={(event) => setPartnerId(event.target.value)} error={fehler?.feld['geschaeftspartnerId']}>
               <option value="">Bitte wählen</option>
               {daten.partner.map((partner) => (
