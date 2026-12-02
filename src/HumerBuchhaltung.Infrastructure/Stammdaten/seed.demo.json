@@ -132,7 +132,7 @@
     {
       "name": "Anna Muster privat",
       "type": "Privatperson",
-      "users": ["anna.muster@example.invalid"],
+      "users": ["demo@example.invalid", "anna.muster@example.invalid"],
       "personen": [
         { "key": "anna", "data": { "firstName": "Anna", "lastName": "Muster", "birthDate": "1964-03-12" } }
       ],
