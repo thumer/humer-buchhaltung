@@ -1,5 +1,6 @@
 using HumerBuchhaltung.Api.Auth;
 using HumerBuchhaltung.Api.Backup;
+using HumerBuchhaltung.Api.Jahresabschluss;
 using HumerBuchhaltung.Api.Operations;
 using HumerBuchhaltung.Application;
 using HumerBuchhaltung.Application.Audit;
@@ -122,6 +123,9 @@ app.UseAuthorization();
 
 // After authorization, so that a request without a session first learns that it has to sign in.
 app.UseWebClientHeaderCheck();
+
+// A step stopped by the rule on saving because its year is closed answers like the services' own refusal (S1-14).
+app.UseJahrAbgeschlossenAntwort();
 
 app.MapControllers();
 

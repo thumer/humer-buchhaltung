@@ -79,6 +79,21 @@ public sealed class AbgeschlossenesJahr : IBuchhaltungsdaten
     public static int? FestgeschriebenMit(int? eaJahr, int? uvaJahr) =>
         eaJahr is { } ea ? Math.Max(ea, uvaJahr ?? ea) : null;
 
+    /// <summary>
+    /// The first closed year that a dated entry of the master data covers (a Steuerprofil, a distribution key): valid from
+    /// <paramref name="ab"/> until the next entry starts (<paramref name="naechstesAb"/>, exclusive; null: open-ended). Adding,
+    /// changing or deleting such an entry changes every year it covers; null when none of them is closed.
+    /// </summary>
+    public static int? ErstesBetroffenes(DateOnly ab, DateOnly? naechstesAb, IEnumerable<int> abgeschlossen)
+    {
+        ArgumentNullException.ThrowIfNull(abgeschlossen);
+        return abgeschlossen
+            .Where(jahr => ab <= new DateOnly(jahr, 12, 31) && (naechstesAb is not { } bis || bis > new DateOnly(jahr, 1, 1)))
+            .Order()
+            .Cast<int?>()
+            .FirstOrDefault();
+    }
+
     public static IReadOnlyList<FieldError> Validate(int jahr, string? notiz) =>
         new Checker().Year("jahr", jahr).Optional("notiz", notiz, Limits.Note).Errors;
 

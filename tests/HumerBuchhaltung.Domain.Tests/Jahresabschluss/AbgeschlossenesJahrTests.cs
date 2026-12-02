@@ -81,6 +81,24 @@ public sealed class AbgeschlossenesJahrTests
     }
 
     [TestMethod]
+    public void ErstesBetroffenes_IsTheFirstClosedYearADatedEntryCovers()
+    {
+        int[] abgeschlossen = [2025, 2026];
+
+        // Open-ended since 2012: it covers both closed years.
+        Assert.AreEqual(2025, AbgeschlossenesJahr.ErstesBetroffenes(new DateOnly(2012, 4, 1), null, abgeschlossen));
+
+        // From the middle of 2026 on: 2026.
+        Assert.AreEqual(2026, AbgeschlossenesJahr.ErstesBetroffenes(new DateOnly(2026, 7, 1), null, abgeschlossen));
+
+        // Superseded on 1 January 2025: none of them.
+        Assert.IsNull(AbgeschlossenesJahr.ErstesBetroffenes(new DateOnly(2012, 4, 1), new DateOnly(2025, 1, 1), abgeschlossen));
+
+        // From the open year on: none.
+        Assert.IsNull(AbgeschlossenesJahr.ErstesBetroffenes(new DateOnly(2027, 1, 1), null, abgeschlossen));
+    }
+
+    [TestMethod]
     public void IstVorbei_FromFirstJanuary()
     {
         Assert.IsFalse(AbgeschlossenesJahr.IstVorbei(2026, new DateOnly(2026, 12, 31)));

@@ -82,7 +82,10 @@ function Inhalt({ mandantId, stand }: { mandantId: string; stand: Jahresabschlus
               </>
             ) : null}
             <dt className="text-ink-muted">Aufzubewahren</dt>
-            <dd>mindestens bis {formatDate(stand.aufbewahrenBis)} (§ 132 BAO): Bücher, Belege und die Jahresmappe.</dd>
+            <dd>
+              mindestens bis {formatDate(stand.aufbewahrenBis)} (§ 132 BAO): Bücher, Belege und die Jahresmappe. Belege einer Buchung, die auch im Folgejahr zählt, ein Jahr
+              länger; das zeigt jeder Beleg selbst.
+            </dd>
           </dl>
         </Card>
 

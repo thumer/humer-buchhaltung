@@ -63,13 +63,32 @@ Jeweils mit einem Satz, was stattdessen geht:
 - Rechnungen: ausstellen oder übernehmen mit Datum im Jahr, „bezahlt am“ im Jahr, Zahlung zurücknehmen. Die Stornorechnung heute bleibt möglich.
 - Anlagen: jede Änderung, die die Abschreibung des Jahres ändert (wie bisher, nur mit der neuen Auskunft).
 - Fahrten, Eigenverbrauch und ihre Übernahme in die Buchhaltung; die Übernahme der Quartalsmappen in das Jahr.
-- Belege einer festgeschriebenen Buchung: lösen, verwerfen. Sie zeigen „Aufzubewahren mindestens bis 31.12.<Jahr+7>“ (§ 132 BAO; gerechnet vom spätesten Jahr, das ein Datum der Buchung berührt). Zuordnen eines fehlenden Belegs bleibt möglich.
+- Belege einer Buchung, die ein abgeschlossenes Jahr sperrt (festgeschrieben, oder in der abgeschlossenen E/A gezählt und erst mit dem Folgejahr festgeschrieben): lösen und verwerfen. Endgültig gelöscht wird auch kein Beleg, der laut Änderungsprotokoll je eine solche Buchung belegt hat (über `Buchung.LabelOf`, wie beim „je gemeldet“), also auch nicht beim Kleinunternehmer ohne UVA. Zuordnen eines fehlenden Belegs bleibt möglich.
+- Stammdaten, soweit sie etwas des Jahres rechnen (siehe unten).
+
+**Aufbewahrung, eine Regel:** sieben Jahre ab dem Ende des spätesten Jahres, in dem eine Buchung zählt (E/A oder UVA, § 132 BAO, „mindestens“). Ein Beleg zeigt das für seine Buchung („Aufzubewahren mindestens bis …“). Die Abschluss-Seite nennt für das Jahr 31.12.<Jahr+7>; Belege einer Buchung, die auch im Folgejahr zählt (Jänner-Zahlung, dem alten Jahr zugeordnet), zeigen ein Jahr mehr – das sagt die Seite dazu.
+
+## Stammdaten eines abgeschlossenen Jahres
+
+Gesperrt ist genau, was eine Zahl des abgeschlossenen Jahres ändern würde (`StammdatenSperre`, Feldfehler „Das Jahr … ist abgeschlossen …“ mit dem Weg über einen neuen Eintrag im offenen Jahr):
+
+| Stammdaten | gesperrt | frei |
+|---|---|---|
+| Kategorie, die eine Buchung der abgeschlossenen E/A verwendet | Zeile der E/A und Kennzahl für das abgeschlossene Jahr, Art (Einnahme/Ausgabe), „nicht ansetzbar“ und Kostenart | Name, Sortierung, Notiz, Hinweis, aktiv, regelmäßig wiederkehrend (wirkt nur auf neue Zuordnungen, die im abgeschlossenen Jahr ohnehin abgelehnt werden), Zeilen anderer Jahre |
+| Steuerprofil, dessen Geltungszeit ein abgeschlossenes Jahr berührt (ab „gültig ab“ bis zum nächsten Profil) | anlegen, ändern, löschen | die Notiz; ein neues Profil ab 1. Jänner eines offenen Jahres |
+| Verteilungsschlüssel (Beteiligungen), dessen Geltungszeit ein abgeschlossenes Jahr berührt | ändern, neu im Jahr, löschen | unverändert speichern; ein neuer Schlüssel ab 1. Jänner eines offenen Jahres |
+
+Bewusst nicht gesperrt: Personen, Geschäftspartner, Bankkonten, Standorte, technische Anlagen, Zählpunkte, Strecken, Vorlagen, Rechnungseinstellungen und Ausnahmen von der Pflichtversicherung. Sie beschreiben, rechnen aber keine Zahl eines abgeschlossenen Jahres: Fahrten speichern ihre Kilometer selbst, ein übernommener Eigenverbrauch rechnet aus seinem gespeicherten Stand, die Auswertung je Anlage hängt an der Kennung der Anlage, nicht an ihren Angaben, die Ausnahme von der Pflichtversicherung ist ein Zähler für die Sozialversicherung und kein Teil der Erklärung. Das Land eines Geschäftspartners ändert nur einen Hinweis beim Erfassen.
+
+## Regel beim Speichern
+
+`AbgeschlossenBleibtStehen` hält im Änderungsprotokoll-Interceptor fest, was durchrutschen könnte (etwa ein Schritt genau im Moment des Abschlusses): bestätigte Buchungen der abgeschlossenen E/A (außer den Schritten der Meldung: bestätigt → gemeldet, und festschreiben), Wirtschaftsgüter mit Wirkung auf die Abschreibung des Jahres, Fahrten, Übernahme der Fahrtenliste, Eigenverbrauch samt Quellen und Rechnungszeilen, Belege gesperrter Buchungen. Sie wirft `JahrAbgeschlossenException`; die API beantwortet sie an einer Stelle (Middleware `JahrAbgeschlossenAntwort`) wie die Ablehnung der Dienste: 409 „Jahr abgeschlossen“, nie als Fehler.
 
 Auswertungen (Einnahmen-Ausgaben-Rechnung, UVA, Anlagen, Export) zeigen das Jahr als abgeschlossen.
 
 ## Grenzen und Offenes
 
-- Eine Buchung, die genau während der wenigen Millisekunden des Abschlusses in das Jahr gespeichert wird, kann nach dem Abschluss gespeichert werden; die Regel beim Speichern prüft vor dem Schreiben. Bei einer Familie mit wenigen Benutzern hingenommen.
+- Restfenster: Die Regel beim Speichern liest den Abschluss, bevor sie schreibt. Speichert jemand genau in den Millisekunden zwischen dieser Prüfung und dem Schreiben, während der Abschluss läuft, kann der Schritt noch durchgehen. Bei einer Familie mit wenigen Benutzern hingenommen.
 - „Prüflauf sauber“ (J-03) fehlt noch: kommt nach dem Zusammenführen mit dem Prüflauf (Stufe 3, zweite Welle).
 - Ob ein Vorjahr vor dem Abschluss abgeschlossen sein muss, ist fachlich nicht geklärt; die Anwendung weist nur darauf hin.
 - Ob vor dem Abschluss wirklich alle UVA gemeldet sein müssen, ist eine Annahme (vorsichtig: ja). Nach der Jahreserklärung (U 1) wären Berichtigungen einzelner Voranmeldungen ohnehin nicht mehr üblich.

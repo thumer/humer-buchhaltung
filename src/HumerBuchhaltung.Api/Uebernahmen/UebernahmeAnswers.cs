@@ -117,6 +117,7 @@ internal static class UebernahmeAnswers
         ("datei", FieldErrorCode.Required) => "Bitte eine Übergabedatei wählen.",
         ("format", _) => "Das ist keine Übergabedatei des Übernahme-Werkzeugs. Bitte die Datei wählen, die „hb-uebernahme read … --target …“ geschrieben hat.",
         ("formatVersion", _) => string.Create(CultureInfo.InvariantCulture, $"Diese Übergabedatei hat ein anderes Format (gelesen wird Version {UebernahmeDatei.FormatVersionAktuell}). Bitte sie mit dem aktuellen Werkzeug neu schreiben."),
+        ("jahr", FieldErrorCode.JahrAbgeschlossen) => $"Das Jahr {fehler.Limit} ist abgeschlossen. In ein abgeschlossenes Jahr wird nichts mehr übernommen.",
         ("jahr", _) => $"Für dieses Jahr gibt es kein Regelwerk; übernommen werden können {Stammdaten.FieldErrorMessages.JahreMitRegelwerk()}.",
         ("quartale", _) => "Die Datei enthält kein Quartal.",
         ("quartal", _) => "Ein Quartal fehlt oder kommt doppelt vor. Bitte die Datei neu schreiben.",
