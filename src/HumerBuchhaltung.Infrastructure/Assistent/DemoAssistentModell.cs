@@ -163,9 +163,9 @@ internal sealed partial class DemoAssistentModell : IAssistentModell
             return $"Alle Buchungen {jahr} haben einen Beleg.";
         }
 
-        var buchungen = Liste(treffer, "buchungen").Select(buchung =>
-            $"{Text(buchung, "belegnummer")} von {Text(buchung, "partner")} über {Euro(Betrag(buchung, "brutto") ?? 0m)} [{Text(buchung, "verweis")}]");
-        var rest = anzahl - Ganzzahl(treffer, "gezeigt");
+        var gezeigt = Liste(treffer, "buchungen").Take(6).ToList();
+        var buchungen = gezeigt.Select(buchung => $"[{Text(buchung, "verweis")}] {Euro(Betrag(buchung, "brutto") ?? 0m)}");
+        var rest = anzahl - gezeigt.Count;
         return $"{anzahl} Buchungen {jahr} haben keinen Beleg, zusammen {Euro(Betrag(treffer, "summeBrutto") ?? 0m)} brutto: " + string.Join("; ", buchungen)
             + (rest > 0 ? $"; und {rest} weitere." : ".") + " Belege lassen sich über „Beleg aufnehmen“ nachreichen.";
     }

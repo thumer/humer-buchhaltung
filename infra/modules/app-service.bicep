@@ -63,6 +63,19 @@ var belegerkennungSettings = empty(belegerkennungEndpoint)
         name: 'Belegerkennung__EmbeddingDeployment'
         value: belegerkennungEmbeddingDeployment
       }
+      // The Assistent uses the chat deployment of the same resource over Azure OpenAI (v1 API); same role, no new resource.
+      {
+        name: 'Assistent__Enabled'
+        value: 'true'
+      }
+      {
+        name: 'Assistent__Endpoint'
+        value: replace(belegerkennungEndpoint, '.cognitiveservices.azure.com', '.openai.azure.com')
+      }
+      {
+        name: 'Assistent__Deployment'
+        value: belegerkennungCompletionDeployment
+      }
     ]
 
 var databaseConnectionString = 'Server=tcp:${sqlServerFqdn},1433;Database=${databaseName};Authentication=Active Directory Managed Identity;User Id=${identityClientId};Encrypt=True;TrustServerCertificate=False;Connection Timeout=60;'
