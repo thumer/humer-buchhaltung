@@ -260,7 +260,7 @@ function Register({
     <>
       {verzeichnis.abgeschlossen ? (
         <Notice className="mt-6">
-          Die Erklärung {jahr} ist abgegeben. Was das Anlagenverzeichnis {jahr} ändern würde, lässt sich nicht mehr speichern; eine Korrektur ist ein eigener Vorgang.
+          Das Jahr {jahr} ist abgeschlossen. Was das Anlagenverzeichnis {jahr} ändern würde, lässt sich nicht mehr speichern; eine Korrektur ist ein eigener Vorgang im offenen Jahr.
         </Notice>
       ) : null}
 

@@ -71,6 +71,11 @@ internal sealed class FahrtenService(AppDbContext context, MandantScope scope, I
         }
 
         var jahr = data.Datum!.Value.Year;
+        if (await IsAbgeschlossenAsync(jahr, cancellationToken))
+        {
+            return FahrtenResult<FahrtView>.Failed(FahrtenFailure.JahrAbgeschlossen, jahr);
+        }
+
         if (await IsUebernommenAsync(jahr, cancellationToken))
         {
             return FahrtenResult<FahrtView>.Failed(FahrtenFailure.Uebernommen, jahr);
@@ -97,6 +102,11 @@ internal sealed class FahrtenService(AppDbContext context, MandantScope scope, I
             return FahrtenResult<FahrtView>.Invalid([new FieldError("version", FieldErrorCode.Required)]);
         }
 
+        if (await IsAbgeschlossenAsync(fahrt.Jahr, cancellationToken))
+        {
+            return FahrtenResult<FahrtView>.Failed(FahrtenFailure.JahrAbgeschlossen, fahrt.Jahr);
+        }
+
         if (await IsUebernommenAsync(fahrt.Jahr, cancellationToken))
         {
             return FahrtenResult<FahrtView>.Failed(FahrtenFailure.Uebernommen, fahrt.Jahr);
@@ -113,8 +123,13 @@ internal sealed class FahrtenService(AppDbContext context, MandantScope scope, I
             return FahrtenResult<FahrtView>.Invalid(errors);
         }
 
-        // Nor into a year that is taken over.
+        // Nor into a year that is closed or taken over.
         var jahr = data.Datum!.Value.Year;
+        if (jahr != fahrt.Jahr && await IsAbgeschlossenAsync(jahr, cancellationToken))
+        {
+            return FahrtenResult<FahrtView>.Failed(FahrtenFailure.JahrAbgeschlossen, jahr);
+        }
+
         if (jahr != fahrt.Jahr && await IsUebernommenAsync(jahr, cancellationToken))
         {
             return FahrtenResult<FahrtView>.Failed(FahrtenFailure.Uebernommen, jahr);
@@ -141,6 +156,11 @@ internal sealed class FahrtenService(AppDbContext context, MandantScope scope, I
         if (fahrt is null)
         {
             return FahrtenResult<FahrtView>.Failed(FahrtenFailure.NotFound);
+        }
+
+        if (await IsAbgeschlossenAsync(fahrt.Jahr, cancellationToken))
+        {
+            return FahrtenResult<FahrtView>.Failed(FahrtenFailure.JahrAbgeschlossen, fahrt.Jahr);
         }
 
         if (await IsUebernommenAsync(fahrt.Jahr, cancellationToken))
@@ -184,6 +204,11 @@ internal sealed class FahrtenService(AppDbContext context, MandantScope scope, I
         if (!Regelwerke.Exists(jahr))
         {
             return FahrtenResult<FahrtenJahr>.Failed(FahrtenFailure.KeinRegelwerk, jahr);
+        }
+
+        if (await IsAbgeschlossenAsync(jahr, cancellationToken))
+        {
+            return FahrtenResult<FahrtenJahr>.Failed(FahrtenFailure.JahrAbgeschlossen, jahr);
         }
 
         if (await IsUebernommenAsync(jahr, cancellationToken))
@@ -349,6 +374,11 @@ internal sealed class FahrtenService(AppDbContext context, MandantScope scope, I
     public async Task<FahrtenResult<FahrtenJahr>> UebernahmeZuruecknehmenAsync(int jahr, CancellationToken cancellationToken)
     {
         _ = MandantId;
+        if (await IsAbgeschlossenAsync(jahr, cancellationToken))
+        {
+            return FahrtenResult<FahrtenJahr>.Failed(FahrtenFailure.JahrAbgeschlossen, jahr);
+        }
+
         if (!await IsUebernommenAsync(jahr, cancellationToken))
         {
             return FahrtenResult<FahrtenJahr>.Failed(FahrtenFailure.NichtUebernommen, jahr);
@@ -469,6 +499,10 @@ internal sealed class FahrtenService(AppDbContext context, MandantScope scope, I
 
         return (data, errors);
     }
+
+    /// <summary>A closed year (S1-14): its trips and their transfer stay as they are.</summary>
+    private Task<bool> IsAbgeschlossenAsync(int jahr, CancellationToken cancellationToken) =>
+        Jahresabschluss.Jahresabschluesse.IstAbgeschlossenAsync(context, jahr, cancellationToken);
 
     private Task<bool> IsUebernommenAsync(int jahr, CancellationToken cancellationToken) =>
         context.Set<FahrtenJahresuebernahme>().AnyAsync(entry => entry.Jahr == jahr, cancellationToken);

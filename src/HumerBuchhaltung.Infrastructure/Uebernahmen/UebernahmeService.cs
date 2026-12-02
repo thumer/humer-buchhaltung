@@ -64,6 +64,12 @@ internal sealed class UebernahmeService(
             return UebernahmeProbeResult.Invalid(fehler);
         }
 
+        // Said already in the trial run: nothing is taken over into a closed year (S1-14).
+        if (await Jahresabschluss.Jahresabschluesse.IstAbgeschlossenAsync(context, datei!.Jahr!.Value, cancellationToken))
+        {
+            return UebernahmeProbeResult.Invalid([new UebernahmeFehler(null, "jahr", FieldErrorCode.JahrAbgeschlossen, datei.Jahr.Value)]);
+        }
+
         var abgleich = await AbgleichAsync(datei!, cancellationToken);
         var stamm = await StammAsync(cancellationToken);
         var zuUebernehmen = abgleich.Zeilen.Where(zeile => zeile.Status == UebernahmeZeilenStatus.Neu || zeile.Erneut).ToList();
@@ -121,6 +127,10 @@ internal sealed class UebernahmeService(
 
         var datei = eingabe.Datei!;
         var jahr = datei.Jahr!.Value;
+        if (await Jahresabschluss.Jahresabschluesse.IstAbgeschlossenAsync(context, jahr, cancellationToken))
+        {
+            return UebernahmeResult.Failed(UebernahmeFailure.JahrAbgeschlossen);
+        }
 
         // Read before the comparison: whatever is handed in after this point makes the comparison stale.
         var stand = await StandAsync(jahr, cancellationToken);

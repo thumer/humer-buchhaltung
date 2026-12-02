@@ -190,6 +190,9 @@ public enum UebernahmeFailure
 
     /// <summary>Someone handed in the same rows at the same moment.</summary>
     Concurrent,
+
+    /// <summary>The year of the file is closed (S1-14): nothing is taken over into it any more.</summary>
+    JahrAbgeschlossen,
 }
 
 /// <summary>A refused Vorschlag of a hand-in, named by the row it came from.</summary>

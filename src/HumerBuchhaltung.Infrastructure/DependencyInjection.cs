@@ -123,6 +123,8 @@ public static class DependencyInjection
         services.AddScoped<IRechnungService, RechnungService>();
         services.AddScoped<Application.Sozialversicherung.IGsvgAusnahmeService, Sozialversicherung.GsvgAusnahmeService>();
         services.AddScoped<IVermittlungsfallService, VermittlungsfallService>();
+        services.AddScoped<Application.Jahresabschluss.IJahresabschlussService, Jahresabschluss.JahresabschlussService>();
+
         Assistent.AssistentSetup.AddAssistent(services, configuration);
 
         // Bank statements; the fixed rules are the one proposer for now, an assistant may join as a further IBankVorschlaggeber.

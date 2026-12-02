@@ -78,7 +78,7 @@ function Zeile({ posten, jahr }: { posten: JahreswechselPosten; jahr: number }) 
       <span className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
         <Amount value={posten.betrag} />
         {!posten.aenderbar ? (
-          <span className="text-sm text-ink-muted">festgeschrieben</span>
+          <span className="text-sm text-ink-muted">Jahr abgeschlossen</span>
         ) : posten.zugeordnet ? (
           <Button size="sm" onClick={() => aendern(null)} disabled={zuordnen.isPending}>
             Zurücknehmen

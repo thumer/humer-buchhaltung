@@ -397,6 +397,50 @@ public sealed class AssistentTests
     }
 
     [TestMethod]
+    public async Task Karte_KategorieOfABuchungOfAClosedYear_IsClosedAsNoLongerPossible_NothingChanges()
+    {
+        using var work = await NewWorkspaceAsync(s_factory);
+        var karte = await FremdeKarteAsync(work);
+        await JahresabschlussSamples.SchliessenAsync(s_factory.ConnectionString, work.MandantId, 2026);
+
+        using var uebernehmen = await work.Client.PostAsJsonAsync($"{work.Assistent}/karten/{karte.Id}/uebernahme", new { version = karte.Version });
+
+        var antwort = await uebernehmen.Content.ReadAsStringAsync();
+        Assert.AreEqual(HttpStatusCode.Conflict, uebernehmen.StatusCode, antwort);
+        StringAssert.Contains(antwort, "2026 ist abgeschlossen");
+        var thread = (await work.Client.GetFromJsonAsync<KopfBody[]>($"{work.Assistent}/threads"))!.Single();
+        var gelesen = (await work.Client.GetFromJsonAsync<ThreadBody>($"{work.Assistent}/threads/{thread.Id}"))!;
+        var geschlossen = gelesen.Nachrichten.SelectMany(nachricht => nachricht.Karten).Single();
+        Assert.AreEqual("NichtMehrMoeglich", geschlossen.Stand);
+        Assert.AreEqual(work.Instandhaltung, await KategorieDerBuchungAsync(work.Buchung));
+    }
+
+    [TestMethod]
+    public async Task Karte_BuchungAnlegen_IntoAClosedYear_WaitsInTheEingang_ButIsNotConfirmedThere()
+    {
+        using var work = await NewWorkspaceAsync(s_factory);
+        var marke = Guid.NewGuid().ToString("N");
+        s_modell.Skripte[marke] = (_, ergebnisse) => ergebnisse.Count == 0
+            ? SkriptModell.Rufe(("buchung_vorschlagen", $$"""
+                { "art": "Ausgabe", "geschaeftspartnerId": "{{work.Partner}}", "belegnummer": "RE-2026-0302", "belegdatum": "2026-11-20", "zahlungsdatum": "2026-11-20",
+                  "positionen": [ { "kategorieId": "{{work.Wartung}}", "steuerschluessel": "VSt20", "brutto": 120 } ] }
+                """))
+            : SkriptModell.Text("Karte vorbereitet.");
+        var thread = await NewThreadAsync(work);
+        var karte = (await AskAsync(work, thread.Kopf.Id, $"Buchung vorschlagen {marke}")).Nachrichten.Last().Karten.Single();
+        await JahresabschlussSamples.SchliessenAsync(s_factory.ConnectionString, work.MandantId, 2026);
+
+        using var uebernommen = await work.Client.PostAsJsonAsync($"{work.Assistent}/karten/{karte.Id}/uebernahme", new { version = karte.Version });
+        Assert.AreEqual(HttpStatusCode.OK, uebernommen.StatusCode, await uebernommen.Content.ReadAsStringAsync());
+        var vorschlagId = (await uebernommen.Content.ReadFromJsonAsync<KarteBody>())!.ErgebnisId;
+        var vorschlag = await work.Client.GetFromJsonAsync<JsonElement>($"{work.Path}/vorschlaege/{vorschlagId}");
+        using var bestaetigen = await work.Client.PostAsJsonAsync($"{work.Path}/vorschlaege/confirm", new { vorschlaege = new[] { new { id = vorschlagId, version = vorschlag.GetProperty("buchung").GetProperty("version").GetInt32() } } });
+
+        Assert.IsFalse(bestaetigen.IsSuccessStatusCode);
+        StringAssert.Contains(await bestaetigen.Content.ReadAsStringAsync(), "2026 ist abgeschlossen");
+    }
+
+    [TestMethod]
     public async Task Karte_BuchungChangedMeanwhile_IsClosedAsNoLongerPossible()
     {
         using var work = await NewWorkspaceAsync(s_factory);

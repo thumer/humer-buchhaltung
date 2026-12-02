@@ -49,6 +49,10 @@ internal static class FahrtenAnswers
                 title: "Kein Regelwerk",
                 detail: $"Für {jahr} gibt es noch kein Regelwerk und damit keine Sätze für das Kilometergeld. Fahrten werden eingetragen, sobald die Regeln für dieses Jahr feststehen."),
             FahrtenFailure.Buchung => Buchung(result),
+            FahrtenFailure.JahrAbgeschlossen => TypedResults.Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Jahr abgeschlossen",
+                detail: $"Das Jahr {jahr} ist abgeschlossen. Seine Fahrten und ihre Übernahme in die Buchhaltung bleiben, wie sie sind; eine Fahrt wird nur noch in einem offenen Jahr eingetragen."),
             FahrtenFailure.Anhang => Conflict(
                 "Fahrtenliste nicht abgelegt",
                 "Die Fahrtenliste ließ sich nicht als PDF bei der Buchung ablegen oder von ihr lösen; es wurde nichts geändert. Bitte noch einmal versuchen."),

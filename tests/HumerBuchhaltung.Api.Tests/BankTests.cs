@@ -356,6 +356,92 @@ public sealed class BankTests
         Assert.AreEqual(JsonValueKind.Null, (await BuchungAsync(books, Id(buchung))).GetProperty("zahlungsdatum").ValueKind);
     }
 
+    // --- Closed year (S1-14) ----------------------------------------------------------------------------------------------
+
+    [TestMethod]
+    public async Task ClosedYear_PayingABuchungInItFromALine_IsRefusedQuietly_NothingIsSet()
+    {
+        using var books = await NewBooksAsync();
+        var buchung = await AusgabeAsync(books, "RE-2026-0900", "2026-09-30", null, 280m);
+        await ImportOkAsync(books, Datei(Zeile("01.10.2026", -336m, AnElektro("RE-2026-0900"))));
+        await JahresabschlussSamples.SchliessenAsync(s_factory.ConnectionString, books.MandantId, 2026);
+        var zeile = (await ZeilenAsync(books, "Offen")).Single();
+
+        using var zuordnen = await books.Client.PostAsJsonAsync($"{books.Bank}/zuordnungen", new { zuordnungen = new[] { new { bewegungId = Id(zeile), version = Version(zeile), posten = new[] { new { buchungId = Id(buchung), betrag = (decimal?)null } } } } });
+
+        var problem = await ProblemAsync(zuordnen);
+        StringAssert.Contains(problem.Detail ?? string.Join(" ", await ErrorTexteAsync(zuordnen)), "2026 ist abgeschlossen");
+        Assert.AreEqual(JsonValueKind.Null, (await BuchungAsync(books, Id(buchung))).GetProperty("zahlungsdatum").ValueKind, "Nothing was set.");
+        Assert.AreEqual("Offen", (await ZeilenAsync(books, "Offen")).Single().GetProperty("stand").GetString());
+    }
+
+    [TestMethod]
+    public async Task ClosedYear_TakingBackALineThatPaidABuchungInIt_IsRefusedQuietly_NothingChanges()
+    {
+        using var books = await NewBooksAsync();
+        var buchung = await AusgabeAsync(books, "RE-2026-0901", "2026-09-30", null, 280m);
+        await ImportOkAsync(books, Datei(Zeile("01.10.2026", -336m, AnElektro("RE-2026-0901"))));
+        var zugeordnet = await ZuordnenOkAsync(books, (await ZeilenAsync(books, "Offen")).Single());
+        await JahresabschlussSamples.SchliessenAsync(s_factory.ConnectionString, books.MandantId, 2026);
+
+        using var zurueck = await books.Client.DeleteAsync($"{books.Bank}/zeilen/{Id(zugeordnet)}/klaerung?version={Version(zugeordnet)}");
+
+        var problem = await ProblemAsync(zurueck);
+        StringAssert.Contains(problem.Detail, "2026 ist abgeschlossen");
+        Assert.AreEqual("2026-10-01", (await BuchungAsync(books, Id(buchung))).GetProperty("zahlungsdatum").GetString(), "The payment stays.");
+        Assert.IsEmpty(await ZeilenAsync(books, "Offen"), "The line stays assigned.");
+    }
+
+    [TestMethod]
+    public async Task ClosedYear_ABuchungFromALineInIt_IsRefusedQuietly()
+    {
+        using var books = await NewBooksAsync();
+        await ImportOkAsync(books, Datei(Zeile("12.11.2026", -60m, AnElektro("Kleinteile"))));
+        await JahresabschlussSamples.SchliessenAsync(s_factory.ConnectionString, books.MandantId, 2026);
+        var zeile = (await ZeilenAsync(books, "Offen")).Single();
+
+        using var erfassen = await books.Client.PostAsJsonAsync($"{books.Bank}/zeilen/{Id(zeile)}/buchung", new
+        {
+            version = Version(zeile),
+            buchung = new
+            {
+                art = "Ausgabe",
+                geschaeftspartnerId = books.Elektro,
+                belegnummer = "KT-2",
+                belegdatum = "2026-11-10",
+                zahlungsweg = "Bank",
+                positionen = new[] { new { kategorieId = books.Ausgabe, steuerschluessel = "VSt20", netto = 50m, umsatzsteuer = 10m, brutto = 60m } },
+            },
+        });
+        var vorschlag = await PostOkAsync(books.Client, $"{books.Bank}/zeilen/{Id(zeile)}/vorschlag", new { version = Version(zeile) });
+        var vorschlagId = vorschlag.GetProperty("vorschlagBuchungId").GetGuid();
+        var eingang = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/vorschlaege/{vorschlagId}");
+        using var bestaetigen = await books.Client.PostAsJsonAsync($"{books.Path}/vorschlaege/confirm", new { vorschlaege = new[] { new { id = vorschlagId, version = eingang.GetProperty("buchung").GetProperty("version").GetInt32() } } });
+
+        StringAssert.Contains((await ProblemAsync(erfassen)).Detail, "2026 ist abgeschlossen");
+        Assert.IsFalse(bestaetigen.IsSuccessStatusCode);
+        StringAssert.Contains(await bestaetigen.Content.ReadAsStringAsync(), "2026 ist abgeschlossen");
+    }
+
+    [TestMethod]
+    public async Task Jahresabschluss_ChecklistNamesTheOpenLinesOfTheYear_AsAHint()
+    {
+        using var books = await NewBooksAsync();
+        await ImportOkAsync(books, Datei(Zeile("01.10.2026", -336m, AnElektro("RE-2026-0902")), Zeile("02.10.2026", -12m, AnElektro("RE-2026-0903"))));
+        var kleinteil = await ZeileAsync(books, -12m, "2026-10-02");
+        await PostOkAsync(books.Client, $"{books.Bank}/zeilen/{Id(kleinteil)}/kein-geschaeftsfall", new { version = Version(kleinteil), grund = "Sonstiges" });
+
+        var stand = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/jahresabschluss/2026");
+        var stand2025 = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/jahresabschluss/2025");
+
+        var bank = stand.GetProperty("punkte").EnumerateArray().Single(punkt => punkt.GetProperty("art").GetString() == "Bank");
+        Assert.AreEqual(("Hinweis", 1), (bank.GetProperty("stand").GetString(), bank.GetProperty("anzahl").GetInt32()));
+        Assert.AreEqual("Erledigt", stand2025.GetProperty("punkte").EnumerateArray().Single(punkt => punkt.GetProperty("art").GetString() == "Bank").GetProperty("stand").GetString());
+    }
+
+    private static async Task<string[]> ErrorTexteAsync(HttpResponseMessage response) =>
+        [.. (await response.Content.ReadFromJsonAsync<ValidationProblemDetails>())!.Errors.Values.SelectMany(texte => texte)];
+
     [TestMethod]
     public async Task Zuordnen_BuchungPaidOnAnotherDay_KeepsItsDayUnlessAsked()
     {
