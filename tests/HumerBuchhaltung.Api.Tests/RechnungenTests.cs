@@ -364,6 +364,38 @@ public sealed class RechnungenTests
         Assert.AreEqual(380m, (await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/einnahmen-ausgaben?jahr=2026")).GetProperty("summeEinnahmen").GetDecimal(), "The paid one counts, the unpaid one not yet.");
     }
 
+    [TestMethod]
+    public async Task DeleteBeleg_ThePdfOfAnInvoice_IsRefusedWithTheSentenceOfTheInvoice_AndStays()
+    {
+        using var books = await NewBooksAsync();
+        var uebernommenesPdf = await UploadPdfAsync(books);
+        var uebernommen = await PostOkAsync(books.Client, $"{books.Rechnungen}/uebernahme", new
+        {
+            nummer = "2026-007",
+            rechnungsdatum = "2026-12-01",
+            geschaeftspartnerId = books.Anlagenbau,
+            positionen = new[] { new { bezeichnung = "Vermittlungsprovision November 2026", einzelpreis = 380m } },
+            belegId = uebernommenesPdf,
+            nummerBestaetigt = true,
+        });
+        var ausgestellt = await AusstellenAsync(books, await EntwurfFreiAsync(books, 300m));
+
+        using var uploaded = await books.Client.DeleteAsync($"{books.Path}/belege/{uebernommenesPdf}?mitVorschlag=true");
+        using var generated = await books.Client.DeleteAsync($"{books.Path}/belege/{ausgestellt.GetProperty("belegId").GetGuid()}");
+
+        // The invoice is named, not the Buchung: laying the PDF off its Buchung would not help here.
+        foreach (var refused in new[] { uploaded, generated })
+        {
+            Assert.AreEqual(HttpStatusCode.Conflict, refused.StatusCode);
+            var text = await refused.Content.ReadAsStringAsync();
+            StringAssert.Contains(text, "PDF einer ausgestellten Rechnung");
+            Assert.DoesNotContain("von der Buchung lösen", text);
+        }
+
+        var pdf = await books.Client.GetByteArrayAsync($"{books.Rechnungen}/{uebernommen.GetProperty("id").GetGuid()}/pdf");
+        CollectionAssert.AreEqual(TestFiles.Pdf(), pdf, "The PDF is still there.");
+    }
+
     // --- Regelbesteuerung -------------------------------------------------------------------------------------------------
 
     [TestMethod]
