@@ -636,8 +636,10 @@ public sealed class VorschlaegeTests
         var eingang = (await demo.GetFromJsonAsync<JsonElement[]>($"/api/mandanten/{sonnenstrom.Id}/vorschlaege"))!;
         JsonElement Mit(string belegnummer) => eingang.Single(entry => entry.GetProperty("buchung").GetProperty("belegnummer").GetString() == belegnummer);
 
-        Assert.HasCount(6, eingang);
-        Assert.IsTrue(eingang.All(entry => entry.GetProperty("buchung").GetProperty("herkunft").GetString() == "Uebernahme"));
+        // Six of the takeover, and the grid bill of November by e-mail that shows the Prüflauf a Betrag in Cent als Euro.
+        Assert.HasCount(7, eingang);
+        Assert.HasCount(6, eingang.Where(entry => entry.GetProperty("buchung").GetProperty("herkunft").GetString() == "Uebernahme"));
+        Assert.AreEqual("Email", Mit("NB-2026-111").GetProperty("buchung").GetProperty("herkunft").GetString());
         Assert.HasCount(1, Mit("GS-2026-10-0077").GetProperty("buchung").GetProperty("belegIds").EnumerateArray().ToList(), "The credit note with its document.");
         Assert.IsEmpty(Mit("GS-2026-10-0078").GetProperty("dubletten").EnumerateArray().ToList());
         Assert.IsNotEmpty(Mit("RE-2026-0262").GetProperty("dubletten").EnumerateArray().ToList(), "Booked already in October.");
