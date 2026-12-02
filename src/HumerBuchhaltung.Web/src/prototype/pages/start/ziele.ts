@@ -22,6 +22,8 @@ export type Ziel =
    * invoice is still overdue in January), drafts whatever their year; without it the invoices of the chosen year.
    */
   | { seite: 'rechnungen'; stand?: 'offen' | 'ueberfaellig' | 'entwurf' }
+  /** The bank lines still to clear. */
+  | { seite: 'bank' }
 
 /** Returns the function that opens a Ziel, through the typed routes and search parameters. */
 export function useGeheZu(): (ziel: Ziel) => void {
@@ -60,6 +62,9 @@ export function useGeheZu(): (ziel: Ziel) => void {
         return
       case 'rechnungen':
         void navigate({ to: '/m/$mandantId/rechnungen', params, search: ziel.stand ? { stand: ziel.stand } : {} })
+        return
+      case 'bank':
+        void navigate({ to: '/m/$mandantId/bank', params })
         return
     }
   }

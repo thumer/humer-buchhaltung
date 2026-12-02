@@ -134,6 +134,8 @@ export interface OffenePunkte {
   /** The GSVG exemption counter of the year; only when an exemption period touches it. */
   gsvg: GsvgAusnahmeStand | null
   naechsterSchritt: NaechsterSchritt
+  /** Imported bank lines nobody cleared yet, whatever their year; null while the Mandant has imported none. */
+  bankzeilen: Wartend | null
 }
 
 export const offenePunkteKeys = {

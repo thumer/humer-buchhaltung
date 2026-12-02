@@ -180,6 +180,9 @@ public sealed class BackupRestoreTests
                          // The invoices and cases of the demo mode: taken over, issued, paid, a draft, every state of a case.
                          "Rechnungen", "RechnungPositionen", "Vermittlungsfaelle", "Rechnungseinstellungen",
 
+                         // The demo statement of the bank: its import, lines, two assignments and a learned rule.
+                         "Bankimporte", "Bankbewegungen", "Bankzuordnungen", "Bankregeln",
+
                          // The Prüflauf: a decision „bewusst so“ and the last run of a year.
                          "Pruefentscheidungen", "Prueflaeufe",
                      })

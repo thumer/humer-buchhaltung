@@ -123,6 +123,10 @@ public static class DependencyInjection
         services.AddScoped<IRechnungService, RechnungService>();
         services.AddScoped<Application.Sozialversicherung.IGsvgAusnahmeService, Sozialversicherung.GsvgAusnahmeService>();
         services.AddScoped<IVermittlungsfallService, VermittlungsfallService>();
+
+        // Bank statements; the fixed rules are the one proposer for now, an assistant may join as a further IBankVorschlaggeber.
+        services.AddScoped<Application.Bank.IBankService, Bank.BankService>();
+        services.AddScoped<Application.Bank.IBankVorschlaggeber, Bank.RegelVorschlaggeber>();
         services.AddScoped<JahresdatenLeser>();
         services.AddScoped<IExportService, ExportService>();
         services.AddScoped<IJahresmappeService, JahresmappeService>();

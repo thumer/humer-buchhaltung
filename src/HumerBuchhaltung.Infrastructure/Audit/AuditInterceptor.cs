@@ -4,6 +4,7 @@ using HumerBuchhaltung.Application.Audit;
 using HumerBuchhaltung.Domain.Anlagenverzeichnis;
 using HumerBuchhaltung.Domain.Audit;
 using HumerBuchhaltung.Domain.Backup;
+using HumerBuchhaltung.Domain.Bank;
 using HumerBuchhaltung.Domain.Buchhaltung;
 using HumerBuchhaltung.Domain.Eigenverbrauch;
 using HumerBuchhaltung.Domain.Fahrten;
@@ -277,6 +278,17 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
 
             // The end customer is recorded like every field of the books: the change log is the history of the case.
             Vermittlungsfall fall => Of(fall, fall.Id.ToString(), fall.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version], cancellationToken)),
+
+            // Bank statements like the books: every field of a line, its text and amount included, and of each step on it;
+            // the fingerprint is a technical key.
+            Bankimport import => Of(import, import.Id.ToString(), import.DisplayLabel, await AllFieldChangesAsync(context, entry, keys, cancellationToken)),
+            Bankbewegung bewegung => Of(bewegung, bewegung.Id.ToString(), bewegung.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version, nameof(Bankbewegung.Fingerabdruck)], cancellationToken)),
+            Bankzuordnung zuordnung => Of(
+                zuordnung,
+                zuordnung.Id.ToString(),
+                $"{(await TrackedOrFindAsync<Bankbewegung>(context, zuordnung.BankbewegungId, cancellationToken))?.DisplayLabel ?? zuordnung.BankbewegungId.ToString()}, {(await TrackedOrFindAsync<Buchung>(context, zuordnung.BuchungId, cancellationToken))?.DisplayLabel ?? zuordnung.BuchungId.ToString()}",
+                await AllFieldChangesAsync(context, entry, keys, cancellationToken)),
+            Bankregel regel => Of(regel, regel.Id.ToString(), regel.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version], cancellationToken)),
 
             // A decision „bewusst so“ on a Prüfhinweis: its key, rule, reason, who and when; taking it back deletes it.
             Domain.Pruefung.Pruefentscheidung entscheidung => Of(entscheidung, entscheidung.Id.ToString(), entscheidung.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version], cancellationToken)),

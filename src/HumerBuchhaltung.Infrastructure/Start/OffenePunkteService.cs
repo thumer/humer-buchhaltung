@@ -39,7 +39,8 @@ internal sealed class OffenePunkteService(
     IUvaService uva,
     IRechnungService rechnungen,
     IVermittlungsfallService faelle,
-    IGsvgAusnahmeService gsvgAusnahme) : IOffenePunkteService
+    IGsvgAusnahmeService gsvgAusnahme,
+    Application.Bank.IBankService bank) : IOffenePunkteService
 {
     public async Task<OffenePunkteView?> GetAsync(int jahr, CancellationToken cancellationToken)
     {
@@ -90,6 +91,9 @@ internal sealed class OffenePunkteService(
         // The GSVG exemption only for a Mandant with a period of it in the year; its figures only then.
         var gsvg = await gsvgAusnahme.GetAsync(jahr, cancellationToken) is { Ausgenommen: true } ausnahme ? ausnahme : null;
 
+        // Bank lines to clear, from the service of the bank statements; only for a Mandant that imports statements.
+        var bankzeilen = await bank.WartendAsync(cancellationToken);
+
         return new OffenePunkteView(
             jahr,
             heute,
@@ -114,7 +118,8 @@ internal sealed class OffenePunkteService(
                 abrechnen.Anzahl,
                 entwuerfe.Anzahl,
                 kleinunternehmer?.Stufe == KleinunternehmerStufe.Ueberschritten,
-                gsvg?.Stufe));
+                gsvg?.Stufe),
+            bankzeilen);
     }
 
     /// <summary>The open invoices as their list shows them, with the one overdue longest.</summary>
