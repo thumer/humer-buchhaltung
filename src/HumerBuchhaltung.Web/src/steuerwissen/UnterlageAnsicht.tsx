@@ -82,8 +82,8 @@ export function UnterlageAnsicht({
             id={`abschnitt-${abschnitt.nr}`}
             aria-current={String(abschnitt.nr) === markiert ? 'location' : undefined}
             className={cx(
-              'scroll-mt-20 rounded-card border bg-surface p-4 sm:p-5',
-              String(abschnitt.nr) === markiert ? 'border-accent bg-accent-soft' : 'border-line',
+              'scroll-mt-20 rounded-card border p-4 sm:p-5',
+              String(abschnitt.nr) === markiert ? 'border-accent bg-accent-soft' : 'border-line bg-surface',
             )}
           >
             <p className="text-xs text-ink-muted">

@@ -74,7 +74,9 @@ export function UnterlagenListe({
     <div className="grid gap-3">
       {fehler ? <Notice kind="error">{fehler}</Notice> : null}
       {sichtbar.length === 0 ? (
-        <p className="text-sm text-ink-muted">{leer}</p>
+        <p className="text-sm text-ink-muted">
+          {liste.data.length === 0 ? leer : 'Keine wird durchsucht: Alle sind ausgeschaltet oder durch eine neuere Fassung ersetzt.'}
+        </p>
       ) : (
         <RowList>
           {sichtbar.map((unterlage) => {

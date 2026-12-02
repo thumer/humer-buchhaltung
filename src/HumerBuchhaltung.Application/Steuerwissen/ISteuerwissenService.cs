@@ -147,7 +147,7 @@ public sealed record AllgemeinerVerbrauchView(string Monat, long Tokens, long Li
 /// </summary>
 public interface ISteuerwissenService
 {
-    /// <summary>The general Unterlagen, of a year or all, the newest first; also inactive and replaced ones.</summary>
+    /// <summary>The general Unterlagen, of a year or all, the latest years first, then by title; also inactive and replaced ones.</summary>
     Task<IReadOnlyList<UnterlageView>> AllgemeineAsync(int? jahr, CancellationToken cancellationToken);
 
     /// <summary>The Unterlagen of the open Mandant, of a year or all.</summary>
