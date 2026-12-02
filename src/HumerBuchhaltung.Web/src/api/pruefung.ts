@@ -123,13 +123,13 @@ export const pruefungQuery = (mandantId: string, jahr: number, zeitraum: string 
     staleTime: 0,
   })
 
-/** The figures of a scope without recording a run: for the UVA and the start page. */
+/** The figures of a scope without recording a run: for the UVA and the start page. A whole run on the server, so kept a minute. */
 export const pruefStandQuery = (mandantId: string, jahr: number, zeitraum: string | undefined) =>
   queryOptions({
     queryKey: pruefungKeys.stand(mandantId, jahr, zeitraum),
     queryFn: ({ signal }) =>
       api<PruefStand>(`${base(mandantId)}/stand?jahr=${jahr}${zeitraum ? `&zeitraum=${encodeURIComponent(zeitraum)}` : ''}`, { signal }),
-    staleTime: 0,
+    staleTime: 60_000,
   })
 
 export interface EntscheidungEingabe {

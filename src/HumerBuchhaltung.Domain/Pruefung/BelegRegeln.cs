@@ -11,7 +11,7 @@ public sealed class BelegFehltRegel() : Pruefregel("BelegFehlt", "Beleg fehlt")
 {
     protected override IEnumerable<Pruefhinweis> Finde(PruefGrundlagen grundlagen)
     {
-        foreach (var buchung in grundlagen.Buchungen.Where(buchung => !buchung.IstVorschlag && !buchung.IstStorno && buchung.Belege == 0 && buchung.Herkunft != Herkunft.Uebernahme))
+        foreach (var buchung in grundlagen.Buchungen.Where(buchung => !buchung.IstVorschlag && BelegPflichtRegel.FehltBeleg(buchung.Belege, buchung.IstStorno) && buchung.Herkunft != Herkunft.Uebernahme))
         {
             yield return Hinweis(
                 PruefSchwere.Hinweis,

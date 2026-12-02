@@ -24,7 +24,8 @@ public sealed class DubletteBelegnummerRegel() : Pruefregel("DubletteBelegnummer
                     vorschlag
                         ? $"Belegnummer {nummer} von {grundlagen.PartnerName(buchung.GeschaeftspartnerId)} zweimal: {grundlagen.Bezeichnung(erste)} und {grundlagen.Bezeichnung(zweite)}. Wahrscheinlich derselbe Beleg; den Vorschlag bitte im Eingang ablehnen."
                         : $"Belegnummer {nummer} von {grundlagen.PartnerName(buchung.GeschaeftspartnerId)} ist zweimal gebucht: {grundlagen.Bezeichnung(erste)} und {grundlagen.Bezeichnung(zweite)}. So zählt derselbe Beleg doppelt; bitte eine der beiden stornieren oder die Nummer berichtigen.",
-                    [grundlagen.Verweis(erste), grundlagen.Verweis(zweite)]);
+                    [grundlagen.Verweis(erste), grundlagen.Verweis(zweite)],
+                    standZusatz: vorschlag ? "Vorschlag" : "gebucht");
             }
         }
     }
@@ -33,7 +34,7 @@ public sealed class DubletteBelegnummerRegel() : Pruefregel("DubletteBelegnummer
 /// <summary>
 /// Maybe the same document twice under different numbers (an invoice and its reminder, a typo in the number): same partner and
 /// Art, the same gross amount, Belegdaten at most <see cref="MaxTage"/> days apart. Regular bills of the same amount are a month
-/// or a quarter apart and stay out.
+/// or a quarter apart and stay out, and so do two Buchungen of different technische Anlagen (one fee per meter).
 /// </summary>
 public sealed class DubletteBetragRegel() : Pruefregel("DubletteBetrag", "Gleicher Betrag, nahes Datum")
 {
@@ -49,14 +50,18 @@ public sealed class DubletteBetragRegel() : Pruefregel("DubletteBetrag", "Gleich
                 && andere.Art == buchung.Art
                 && andere.Brutto == buchung.Brutto
                 && Math.Abs(andere.Belegdatum.DayNumber - buchung.Belegdatum.DayNumber) <= MaxTage
-                && !string.Equals(andere.Belegnummer.Trim(), buchung.Belegnummer.Trim(), StringComparison.OrdinalIgnoreCase)))
+                && !string.Equals(andere.Belegnummer.Trim(), buchung.Belegnummer.Trim(), StringComparison.OrdinalIgnoreCase)
+
+                // Two meters, two plants: the same fixed fee on the same day, once for each, is no duplicate.
+                && (andere.TechnischeAnlageId is null || buchung.TechnischeAnlageId is null || andere.TechnischeAnlageId == buchung.TechnischeAnlageId)))
             {
                 var (erste, zweite) = andere.Belegdatum < buchung.Belegdatum || (andere.Belegdatum == buchung.Belegdatum && andere.Id.CompareTo(buchung.Id) < 0) ? (andere, buchung) : (buchung, andere);
                 var tage = Math.Abs(zweite.Belegdatum.DayNumber - erste.Belegdatum.DayNumber);
                 yield return Hinweis(
                     PruefSchwere.BitteAnsehen,
                     $"{grundlagen.Bezeichnung(erste)} und {grundlagen.Bezeichnung(zweite)}: gleicher Partner, gleicher Betrag {PruefText.Euro(buchung.Brutto)}, {(tage == 0 ? "am selben Tag" : PruefText.Anzahl(tage, "Tag", "Tage") + " auseinander")}, verschiedene Belegnummern. Derselbe Beleg zweimal, etwa Rechnung und Mahnung? Sonst als bewusst so vermerken.",
-                    [grundlagen.Verweis(erste), grundlagen.Verweis(zweite)]);
+                    [grundlagen.Verweis(erste), grundlagen.Verweis(zweite)],
+                    standZusatz: Inv($"{erste.TechnischeAnlageId}|{zweite.TechnischeAnlageId}"));
             }
         }
     }

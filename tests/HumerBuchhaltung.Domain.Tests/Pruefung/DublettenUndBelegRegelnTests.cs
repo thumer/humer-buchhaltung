@@ -67,6 +67,15 @@ public sealed class DublettenUndBelegRegelnTests
     }
 
     [TestMethod]
+    public void DubletteBetrag_IsQuietForTheSameFeeOfTwoPlantsOnTheSameDay()
+    {
+        var tracker = Ausgabe(Netzbetreiber, "NB-1-ZP1", Tag(4, 3), 4.80m) with { TechnischeAnlageId = Guid.NewGuid() };
+        var dach = Ausgabe(Netzbetreiber, "NB-1-ZP2", Tag(4, 3), 4.80m) with { TechnischeAnlageId = Guid.NewGuid() };
+
+        Assert.IsEmpty(Finde(new DubletteBetragRegel(), Grundlagen([tracker, dach])));
+    }
+
+    [TestMethod]
     public void BelegDoppelt_FindsAWaitingBelegWhoseNumberIsBookedAlready()
     {
         var buchung = Ausgabe(Elektro, "RE-2026-0262", Tag(10, 14), 280m);

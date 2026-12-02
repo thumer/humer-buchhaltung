@@ -5,13 +5,23 @@ namespace HumerBuchhaltung.Domain.Pruefung;
 
 /// <summary>
 /// A typo in the year of a date (T4a): two dates of a Buchung lie a year or more apart, yet day and month nearly match – most
-/// likely one of them has the wrong year („2023“ for „2026“). Also a date far from the day the Buchung was entered.
+/// likely one of them has the wrong year („2023“ for „2026“). Also a date far from the day the Buchung came into the books, or a
+/// row of the takeover dated years away from the quarter of the workbook it stood in. Reads the Buchungen of the scope and those
+/// entered in the year of the scope that count elsewhere by their dates (<see cref="PruefGrundlagen.ImJahrErfasst"/>).
 /// </summary>
 /// <remarks>
-/// Thresholds: dates more than <see cref="MindestAbstandTage"/> days apart whose day and month, put into the same year, lie
-/// within <see cref="TagUndMonatTage"/> days of each other. A date more than <see cref="VorErfassungTage"/> days before the day
-/// the Buchung was confirmed, or more than <see cref="NachErfassungTage"/> days after it, is far from where a person books
-/// (a late invoice of the previous year is still in); not for the takeover of earlier workbooks, which are booked late by nature.
+/// <para>
+/// Two dates: more than <see cref="MindestAbstandTage"/> days apart and, put into the same year, within
+/// <see cref="TagUndMonatTage"/> days of each other. A Leistungsdatum up to <see cref="VorausTage"/> days (about 13 months) after
+/// the other date is a bill in advance, no typo.
+/// </para>
+/// <para>
+/// Against the day the Buchung came into the books: a date more than <see cref="VorErfassungTage"/> days before it, or more than
+/// <see cref="VorErfassungMusterTage"/> days before it with day and month within <see cref="ErfassungMusterTage"/> days of that day
+/// (exactly a year back); a Belegdatum more than <see cref="NachErfassungTage"/> days after it. A payment or a service may lie
+/// ahead of the day of entry, a document hardly. Not for the takeover: its rows are entered late by nature; they are measured
+/// against the quarter of their workbook, more than <see cref="AusserhalbAufstellungTage"/> days outside it.
+/// </para>
 /// </remarks>
 public sealed class DatumJahrRegel() : Pruefregel("DatumJahr", "Datum mit falschem Jahr?")
 {
@@ -19,17 +29,25 @@ public sealed class DatumJahrRegel() : Pruefregel("DatumJahr", "Datum mit falsch
 
     public const int TagUndMonatTage = 62;
 
+    public const int VorausTage = 400;
+
     public const int VorErfassungTage = 400;
+
+    public const int VorErfassungMusterTage = 330;
+
+    public const int ErfassungMusterTage = 31;
 
     public const int NachErfassungTage = 62;
 
+    public const int AusserhalbAufstellungTage = 300;
+
     protected override IEnumerable<Pruefhinweis> Finde(PruefGrundlagen grundlagen)
     {
-        foreach (var buchung in grundlagen.Buchungen.Where(buchung => !buchung.IstStorno))
+        foreach (var buchung in grundlagen.Buchungen.Concat(grundlagen.ImJahrErfasst).DistinctBy(buchung => buchung.Id).Where(buchung => !buchung.IstStorno))
         {
             if (Befund(buchung) is { } satz)
             {
-                yield return Hinweis(PruefSchwere.BitteAnsehen, $"{grundlagen.Bezeichnung(buchung)}: {satz}", [grundlagen.Verweis(buchung)]);
+                yield return Hinweis(PruefSchwere.BitteAnsehen, $"{grundlagen.Bezeichnung(buchung)}: {satz}", [grundlagen.Verweis(buchung)], standZusatz: buchung.Termine);
             }
         }
     }
@@ -42,7 +60,9 @@ public sealed class DatumJahrRegel() : Pruefregel("DatumJahr", "Datum mit falsch
         {
             foreach (var (andererName, andererTag) in daten.Where(entry => entry.Name != name && entry.Tag.Year != tag.Year))
             {
-                if (Math.Abs(tag.DayNumber - andererTag.DayNumber) <= MindestAbstandTage || Math.Abs(ImJahr(tag, andererTag.Year).DayNumber - andererTag.DayNumber) > TagUndMonatTage)
+                if (Math.Abs(tag.DayNumber - andererTag.DayNumber) <= MindestAbstandTage
+                    || Math.Abs(ImJahr(tag, andererTag.Year).DayNumber - andererTag.DayNumber) > TagUndMonatTage
+                    || Vorausrechnung(name, tag, andererName, andererTag))
                 {
                     continue;
                 }
@@ -60,25 +80,58 @@ public sealed class DatumJahrRegel() : Pruefregel("DatumJahr", "Datum mit falsch
             }
         }
 
-        if (buchung.BestaetigtAm is { } bestaetigt && buchung.Herkunft != Herkunft.Uebernahme)
+        return buchung.Herkunft == Herkunft.Uebernahme ? GegenAufstellung(buchung, daten) : GegenErfassung(buchung, daten);
+    }
+
+    /// <summary>A Leistungsdatum up to about 13 months after the other date: a bill or a credit in advance.</summary>
+    private static bool Vorausrechnung(string name, DateOnly tag, string andererName, DateOnly andererTag) =>
+        (name == "Leistungsdatum" && tag > andererTag && tag.DayNumber - andererTag.DayNumber <= VorausTage)
+        || (andererName == "Leistungsdatum" && andererTag > tag && andererTag.DayNumber - tag.DayNumber <= VorausTage);
+
+    /// <summary>A row of the takeover: its dates against the quarter of the workbook it stood in.</summary>
+    private static string? GegenAufstellung(PruefBuchung buchung, List<(string Name, DateOnly Tag)> daten)
+    {
+        if (buchung.ErwarteterZeitraum is not { } aufstellung)
         {
-            var erfasst = DateOnly.FromDateTime(bestaetigt.DateTime);
-            var fruehestes = daten.MinBy(entry => entry.Tag);
-
-            // A service may lie ahead (an annual bill in advance); a document or a payment does not.
-            var spaetestes = daten.Where(entry => entry.Name != "Leistungsdatum").MaxBy(entry => entry.Tag);
-            if (erfasst.DayNumber - fruehestes.Tag.DayNumber > VorErfassungTage)
-            {
-                return $"Das {fruehestes.Name} {PruefText.Datum(fruehestes.Tag)} liegt mehr als ein Jahr vor dem Tag, an dem die Buchung erfasst wurde ({PruefText.Datum(erfasst)}). Ein Tippfehler im Jahr? Bitte das Datum laut Beleg prüfen.";
-            }
-
-            if (spaetestes.Tag.DayNumber - erfasst.DayNumber > NachErfassungTage)
-            {
-                return $"Das {spaetestes.Name} {PruefText.Datum(spaetestes.Tag)} liegt weit nach dem Tag, an dem die Buchung erfasst wurde ({PruefText.Datum(erfasst)}). Ein Tippfehler im Jahr? Bitte das Datum laut Beleg prüfen.";
-            }
+            return null;
         }
 
-        return null;
+        var fruehestes = daten.MinBy(entry => entry.Tag);
+        if (aufstellung.Von.DayNumber - fruehestes.Tag.DayNumber > AusserhalbAufstellungTage)
+        {
+            return $"Das {fruehestes.Name} {PruefText.Datum(fruehestes.Tag)} liegt {JahreText(Math.Max(1, aufstellung.Von.Year - fruehestes.Tag.Year))} vor dem {aufstellung.Bezeichnung}, in dessen Aufstellung die Buchung stand. Ein Tippfehler im Jahr? Bitte das Datum laut Beleg prüfen.";
+        }
+
+        var spaetestes = daten.Where(entry => entry.Name != "Leistungsdatum").MaxBy(entry => entry.Tag);
+        return spaetestes.Tag.DayNumber - aufstellung.Bis.DayNumber > AusserhalbAufstellungTage
+            ? $"Das {spaetestes.Name} {PruefText.Datum(spaetestes.Tag)} liegt weit nach dem {aufstellung.Bezeichnung}, in dessen Aufstellung die Buchung stand. Ein Tippfehler im Jahr? Bitte das Datum laut Beleg prüfen."
+            : null;
+    }
+
+    /// <summary>A Buchung entered or handed in: its dates against the day it came into the books.</summary>
+    private static string? GegenErfassung(PruefBuchung buchung, List<(string Name, DateOnly Tag)> daten)
+    {
+        if ((buchung.ErfasstAm ?? buchung.BestaetigtAm) is not { } moment)
+        {
+            return null;
+        }
+
+        var erfasst = DateOnly.FromDateTime(moment.DateTime);
+        var fruehestes = daten.MinBy(entry => entry.Tag);
+        var davor = erfasst.DayNumber - fruehestes.Tag.DayNumber;
+        if (davor > VorErfassungTage)
+        {
+            return $"Das {fruehestes.Name} {PruefText.Datum(fruehestes.Tag)} liegt mehr als ein Jahr vor dem Tag, an dem die Buchung erfasst wurde ({PruefText.Datum(erfasst)}). Ein Tippfehler im Jahr? Bitte das Datum laut Beleg prüfen.";
+        }
+
+        if (davor > VorErfassungMusterTage && Math.Abs(ImJahr(fruehestes.Tag, erfasst.Year).DayNumber - erfasst.DayNumber) <= ErfassungMusterTage)
+        {
+            return $"Das {fruehestes.Name} {PruefText.Datum(fruehestes.Tag)} liegt fast genau ein Jahr vor dem Tag, an dem die Buchung erfasst wurde ({PruefText.Datum(erfasst)}). Ein Tippfehler im Jahr? Bitte das Datum laut Beleg prüfen.";
+        }
+
+        return buchung.Belegdatum.DayNumber - erfasst.DayNumber > NachErfassungTage
+            ? $"Das Belegdatum {PruefText.Datum(buchung.Belegdatum)} liegt weit nach dem Tag, an dem die Buchung erfasst wurde ({PruefText.Datum(erfasst)}). Ein Tippfehler im Jahr? Bitte das Datum laut Beleg prüfen."
+            : null;
     }
 
     internal static List<(string Name, DateOnly Tag)> Daten(PruefBuchung buchung)
@@ -124,7 +177,8 @@ public sealed class DatumAbstandRegel() : Pruefregel("DatumAbstand", "Beleg und 
             yield return Hinweis(
                 PruefSchwere.Hinweis,
                 $"{grundlagen.Bezeichnung(buchung)}: Belegdatum {PruefText.Datum(buchung.Belegdatum)} und Zahlungsdatum {PruefText.Datum(buchung.Zahlungsdatum.Value)} liegen {PruefText.Anzahl(tage, "Tag", "Tage")} auseinander. Stimmen beide Daten? Bei der Ist-Besteuerung zählt die Buchung im Zeitraum der Zahlung.",
-                [grundlagen.Verweis(buchung)]);
+                [grundlagen.Verweis(buchung)],
+                    standZusatz: buchung.Termine);
         }
     }
 }
@@ -155,14 +209,16 @@ public sealed class LeistungsdatumRegel() : Pruefregel("LeistungsdatumUnplausibe
                 yield return Hinweis(
                     PruefSchwere.BitteAnsehen,
                     $"{grundlagen.Bezeichnung(buchung)}: Das Leistungsdatum {PruefText.Datum(leistung)} liegt mehr als ein Jahr {(nachBeleg > 0 ? "nach" : "vor")} dem Belegdatum. Bitte das Leistungsdatum laut Beleg prüfen; es entscheidet bei der Soll-Besteuerung über den Zeitraum.",
-                    [grundlagen.Verweis(buchung)]);
+                    [grundlagen.Verweis(buchung)],
+                    standZusatz: buchung.Termine);
             }
             else if (nachBeleg > MaxNachBelegTage)
             {
                 yield return Hinweis(
                     PruefSchwere.Hinweis,
                     $"{grundlagen.Bezeichnung(buchung)}: Das Leistungsdatum {PruefText.Datum(leistung)} liegt {PruefText.Anzahl(nachBeleg, "Tag", "Tage")} nach dem Belegdatum. Bei einer Vorausrechnung ist das richtig; sonst bitte das Leistungsdatum prüfen.",
-                    [grundlagen.Verweis(buchung)]);
+                    [grundlagen.Verweis(buchung)],
+                    standZusatz: buchung.Termine);
             }
         }
     }
@@ -176,10 +232,11 @@ public sealed class ZeitraumFalschRegel() : Pruefregel("ZeitraumFalsch", "Im fal
 {
     protected override IEnumerable<Pruefhinweis> Finde(PruefGrundlagen grundlagen)
     {
-        foreach (var buchung in grundlagen.Buchungen.Where(buchung => buchung.ErwarteterZeitraum is not null && !buchung.StichtagVorlaeufig))
+        foreach (var buchung in grundlagen.Buchungen.Where(buchung => buchung.ErwarteterZeitraum is not null))
         {
+            // A typo in the year is said once, by its own rule.
             var erwartet = buchung.ErwarteterZeitraum!;
-            if (erwartet.Enthaelt(buchung.Stichtag))
+            if (erwartet.Enthaelt(buchung.Stichtag) || DatumJahrRegel.Befund(buchung) is not null)
             {
                 continue;
             }
@@ -189,9 +246,11 @@ public sealed class ZeitraumFalschRegel() : Pruefregel("ZeitraumFalsch", "Im fal
                 : $"dem Zeitraum des {PruefText.Datum(buchung.Stichtag)}";
             yield return Hinweis(
                 PruefSchwere.BitteAnsehen,
-                $"{grundlagen.Bezeichnung(buchung)}: Sie stand in der Aufstellung für {erwartet.Bezeichnung}, zählt nach ihrem Datum ({PruefText.Datum(buchung.Stichtag)}) aber in {zaehltIn}. Wurde sie schon mit {erwartet.Bezeichnung} gemeldet, zählt sie sonst zweimal; bitte das Datum laut Beleg prüfen.",
+                buchung.StichtagVorlaeufig
+                    ? $"{grundlagen.Bezeichnung(buchung)}: Sie stand in der Aufstellung für {erwartet.Bezeichnung}, ihr Belegdatum liegt aber außerhalb, und bezahlt ist sie noch nicht. Bitte Beleg- und Zahlungsdatum laut Beleg prüfen."
+                    : $"{grundlagen.Bezeichnung(buchung)}: Sie stand in der Aufstellung für {erwartet.Bezeichnung}, zählt nach ihrem Datum ({PruefText.Datum(buchung.Stichtag)}) aber in {zaehltIn}. Wurde sie schon mit {erwartet.Bezeichnung} gemeldet, zählt sie sonst zweimal; bitte das Datum laut Beleg prüfen.",
                 [grundlagen.Verweis(buchung)],
-                standZusatz: erwartet.Bezeichnung);
+                standZusatz: $"{erwartet.Bezeichnung}|{buchung.Termine}");
         }
     }
 }
@@ -211,14 +270,16 @@ public sealed class ZahlungNachgetragenRegel() : Pruefregel("ZahlungNachgetragen
                 yield return Hinweis(
                     PruefSchwere.Hinweis,
                     $"{grundlagen.Bezeichnung(buchung)}: gehört nach ihrem Datum in den schon gemeldeten Zeitraum {buchung.NachgeholtAus}; ihre Vorsteuer wird in {nachgeholtIn} nachgeholt. Nur zur Information.",
-                    [grundlagen.Verweis(buchung)]);
+                    [grundlagen.Verweis(buchung)],
+                    standZusatz: buchung.Termine);
             }
             else if (buchung.GemeldetIn is { } gemeldet)
             {
                 yield return Hinweis(
                     PruefSchwere.Hinweis,
                     $"{grundlagen.Bezeichnung(buchung)}: gehört nach ihrem Datum in den schon gemeldeten Zeitraum {gemeldet}, ist dort aber nicht mitgemeldet. Bis eine Berichtigung gemeldet ist, fehlt sie in der Meldung (Seite UVA).",
-                    [grundlagen.Verweis(buchung)]);
+                    [grundlagen.Verweis(buchung)],
+                    standZusatz: buchung.Termine);
             }
         }
     }
@@ -242,7 +303,8 @@ public sealed class JahreswechselRegel() : Pruefregel("Jahreswechsel", "Jahr am 
             yield return Hinweis(
                 PruefSchwere.Hinweis,
                 $"{verweis.Bezeichnung}: bezahlt am {PruefText.Datum(fall.Zahlungsdatum)} für eine Leistung bis {PruefText.Datum(fall.Leistungsdatum)}, regelmäßig wiederkehrend. Sie zählt {fall.Zahlungsdatum.Year}, kann aber {fall.Zieljahr} zugeordnet werden. Bitte auf der Seite Einnahmen-Ausgaben-Rechnung entscheiden; bleibt sie in {fall.Zahlungsdatum.Year}, hier als bewusst so vermerken.",
-                [verweis]);
+                [verweis],
+                standZusatz: Inv($"{fall.Zahlungsdatum}|{fall.Leistungsdatum}|{fall.Zugeordnet}"));
         }
     }
 }
