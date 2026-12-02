@@ -80,6 +80,8 @@ export interface AssistentVerweis {
   kennung: string
   bezeichnung: string
   jahr: number | null
+  /** Set when the cited Unterlage was deleted for good since: the label stays, the way to it is gone. */
+  nichtMehrHinterlegt?: boolean
 }
 
 export interface KartenPosition {

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using HumerBuchhaltung.Domain.Assistent;
 using HumerBuchhaltung.Domain.Buchhaltung;
 
@@ -69,8 +70,16 @@ public enum VerweisArt
 /// <summary>
 /// A Vorgang a tool returned, as an answer cites it: <see cref="Ref"/> is the short mark the model writes („[V3]“),
 /// <see cref="Kennung"/> what the page needs (an ID, „2026-Q3“ for a UVA period), <see cref="Jahr"/> the year of the page.
+/// <see cref="NichtMehrHinterlegt"/> is set only when a thread is read: the cited Unterlage was deleted for good since, and
+/// the citation stays as it was written (the label is a copy), without a way to it. It is never stored.
 /// </summary>
-public sealed record AssistentVerweis(string Ref, VerweisArt Art, string Kennung, string Bezeichnung, int? Jahr);
+public sealed record AssistentVerweis(
+    string Ref,
+    VerweisArt Art,
+    string Kennung,
+    string Bezeichnung,
+    int? Jahr,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool NichtMehrHinterlegt = false);
 
 /// <summary>One line of a card: for a new Buchung the Position as proposed; for a change of a Kategorie the old one beside.</summary>
 public sealed record KartenPosition(
