@@ -135,6 +135,16 @@ public static class JahresabschlussTexte
                 F($"Die Prüfung findet in {jahr} {Zahl(fehler, "einen Fehler", "Fehler")} und {Zahl(ansehen, "einen Punkt", "Punkte")} zum Ansehen. Vor dem Abschluss berichtigen oder bewusst so entscheiden; danach lässt sich im Jahr nichts mehr ändern."),
                 fehler + ansehen);
 
+    public static Pruefpunkt Bank(int jahr, int offen) =>
+        offen == 0
+            ? new(PruefpunktArt.Bank, PruefpunktStand.Erledigt, "Bank", F($"Jede Bankzeile von {jahr} ist geklärt."))
+            : new(
+                PruefpunktArt.Bank,
+                PruefpunktStand.Hinweis,
+                "Bankzeilen zu klären",
+                F($"{Zahl(offen, "Eine Bankzeile", "Bankzeilen")} von {jahr} {(offen == 1 ? "ist" : "sind")} noch keiner Buchung zugeordnet. Was zu {jahr} gehört, vor dem Abschluss buchen; danach nur noch im offenen Jahr."),
+                offen);
+
     public static Pruefpunkt Jahresmappe(int jahr) =>
         new(PruefpunktArt.Jahresmappe, PruefpunktStand.Hinweis, "Jahresmappe herunterladen", F($"Vor dem Abschluss die Jahresmappe {jahr} herunterladen und mit den Erklärungen ablegen: Sie hält fest, wie das Jahr abgeschlossen wurde."));
 

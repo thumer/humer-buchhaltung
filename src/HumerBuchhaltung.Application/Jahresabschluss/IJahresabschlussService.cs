@@ -42,6 +42,9 @@ public enum PruefpunktArt
 
     /// <summary>The Prüflauf of the year: errors and hints to look at that are still open. A hint – the person decides.</summary>
     Pruefung,
+
+    /// <summary>Imported bank lines dated in the year that nobody has cleared yet; only for a Mandant that imports statements.</summary>
+    Bank,
 }
 
 /// <summary>

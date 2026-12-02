@@ -183,6 +183,7 @@ internal sealed class JahresabschlussService(
             JahresabschlussTexte.Eingang(jahr, await VorschlaegeImJahrAsync(jahr, perioden, cancellationToken)),
             .. await UvaAsync(jahr, cancellationToken),
             JahresabschlussTexte.Belege(jahr, await OffeneBelegeAsync(jahr, cancellationToken)),
+            .. await BankAsync(jahr, cancellationToken),
             JahresabschlussTexte.OhneBeleg(jahr, ohneBeleg.Count, Brutto(ohneBeleg)),
             JahresabschlussTexte.Unbezahlt(jahr, unbezahlt.Count, Brutto(unbezahlt)),
             .. await AnlagenAsync(jahr, cancellationToken),
@@ -274,6 +275,21 @@ internal sealed class JahresabschlussService(
     {
         var offen = await belege.ListAsync(BelegFilter.Offen, null, IBelegService.MaxListSize, cancellationToken);
         return offen.Count(beleg => BuchungenQuery.InAustria(beleg.EingegangenAm).Year <= jahr);
+    }
+
+    /// <summary>
+    /// The bank lines dated in the year that are still open, by the rules of the bank statements (<c>BankDaten</c>, as
+    /// <see cref="Application.Bank.IBankService.WartendAsync"/> counts them); nothing for a Mandant without imported lines.
+    /// </summary>
+    private async Task<List<Pruefpunkt>> BankAsync(int jahr, CancellationToken cancellationToken)
+    {
+        if (!await context.Set<Domain.Bank.Bankbewegung>().AnyAsync(cancellationToken))
+        {
+            return [];
+        }
+
+        var daten = await Bank.BankDaten.LesenAsync(context, null, cancellationToken);
+        return [JahresabschlussTexte.Bank(jahr, daten.Zeilen.Count(zeile => zeile.Buchungsdatum.Year == jahr && daten.Stand(zeile) == Domain.Bank.BankbewegungStand.Offen))];
     }
 
     private async Task<List<Pruefpunkt>> AnlagenAsync(int jahr, CancellationToken cancellationToken)

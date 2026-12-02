@@ -114,6 +114,12 @@ function Ziel({ mandantId, jahr, punkt }: { mandantId: string; jahr: number; pun
           <Weiter>{`Jahr ${jahr - 1} ansehen`}</Weiter>
         </Link>
       )
+    case 'Bank':
+      return erledigt ? null : (
+        <Link to="/m/$mandantId/bank" params={params} className={zielLink}>
+          <Weiter>Zur Bank</Weiter>
+        </Link>
+      )
     case 'Pruefung':
       return (
         <Link to="/m/$mandantId/pruefung" params={params} search={{ jahr }} className={zielLink}>

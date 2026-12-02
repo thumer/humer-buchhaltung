@@ -46,6 +46,7 @@ Der Server rechnet sie (`IJahresabschlussService.GetAsync`), die Seite zeigt sie
 - Eigenverbrauch des Jahres je Standort nicht übernommen (nur Mandanten mit Standort).
 - Fahrten des Jahres nicht übernommen.
 - Das Vorjahr hat Buchungen und ist nicht abgeschlossen.
+- Bankzeilen mit Buchungsdatum im Jahr, die noch nicht geklärt sind (nur bei Mandanten mit importierten Auszügen; gezählt nach den Regeln der Bank).
 - Prüfung (Prüflauf, `IPruefungService.StandAsync` für das Jahr): offene Fehler und Punkte zum Ansehen. Auch Fehler hindern nicht – der Mensch entscheidet, ob sie zählen; berichtigt oder „bewusst so“ entschieden wird auf der Seite „Prüfung“.
 - Jahresmappe herunterladen: eine Empfehlung, ob sie geladen wurde, lässt sich nicht feststellen (der Export speichert nichts).
 
@@ -64,6 +65,7 @@ Jeweils mit einem Satz, was stattdessen geht:
 - Rechnungen: ausstellen oder übernehmen mit Datum im Jahr, „bezahlt am“ im Jahr, Zahlung zurücknehmen. Die Stornorechnung heute bleibt möglich.
 - Anlagen: jede Änderung, die die Abschreibung des Jahres ändert (wie bisher, nur mit der neuen Auskunft).
 - Fahrten, Eigenverbrauch und ihre Übernahme in die Buchhaltung; die Übernahme der Quartalsmappen in das Jahr.
+- Bank und Assistent über die Schritte der Bücher: eine Bankzeile, die eine Buchung im Jahr bezahlen würde, eine Zuordnung zurücknehmen, die eine Zahlung im Jahr gesetzt hat, eine Buchung aus einer Bankzeile im Jahr, eine Karte „Kategorie ändern“ an einer Buchung des Jahres (schließt als „nicht mehr möglich“). Ein Vorschlag aus Bank oder Assistent darf in den Eingang, bestätigt wird er nicht. Eine reine Zuordnung zu einer schon bezahlten Buchung des Jahres, die an der Buchung nichts ändert, bleibt möglich: Sie klärt nur die Bankzeile.
 - Belege einer Buchung, die ein abgeschlossenes Jahr sperrt (festgeschrieben, oder in der abgeschlossenen E/A gezählt und erst mit dem Folgejahr festgeschrieben): lösen und verwerfen. Endgültig gelöscht wird auch kein Beleg, der laut Änderungsprotokoll je eine solche Buchung belegt hat (über `Buchung.LabelOf`, wie beim „je gemeldet“), also auch nicht beim Kleinunternehmer ohne UVA. Zuordnen eines fehlenden Belegs bleibt möglich.
 - Stammdaten, soweit sie etwas des Jahres rechnen (siehe unten).
 
