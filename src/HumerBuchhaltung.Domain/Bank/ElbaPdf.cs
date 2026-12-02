@@ -147,7 +147,8 @@ public static partial class ElbaPdf
 
         if (eintraege.Count == 0)
         {
-            return Bankauszug.Abgelehnt(BankauszugArt.Pdf, [new BankauszugFehler(LesefehlerGrund.Leer)]);
+            // Text, but no booking in the form of the list: some other PDF.
+            return Bankauszug.Abgelehnt(BankauszugArt.Pdf, [new BankauszugFehler(LesefehlerGrund.PdfAufbau, Seite: 1)]);
         }
 
         if (eintraege.Count > Bankauszug.MaxZeilen)

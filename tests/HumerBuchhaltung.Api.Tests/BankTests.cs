@@ -1,0 +1,654 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using HumerBuchhaltung.Domain.Buchhaltung;
+using HumerBuchhaltung.Domain.Meldungen;
+using HumerBuchhaltung.Infrastructure.Identity;
+using HumerBuchhaltung.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace HumerBuchhaltung.Api.Tests;
+
+/// <summary>
+/// Bank statements through the API (docs/BANKIMPORT.md): import without duplicates, assigning lines to Buchungen through the
+/// books' own steps, part and collective payments, „kein Geschäftsfall“ with learned rules, Vorschläge, returned payments,
+/// open items, and who may do it. Every name, IBAN and amount is invented.
+/// </summary>
+[TestClass]
+public sealed class BankTests
+{
+    private const string KontoIban = "AT611904300234573201";
+    private const string ElektroIban = "AT541904300000007733";
+    private const string PrivatIban = "AT371904300000002025";
+
+    private static readonly CultureInfo Austrian = CultureInfo.GetCultureInfo("de-AT");
+    private static ApiFactory s_factory = null!;
+    private static int s_zeitstempel;
+
+    private sealed record MandantRow(Guid Id, string Name);
+
+    private sealed record Stored(Guid Id, JsonElement Data);
+
+    private sealed record Books(HttpClient Client, AppUser User, Guid MandantId, string Path, Guid Konto, Guid Elektro, Guid Ausgabe, Guid Einnahme) : IDisposable
+    {
+        public string Bank => $"{Path}/bank";
+
+        public string Zeilen(string filter = "Alle") => $"{Bank}/konten/{Konto}/zeilen?filter={filter}";
+
+        public void Dispose() => Client.Dispose();
+    }
+
+    [ClassInitialize]
+    public static async Task StartAsync(TestContext context)
+    {
+        s_factory = new ApiFactory();
+        await s_factory.InitializeAsync();
+    }
+
+    [ClassCleanup]
+    public static async Task StopAsync() => await s_factory.DisposeAsync();
+
+    private static async Task<Books> NewBooksAsync()
+    {
+        var (admin, _) = await s_factory.SignInNewUserAsync(isAdmin: true);
+        HttpClient client;
+        AppUser user;
+        Guid mandantId;
+        using (admin)
+        {
+            (client, user) = await s_factory.SignInNewUserAsync();
+            using var create = await admin.PostAsJsonAsync("/api/admin/mandanten", new { name = "Sonnenstrom Muster", type = "Personengemeinschaft" });
+            mandantId = (await create.Content.ReadFromJsonAsync<MandantRow>())!.Id;
+            using var assign = await admin.PutAsJsonAsync($"/api/admin/mandanten/{mandantId}/users", new { userIds = new[] { user.Id } });
+            Assert.AreEqual(HttpStatusCode.OK, assign.StatusCode);
+        }
+
+        var path = $"/api/mandanten/{mandantId}";
+        await CreateAsync(client, $"{path}/steuerprofile", new
+        {
+            validFrom = "2012-04-01",
+            gewinnermittlung = "EinnahmenAusgabenRechnung",
+            umsatzsteuer = "Regelbesteuerung",
+            verzichtAufKleinunternehmerbefreiung = true,
+            uvaZeitraum = "Quartal",
+            versteuerungsart = "Istbesteuerung",
+        });
+        var ausgabe = await CreateAsync(client, $"{path}/kategorien", new { name = "Instandhaltung", kind = "Ausgabe", isActive = true });
+        var einnahme = await CreateAsync(client, $"{path}/kategorien", new { name = "Einspeisung", kind = "Einnahme", isActive = true });
+        var elektro = await CreateAsync(client, $"{path}/geschaeftspartner", new { name = "Elektro Probe", isSupplier = true, isCustomer = true, ibans = new[] { ElektroIban }, defaultKategorieId = ausgabe.Id, defaultSteuerschluessel = "VSt20" });
+        var konto = await CreateAsync(client, $"{path}/bankkonten", new { label = "Firmenkonto", iban = "AT61 1904 3002 3457 3201", isActive = true });
+        return new Books(client, user, mandantId, path, konto.Id, elektro.Id, ausgabe.Id, einnahme.Id);
+    }
+
+    private static async Task<Stored> CreateAsync(HttpClient client, string path, object data)
+    {
+        using var response = await client.PostAsJsonAsync(path, data);
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<Stored>())!;
+    }
+
+    // --- Files ----------------------------------------------------------------------------------------------------------------
+
+    private static string Zeile(string tag, decimal betrag, string text, string? zeitstempel = null) =>
+        $"{tag};\"{text}\";{tag};{betrag.ToString("0.00", Austrian)};EUR;{zeitstempel ?? $"{tag} 06:00:00:{Interlocked.Increment(ref s_zeitstempel) % 1000:D3}"}";
+
+    private static byte[] Datei(params string[] zeilen) => [0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes(string.Join("\n", zeilen) + "\n")];
+
+    private static string AnElektro(string referenz) => $"Online Banking vom 01.10 um 08:00 Empfänger: Elektro Probe Zahlungsreferenz: {referenz} IBAN Empfänger: {ElektroIban} BIC Empfänger: MUSTATW1XXX";
+
+    private static string Pruefsumme(byte[] datei) => Convert.ToHexStringLower(SHA256.HashData(datei));
+
+    private static async Task<HttpResponseMessage> VorschauAsync(Books books, byte[] datei, string name = "auszug.csv", Guid? konto = null)
+    {
+        using var form = new MultipartFormDataContent();
+        var file = new ByteArrayContent(datei);
+        file.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        form.Add(file, "file", name);
+        return await books.Client.PostAsync($"{books.Bank}/konten/{konto ?? books.Konto}/vorschau", form);
+    }
+
+    private static async Task<HttpResponseMessage> ImportAsync(Books books, byte[] datei, string? pruefsumme = null, string[]? fraglich = null, string name = "auszug.csv")
+    {
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent(JsonSerializer.Serialize(new { pruefsumme = pruefsumme ?? Pruefsumme(datei), fraglichUebernehmen = fraglich ?? [] })), "bestaetigung");
+        var file = new ByteArrayContent(datei);
+        file.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        form.Add(file, "file", name);
+        return await books.Client.PostAsync($"{books.Bank}/konten/{books.Konto}/importe", form);
+    }
+
+    private static async Task<JsonElement> ImportOkAsync(Books books, byte[] datei)
+    {
+        using var response = await ImportAsync(books, datei);
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, await response.Content.ReadAsStringAsync());
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    private static async Task<JsonElement[]> ZeilenAsync(Books books, string filter = "Alle") =>
+        [.. (await books.Client.GetFromJsonAsync<JsonElement>(books.Zeilen(filter))).GetProperty("zeilen").EnumerateArray()];
+
+    private static async Task<JsonElement> ZeileAsync(Books books, decimal betrag, string tag) =>
+        (await ZeilenAsync(books)).Single(zeile => zeile.GetProperty("betrag").GetDecimal() == betrag && zeile.GetProperty("buchungsdatum").GetString() == tag);
+
+    private static Guid Id(JsonElement element) => element.GetProperty("id").GetGuid();
+
+    private static int Version(JsonElement element) => element.GetProperty("version").GetInt32();
+
+    private static async Task<JsonElement> PostOkAsync(HttpClient client, string path, object body)
+    {
+        using var response = await client.PostAsJsonAsync(path, body);
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, await response.Content.ReadAsStringAsync());
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    private static async Task<ProblemDetails> ProblemAsync(HttpResponseMessage response, HttpStatusCode expected = HttpStatusCode.Conflict)
+    {
+        Assert.AreEqual(expected, response.StatusCode, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<ProblemDetails>())!;
+    }
+
+    private static async Task<Dictionary<string, string[]>> ErrorsAsync(HttpResponseMessage response)
+    {
+        Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode, await response.Content.ReadAsStringAsync());
+        return new Dictionary<string, string[]>((await response.Content.ReadFromJsonAsync<ValidationProblemDetails>())!.Errors);
+    }
+
+    // --- Buchungen ------------------------------------------------------------------------------------------------------------
+
+    private static async Task<JsonElement> AusgabeAsync(Books books, string belegnummer, string belegdatum, string? zahlungsdatum, decimal netto, string zahlungsweg = "Bank") =>
+        await PostOkAsync(books.Client, $"{books.Path}/buchungen", new Dictionary<string, object?>
+        {
+            ["art"] = "Ausgabe",
+            ["geschaeftspartnerId"] = books.Elektro,
+            ["belegnummer"] = belegnummer,
+            ["belegdatum"] = belegdatum,
+            ["zahlungsdatum"] = zahlungsdatum,
+            ["zahlungsweg"] = zahlungsweg,
+            ["positionen"] = new[] { new { bezeichnung = "Reparatur", kategorieId = books.Ausgabe, steuerschluessel = "VSt20", netto, umsatzsteuer = netto * 0.2m, brutto = netto * 1.2m } },
+        });
+
+    private static async Task<JsonElement> BuchungAsync(Books books, Guid id) => await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/buchungen/{id}");
+
+    private static async Task<JsonElement> ZuordnenOkAsync(Books books, JsonElement zeile, object? posten = null, bool zahlungsdatumUebernehmen = false, bool merken = false) =>
+        (await PostOkAsync(books.Client, $"{books.Bank}/zuordnungen", new { zuordnungen = new[] { new { bewegungId = Id(zeile), version = Version(zeile), posten, zahlungsdatumUebernehmen, merken } } }))[0];
+
+    /// <summary>Marks a quarter as reported as the UVA does: a report, and every paid Buchung of the quarter Gemeldet with it.</summary>
+    private static async Task ReportAsync(Books books, int quartal)
+    {
+        await using var context = StandaloneAppDbContext.Create(s_factory.ConnectionString);
+        var meldung = UvaMeldung.Create(Guid.CreateVersion7(), books.MandantId, 2026, MeldezeitraumArt.Quartal, quartal, new DateOnly(2026, 11, 30), [new("000", 0m), new("095", 0m)], 0m, "Regelwerk 2026", new Confirmation(books.User.Id, DateTimeOffset.UtcNow));
+        context.Add(meldung);
+        foreach (var buchung in await context.Set<Buchung>().Where(buchung => buchung.MandantId == books.MandantId && buchung.Status == BuchungStatus.Geprueft && buchung.Zahlungsdatum != null).ToListAsync())
+        {
+            if (meldung.Von <= buchung.Zahlungsdatum && buchung.Zahlungsdatum <= meldung.Bis)
+            {
+                buchung.MarkGemeldet(meldung.Id);
+            }
+        }
+
+        await context.SaveChangesAsync();
+    }
+
+    // --- Import ---------------------------------------------------------------------------------------------------------------
+
+    [TestMethod]
+    public async Task Import_PreviewStoresNothing_ImportTakesThatFile_AndTheSameFileAgainAddsNothing()
+    {
+        using var books = await NewBooksAsync();
+        var datei = Datei(Zeile("01.10.2026", -336m, AnElektro("RE-1")), Zeile("02.10.2026", 158.59m, "Auftraggeber: Stromabnehmer Muster AG Verwendungszweck: Gutschrift"));
+
+        using (var vorschau = await VorschauAsync(books, datei))
+        {
+            Assert.AreEqual(HttpStatusCode.OK, vorschau.StatusCode, await vorschau.Content.ReadAsStringAsync());
+            var body = await vorschau.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.AreEqual(2, body.GetProperty("neu").GetInt32());
+            Assert.AreEqual(Pruefsumme(datei), body.GetProperty("pruefsumme").GetString());
+            Assert.AreEqual(158.59m, body.GetProperty("summeEingaenge").GetDecimal());
+            Assert.AreEqual(-336m, body.GetProperty("summeAusgaenge").GetDecimal());
+            Assert.IsFalse(body.GetProperty("ausPdf").GetBoolean());
+        }
+
+        Assert.IsEmpty(await ZeilenAsync(books), "The preview stores nothing.");
+
+        var ergebnis = await ImportOkAsync(books, datei);
+        Assert.AreEqual(2, ergebnis.GetProperty("neu").GetInt32());
+        Assert.HasCount(2, await ZeilenAsync(books));
+
+        using var nochmal = await ImportAsync(books, datei);
+        Assert.AreEqual("Nichts Neues", (await ProblemAsync(nochmal)).Title);
+        using var vorschauNochmal = await VorschauAsync(books, datei);
+        var zweite = await vorschauNochmal.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.AreEqual(2, zweite.GetProperty("schonVorhanden").GetInt32());
+        Assert.IsTrue(zweite.GetProperty("dateiSchonImportiert").GetBoolean());
+        Assert.HasCount(2, await ZeilenAsync(books));
+
+        var uebersicht = await books.Client.GetFromJsonAsync<JsonElement>(books.Bank);
+        var konto = uebersicht.GetProperty("konten").EnumerateArray().Single();
+        Assert.AreEqual(2, konto.GetProperty("offen").GetInt32());
+        Assert.AreEqual("2026-10-01", konto.GetProperty("auszuegeAb").GetString());
+    }
+
+    [TestMethod]
+    public async Task Import_LaterStatementOverlapping_AddsOnlyNewLines_AndAQuestionableOneOnlyWhenAsked()
+    {
+        using var books = await NewBooksAsync();
+        var erste = Zeile("01.10.2026", -336m, AnElektro("RE-1"));
+        var zweite = Zeile("05.10.2026", -50m, AnElektro("RE-2"));
+        await ImportOkAsync(books, Datei(erste, zweite));
+
+        // The same booking with another time stamp (as if the bank had changed it), and a new line.
+        var anders = Zeile("05.10.2026", -50m, AnElektro("RE-2"), "05.10.2026 09:09:09:999");
+        var neu = Zeile("07.10.2026", -12m, AnElektro("RE-3"));
+        var datei = Datei(erste, anders, neu);
+        using var vorschau = await VorschauAsync(books, datei);
+        var body = await vorschau.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.AreEqual(1, body.GetProperty("neu").GetInt32());
+        Assert.AreEqual(1, body.GetProperty("schonVorhanden").GetInt32());
+        Assert.AreEqual(1, body.GetProperty("fraglich").GetInt32());
+        var fraglich = body.GetProperty("zeilen").EnumerateArray().Single(zeile => zeile.GetProperty("stand").GetString() == "Fraglich");
+        Assert.AreEqual(-50m, fraglich.GetProperty("vorhanden").GetProperty("betrag").GetDecimal());
+
+        await ImportOkAsync(books, datei);
+        Assert.HasCount(3, await ZeilenAsync(books), "The questionable line is not imported unless asked.");
+
+        var mitFraglich = Datei(anders, Zeile("08.10.2026", -1m, AnElektro("RE-4")));
+        using var import = await ImportAsync(books, mitFraglich, fraglich: [fraglich.GetProperty("fingerabdruck").GetString()!]);
+        Assert.AreEqual(HttpStatusCode.OK, import.StatusCode, await import.Content.ReadAsStringAsync());
+        Assert.HasCount(5, await ZeilenAsync(books));
+    }
+
+    [TestMethod]
+    public async Task Import_FileOfAnotherAccount_IsRefused_ByTheIbanInItsName()
+    {
+        using var books = await NewBooksAsync();
+        var datei = Datei(Zeile("01.10.2026", -336m, AnElektro("RE-1")));
+
+        using var fremd = await VorschauAsync(books, datei, $"meinElba_umsaetze_{ElektroIban}_01_10_2026.csv");
+        var problem = await ProblemAsync(fremd);
+        Assert.AreEqual("Anderes Konto", problem.Title);
+        StringAssert.Contains(problem.Detail, "7733");
+
+        using var eigenes = await VorschauAsync(books, datei, $"meinElba_umsaetze_{KontoIban}_01_10_2026.csv");
+        Assert.AreEqual(HttpStatusCode.OK, eigenes.StatusCode);
+    }
+
+    [TestMethod]
+    public async Task Import_UnreadableOtherOrTooLargeFile_IsRefusedWithASentence_AndNothingStored()
+    {
+        using var books = await NewBooksAsync();
+
+        var kaputt = Datei(Zeile("01.10.2026", -336m, AnElektro("RE-1")), "02.10.2026;\"Text\";02.10.2026;-5,00");
+        var fehler = await ErrorsAsync(await VorschauAsync(books, kaputt));
+        StringAssert.StartsWith(fehler["datei"].Single(), "Zeile 2: Erwartet wurden sechs");
+
+        var bild = await ErrorsAsync(await VorschauAsync(books, [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0, 0, 0, 0, 0], "auszug.csv"));
+        StringAssert.Contains(bild["datei"].Single(), "CSV");
+
+        var scan = await ErrorsAsync(await VorschauAsync(books, TestFiles.Pdf("kein Auszug"), "auszug.pdf"));
+        StringAssert.Contains(scan["datei"].Single(), "CSV exportieren");
+
+        var gross = new byte[(5 * 1024 * 1024) + 10];
+        Array.Fill(gross, (byte)'a');
+        await ProblemAsync(await VorschauAsync(books, gross), HttpStatusCode.RequestEntityTooLarge);
+
+        var datei = Datei(Zeile("01.10.2026", -336m, AnElektro("RE-1")));
+        Assert.AreEqual("Andere Datei", (await ProblemAsync(await ImportAsync(books, datei, pruefsumme: new string('0', 64)))).Title);
+        Assert.IsEmpty(await ZeilenAsync(books));
+    }
+
+    [TestMethod]
+    public async Task Import_SameFileAtTheSameTime_StoresEachLineOnce()
+    {
+        using var books = await NewBooksAsync();
+        var datei = Datei([.. Enumerable.Range(1, 30).Select(tag => Zeile($"{tag:D2}.10.2026", -tag, AnElektro($"RE-{tag}")))]);
+
+        var antworten = await Task.WhenAll(ImportAsync(books, datei), ImportAsync(books, datei), ImportAsync(books, datei));
+        try
+        {
+            Assert.AreEqual(1, antworten.Count(antwort => antwort.StatusCode == HttpStatusCode.OK));
+            Assert.IsTrue(antworten.All(antwort => antwort.StatusCode is HttpStatusCode.OK or HttpStatusCode.Conflict));
+            Assert.HasCount(30, await ZeilenAsync(books));
+        }
+        finally
+        {
+            Array.ForEach(antworten, antwort => antwort.Dispose());
+        }
+    }
+
+    // --- Assigning ------------------------------------------------------------------------------------------------------------
+
+    [TestMethod]
+    public async Task Zuordnen_UnpaidBuchung_IsPaidOnTheDayOfTheLine_AndUndoTakesThePaymentBack()
+    {
+        using var books = await NewBooksAsync();
+        var buchung = await AusgabeAsync(books, "RE-2026-0262", "2026-10-14", null, 280m);
+        await ImportOkAsync(books, Datei(Zeile("20.10.2026", -336m, AnElektro("RE-2026-0262"))));
+        var zeile = (await ZeilenAsync(books, "Offen")).Single();
+
+        var vorschlag = zeile.GetProperty("vorschlaege")[0];
+        Assert.AreEqual("Zuordnung", vorschlag.GetProperty("art").GetString());
+        Assert.IsTrue(vorschlag.GetProperty("eindeutig").GetBoolean());
+        Assert.AreEqual(Id(buchung), vorschlag.GetProperty("posten")[0].GetProperty("buchungId").GetGuid());
+        CollectionAssert.Contains(vorschlag.GetProperty("begruendung").EnumerateArray().Select(text => text.GetString()).ToArray(), "Belegnummer RE-2026-0262 steht im Text");
+
+        var zugeordnet = await ZuordnenOkAsync(books, zeile);
+        Assert.AreEqual("Zugeordnet", zugeordnet.GetProperty("stand").GetString());
+        Assert.IsTrue(zugeordnet.GetProperty("zuordnungen")[0].GetProperty("zahlungGesetzt").GetBoolean());
+        var bezahlt = await BuchungAsync(books, Id(buchung));
+        Assert.AreEqual("2026-10-20", bezahlt.GetProperty("zahlungsdatum").GetString());
+        Assert.AreEqual("Bank", bezahlt.GetProperty("zahlungsweg").GetString());
+
+        using var zurueck = await books.Client.DeleteAsync($"{books.Bank}/zeilen/{Id(zeile)}/klaerung?version={Version(zugeordnet)}");
+        Assert.AreEqual(HttpStatusCode.OK, zurueck.StatusCode, await zurueck.Content.ReadAsStringAsync());
+        Assert.AreEqual("Offen", (await zurueck.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("stand").GetString());
+        Assert.AreEqual(JsonValueKind.Null, (await BuchungAsync(books, Id(buchung))).GetProperty("zahlungsdatum").ValueKind);
+    }
+
+    [TestMethod]
+    public async Task Zuordnen_BuchungPaidOnAnotherDay_KeepsItsDayUnlessAsked()
+    {
+        using var books = await NewBooksAsync();
+        var buchung = await AusgabeAsync(books, "RE-7", "2026-10-10", "2026-10-15", 100m);
+        await ImportOkAsync(books, Datei(Zeile("17.10.2026", -120m, AnElektro("RE-7"))));
+        var zeile = (await ZeilenAsync(books, "Offen")).Single();
+        StringAssert.Contains(zeile.GetProperty("vorschlaege")[0].GetProperty("posten")[0].GetProperty("hinweis").GetString(), "15.10.2026");
+
+        var zugeordnet = await ZuordnenOkAsync(books, zeile);
+        Assert.IsFalse(zugeordnet.GetProperty("zuordnungen")[0].GetProperty("zahlungGesetzt").GetBoolean());
+        Assert.AreEqual("2026-10-15", (await BuchungAsync(books, Id(buchung))).GetProperty("zahlungsdatum").GetString());
+
+        using var zurueck = await books.Client.DeleteAsync($"{books.Bank}/zeilen/{Id(zeile)}/klaerung?version={Version(zugeordnet)}");
+        var offen = await zurueck.Content.ReadFromJsonAsync<JsonElement>();
+        await ZuordnenOkAsync(books, offen, zahlungsdatumUebernehmen: true);
+        Assert.AreEqual("2026-10-17", (await BuchungAsync(books, Id(buchung))).GetProperty("zahlungsdatum").GetString());
+    }
+
+    [TestMethod]
+    public async Task Teilzahlung_TwoLines_PayTheBuchungOnTheDayOfTheLast_AndAcrossQuartersAreRefused()
+    {
+        using var books = await NewBooksAsync();
+        var buchung = await AusgabeAsync(books, "RE-2026-0300", "2026-10-01", null, 400m);
+        await ImportOkAsync(books, Datei(
+            Zeile("05.10.2026", -100m, AnElektro("RE-2026-0300 Anzahlung")),
+            Zeile("20.11.2026", -380m, AnElektro("RE-2026-0300 Rest"))));
+
+        var erste = await ZeileAsync(books, -100m, "2026-10-05");
+        Assert.AreEqual("Teilzahlung", erste.GetProperty("vorschlaege")[0].GetProperty("art").GetString());
+        await ZuordnenOkAsync(books, erste, new[] { new { buchungId = Id(buchung), betrag = -100m } });
+        Assert.AreEqual(JsonValueKind.Null, (await BuchungAsync(books, Id(buchung))).GetProperty("zahlungsdatum").ValueKind, "A part leaves it unpaid.");
+
+        var zweite = await ZeileAsync(books, -380m, "2026-11-20");
+        Assert.AreEqual(-380m, zweite.GetProperty("vorschlaege")[0].GetProperty("posten")[0].GetProperty("offen").GetDecimal());
+        await ZuordnenOkAsync(books, zweite);
+        Assert.AreEqual("2026-11-20", (await BuchungAsync(books, Id(buchung))).GetProperty("zahlungsdatum").GetString());
+
+        // The first part can only go back after the one that completed the payment.
+        var ersteJetzt = await ZeileAsync(books, -100m, "2026-10-05");
+        Assert.IsFalse(ersteJetzt.GetProperty("zuruecknehmbar").GetBoolean());
+
+        // Parts in two quarters: one day of payment would be wrong for one of them.
+        var quer = await AusgabeAsync(books, "RE-2026-0400", "2026-09-01", null, 100m);
+        await ImportOkAsync(books, Datei(Zeile("28.09.2026", -60m, AnElektro("RE-2026-0400")), Zeile("02.10.2026", -60m, AnElektro("RE-2026-0400"))));
+        await ZuordnenOkAsync(books, await ZeileAsync(books, -60m, "2026-09-28"), new[] { new { buchungId = Id(quer), betrag = -60m } });
+        var oktober = await ZeileAsync(books, -60m, "2026-10-02");
+        using var abgelehnt = await books.Client.PostAsJsonAsync($"{books.Bank}/zuordnungen", new { zuordnungen = new[] { new { bewegungId = Id(oktober), version = Version(oktober), posten = new[] { new { buchungId = Id(quer), betrag = -60m } } } } });
+        Assert.AreEqual("Teilzahlungen in verschiedenen Zeiträumen", (await ProblemAsync(abgelehnt)).Title);
+    }
+
+    [TestMethod]
+    public async Task Sammelzahlung_OneLineForTwoBuchungen_PaysBoth()
+    {
+        using var books = await NewBooksAsync();
+        var erste = await AusgabeAsync(books, "RE-2026-0501", "2026-10-01", null, 100m);
+        var zweite = await AusgabeAsync(books, "RE-2026-0502", "2026-10-03", null, 50m);
+        await ImportOkAsync(books, Datei(Zeile("10.10.2026", -180m, AnElektro("RE-2026-0501 RE-2026-0502"))));
+        var zeile = (await ZeilenAsync(books, "Offen")).Single();
+        var arbeitsliste = await books.Client.GetFromJsonAsync<JsonElement>(books.Zeilen("Offen"));
+        Assert.AreEqual(1, arbeitsliste.GetProperty("eindeutig").GetInt32());
+        Assert.AreEqual("Sammelzahlung", zeile.GetProperty("vorschlaege")[0].GetProperty("art").GetString());
+
+        // „Alle eindeutigen zuordnen“: the best proposal as shown.
+        var zugeordnet = await ZuordnenOkAsync(books, zeile);
+
+        Assert.HasCount(2, zugeordnet.GetProperty("zuordnungen").EnumerateArray());
+        Assert.AreEqual("2026-10-10", (await BuchungAsync(books, Id(erste))).GetProperty("zahlungsdatum").GetString());
+        Assert.AreEqual("2026-10-10", (await BuchungAsync(books, Id(zweite))).GetProperty("zahlungsdatum").GetString());
+    }
+
+    [TestMethod]
+    public async Task Zuordnen_ReportedPayment_CannotBeTakenBack()
+    {
+        using var books = await NewBooksAsync();
+        var buchung = await AusgabeAsync(books, "RE-2026-0177", "2026-07-10", null, 100m);
+        await ImportOkAsync(books, Datei(Zeile("05.08.2026", -120m, AnElektro("RE-2026-0177"))));
+        var zugeordnet = await ZuordnenOkAsync(books, (await ZeilenAsync(books, "Offen")).Single());
+        await ReportAsync(books, 3);
+
+        var zeile = (await ZeilenAsync(books, "Geklaert")).Single();
+        Assert.IsFalse(zeile.GetProperty("zuruecknehmbar").GetBoolean());
+        StringAssert.Contains(zeile.GetProperty("hinweis").GetString(), "gemeldet");
+        using var zurueck = await books.Client.DeleteAsync($"{books.Bank}/zeilen/{Id(zugeordnet)}/klaerung?version={Version(zeile)}");
+        Assert.AreEqual("Gemeldet", (await ProblemAsync(zurueck)).Title);
+        Assert.AreEqual("2026-08-05", (await BuchungAsync(books, Id(buchung))).GetProperty("zahlungsdatum").GetString());
+    }
+
+    [TestMethod]
+    public async Task Zuordnen_CashBuchung_IsNoCandidate_AndNeverMissesABankLine()
+    {
+        using var books = await NewBooksAsync();
+        await AusgabeAsync(books, "Bon-1", "2026-10-08", "2026-10-08", 40m, zahlungsweg: "Bar");
+        var bank = await AusgabeAsync(books, "RE-9", "2026-10-02", "2026-10-09", 10m);
+        await ImportOkAsync(books, Datei(Zeile("08.10.2026", -48m, AnElektro("Bon-1")), Zeile("10.10.2026", -3m, AnElektro("Spesen"))));
+
+        var zeile = await ZeileAsync(books, -48m, "2026-10-08");
+        Assert.IsTrue(zeile.GetProperty("vorschlaege").EnumerateArray().All(vorschlag => vorschlag.GetProperty("posten").GetArrayLength() == 0));
+
+        var posten = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Bank}/konten/{books.Konto}/offene-posten");
+        Assert.AreEqual(Id(bank), posten.GetProperty("buchungenOhneBankzeile").EnumerateArray().Single().GetProperty("buchungId").GetGuid(), "Paid through the bank in the covered days, without a line; the cash receipt never counts.");
+        Assert.HasCount(2, posten.GetProperty("bankzeilen").EnumerateArray());
+    }
+
+    // --- Other ways to clear a line -------------------------------------------------------------------------------------------
+
+    [TestMethod]
+    public async Task KeinGeschaeftsfall_Remembered_IsProposedForTheNextLine_AndTheRuleCanBeDeleted()
+    {
+        using var books = await NewBooksAsync();
+        var privat = $"Online Banking vom 10.11 um 20:15 Empfänger: Anna Muster Zahlungsreferenz: Privatentnahme IBAN Empfänger: {PrivatIban}";
+        await ImportOkAsync(books, Datei(Zeile("10.11.2026", -300m, privat)));
+        var zeile = (await ZeilenAsync(books, "Offen")).Single();
+
+        var geklaert = await PostOkAsync(books.Client, $"{books.Bank}/zeilen/{Id(zeile)}/kein-geschaeftsfall", new { version = Version(zeile), grund = "Privat", notiz = "Entnahme Anna", merken = true });
+        Assert.AreEqual("KeinGeschaeftsfall", geklaert.GetProperty("stand").GetString());
+        Assert.AreEqual("Privat", geklaert.GetProperty("grund").GetString());
+
+        await ImportOkAsync(books, Datei(Zeile("10.12.2026", -200m, privat)));
+        var naechste = (await ZeilenAsync(books, "Offen")).Single();
+        var vorschlag = naechste.GetProperty("vorschlaege")[0];
+        Assert.AreEqual("KeinGeschaeftsfall", vorschlag.GetProperty("art").GetString());
+        Assert.AreEqual("Privat", vorschlag.GetProperty("grund").GetString());
+
+        var regel = (await books.Client.GetFromJsonAsync<JsonElement[]>($"{books.Bank}/regeln"))!.Single();
+        Assert.AreEqual("GegenIban", regel.GetProperty("merkmal").GetString());
+        Assert.AreEqual(PrivatIban, regel.GetProperty("wert").GetString());
+        using var geloescht = await books.Client.DeleteAsync($"{books.Bank}/regeln/{Id(regel)}?version={Version(regel)}");
+        Assert.AreEqual(HttpStatusCode.OK, geloescht.StatusCode);
+        Assert.IsEmpty((await books.Client.GetFromJsonAsync<JsonElement[]>($"{books.Bank}/regeln"))!);
+        Assert.AreNotEqual("KeinGeschaeftsfall", (await ZeilenAsync(books, "Offen")).Single().GetProperty("vorschlaege")[0].GetProperty("art").GetString());
+    }
+
+    [TestMethod]
+    public async Task Vorschlag_GoesToTheEingangFromTheBank_AndRejectingItThereOpensTheLineAgain()
+    {
+        using var books = await NewBooksAsync();
+        await ImportOkAsync(books, Datei(Zeile("16.11.2026", -12.48m, AnElektro("Ersatzteil"))));
+        var zeile = (await ZeilenAsync(books, "Offen")).Single();
+        var neu = zeile.GetProperty("vorschlaege").EnumerateArray().Single(vorschlag => vorschlag.GetProperty("art").GetString() == "NeueBuchung").GetProperty("neueBuchung");
+        Assert.IsTrue(neu.GetProperty("vollstaendig").GetBoolean(), "Partner by IBAN, its Kategorie and Steuerschlüssel.");
+        Assert.AreEqual("Elektro Probe", neu.GetProperty("partnerName").GetString());
+
+        var imEingang = await PostOkAsync(books.Client, $"{books.Bank}/zeilen/{Id(zeile)}/vorschlag", new { version = Version(zeile) });
+        Assert.AreEqual("ImEingang", imEingang.GetProperty("stand").GetString());
+        var vorschlagId = imEingang.GetProperty("vorschlagBuchungId").GetGuid();
+        var eingang = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/vorschlaege/{vorschlagId}");
+        Assert.AreEqual("Bank", eingang.GetProperty("buchung").GetProperty("herkunft").GetString());
+        Assert.AreEqual("2026-11-16", eingang.GetProperty("buchung").GetProperty("zahlungsdatum").GetString());
+        Assert.AreEqual(12.48m, eingang.GetProperty("buchung").GetProperty("positionen")[0].GetProperty("brutto").GetDecimal());
+
+        await PostOkAsync(books.Client, $"{books.Path}/vorschlaege/reject", new { vorschlaege = new[] { new { id = vorschlagId, version = eingang.GetProperty("buchung").GetProperty("version").GetInt32() } } });
+
+        var wieder = (await ZeilenAsync(books, "Offen")).Single();
+        Assert.AreEqual("Offen", wieder.GetProperty("stand").GetString());
+        StringAssert.Contains(wieder.GetProperty("hinweis").GetString(), "abgelehnt");
+        await PostOkAsync(books.Client, $"{books.Bank}/zeilen/{Id(wieder)}/kein-geschaeftsfall", new { version = Version(wieder), grund = "Sonstiges" });
+    }
+
+    [TestMethod]
+    public async Task Vorschlag_WithoutPartner_SaysWhatIsMissing()
+    {
+        using var books = await NewBooksAsync();
+        await ImportOkAsync(books, Datei(Zeile("30.11.2026", -6.20m, "Zahlungsreferenz: Kontoführung November 2026")));
+        var zeile = (await ZeilenAsync(books, "Offen")).Single();
+
+        using var response = await books.Client.PostAsJsonAsync($"{books.Bank}/zeilen/{Id(zeile)}/vorschlag", new { version = Version(zeile) });
+
+        var fehler = await ErrorsAsync(response);
+        CollectionAssert.IsSubsetOf(new[] { "geschaeftspartnerId", "kategorieId" }, fehler.Keys.ToArray());
+    }
+
+    [TestMethod]
+    public async Task BuchungErfassen_ForALine_IsPaidOnItsDayAndAssigned_AndAWrongAmountIsRefused()
+    {
+        using var books = await NewBooksAsync();
+        await ImportOkAsync(books, Datei(Zeile("12.11.2026", -60m, AnElektro("Kleinteile"))));
+        var zeile = (await ZeilenAsync(books, "Offen")).Single();
+        object Buchung(decimal netto) => new
+        {
+            version = Version(zeile),
+            merken = true,
+            buchung = new
+            {
+                art = "Ausgabe",
+                geschaeftspartnerId = books.Elektro,
+                belegnummer = "KT-1",
+                belegdatum = "2026-11-10",
+                zahlungsweg = "Bar",
+                positionen = new[] { new { kategorieId = books.Ausgabe, steuerschluessel = "VSt20", netto, umsatzsteuer = netto * 0.2m, brutto = netto * 1.2m } },
+            },
+        };
+
+        var falsch = await ErrorsAsync(await books.Client.PostAsJsonAsync($"{books.Bank}/zeilen/{Id(zeile)}/buchung", Buchung(40m)));
+        Assert.IsTrue(falsch.ContainsKey("positionen"));
+
+        var erfasst = await PostOkAsync(books.Client, $"{books.Bank}/zeilen/{Id(zeile)}/buchung", Buchung(50m));
+        Assert.AreEqual("Zugeordnet", erfasst.GetProperty("stand").GetString());
+        var buchung = await BuchungAsync(books, erfasst.GetProperty("zuordnungen")[0].GetProperty("buchungId").GetGuid());
+        Assert.AreEqual("2026-11-12", buchung.GetProperty("zahlungsdatum").GetString());
+        Assert.AreEqual("Bank", buchung.GetProperty("zahlungsweg").GetString(), "Paid with the line, whatever the form said.");
+        Assert.AreEqual("Geprueft", buchung.GetProperty("status").GetString());
+    }
+
+    [TestMethod]
+    public async Task Rueckbuchung_PairsBothLines_TakesTheEarlierPaymentBack_AndUndoOpensBoth()
+    {
+        using var books = await NewBooksAsync();
+        var buchung = await AusgabeAsync(books, "RE-2026-0611", "2026-10-01", null, 100m);
+        var lastschrift = $"Zahlungsempfänger: Elektro Probe Zahlungsreferenz: RE-2026-0611 IBAN Zahlungsempfänger: {ElektroIban} Mandat: EP-1, 01.01.2025";
+        var zurueck = $"Auftraggeber: Elektro Probe Verwendungszweck: Rücklastschrift IBAN Auftraggeber: {ElektroIban} Mandat: EP-1, 01.01.2025";
+        await ImportOkAsync(books, Datei(Zeile("02.10.2026", -120m, lastschrift), Zeile("06.10.2026", 120m, zurueck)));
+        await ZuordnenOkAsync(books, await ZeileAsync(books, -120m, "2026-10-02"));
+        Assert.AreEqual("2026-10-02", (await BuchungAsync(books, Id(buchung))).GetProperty("zahlungsdatum").GetString());
+
+        var rueck = await ZeileAsync(books, 120m, "2026-10-06");
+        var vorschlag = rueck.GetProperty("vorschlaege").EnumerateArray().Single(entry => entry.GetProperty("art").GetString() == "Rueckbuchung");
+        var gepaart = await PostOkAsync(books.Client, $"{books.Bank}/zeilen/{Id(rueck)}/rueckbuchung", new { version = Version(rueck), gegenzeileId = vorschlag.GetProperty("rueckbuchungZuId").GetGuid() });
+
+        Assert.AreEqual("Rueckbuchung", gepaart.GetProperty("grund").GetString());
+        Assert.AreEqual("Rueckbuchung", (await ZeileAsync(books, -120m, "2026-10-02")).GetProperty("grund").GetString());
+        Assert.AreEqual(JsonValueKind.Null, (await BuchungAsync(books, Id(buchung))).GetProperty("zahlungsdatum").ValueKind, "The money came back: the Buchung is unpaid again.");
+
+        using var undo = await books.Client.DeleteAsync($"{books.Bank}/zeilen/{Id(rueck)}/klaerung?version={Version(gepaart)}");
+        Assert.AreEqual(HttpStatusCode.OK, undo.StatusCode, await undo.Content.ReadAsStringAsync());
+        Assert.HasCount(2, await ZeilenAsync(books, "Offen"));
+    }
+
+    [TestMethod]
+    public async Task OffenePunkte_CountTheLinesToClear()
+    {
+        using var books = await NewBooksAsync();
+        var vorher = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/offene-punkte?jahr=2026");
+        Assert.AreEqual(JsonValueKind.Null, vorher.GetProperty("bankzeilen").ValueKind);
+
+        await ImportOkAsync(books, Datei(Zeile("03.10.2026", -1m, AnElektro("A")), Zeile("04.10.2026", -2m, AnElektro("B"))));
+
+        var nachher = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/offene-punkte?jahr=2026");
+        Assert.AreEqual(2, nachher.GetProperty("bankzeilen").GetProperty("anzahl").GetInt32());
+        Assert.AreEqual("2026-10-03", nachher.GetProperty("bankzeilen").GetProperty("aeltester").GetString());
+    }
+
+    // --- Access -----------------------------------------------------------------------------------------------------------------
+
+    [TestMethod]
+    public async Task EveryRoute_ForAPersonWithoutTheMandant_AnswersNotFound()
+    {
+        using var books = await NewBooksAsync();
+        await ImportOkAsync(books, Datei(Zeile("03.10.2026", -1m, AnElektro("A"))));
+        var zeile = (await ZeilenAsync(books)).Single();
+        var (fremd, _) = await s_factory.SignInNewUserAsync();
+        using (fremd)
+        {
+            var bank = books.Bank;
+            var konto = $"{bank}/konten/{books.Konto}";
+            var bewegung = $"{bank}/zeilen/{Id(zeile)}";
+            HttpRequestMessage[] anfragen =
+            [
+                new(HttpMethod.Get, bank),
+                new(HttpMethod.Post, $"{konto}/vorschau") { Content = new MultipartFormDataContent { { new ByteArrayContent(Datei(Zeile("05.10.2026", -1m, "x"))), "file", "a.csv" } } },
+                new(HttpMethod.Post, $"{konto}/importe") { Content = new MultipartFormDataContent { { new ByteArrayContent(Datei(Zeile("05.10.2026", -1m, "x"))), "file", "a.csv" } } },
+                new(HttpMethod.Get, $"{konto}/zeilen"),
+                new(HttpMethod.Get, $"{konto}/offene-posten"),
+                new(HttpMethod.Get, bewegung),
+                new(HttpMethod.Post, $"{bewegung}/suche") { Content = JsonContent.Create(new { suche = "Elektro" }) },
+                new(HttpMethod.Post, $"{bank}/zuordnungen") { Content = JsonContent.Create(new { zuordnungen = new[] { new { bewegungId = Id(zeile), version = Version(zeile) } } }) },
+                new(HttpMethod.Post, $"{bewegung}/vorschlag") { Content = JsonContent.Create(new { version = Version(zeile) }) },
+                new(HttpMethod.Post, $"{bewegung}/buchung") { Content = JsonContent.Create(new { version = Version(zeile) }) },
+                new(HttpMethod.Post, $"{bewegung}/kein-geschaeftsfall") { Content = JsonContent.Create(new { version = Version(zeile), grund = "Privat" }) },
+                new(HttpMethod.Post, $"{bewegung}/rueckbuchung") { Content = JsonContent.Create(new { version = Version(zeile), gegenzeileId = Id(zeile) }) },
+                new(HttpMethod.Delete, $"{bewegung}/klaerung?version={Version(zeile)}"),
+                new(HttpMethod.Get, $"{bank}/regeln"),
+                new(HttpMethod.Delete, $"{bank}/regeln/{Guid.NewGuid()}?version=1"),
+            ];
+            foreach (var anfrage in anfragen)
+            {
+                using (anfrage)
+                {
+                    using var antwort = await fremd.SendAsync(anfrage);
+                    Assert.AreEqual(HttpStatusCode.NotFound, antwort.StatusCode, $"{anfrage.Method} {anfrage.RequestUri}");
+                }
+            }
+        }
+
+        Assert.AreEqual("Offen", (await ZeilenAsync(books)).Single().GetProperty("stand").GetString(), "Nothing changed.");
+    }
+
+    [TestMethod]
+    public async Task Lines_OfAnotherMandant_AreNotFoundInTheOwn()
+    {
+        using var eigene = await NewBooksAsync();
+        using var andere = await NewBooksAsync();
+        await ImportOkAsync(andere, Datei(Zeile("03.10.2026", -1m, AnElektro("A"))));
+        var fremdeZeile = (await ZeilenAsync(andere)).Single();
+
+        using var get = await eigene.Client.GetAsync($"{eigene.Bank}/zeilen/{Id(fremdeZeile)}");
+        Assert.AreEqual(HttpStatusCode.NotFound, get.StatusCode);
+        using var liste = await eigene.Client.GetAsync($"{eigene.Bank}/konten/{andere.Konto}/zeilen");
+        Assert.AreEqual(HttpStatusCode.NotFound, liste.StatusCode);
+        using var zuordnen = await eigene.Client.PostAsJsonAsync($"{eigene.Bank}/zuordnungen", new { zuordnungen = new[] { new { bewegungId = Id(fremdeZeile), version = Version(fremdeZeile) } } });
+        Assert.AreEqual(HttpStatusCode.NotFound, zuordnen.StatusCode);
+    }
+}

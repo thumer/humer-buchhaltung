@@ -172,6 +172,9 @@ public sealed class BackupRestoreTests
 
                          // The invoices and cases of the demo mode: taken over, issued, paid, a draft, every state of a case.
                          "Rechnungen", "RechnungPositionen", "Vermittlungsfaelle", "Rechnungseinstellungen",
+
+                         // The demo statement of the bank: its import, lines, two assignments and a learned rule.
+                         "Bankimporte", "Bankbewegungen", "Bankzuordnungen", "Bankregeln",
                      })
             {
                 Assert.IsNotEmpty(before[$"[core].[{table}]"], $"The rehearsal must cover the table {table}.");

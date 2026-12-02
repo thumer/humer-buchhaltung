@@ -72,12 +72,13 @@ internal static class DemoBankSeeder
 
         // Cleared already: the lines that pay a Buchung on its very day of payment (nothing to change in the books).
         var buchungen = await context.Set<Buchung>().IgnoreAutoIncludes().AsNoTracking()
-            .Where(buchung => buchung.Belegnummer == "NB-2026-109" || buchung.Belegnummer == "RE-2026-0262")
+            .Where(buchung => (buchung.Belegnummer == "NB-2026-109" || buchung.Belegnummer == "RE-2026-0262")
+                && buchung.Status != BuchungStatus.Vorschlag && buchung.StornoVonId == null && buchung.Zahlungsweg == Zahlungsweg.Bank)
             .Select(buchung => new { buchung.Id, buchung.Belegnummer, buchung.Zahlungsdatum, buchung.Zahlungsweg })
             .ToListAsync(cancellationToken);
         foreach (var buchung in buchungen)
         {
-            var zeile = zeilen.FirstOrDefault(entry => entry.Zahlungsreferenz == buchung.Belegnummer && entry.Buchungsdatum == buchung.Zahlungsdatum);
+            var zeile = zeilen.FirstOrDefault(entry => entry.Stand == BankbewegungStand.Offen && entry.Zahlungsreferenz == buchung.Belegnummer && entry.Buchungsdatum == buchung.Zahlungsdatum);
             if (zeile is null)
             {
                 continue;
