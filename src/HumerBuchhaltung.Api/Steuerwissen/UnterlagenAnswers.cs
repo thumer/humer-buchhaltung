@@ -44,6 +44,12 @@ internal static class UnterlagenAnswers
         };
     }
 
+    /// <summary>The answer to deleting: a replaced version gets its own sentence, as a Unterlage goes from its newest version.</summary>
+    public static Results<Ok<UnterlageLoeschung>, ValidationProblem, ProblemHttpResult> Geloescht(UnterlageResult<UnterlageLoeschung> result) =>
+        result.Failure == UnterlageFailure.Ersetzt
+            ? Conflict("Schon ersetzt", "Diese Fassung ist durch eine neuere ersetzt. Gelöscht wird eine Unterlage über ihre neueste Fassung, mit allen früheren.")
+            : From(result);
+
     public static ProblemHttpResult NichtGefunden() =>
         TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "Nicht gefunden", detail: "Diese Unterlage gibt es nicht (mehr).");
 
