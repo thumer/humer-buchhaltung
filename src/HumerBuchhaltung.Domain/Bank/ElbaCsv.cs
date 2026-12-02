@@ -177,7 +177,19 @@ public static partial class ElbaCsv
         }
 
         var ganz = match.Groups["ganz"].Value.Replace(".", string.Empty, StringComparison.Ordinal);
+
+        // Far beyond any bank line and what the books hold (Checker.MaxMoney): refused like an amount of wrong form.
+        if (ganz.TrimStart('0').Length > 11)
+        {
+            return null;
+        }
+
         var betrag = decimal.Parse($"{ganz}.{match.Groups["cent"].Value}", NumberStyles.AllowDecimalPoint, Invariant);
+        if (betrag >= Stammdaten.Checker.MaxMoney)
+        {
+            return null;
+        }
+
         return match.Groups["vorzeichen"].Value == "-" ? -betrag : betrag;
     }
 

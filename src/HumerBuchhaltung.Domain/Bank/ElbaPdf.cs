@@ -61,6 +61,7 @@ public static partial class ElbaPdf
         decimal? anfang = null, ende = null, gutschriften = null, lastschriften = null;
         var abschluss = false;
         var mitteilung = false;
+        int? ungeprueft = null;
 
         Spalten? spalten = null;
         foreach (var seite in seiten)
@@ -70,12 +71,17 @@ public static partial class ElbaPdf
             if (kopf < 0)
             {
                 // A last page may carry only the balances, a page may be empty; one with bookings needs its column titles.
+                // Text that is neither is only let through when the balances at the end prove that no booking is missing.
                 foreach (var zeile in zeilen)
                 {
                     if (spalten is not null && Abschlusszeile(zeile, spalten) is { } posten)
                     {
                         abschluss = true;
                         Merken(posten);
+                    }
+                    else if (!abschluss && !IstKopfOderFuss(zeile))
+                    {
+                        ungeprueft ??= seite.Nummer;
                     }
                     else if (!abschluss && zeile.Any(wort => Datum(wort.Text) is not null) && zeile[^1].Text == "EUR")
                     {
@@ -171,6 +177,11 @@ public static partial class ElbaPdf
         var kontrolle = anfang is null && ende is null && gutschriften is null && lastschriften is null
             ? null
             : new BankauszugKontrolle(anfang, ende, gutschriften, lastschriften);
+        if (kontrolle is null && ungeprueft is { } ohneKopf)
+        {
+            return Bankauszug.Abgelehnt(BankauszugArt.Pdf, [new BankauszugFehler(LesefehlerGrund.PdfAufbau, Seite: ohneKopf)]);
+        }
+
         if (kontrolle is not null && !Stimmt(kontrolle, zeilenGelesen))
         {
             return Bankauszug.Abgelehnt(BankauszugArt.Pdf, [new BankauszugFehler(LesefehlerGrund.PdfSummen)]);

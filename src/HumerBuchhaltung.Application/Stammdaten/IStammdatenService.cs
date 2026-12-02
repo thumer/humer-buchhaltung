@@ -14,6 +14,9 @@ public enum StammdatenFailure
 
     /// <summary>Other records still refer to this one, so it cannot be deleted.</summary>
     InUse,
+
+    /// <summary>A rule learned from the bank lines proposes this partner or Kategorie; it is deleted on the page „Bank“ first.</summary>
+    InBankregel,
 }
 
 public sealed record StammdatenResult<TData>(Stored<TData>? Value, StammdatenFailure? Failure, IReadOnlyList<FieldError> Errors)

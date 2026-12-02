@@ -142,7 +142,9 @@ function Konto({
   const demo = session.status === 'signedIn' && session.demoMode
 
   const filter: BankFilter = suche.filter ?? 'Offen'
-  const liste = useQuery(bankzeilenQuery(mandantId, konto.id, filter))
+  // Cleared lines come in pages; „Weitere laden“ asks for more.
+  const [anzahl, setAnzahl] = useState(100)
+  const liste = useQuery({ ...bankzeilenQuery(mandantId, konto.id, filter, anzahl), placeholderData: (vorher) => vorher })
   const zuruecknehmen = useZuruecknehmen(mandantId)
   const rueckbuchung = useRueckbuchung(mandantId)
   const [dialog, setDialog] = useState<Dialog | null>(null)
@@ -330,6 +332,13 @@ function Konto({
                     <BankZeile key={zeile.id} mandantId={mandantId} zeile={zeile} aktionen={aktionen} beschaeftigt={laufend === zeile.id} />
                   ))}
                 </ul>
+                {liste.data.weitere > 0 ? (
+                  <div className="border-t border-line px-4 py-3">
+                    <Button size="sm" disabled={liste.isFetching} onClick={() => setAnzahl((bisher) => bisher + 100)}>
+                      {liste.isFetching ? 'Wird geladen …' : `Weitere ${formatCount(Math.min(liste.data.weitere, 100), 'Zeile', 'Zeilen')} laden`}
+                    </Button>
+                  </div>
+                ) : null}
               </Card>
             )}
           </div>

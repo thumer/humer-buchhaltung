@@ -126,14 +126,14 @@ public sealed class BankabgleichTests
     [TestMethod]
     public void Rueckbuchungen_OppositeAmountOfTheSameSide_AreFound()
     {
-        var lastschrift = Zeile(10, 2, -89.40m, "Zahlungsempfänger: Versicherung Muster AG Mandat: HP-4711 IBAN Zahlungsempfänger: AT711904300000004711");
-        var andere = Zeile(10, 3, -89.40m, "Zahlungsempfänger: Anderes Muster IBAN Zahlungsempfänger: AT091904300000009901");
-        var zurueck = Zeile(10, 6, 89.40m, "Auftraggeber: Versicherung Muster AG Mandat: HP-4711 IBAN Auftraggeber: AT711904300000004711");
+        var lastschrift = Zeile(10, 2, -89.40m, "Zahlungsempfänger: Versicherung Muster AG Mandat: HP-4711 IBAN Zahlungsempfänger: AT850000000000004711");
+        var andere = Zeile(10, 3, -89.40m, "Zahlungsempfänger: Anderes Muster IBAN Zahlungsempfänger: AT230000000000009901");
+        var zurueck = Zeile(10, 6, 89.40m, "Auftraggeber: Versicherung Muster AG Mandat: HP-4711 IBAN Auftraggeber: AT850000000000004711");
 
         Assert.AreEqual(lastschrift.Id, Bankabgleich.Rueckbuchungen(zurueck, [lastschrift, andere, zurueck]).Single().Id);
         Assert.IsEmpty(Bankabgleich.Rueckbuchungen(lastschrift, [zurueck]), "Only an earlier line is reversed.");
 
-        var zweiterEinzug = Zeile(10, 15, -89.40m, "Zahlungsempfänger: Versicherung Muster AG Mandat: HP-4711 IBAN Zahlungsempfänger: AT711904300000004711");
+        var zweiterEinzug = Zeile(10, 15, -89.40m, "Zahlungsempfänger: Versicherung Muster AG Mandat: HP-4711 IBAN Zahlungsempfänger: AT850000000000004711");
         Assert.IsEmpty(Bankabgleich.Rueckbuchungen(zweiterEinzug, [lastschrift, zurueck, zweiterEinzug]), "The return belongs to the first debit; the retry is a payment of its own.");
     }
 

@@ -8,10 +8,10 @@ namespace HumerBuchhaltung.Domain.Tests.Bank;
 public sealed class ElbaCsvTests
 {
     internal const string Gutschrift =
-        "12.10.2026;\"Auftraggeber: Stromabnehmer Muster AG     Verwendungszweck: Gutschrift GS-2026-0901 IBAN Auftraggeber: AT181904300000000815 BIC Auftraggeber: MUSTATW1XXX Auftraggeberreferenz: 2026-09\";12.10.2026;158,59;EUR;12.10.2026 07:01:45:220";
+        "12.10.2026;\"Auftraggeber: Stromabnehmer Muster AG     Verwendungszweck: Gutschrift GS-2026-0901 IBAN Auftraggeber: AT320000000000000815 BIC Auftraggeber: BSPLATW1XXX Auftraggeberreferenz: 2026-09\";12.10.2026;158,59;EUR;12.10.2026 07:01:45:220";
 
     internal const string Lastschrift =
-        "17.10.2026;\"Zahlungsempfänger: Netzbetreiber Beispiel GmbH Zahlungsreferenz: NB-2026-109 IBAN Zahlungsempfänger: DE89370400440532013000 BIC Zahlungsempfänger: COBADEFFXXX Empfänger-Kennung: DE98ZZZ09999999999 Auftraggeberreferenz: NB-2026-109 Mandat: NB-0042, 02.01.2024\";18.10.2026;-1.212,19;EUR;17.10.2026 06:05:59:003";
+        "17.10.2026;\"Zahlungsempfänger: Netzbetreiber Beispiel GmbH Zahlungsreferenz: NB-2026-109 IBAN Zahlungsempfänger: DE89370400440532013000 BIC Zahlungsempfänger: BSPLDEF1XXX Empfänger-Kennung: DE98ZZZ09999999999 Auftraggeberreferenz: NB-2026-109 Mandat: NB-0042, 02.01.2024\";18.10.2026;-1.212,19;EUR;17.10.2026 06:05:59:003";
 
     internal static byte[] Datei(params string[] zeilen) =>
         [0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes(string.Join("\n", zeilen) + "\n")];
@@ -28,7 +28,7 @@ public sealed class ElbaCsvTests
         Assert.AreEqual(158.59m, gutschrift.Betrag);
         Assert.AreEqual("12.10.2026 07:01:45:220", gutschrift.BankZeitstempel);
         Assert.AreEqual("Stromabnehmer Muster AG", gutschrift.Teile.Gegenpartei);
-        Assert.AreEqual("AT181904300000000815", gutschrift.Teile.GegenIban);
+        Assert.AreEqual("AT320000000000000815", gutschrift.Teile.GegenIban);
         Assert.AreEqual("Gutschrift GS-2026-0901", gutschrift.Teile.Verwendungszweck);
         Assert.DoesNotContain("  ", gutschrift.Text, "Blanks are collapsed.");
 
@@ -98,6 +98,7 @@ public sealed class ElbaCsvTests
     [DataRow("12.10.2026;\"T\";12/10/2026;5,00;EUR;12.10.2026 07:01:45:220", LesefehlerGrund.Valuta)]
     [DataRow("12.10.2026;\"T\";12.10.2026;5.00;EUR;12.10.2026 07:01:45:220", LesefehlerGrund.Betrag)]
     [DataRow("12.10.2026;\"T\";12.10.2026;5,0;EUR;12.10.2026 07:01:45:220", LesefehlerGrund.Betrag)]
+    [DataRow("12.10.2026;\"T\";12.10.2026;99999999999999999999999999999999,00;EUR;12.10.2026 07:01:45:220", LesefehlerGrund.Betrag)]
     [DataRow("12.10.2026;\"T\";12.10.2026;5,00;CHF;12.10.2026 07:01:45:220", LesefehlerGrund.Waehrung)]
     [DataRow("12.10.2026;\"T\";12.10.2026;5,00;EUR;12.10.2026 07:01", LesefehlerGrund.Zeitstempel)]
     [DataRow("12.10.2026;\"T;12.10.2026;5,00;EUR;12.10.2026 07:01:45:220", LesefehlerGrund.OffenesAnfuehrungszeichen)]
@@ -139,5 +140,8 @@ public sealed class ElbaCsvTests
     [DataRow("12,345")]
     [DataRow("12")]
     [DataRow("")]
+    [DataRow("100000000000,00")]
+    [DataRow("-99999999999999999999999999999999,99")]
+    [DataRow("1.000.000.000.000.000.000.000.000.000.000,00")]
     public void Betrag_OtherForms_AreNot(string text) => Assert.IsNull(ElbaCsv.Betrag(text));
 }

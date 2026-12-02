@@ -83,6 +83,12 @@ internal sealed class StammdatenService(AppDbContext context, MandantScope scope
             return StammdatenResult<TData>.Failed(StammdatenFailure.NotFound);
         }
 
+        // A learned bank rule names it: say so, instead of only „still in use“.
+        if (await context.Set<Domain.Bank.Bankregel>().AnyAsync(regel => regel.GeschaeftspartnerId == id || regel.KategorieId == id, cancellationToken))
+        {
+            return StammdatenResult<TData>.Failed(StammdatenFailure.InBankregel);
+        }
+
         var data = entity.ToData();
         context.Remove(entity);
         try

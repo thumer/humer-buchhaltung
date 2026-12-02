@@ -65,7 +65,9 @@ public sealed record BankauszugVorschau(
     BankauszugKontrolle? Kontrolle,
     bool AusPdf,
     bool DateiSchonImportiert,
-    IReadOnlyList<BankVorschauZeile> Zeilen);
+    IReadOnlyList<BankVorschauZeile> Zeilen,
+    bool KontoNichtGenannt = false,
+    bool NichtGegengeprueft = false);
 
 /// <summary>
 /// Importing the file of the preview. <see cref="Pruefsumme"/> is the one the preview showed; a different file is refused.
@@ -204,7 +206,8 @@ public sealed record BankbewegungView(
     string? Hinweis,
     DateTimeOffset? GeklaertAm,
     string? GeklaertVon,
-    int Version);
+    int Version,
+    bool BitteAnsehen = false);
 
 /// <summary>
 /// The worklist of one account: its lines by <see cref="Filter"/>, newest first, and the counts above it.
@@ -219,7 +222,8 @@ public sealed record BankArbeitsliste(
     int Eindeutig,
     DateOnly? AuszuegeAb,
     DateOnly? AuszuegeBis,
-    IReadOnlyList<BankbewegungView> Zeilen);
+    IReadOnlyList<BankbewegungView> Zeilen,
+    int Weitere = 0);
 
 /// <summary>A Buchung found by „Andere Buchung …“: confirmed, in the direction of the line, not fully assigned.</summary>
 public sealed record BankBuchungTreffer(BankVorschlagPosten Buchung, bool BetragGleich);
@@ -276,7 +280,11 @@ public sealed record BankOffenePosten(
     DateOnly? Von,
     DateOnly? Bis,
     IReadOnlyList<BankbewegungView> Bankzeilen,
-    IReadOnlyList<BankVorschlagPosten> BuchungenOhneBankzeile);
+    IReadOnlyList<BankVorschlagPosten> BuchungenOhneBankzeile,
+    IReadOnlyList<BankAbschnitt>? Abschnitte = null);
+
+/// <summary>Days a statement covers: what a PDF names as its period, for a CSV the days of its first and last line.</summary>
+public sealed record BankAbschnitt(DateOnly Von, DateOnly Bis);
 
 public enum BankFailure
 {
@@ -299,6 +307,9 @@ public enum BankFailure
 
     /// <summary>The file has no line that is not stored already.</summary>
     NichtsNeues,
+
+    /// <summary>The file has no new line but questionable ones, and none of them was taken.</summary>
+    NurFraglich,
 
     /// <summary>Someone else changed the line since it was read, or imported into the account at the same moment.</summary>
     Stale,
@@ -376,7 +387,7 @@ public interface IBankService
     Task<BankResult<BankimportErgebnis>> ImportierenAsync(Guid bankkontoId, BankDatei datei, BankImportBestaetigung bestaetigung, CancellationToken cancellationToken);
 
     /// <summary>The lines of an account by filter, with proposals for the open ones; null for an account the Mandant does not have.</summary>
-    Task<BankArbeitsliste?> ListeAsync(Guid bankkontoId, BankFilter filter, CancellationToken cancellationToken);
+    Task<BankArbeitsliste?> ListeAsync(Guid bankkontoId, BankFilter filter, int? anzahl, CancellationToken cancellationToken);
 
     /// <summary>One line with its proposals; null when there is no such line.</summary>
     Task<BankbewegungView?> GetAsync(Guid bewegungId, CancellationToken cancellationToken);

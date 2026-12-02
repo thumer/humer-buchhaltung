@@ -68,7 +68,7 @@ public sealed class ElbaPdfTests
             .Zeile((28, "Oktober"), (59, "2026"))
             .Betragszeile("12.10.2026", "Stromabnehmer Muster AG", "12.10.2026", "158,59")
             .Text("Verwendungszweck: Gutschrift GS-2026-0901 IBAN")
-            .Text("Auftraggeber: AT181904300000000815 BIC Auftraggeber: MUSTATW1XXX")
+            .Text("Auftraggeber: AT320000000000000815 BIC Auftraggeber: BSPLATW1XXX")
             .Betragszeile("17.10.2026", "Netzbetreiber Beispiel GmbH", "18.10.2026", "-1.212,19")
             .Text("Zahlungsreferenz: NB-2026-109 IBAN Zahlungsempfänger:")
             .Text("DE89370400440532013000 Empfänger-")
@@ -104,7 +104,7 @@ public sealed class ElbaPdfTests
         Assert.AreEqual(158.59m, gutschrift.Betrag);
         Assert.IsNull(gutschrift.BankZeitstempel);
         Assert.AreEqual("Stromabnehmer Muster AG", gutschrift.Teile.Gegenpartei, "The PDF prints the name without label.");
-        Assert.AreEqual("AT181904300000000815", gutschrift.Teile.GegenIban, "„IBAN“ broken over two rows is a label again.");
+        Assert.AreEqual("AT320000000000000815", gutschrift.Teile.GegenIban, "„IBAN“ broken over two rows is a label again.");
 
         var lastschrift = auszug.Zeilen[1];
         Assert.AreEqual(-1212.19m, lastschrift.Betrag);
@@ -152,6 +152,18 @@ public sealed class ElbaPdfTests
         Assert.AreEqual(LesefehlerGrund.PdfZeile, auszug.Fehler.Single().Grund);
         Assert.AreEqual(1, auszug.Fehler[0].Seite);
         Assert.AreEqual(6, auszug.Fehler[0].Zeile);
+    }
+
+    [TestMethod]
+    public void Lesen_PageWithoutColumnTitles_IsRefusedWhenNoBalancesProveIt()
+    {
+        var ohneKopf = new Seite(2).Zeile((28, "Anlagen"), (86, "zum"), (110, "Konto"), (140, "siehe"), (170, "Beiblatt")).Fertig();
+
+        var ohneSummen = ElbaPdf.Lesen([ErsteSeite(), ohneKopf]);
+        var mitSummen = ElbaPdf.Lesen([ErsteSeite(), ohneKopf, LetzteSeite() with { Nummer = 3 }]);
+
+        Assert.AreEqual(new BankauszugFehler(LesefehlerGrund.PdfAufbau, Seite: 2), ohneSummen.Fehler.Single());
+        Assert.IsTrue(mitSummen.Gelesen, "The balances prove that no booking is missing on it.");
     }
 
     [TestMethod]

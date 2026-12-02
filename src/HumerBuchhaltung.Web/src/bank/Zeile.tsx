@@ -3,7 +3,7 @@ import { useState } from 'react'
 import type { Bankbewegung, BankNeueBuchung, BankVorschlag, KeinGeschaeftsfallGrund } from '../api/bank.ts'
 import { Button, buttonLook } from '../ui/Button.tsx'
 import { Disclosure } from '../ui/Disclosure.tsx'
-import { Badge } from '../ui/Feedback.tsx'
+import { Badge, Notice } from '../ui/Feedback.tsx'
 import { formatCount, formatDate, formatDateTime } from '../ui/format.ts'
 import { Amount } from '../ui/Layout.tsx'
 import { Menu, MenuItem } from '../ui/Menu.tsx'
@@ -286,14 +286,19 @@ function Geklaert({
           {zeile.geklaertVon ? ` von ${zeile.geklaertVon}` : ''}
         </p>
       ) : null}
+      {zeile.hinweis ? (
+        zeile.bitteAnsehen ? (
+          <Notice kind="warning">{zeile.hinweis}</Notice>
+        ) : (
+          <p className="text-sm text-ink-muted">{zeile.hinweis}</p>
+        )
+      ) : null}
       {zeile.zuruecknehmbar ? (
         <div>
           <Button size="sm" disabled={beschaeftigt} onClick={onZuruecknehmen}>
             Zurücknehmen
           </Button>
         </div>
-      ) : zeile.hinweis ? (
-        <p className="text-sm text-ink-muted">{zeile.hinweis}</p>
       ) : null}
     </div>
   )

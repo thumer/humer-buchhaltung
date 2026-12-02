@@ -350,6 +350,13 @@ export function NeueBuchungDialog({
   const kategorien = (daten?.kategorien ?? []).filter((kategorie) => kategorie.art === art)
   const schluessel = (daten?.steuerschluessel ?? []).filter((eintrag) => eintrag.art === art && !eintrag.nurFuerZeile)
   const vollstaendig = partnerId !== '' && kategorieId !== '' && steuerschluessel !== ''
+  // What is still missing after the choices made here; a year without rule set stays missing whatever is chosen.
+  const nochOffen = [
+    partnerId === '' ? 'Geschäftspartner' : null,
+    kategorieId === '' ? 'Kategorie' : null,
+    steuerschluessel === '' ? 'Steuerschlüssel' : null,
+    ...neueBuchung.fehlt.filter((satz) => satz.startsWith('Regelwerk')),
+  ].filter((satz): satz is string => satz !== null)
 
   function senden(event: FormEvent) {
     event.preventDefault()
@@ -387,10 +394,10 @@ export function NeueBuchungDialog({
           </div>
         ) : null}
 
-        {!neueBuchung.vollstaendig && neueBuchung.fehlt.length > 0 ? (
+        {nochOffen.length > 0 ? (
           <Notice kind="warning">
             <span className="block font-semibold">Es fehlt noch:</span>
-            {neueBuchung.fehlt.map((satz) => (
+            {nochOffen.map((satz) => (
               <span key={satz} className="block">
                 {satz}
               </span>
@@ -561,7 +568,14 @@ export function AlleEindeutigenDialog({
   function senden() {
     setFehler(null)
     zuordnen.mutate(
-      eindeutig.map((zeile) => ({ bewegungId: zeile.id, version: zeile.version, posten: null, zahlungsdatumUebernehmen: false, merken: false })),
+      // Exactly the Buchungen shown: the server checks them again after each line, so a second line for the same Buchung refuses the whole step.
+      eindeutig.map((zeile) => ({
+        bewegungId: zeile.id,
+        version: zeile.version,
+        posten: (zeile.vorschlaege[0]?.posten ?? []).map((posten) => ({ buchungId: posten.buchungId, betrag: posten.betrag })),
+        zahlungsdatumUebernehmen: false,
+        merken: false,
+      })),
       { onSuccess: onDone, onError: (error) => setFehler(fehlerVon(error).allgemein) },
     )
   }

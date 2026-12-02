@@ -40,7 +40,11 @@ export function OffenePosten({ mandantId, kontoId }: { mandantId: string; kontoI
           {posten.data.von && posten.data.bis ? (
             <div className="grid gap-2">
               <p className="text-ink-muted">
-                Über die Bank bezahlt, aber ohne Bankzeile im Zeitraum {formatDate(posten.data.von)} bis {formatDate(posten.data.bis)}:
+                Über die Bank bezahlt, aber ohne Bankzeile in den Tagen, die die Auszüge abdecken (
+                {(posten.data.abschnitte ?? [{ von: posten.data.von, bis: posten.data.bis }])
+                  .map((abschnitt) => `${formatDate(abschnitt.von)} bis ${formatDate(abschnitt.bis)}`)
+                  .join(', ')}
+                ):
               </p>
               {posten.data.buchungenOhneBankzeile.length === 0 ? (
                 <p>Keine. Jede dieser Buchungen hat ihre Bankzeile.</p>

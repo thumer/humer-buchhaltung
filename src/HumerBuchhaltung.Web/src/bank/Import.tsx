@@ -276,10 +276,18 @@ function Vorschau({
                     {index > 0 ? ' · ' : null}
                     {teil}
                   </span>
-                ))}
+                ))}{' '}
+              – die gelesenen Zeilen stimmen damit überein.
             </span>
           ) : null}
+          {vorschau.nichtGegengeprueft ? (
+            <span className="mt-1 block text-sm font-semibold">Nicht gegengeprüft: Das PDF nennt weder Kontostände noch Summen. Bitte jede Zeile mit dem Auszug vergleichen oder die Umsätze als CSV exportieren.</span>
+          ) : null}
         </Notice>
+      ) : null}
+
+      {vorschau.kontoNichtGenannt ? (
+        <Notice kind="warning">Die Datei nennt kein Konto – bitte prüfen, dass sie zum gewählten Konto gehört.</Notice>
       ) : null}
 
       <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-5">
