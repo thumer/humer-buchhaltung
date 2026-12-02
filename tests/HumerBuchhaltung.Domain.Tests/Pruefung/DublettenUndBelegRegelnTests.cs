@@ -67,6 +67,15 @@ public sealed class DublettenUndBelegRegelnTests
     }
 
     [TestMethod]
+    public void DubletteBetrag_IsQuietForTheSameFeeOfTwoPlantsOnTheSameDay()
+    {
+        var tracker = Ausgabe(Netzbetreiber, "NB-1-ZP1", Tag(4, 3), 4.80m) with { TechnischeAnlageId = Guid.NewGuid() };
+        var dach = Ausgabe(Netzbetreiber, "NB-1-ZP2", Tag(4, 3), 4.80m) with { TechnischeAnlageId = Guid.NewGuid() };
+
+        Assert.IsEmpty(Finde(new DubletteBetragRegel(), Grundlagen([tracker, dach])));
+    }
+
+    [TestMethod]
     public void BelegDoppelt_FindsAWaitingBelegWhoseNumberIsBookedAlready()
     {
         var buchung = Ausgabe(Elektro, "RE-2026-0262", Tag(10, 14), 280m);
@@ -112,8 +121,17 @@ public sealed class DublettenUndBelegRegelnTests
         var vorschlag = Ausgabe(Elektro, "RE-2", Tag(3, 2), 100m) with { Belege = 0, Status = BuchungStatus.Vorschlag };
         var uebernahme = Ausgabe(Elektro, "Übernahme 1/2026 Z7", Tag(3, 2), 100m) with { Belege = 0, Herkunft = Herkunft.Uebernahme };
         var mitBeleg = Ausgabe(Elektro, "RE-3", Tag(3, 2), 100m);
+        var spesen = Ausgabe(Netzbetreiber, "KA-2026-1", Tag(3, 31), 18.60m, "VSt0") with { Belege = 0, Herkunft = Herkunft.Bank };
 
-        Assert.IsEmpty(Finde(new BelegFehltRegel(), Grundlagen([storno, vorschlag, uebernahme, mitBeleg])));
+        Assert.IsEmpty(Finde(new BelegFehltRegel(), Grundlagen([storno, vorschlag, uebernahme, mitBeleg, spesen])));
+    }
+
+    [TestMethod]
+    public void BelegFehlt_FindsAnInvoiceWithVorsteuer_AlsoWhenItCameFromTheBankStatement()
+    {
+        var abbuchung = Ausgabe(Netzbetreiber, "NB-2026-104", Tag(4, 3), 18.40m) with { Belege = 0, Herkunft = Herkunft.Bank };
+
+        Assert.HasCount(1, Finde(new BelegFehltRegel(), Grundlagen([abbuchung])));
     }
 
     [TestMethod]

@@ -32,7 +32,7 @@ internal static class RegelwerkBausteine
     /// reference). The seller reports the net amount in 000 and again in 021, which takes it out of the taxed amounts.
     /// </summary>
     public static Steuerschluessel RC() => new(
-        "RC",
+        StromAnWiederverkaeufer,
         KategorieKind.Einnahme,
         0m,
         "Übergang der Steuerschuld (Stromlieferung)",
@@ -86,6 +86,9 @@ internal static class RegelwerkBausteine
 
     /// <summary>The code of <see cref="KU"/>.</summary>
     public const string Kleinunternehmer = "KU";
+
+    /// <summary>The code of <see cref="RC"/>: the key of the feed-in credit notes of a PV business that sells to a reseller.</summary>
+    public const string StromAnWiederverkaeufer = "RC";
 
     /// <summary>
     /// Outgoing invoices and the Kleinunternehmerregelung as they stand from 2025 (§ 6 Abs. 1 Z 27 and § 11 UStG, version

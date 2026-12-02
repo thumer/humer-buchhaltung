@@ -41,6 +41,7 @@ internal static class PruefungAnswers
     {
         ("jahr", _) => "Bitte ein Jahr zwischen 2000 und 2100 angeben.",
         ("zeitraum", _) => "Diesen Voranmeldungszeitraum gibt es für den Mandanten in diesem Jahr nicht. Bitte „Ganzes Jahr“ oder einen Zeitraum aus der Liste wählen.",
+        ("schluessel", FieldErrorCode.Inconsistent) => "Mehrere auf einmal lassen sich nur bloße Hinweise vermerken. Fehler und was „bitte ansehen“ ist, bitte einzeln ansehen und begründen.",
         ("schluessel", FieldErrorCode.TooMany) => $"Bitte höchstens {PruefEntscheidungEingabe.MaxSchluessel} Hinweise auf einmal entscheiden.",
         ("schluessel", _) => "Bitte mindestens einen Hinweis wählen.",
         ("begruendung", FieldErrorCode.TooLong) => $"Bitte die Begründung auf höchstens {Pruefentscheidung.BegruendungMaxLength.ToString("#,##0", System.Globalization.CultureInfo.GetCultureInfo("de-DE"))} Zeichen kürzen.",
