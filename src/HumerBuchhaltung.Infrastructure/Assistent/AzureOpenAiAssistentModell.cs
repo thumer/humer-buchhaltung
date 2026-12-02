@@ -79,7 +79,7 @@ internal sealed partial class AzureOpenAiAssistentModell : IAssistentModell
             body["parallel_tool_calls"] = true;
         }
 
-        var (antwort, verbrauch, problem) = await SendAsync("answer", body, cancellationToken);
+        var (antwort, verbrauch, problem) = await SendAsync("answer", ResponsesAddress, body, cancellationToken);
         if (antwort is null)
         {
             return ModellAntwort.Failed(problem!.Value, verbrauch);
@@ -114,7 +114,7 @@ internal sealed partial class AzureOpenAiAssistentModell : IAssistentModell
             },
         };
 
-        var (antwort, verbrauch, problem) = await SendAsync("structured", body, cancellationToken, anfrage.Zeitlimit);
+        var (antwort, verbrauch, problem) = await SendAsync("structured", ResponsesAddress, body, cancellationToken, anfrage.Zeitlimit);
         if (antwort is null)
         {
             return new StrukturierteAntwort(null, verbrauch, problem);
@@ -125,6 +125,66 @@ internal sealed partial class AzureOpenAiAssistentModell : IAssistentModell
             var gelesen = Lesen(antwort.RootElement, verbrauch);
             return new StrukturierteAntwort(gelesen.Problem is null ? gelesen.Text : null, gelesen.Verbrauch, gelesen.Problem);
         }
+    }
+
+    /// <summary>
+    /// <c>POST {endpoint}openai/v1/embeddings</c> with the embedding deployment, all texts in one request (the caller keeps a
+    /// request small), the vectors shortened to <see cref="AssistentOptions.EmbeddingDimensionen"/> and made unit length here,
+    /// because the documentation does not promise it for shortened vectors.
+    /// </summary>
+    public async Task<EinbettungsAntwort> EinbettenAsync(EinbettungsAnfrage anfrage, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(anfrage);
+        if (anfrage.Texte.Count == 0)
+        {
+            return new EinbettungsAntwort([], ModellVerbrauch.Keiner);
+        }
+
+        var body = new JsonObject
+        {
+            ["model"] = _options.EmbeddingDeployment,
+            ["input"] = new JsonArray([.. anfrage.Texte.Select(text => (JsonNode?)JsonValue.Create(text))]),
+            ["dimensions"] = _options.EmbeddingDimensionen,
+            ["encoding_format"] = "float",
+        };
+        var (antwort, verbrauch, problem) = await SendAsync("embeddings", new Uri(_endpoint, "openai/v1/embeddings"), body, cancellationToken);
+        if (antwort is null)
+        {
+            return new EinbettungsAntwort(null, verbrauch, problem);
+        }
+
+        using (antwort)
+        {
+            return EinbettungenLesen(antwort.RootElement, anfrage.Texte.Count, verbrauch);
+        }
+    }
+
+    /// <summary>The vectors in the order of the texts (by <c>index</c>), unit length; a missing or empty one makes the whole answer unusable.</summary>
+    internal static EinbettungsAntwort EinbettungenLesen(JsonElement antwort, int anzahl, ModellVerbrauch verbrauch)
+    {
+        var vektoren = new float[anzahl][];
+        if (antwort.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var eintrag in data.EnumerateArray())
+            {
+                if (eintrag.TryGetProperty("index", out var index) && index.TryGetInt32(out var i) && i >= 0 && i < anzahl
+                    && eintrag.TryGetProperty("embedding", out var embedding) && embedding.ValueKind == JsonValueKind.Array)
+                {
+                    vektoren[i] = Einheit([.. embedding.EnumerateArray().Select(zahl => zahl.GetSingle())]);
+                }
+            }
+        }
+
+        return vektoren.Any(vektor => vektor is null || vektor.Length == 0)
+            ? EinbettungsAntwort.Failed(ModellProblem.NichtErreichbar) with { Verbrauch = verbrauch }
+            : new EinbettungsAntwort(vektoren, verbrauch);
+    }
+
+    /// <summary>The vector scaled to length 1, so that the dot product is the cosine.</summary>
+    internal static float[] Einheit(float[] vektor)
+    {
+        var laenge = Math.Sqrt(vektor.Sum(wert => (double)wert * wert));
+        return laenge == 0 ? vektor : [.. vektor.Select(wert => (float)(wert / laenge))];
     }
 
     // --- Request -----------------------------------------------------------------------------------
@@ -235,7 +295,8 @@ internal sealed partial class AzureOpenAiAssistentModell : IAssistentModell
             return ModellVerbrauch.Keiner;
         }
 
-        var eingabe = Zahl(usage, "input_tokens");
+        // The Responses API counts input_tokens, the embeddings prompt_tokens.
+        var eingabe = Zahl(usage, "input_tokens") is > 0 and var responses ? responses : Zahl(usage, "prompt_tokens");
         var gecacht = usage.TryGetProperty("input_tokens_details", out var details) && details.ValueKind == JsonValueKind.Object ? Zahl(details, "cached_tokens") : 0;
         return new ModellVerbrauch(eingabe, Math.Min(gecacht, eingabe), Zahl(usage, "output_tokens"));
     }
@@ -248,7 +309,7 @@ internal sealed partial class AzureOpenAiAssistentModell : IAssistentModell
 
     // --- HTTP --------------------------------------------------------------------------------------
 
-    private async Task<(JsonDocument? Antwort, ModellVerbrauch Verbrauch, ModellProblem? Problem)> SendAsync(string art, JsonObject body, CancellationToken cancellationToken, TimeSpan? zeitlimit = null)
+    private async Task<(JsonDocument? Antwort, ModellVerbrauch Verbrauch, ModellProblem? Problem)> SendAsync(string art, Uri adresse, JsonObject body, CancellationToken cancellationToken, TimeSpan? zeitlimit = null)
     {
         var watch = Stopwatch.StartNew();
         var json = body.ToJsonString();
@@ -259,7 +320,7 @@ internal sealed partial class AzureOpenAiAssistentModell : IAssistentModell
             for (var versuch = 1; ; versuch++)
             {
                 var token = await _credential.GetTokenAsync(new TokenRequestContext([_options.Scope]), zeit.Token);
-                using var request = new HttpRequestMessage(HttpMethod.Post, ResponsesAddress)
+                using var request = new HttpRequestMessage(HttpMethod.Post, adresse)
                 {
                     Content = new StringContent(json, Encoding.UTF8, "application/json"),
                 };

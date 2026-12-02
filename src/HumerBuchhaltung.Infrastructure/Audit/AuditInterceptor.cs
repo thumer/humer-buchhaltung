@@ -55,6 +55,12 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
 
         // The tokens of one call of the language model are a log line as well; the answer they belong to is recorded.
         typeof(AssistentVerbrauch),
+
+        // The sections of a Unterlage are derived from its stored file and never changed but for their vector; the Unterlage
+        // is recorded. The use of the model for what belongs to no Mandant is a log line like the one above.
+        typeof(Domain.Steuerwissen.UnterlageAbschnitt),
+        typeof(Domain.Steuerwissen.MandantUnterlageAbschnitt),
+        typeof(Domain.Steuerwissen.AllgemeinerVerbrauch),
     ];
 
     public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result) =>
@@ -197,6 +203,27 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
             FieldChanges(entry, nameof(BackupKey.KeyId), nameof(BackupKey.RetiredAt))),
 
         // Never the token or its hash; "last used" changes with every backup and is not a change by a person.
+        // A general Unterlage of the Steuerwissen: what it is, for which years, from whom, and whether it is searched. Its
+        // preparation for the search is no change by a person.
+        Domain.Steuerwissen.Unterlage unterlage => new Description(
+            "Unterlage",
+            unterlage.Id.ToString(),
+            unterlage.Titel,
+            MandantId: null,
+            IsAdministrative: true,
+            FieldChanges(
+                entry,
+                nameof(Domain.Steuerwissen.Unterlage.Titel),
+                nameof(Domain.Steuerwissen.Unterlage.Art),
+                nameof(Domain.Steuerwissen.Unterlage.JahrVon),
+                nameof(Domain.Steuerwissen.Unterlage.JahrBis),
+                nameof(Domain.Steuerwissen.Unterlage.Herausgeber),
+                nameof(Domain.Steuerwissen.Unterlage.QuelleAdresse),
+                nameof(Domain.Steuerwissen.Unterlage.Stand),
+                nameof(Domain.Steuerwissen.Unterlage.Aktiv),
+                nameof(Domain.Steuerwissen.Unterlage.ErsetztDurchId),
+                nameof(Domain.Steuerwissen.Unterlage.Dateiname))),
+
         BackupToken token => new Description(
             "BackupToken",
             token.Id.ToString(),
@@ -300,6 +327,12 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
                 nachricht.Id.ToString(),
                 $"{nachricht.DisplayLabel}, {(await TrackedOrFindAsync<AssistentThread>(context, nachricht.ThreadId, cancellationToken))?.DisplayLabel ?? nachricht.ThreadId.ToString()}",
                 await AllFieldChangesAsync(context, entry, [.. keys, nameof(AssistentNachricht.ThreadId), nameof(AssistentNachricht.Text), nameof(AssistentNachricht.Verweise), nameof(AssistentNachricht.Schritte)], cancellationToken)),
+            // A Unterlage or note of the Mandant like a general one: its data, not its preparation for the search.
+            Domain.Steuerwissen.MandantUnterlage unterlage => Of(
+                unterlage,
+                unterlage.Id.ToString(),
+                unterlage.DisplayLabel,
+                await AllFieldChangesAsync(context, entry, [.. keys, Version, nameof(Domain.Steuerwissen.MandantUnterlage.Vorbereitung), nameof(Domain.Steuerwissen.MandantUnterlage.Eingebettet), nameof(Domain.Steuerwissen.MandantUnterlage.VorbereitetAm), nameof(Domain.Steuerwissen.MandantUnterlage.Datei)], cancellationToken)),
             AssistentKarte karte => Of(
                 karte,
                 karte.Id.ToString(),

@@ -64,6 +64,10 @@ export type VerweisArt =
   | 'Eigenverbrauch'
   | 'Geschaeftspartner'
   | 'Kategorie'
+  /** A section of a general Unterlage; `kennung` is "<Unterlage>:<Abschnitt>". */
+  | 'Unterlage'
+  /** A section of a Unterlage or note of the Mandant; `kennung` as above. */
+  | 'EigeneUnterlage'
 
 /** A Vorgang an answer cites: its mark in the text („V3“), where it leads, and what it is called. */
 export interface AssistentVerweis {

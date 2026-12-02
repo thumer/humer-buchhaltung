@@ -26,6 +26,21 @@ public interface IAssistentModell
     /// application (review of the books, bank lines). The caller checks the JSON again: a schema is a request, not a proof.
     /// </summary>
     Task<StrukturierteAntwort> StrukturiertAsync(StrukturierteAnfrage anfrage, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Vectors for texts (sections of a Unterlage, a question), one per text in the same order, each of unit length, for the
+    /// search by meaning. <see cref="EinbettungsAnfrage.Zweck"/> names what for, for the record of the use.
+    /// </summary>
+    Task<EinbettungsAntwort> EinbettenAsync(EinbettungsAnfrage anfrage, CancellationToken cancellationToken);
+}
+
+/// <summary>Texts to turn into vectors, and what for („Steuerwissen“).</summary>
+public sealed record EinbettungsAnfrage(string Zweck, IReadOnlyList<string> Texte);
+
+/// <summary>One vector per text in the order asked (unit length), the tokens, or a problem.</summary>
+public sealed record EinbettungsAntwort(IReadOnlyList<float[]>? Vektoren, ModellVerbrauch Verbrauch, ModellProblem? Problem = null)
+{
+    public static EinbettungsAntwort Failed(ModellProblem problem) => new(null, ModellVerbrauch.Keiner, problem);
 }
 
 /// <summary>Who wrote a text of the conversation.</summary>

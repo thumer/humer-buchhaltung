@@ -633,6 +633,37 @@ internal sealed class SkriptModell : IAssistentModell
         return Task.FromResult(antwort with { Verbrauch = antwort.Problem is null ? new ModellVerbrauch(TokensJeAufruf, 0, TokensJeAufruf / 4) : ModellVerbrauch.Keiner });
     }
 
+    /// <summary>When set, vectors fail with this problem (a service that is down).</summary>
+    public ModellProblem? EinbettenProblem { get; set; }
+
+    /// <summary>Vectors by words: each word counted into one of 64 buckets by a fixed hash, unit length.</summary>
+    public Task<EinbettungsAntwort> EinbettenAsync(EinbettungsAnfrage anfrage, CancellationToken cancellationToken)
+    {
+        if (EinbettenProblem is { } problem)
+        {
+            return Task.FromResult(EinbettungsAntwort.Failed(problem));
+        }
+
+        var vektoren = anfrage.Texte.Select(text =>
+        {
+            var vektor = new float[64];
+            foreach (var wort in text.ToLowerInvariant().Split([' ', '\n', '.', ',', '?', ':', '(', ')'], StringSplitOptions.RemoveEmptyEntries).Where(wort => wort.Length >= 4))
+            {
+                var hash = 2166136261u;
+                foreach (var zeichen in System.Text.Encoding.UTF8.GetBytes(wort))
+                {
+                    hash = (hash ^ zeichen) * 16777619u;
+                }
+
+                vektor[hash % 64] += 1f;
+            }
+
+            var laenge = (float)Math.Sqrt(vektor.Sum(wert => wert * wert));
+            return laenge == 0 ? vektor : [.. vektor.Select(wert => wert / laenge)];
+        }).ToList();
+        return Task.FromResult(new EinbettungsAntwort(vektoren, new ModellVerbrauch(anfrage.Texte.Sum(text => text.Length) / 4, 0, 0)));
+    }
+
     public Task<StrukturierteAntwort> StrukturiertAsync(StrukturierteAnfrage anfrage, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _aufrufe);

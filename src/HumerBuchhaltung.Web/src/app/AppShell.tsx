@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, Outlet, useLocation, useNavigate, useParams, useRouteContext, useSearch, type ErrorComponentProps } from '@tanstack/react-router'
 import {
   Banknote,
+  BookOpen,
   Building2,
   Calculator,
   CalendarDays,
@@ -155,6 +156,9 @@ function Sidebar({ mandantId, onNavigate }: { mandantId: string | undefined; onN
               </NavItem>
               <NavItem icon={<DatabaseBackup />} onNavigate={onNavigate}>
                 <Link to="/verwaltung/sicherung">Sicherung</Link>
+              </NavItem>
+              <NavItem icon={<BookOpen />} onNavigate={onNavigate}>
+                <Link to="/verwaltung/unterlagen">Unterlagen</Link>
               </NavItem>
             </ul>
           </>

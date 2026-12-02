@@ -1,11 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { getRouteApi, Link, useNavigate } from '@tanstack/react-router'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, BookOpen } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { assistentStatusQuery, assistentThreadsQuery, useCreateThread, type AssistentStatus } from '../api/assistent.ts'
 import { errorText } from '../api/queries.ts'
 import { useMandantId } from '../app/mandantContext.ts'
-import { Button, TextButton } from '../ui/Button.tsx'
+import { Button, buttonLook, TextButton } from '../ui/Button.tsx'
 import { cx } from '../ui/cx.ts'
 import { EmptyState, Loading, Notice } from '../ui/Feedback.tsx'
 import { formatCount, formatDateTime, formatEuro, formatNumber } from '../ui/format.ts'
@@ -67,6 +67,11 @@ function Rahmen({ children }: { children: ReactNode }) {
           <>
             <strong className="font-semibold text-ink">Keine Steuerberatung.</strong> {hinweisDaten}
           </>
+        }
+        actions={
+          <Link to="/m/$mandantId/assistent/unterlagen" params={{ mandantId }} className={buttonLook()}>
+            <BookOpen aria-hidden="true" className="size-4" /> Unterlagen
+          </Link>
         }
       />
       {status.data && !status.data.verfuegbar ? (

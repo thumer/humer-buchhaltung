@@ -58,6 +58,12 @@ public enum VerweisArt
     Eigenverbrauch,
     Geschaeftspartner,
     Kategorie,
+
+    /// <summary>A section of a general Unterlage; the Kennung is „Unterlage:Abschnitt“.</summary>
+    Unterlage,
+
+    /// <summary>A section of a Unterlage or note of the Mandant; the Kennung is „Unterlage:Abschnitt“.</summary>
+    EigeneUnterlage,
 }
 
 /// <summary>
@@ -114,6 +120,12 @@ public sealed class AssistentLaufKontext(DateOnly heute)
     private readonly List<KartenEntwurf> _karten = [];
 
     public DateOnly Heute { get; } = heute;
+
+    /// <summary>
+    /// Set by a tool that answers general tax questions: the answer must cite one of its sections, otherwise the server marks
+    /// it as not supported – whatever the model wrote.
+    /// </summary>
+    public bool Belegpflicht { get; set; }
 
     public IReadOnlyList<AssistentVerweis> Verweise => _verweise;
 

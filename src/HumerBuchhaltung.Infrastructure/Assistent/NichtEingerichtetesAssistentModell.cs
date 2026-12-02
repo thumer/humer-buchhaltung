@@ -14,4 +14,7 @@ internal sealed class NichtEingerichtetesAssistentModell : IAssistentModell
 
     public Task<StrukturierteAntwort> StrukturiertAsync(StrukturierteAnfrage anfrage, CancellationToken cancellationToken) =>
         Task.FromResult(new StrukturierteAntwort(null, ModellVerbrauch.Keiner, ModellProblem.NichtEingerichtet));
+
+    public Task<EinbettungsAntwort> EinbettenAsync(EinbettungsAnfrage anfrage, CancellationToken cancellationToken) =>
+        Task.FromResult(EinbettungsAntwort.Failed(ModellProblem.NichtEingerichtet));
 }

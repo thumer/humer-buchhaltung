@@ -467,4 +467,8 @@ internal sealed class DurchsichtModell : IAssistentModell
         var skript = Skripte.FirstOrDefault(entry => anfrage.Eingabe.Contains(entry.Key, StringComparison.Ordinal)).Value;
         return Task.Run(() => skript?.Invoke(anfrage) ?? new StrukturierteAntwort("""{ "auffaelligkeiten": [] }""", ModellVerbrauch.Keiner), CancellationToken.None);
     }
+
+    /// <summary>The review needs no vectors; Unterlagen stay searchable by words.</summary>
+    public Task<EinbettungsAntwort> EinbettenAsync(EinbettungsAnfrage anfrage, CancellationToken cancellationToken) =>
+        Task.FromResult(EinbettungsAntwort.Failed(ModellProblem.NichtEingerichtet));
 }
