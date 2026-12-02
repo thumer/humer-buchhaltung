@@ -4,6 +4,7 @@ import { Controller, useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { BottomBar } from '../ui/BottomBar.tsx'
 import { Button, buttonLook, TextButton } from '../ui/Button.tsx'
+import { ChatBubble, chipLook, Thinking } from '../ui/Chat.tsx'
 import { ChoiceCards } from '../ui/ChoiceCards.tsx'
 import { Dialog, DialogActions } from '../ui/Dialog.tsx'
 import { Disclosure } from '../ui/Disclosure.tsx'
@@ -696,6 +697,28 @@ export function GalleryPage() {
             Eine leere Liste sagt, was fehlt, und bietet den nächsten Schritt an.
           </EmptyState>
         </div>
+      </Section>
+
+      <Section
+        title="Gespräch"
+        lead="Fragen einer Person rechts, Antworten links; darüber, wer wann. Ein genannter Vorgang ist ein kleiner Link im Text. Während eine Antwort entsteht, sagt eine ruhige Zeile, was gerade geschieht."
+      >
+        <ol className="grid gap-5">
+          <ChatBubble seite="rechts" kopf="Anna Muster · 01.12.2026, 09:14">
+            Wie viel Vorsteuer hatten wir im 3. Quartal?
+          </ChatBubble>
+          <ChatBubble seite="links" kopf="Assistent · 01.12.2026, 09:14">
+            Die Vorsteuer im 3. Quartal 2026 beträgt 612,40 € (Kennzahl 060){' '}
+            <a href="#gespraech" className={chipLook()}>
+              UVA 3. Quartal 2026
+            </a>
+            .
+          </ChatBubble>
+          <ChatBubble seite="links" leise kopf="Assistent · 01.12.2026, 09:20 · Keine Antwort">
+            Das Sprachmodell antwortet gerade nicht. Bitte die Frage in ein paar Minuten noch einmal stellen.
+          </ChatBubble>
+        </ol>
+        <Thinking>Der Assistent denkt nach … sieht Buchungen an</Thinking>
       </Section>
 
       <Section
