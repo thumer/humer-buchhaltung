@@ -164,6 +164,9 @@ export function AdminUnterlagenPage() {
           Vorbereitung allgemeiner Unterlagen diesen Monat ({verbrauch.data.monat.slice(5)}/{verbrauch.data.monat.slice(0, 4)}):{' '}
           {formatNumber(verbrauch.data.tokens)} von {formatNumber(verbrauch.data.limit)} Tokens
           {verbrauch.data.limitErreicht ? ' – Limit erreicht; neue Unterlagen werden bis zum nächsten Monat nach Wörtern durchsucht.' : null}
+          <br />
+          Texterkennung gescannter allgemeiner Unterlagen diesen Monat: {formatNumber(verbrauch.data.seiten)} von {formatNumber(verbrauch.data.seitenLimit)} Seiten
+          {verbrauch.data.seitenLimitErreicht ? ' – Limit erreicht; Scans werden bis zum nächsten Monat nicht gelesen.' : null}
         </p>
       ) : null}
       {neu ? (

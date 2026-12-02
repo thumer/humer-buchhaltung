@@ -9,6 +9,18 @@ import { api, ApiError, sessionEndedEvent } from './client.ts'
 export type UnterlagenBereich = 'Allgemein' | 'Mandant'
 export type UnterlageArt = 'Anleitung' | 'Steuerbuch' | 'Richtlinie' | 'Bescheid' | 'Notiz' | 'Sonstiges'
 export type UnterlageVorbereitung = 'Wartet' | 'Bereit' | 'Fehlgeschlagen'
+/** For a scanned PDF: where the reading of its text stands; null for a PDF with text layer or a typed text. */
+export type UnterlageTexterkennung = 'Wartet' | 'Erkannt' | 'Fehlgeschlagen'
+export type TexterkennungProblem =
+  | 'NichtEingerichtet'
+  | 'Abgelehnt'
+  | 'ZuGross'
+  | 'NichtErreichbar'
+  | 'ZeitUeberschritten'
+  | 'ZuVieleSeiten'
+  | 'LimitErreicht'
+  | 'KeinText'
+  | 'ZuUmfangreich'
 
 /** A version as lists show it. `durchsuchbar`: active and not replaced – only such versions are searched. */
 export interface UnterlageView {
@@ -33,6 +45,9 @@ export interface UnterlageView {
   angelegtAm: string
   abschnitte: number
   version: number
+  texterkennung: UnterlageTexterkennung | null
+  /** Why the recognition gave no text; only with `texterkennung` 'Fehlgeschlagen'. */
+  texterkennungProblem: TexterkennungProblem | null
 }
 
 /** A section word for word, as a citation opens it. */
@@ -66,6 +81,10 @@ export interface AllgemeinerVerbrauch {
   tokens: number
   limit: number
   limitErreicht: boolean
+  /** Pages of scanned general Unterlagen read this month, and their limit. */
+  seiten: number
+  seitenLimit: number
+  seitenLimitErreicht: boolean
 }
 
 /** A PDF has at most 25 MB, as every upload; checked here too, so that nobody waits for a refusal. */
@@ -91,18 +110,37 @@ export const unterlageDateiAdresse = (ort: UnterlagenOrt, id: string) => `/api${
 /** How long a page asks again while a version is being prepared; then it stops and says to look later. */
 export const maxNachfragenMs = 2 * 60 * 1000
 
-/** Since when each list or detail (by its query key) has seen a version waiting; reset when nothing waits or the page opens anew. */
-const wartetSeit = new Map<string, number>()
+/** A scan is read first, which may take minutes (the server gives it up to ten): a page asks on for longer then, less often. */
+export const maxNachfragenErkennungMs = 12 * 60 * 1000
 
-/** While a version is being prepared, a page asks again every three seconds, so that its state changes on its own – for a while. */
-function nachfragen(queryHash: string, wartet: boolean): number | false {
-  if (!wartet) {
+/** What a page waits for: nothing, the preparation for the search, or – longer – the text of a scan. */
+export type Warten = false | 'vorbereitung' | 'texterkennung'
+
+/** How long a page asks again for what it waits for. */
+export const nachfrageFrist = (warten: Warten) => (warten === 'texterkennung' ? maxNachfragenErkennungMs : maxNachfragenMs)
+
+/** What the versions shown wait for; the text of a scan counts first, it takes longest. */
+export function wartetAuf(unterlagen: UnterlageView[] | undefined): Warten {
+  if (unterlagen?.some((entry) => entry.texterkennung === 'Wartet')) return 'texterkennung'
+  return unterlagen?.some((entry) => entry.vorbereitung === 'Wartet') ? 'vorbereitung' : false
+}
+
+/** Since when each list or detail (by its query key) has seen a version waiting; reset when nothing waits or the page opens anew. */
+const wartetSeit = new Map<string, { seit: number; warten: Warten }>()
+
+/**
+ * While a version is being prepared, a page asks again every three seconds (every five while a scan is read), so that its
+ * state changes on its own – for a while. A scan that has its text starts the time of its preparation anew.
+ */
+function nachfragen(queryHash: string, warten: Warten): number | false {
+  if (!warten) {
     wartetSeit.delete(queryHash)
     return false
   }
-  const seit = wartetSeit.get(queryHash) ?? Date.now()
-  wartetSeit.set(queryHash, seit)
-  return Date.now() - seit < maxNachfragenMs ? 3000 : false
+  const bisher = wartetSeit.get(queryHash)
+  const seit = bisher?.warten === warten ? bisher.seit : Date.now()
+  wartetSeit.set(queryHash, { seit, warten })
+  return Date.now() - seit < nachfrageFrist(warten) ? (warten === 'texterkennung' ? 5000 : 3000) : false
 }
 
 /** A page opened anew asks again from the start; `schluessel` is its query key as JSON. */
@@ -110,20 +148,18 @@ export function nachfragenNeuBeginnen(schluessel: string) {
   wartetSeit.delete(schluessel)
 }
 
-const wartetEine = (liste: UnterlageView[] | undefined) => liste?.some((entry) => entry.vorbereitung === 'Wartet') ?? false
-
 export const unterlagenQuery = (ort: UnterlagenOrt, jahr: number | null) =>
   queryOptions({
     queryKey: unterlagenKeys.liste(ort, jahr),
     queryFn: ({ signal }) => api<UnterlageView[]>(`${lesePfad(ort)}${jahr ? `?jahr=${jahr}` : ''}`, { signal }),
-    refetchInterval: (query) => nachfragen(JSON.stringify(query.queryKey), wartetEine(query.state.data)),
+    refetchInterval: (query) => nachfragen(JSON.stringify(query.queryKey), wartetAuf(query.state.data)),
   })
 
 export const unterlageQuery = (ort: UnterlagenOrt, id: string) =>
   queryOptions({
     queryKey: unterlagenKeys.detail(ort, id),
     queryFn: ({ signal }) => api<UnterlageDetail>(`${lesePfad(ort)}/${id}`, { signal }),
-    refetchInterval: (query) => nachfragen(JSON.stringify(query.queryKey), query.state.data?.unterlage.vorbereitung === 'Wartet'),
+    refetchInterval: (query) => nachfragen(JSON.stringify(query.queryKey), wartetAuf(query.state.data ? [query.state.data.unterlage] : undefined)),
   })
 
 export const allgemeinerVerbrauchQuery = queryOptions({
@@ -184,7 +220,7 @@ async function lesen(response: Response): Promise<unknown> {
 
 // --- Changes --------------------------------------------------------------------------------------
 
-/** What a new version is made of: a PDF with text layer, or a typed or pasted text (Markdown). */
+/** What a new version is made of: a PDF (with text layer, or a scan read on the server), or a typed or pasted text (Markdown). */
 export type UnterlageInhalt = { datei: File } | { text: string }
 
 function useUnterlagenAenderung<Variables>(ort: UnterlagenOrt, change: (variables: Variables) => Promise<UnterlageView>) {
