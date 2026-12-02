@@ -183,6 +183,9 @@ public sealed class BackupRestoreTests
                          // The invented threads of the Assistent with their answers and a card.
                          "AssistentThreads", "AssistentNachrichten", "AssistentKarten",
 
+                         // The demo statement of the bank: its import, lines, two assignments and a learned rule.
+                         "Bankimporte", "Bankbewegungen", "Bankzuordnungen", "Bankregeln",
+
                          // The Prüflauf: a decision „bewusst so“ and the last run of a year.
                          "Pruefentscheidungen", "Prueflaeufe",
                      })

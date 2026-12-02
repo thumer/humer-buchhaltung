@@ -594,8 +594,14 @@ internal sealed class RechnungService(
     /// <summary>Records the payment (or with <paramref name="bezahltAm"/> null takes it back) on invoice and Buchung together.</summary>
     private async Task<RechnungResult<RechnungView>?> ZahlungInTransaktionAsync(Guid id, int version, DateOnly? bezahltAm, Zahlungsweg zahlungsweg, CancellationToken cancellationToken)
     {
-        context.ChangeTracker.Clear();
-        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+        // Inside the transaction of a caller (the bank assigns a line to the invoice) the payment is part of that one.
+        var eigene = context.Database.CurrentTransaction is null;
+        if (eigene)
+        {
+            context.ChangeTracker.Clear();
+        }
+
+        await using var transaction = eigene ? await context.Database.BeginTransactionAsync(cancellationToken) : null;
         var rechnung = await context.Set<Rechnung>().SingleOrDefaultAsync(candidate => candidate.Id == id, cancellationToken);
         if (rechnung is null)
         {
@@ -640,7 +646,11 @@ internal sealed class RechnungService(
             return fehler.As<RechnungView>();
         }
 
-        await transaction.CommitAsync(cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+
         return null;
     }
 

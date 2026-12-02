@@ -9,6 +9,9 @@ import {
 } from '@tanstack/react-router'
 import type { CurrentUser } from '../api/auth.ts'
 import { ownMandantenQuery } from '../api/queries.ts'
+import { BankBuchungPage } from '../bank/BankBuchungPage.tsx'
+import { BankPage } from '../bank/BankPage.tsx'
+import { validateBankSuche } from '../bank/texte.ts'
 import { EinnahmenAusgabenPage } from '../auswertung/EinnahmenAusgabenPage.tsx'
 import { EigenverbrauchPage } from '../eigenverbrauch/EigenverbrauchPage.tsx'
 import { FahrtenPage } from '../fahrten/FahrtenPage.tsx'
@@ -116,6 +119,8 @@ const workPages = [
   createRoute({ getParentRoute: () => mandantRoute, path: 'rechnungen/$rechnungId', validateSearch: validateRechnungSuche, component: RechnungPage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'assistent', component: AssistentPage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'assistent/$threadId', component: AssistentThreadPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'bank', validateSearch: validateBankSuche, component: BankPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'bank/zeile/$bewegungId/buchung', component: BankBuchungPage }),
 ] as const
 
 const stammdatenIndexRoute = createRoute({

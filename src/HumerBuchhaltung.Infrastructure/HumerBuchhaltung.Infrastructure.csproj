@@ -14,6 +14,8 @@
     <!-- Entra sign-in for SQL (managed identity in Azure, deployer sign-in in the workflow). -->
     <PackageReference Include="Microsoft.Data.SqlClient.Extensions.Azure" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
+    <!-- Reads the text layer of the PDF list of a bank statement (Apache 2.0). -->
+    <PackageReference Include="PdfPig" />
     <PackageReference Include="QuestPDF" />
   </ItemGroup>
 
@@ -34,6 +36,8 @@
     <EmbeddedResource Include="Stammdaten\seed.demo.json" />
     <!-- The field schema of the Belegerkennung; the application creates its analyzer from it. -->
     <EmbeddedResource Include="Belege\Erkennung\humerBeleg.analyzer.json" />
+    <!-- An invented statement of the demo account, imported by the demo like an uploaded file. -->
+    <EmbeddedResource Include="Bank\demo-auszug.csv" />
   </ItemGroup>
 
 </Project>
