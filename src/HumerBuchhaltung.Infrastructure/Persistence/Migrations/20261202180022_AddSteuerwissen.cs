@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace HumerBuchhaltung.Infrastructure.Persistence.Migrations;
 
 /// <inheritdoc />
-public partial class _20261202175140_AddSteuerwissen : Migration
+public partial class _20261202180022_AddSteuerwissen : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)

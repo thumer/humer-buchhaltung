@@ -30,7 +30,7 @@ internal static class AnlagenverzeichnisAnswers
             AnlagenverzeichnisFailure.YearClosed => Problem(
                 StatusCodes.Status409Conflict,
                 "Jahr abgeschlossen",
-                $"Das würde das Anlagenverzeichnis {Jahre(result.Jahre)} ändern, dessen Erklärung schon abgegeben ist. Was abgegeben ist, bleibt stehen; eine Korrektur ist ein eigener Vorgang."),
+                $"Das würde das Anlagenverzeichnis {Jahre(result.Jahre)} ändern, und dieses Jahr ist abgeschlossen. Was abgeschlossen ist, bleibt stehen; eine Korrektur ist ein eigener Vorgang im offenen Jahr."),
             AnlagenverzeichnisFailure.NoRegelwerk => Problem(
                 StatusCodes.Status422UnprocessableEntity,
                 "Kein Regelwerk",

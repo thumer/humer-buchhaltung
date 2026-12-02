@@ -23,7 +23,17 @@ public sealed class BeteiligungenController(IStammdatenService store) : MandantS
         StammdatenAnswers.From(await store.SaveVerteilungAsync(data, cancellationToken));
 
     [HttpDelete("{validFrom}", Name = "DeleteBeteiligungen")]
-    [EndpointSummary("Removes the distribution key that starts on the given day.")]
-    public async Task<Results<NoContent, ProblemHttpResult>> DeleteAsync(DateOnly validFrom, CancellationToken cancellationToken) =>
-        await store.DeleteVerteilungAsync(validFrom, cancellationToken) ? TypedResults.NoContent() : StammdatenAnswers.NotFound();
+    [EndpointSummary("Removes the distribution key that starts on the given day, unless it covers a closed year.")]
+    public async Task<Results<NoContent, ValidationProblem, ProblemHttpResult>> DeleteAsync(DateOnly validFrom, CancellationToken cancellationToken)
+    {
+        var result = await store.DeleteVerteilungAsync(validFrom, cancellationToken);
+        return result.Value is not null
+            ? TypedResults.NoContent()
+            : StammdatenAnswers.From(result).Result switch
+            {
+                ValidationProblem problem => problem,
+                ProblemHttpResult problem => problem,
+                _ => StammdatenAnswers.NotFound(),
+            };
+    }
 }

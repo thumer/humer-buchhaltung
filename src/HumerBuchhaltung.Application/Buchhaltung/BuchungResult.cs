@@ -146,7 +146,7 @@ public enum BuchungRule
     /// </summary>
     JahreswechselNichtMoeglich,
 
-    /// <summary>The year (<see cref="BuchungRuleError.Jahr"/>) is closed: a Buchung of it is festgeschrieben, nothing of it changes.</summary>
+    /// <summary>The year (<see cref="BuchungRuleError.Jahr"/>) is closed (S1-14): nothing is assigned into or out of its Einnahmen-Ausgaben-Rechnung.</summary>
     JahrAbgeschlossen,
 
     /// <summary>
@@ -191,8 +191,11 @@ public enum BuchungRule
 /// </summary>
 public sealed record BuchungRuleError(string Field, BuchungRule Rule, string? Name = null, string? Hinweis = null, int? Jahr = null, BuchungArt? Art = null);
 
-/// <summary>Why a Buchung is locked: its period was reported (<see cref="Zeitraum"/>) or it is reported itself (<see cref="Status"/>). <see cref="Field"/> is the date that put it there.</summary>
-public sealed record BuchungSperre(string? Zeitraum, string? Field, BuchungStatus? Status);
+/// <summary>
+/// Why a Buchung is locked: its period was reported (<see cref="Zeitraum"/>), it is reported itself (<see cref="Status"/>), or a
+/// year it counts or would count in is closed (<see cref="Jahr"/>, S1-14). <see cref="Field"/> is the date that put it there.
+/// </summary>
+public sealed record BuchungSperre(string? Zeitraum, string? Field, BuchungStatus? Status, int? Jahr = null);
 
 public sealed record BuchungResult(
     BuchungView? Value,

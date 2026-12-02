@@ -31,6 +31,8 @@ internal static class FieldErrorMessages
         FieldErrorCode.AmountsDoNotAddUp => "Netto und Umsatzsteuer ergeben nicht den Bruttobetrag. Bitte die Beträge laut Beleg prüfen.",
         FieldErrorCode.NoRegelwerk => $"Für dieses Jahr gibt es noch kein Regelwerk. Möglich sind {JahreMitRegelwerk()}.",
         FieldErrorCode.NotInRegelwerk => "Das gibt es im Regelwerk nicht oder es passt nicht zur Art (Einnahme oder Ausgabe). Bitte einen Eintrag aus der Liste wählen.",
+        FieldErrorCode.JahrAbgeschlossen =>
+            $"Das Jahr {error.Limit} ist abgeschlossen; was dort gerechnet wurde, bleibt. Geändert wird nur, was offene Jahre betrifft: zum Beispiel mit einem neuen Eintrag ab 1. Jänner {error.Limit + 1} oder, bei einer Kategorie, mit einer neuen Kategorie.",
         _ => "Dieser Wert ist nicht möglich.",
     };
 

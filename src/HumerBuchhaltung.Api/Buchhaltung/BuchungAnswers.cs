@@ -90,7 +90,7 @@ internal static class BuchungAnswers
         BuchungRule.SteuerschluesselNurFuerStatus =>
             $"„{error.Name}“ gilt nur, solange der Mandant laut Steuerprofil am Tag der Leistung Kleinunternehmer ist. Wer Umsatzsteuer verrechnet, bucht eine Einnahme mit 20 % oder 10 % – sonst fiele sie aus der UVA.",
         BuchungRule.JahrAbgeschlossen =>
-            $"Das Jahr {error.Jahr} ist abgeschlossen: Buchungen dieses Jahres sind mit der Jahreserklärung festgeschrieben. Die Zuordnung zu einem Jahr der Einnahmen-Ausgaben-Rechnung lässt sich dort nicht mehr ändern.",
+            $"Das Jahr {error.Jahr} ist abgeschlossen: Seine Einnahmen-Ausgaben-Rechnung steht fest. Eine Buchung lässt sich diesem Jahr weder zuordnen noch aus ihm herausnehmen; Korrekturen laufen als Storno oder neue Buchung im offenen Jahr.",
         BuchungRule.ErwerbGemischt =>
             $"Ein innergemeinschaftlicher Erwerb („{error.Name}“) zählt mit der Rechnung, andere Vorsteuer je nach Besteuerung erst mit Zahlung oder Leistung – eine Buchung zählt aber nur in einem Zeitraum. Bitte die Positionen mit Vorsteuer als eigene Buchung erfassen; „Ohne Vorsteuer“ darf beim Erwerb bleiben.",
         BuchungRule.BelegUnbekannt =>
@@ -116,6 +116,7 @@ internal static class BuchungAnswers
     {
         var detail = sperre switch
         {
+            { Jahr: { } jahr } => JahrAbgeschlossen(jahr),
             { Zeitraum: { } zeitraum } =>
                 $"Der Zeitraum „{zeitraum}“ ist bereits gemeldet. Dort wird nichts mehr gebucht oder geändert; Korrekturen laufen als Storno im laufenden Zeitraum. Fehlt dort eine Einnahme, wird sie auf der Seite „UVA“ als Nachtrag erfasst.",
             { Status: BuchungStatus.Festgeschrieben } =>
@@ -125,10 +126,16 @@ internal static class BuchungAnswers
         };
         return new Refusal(
             StatusCodes.Status409Conflict,
-            "Zeitraum gesperrt",
+            sperre.Jahr is null ? "Zeitraum gesperrt" : "Jahr abgeschlossen",
             detail,
             sperre.Field is { } field ? new Dictionary<string, string[]> { [field] = [detail] } : []);
     }
+
+    /// <summary>The sentence for anything refused because a year is closed (S1-14): what stays, and what to do instead.</summary>
+    public static string JahrAbgeschlossen(int jahr) =>
+        string.Create(
+            CultureInfo.InvariantCulture,
+            $"Das Jahr {jahr} ist abgeschlossen. Dort wird nichts mehr gebucht, geändert oder gelöscht. Korrekturen laufen als Storno oder als neue Buchung mit einem Datum im offenen Jahr.");
 
     /// <summary>
     /// The same Beleg seems booked already. The answer names the Buchung found and, as field errors,

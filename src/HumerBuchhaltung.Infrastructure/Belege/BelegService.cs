@@ -183,16 +183,100 @@ internal sealed partial class BelegService(
         var rechnungFuer = rechnungen.ToDictionary(entry => entry.BelegId, entry => new BuchungRechnung(entry.Id, entry.Nummer, entry.Art == Domain.Rechnungen.RechnungArt.Stornorechnung));
         var erzeugt = belege.Where(beleg => beleg is { Herkunft: Herkunft.Erzeugt, BuchungId: not null }).Select(beleg => beleg.BuchungId!.Value).ToList();
         var uebernahmen = await Buchhaltung.Jahresuebernahmen.FuerBuchungenAsync(context, erzeugt, cancellationToken);
+        var aufbewahren = await AufbewahrenBisAsync([.. belege.Select(beleg => beleg.BuchungId).OfType<Guid>().Distinct()], cancellationToken);
         return
         [
             .. belege.Select(beleg => BelegInfo.From(beleg) with
             {
                 Rechnung = rechnungFuer.GetValueOrDefault(beleg.Id),
                 Jahresuebernahme = beleg is { Herkunft: Herkunft.Erzeugt, BuchungId: { } buchungId } ? uebernahmen.GetValueOrDefault(buchungId) : null,
+                AufbewahrenBis = beleg.BuchungId is { } id && aufbewahren.TryGetValue(id, out var bis) ? bis : null,
             }),
         ];
     }
 
+    /// <summary>
+    /// For the Buchungen among <paramref name="buchungIds"/> that a closed year locks (<see cref="GesperrtDurchAsync"/>): the
+    /// last day their Belege are kept at least. One rule for every Beleg: seven years from the end of the latest year the
+    /// Buchung counts in (§ 132 BAO), in the Einnahmen-Ausgaben-Rechnung or the UVA – the year whose closing festschreibt it.
+    /// </summary>
+    private async Task<Dictionary<Guid, DateOnly>> AufbewahrenBisAsync(IReadOnlyList<Guid> buchungIds, CancellationToken cancellationToken)
+    {
+        if (buchungIds.Count == 0 || (await Jahresabschluss.Jahresabschluesse.JahreAsync(context, cancellationToken)).Count == 0)
+        {
+            return [];
+        }
+
+        var buchungen = await context.Set<Buchung>().AsNoTracking()
+            .Where(buchung => buchungIds.Contains(buchung.Id) && buchung.Status != BuchungStatus.Vorschlag)
+            .ToListAsync(cancellationToken);
+        var perioden = await Buchhaltung.BuchungenQuery.PeriodenAsync(context, cancellationToken);
+        var aufbewahren = new Dictionary<Guid, DateOnly>();
+        foreach (var buchung in buchungen)
+        {
+            if (await GesperrtDurchAsync(buchung, perioden, cancellationToken) && Application.Jahresabschluss.JahresabschlussRegel.Jahre(buchung, perioden) is { Count: > 0 } jahre)
+            {
+                aufbewahren[buchung.Id] = Domain.Jahresabschluss.AbgeschlossenesJahr.AufbewahrenBis(jahre.Max());
+            }
+        }
+
+        return aufbewahren;
+    }
+
+    /// <summary>
+    /// Whether a closed year locks the Buchung (S1-14): festgeschrieben, or counting in a closed year though it is festgeschrieben
+    /// only with a later one – the same answer the books give for the Buchung itself.
+    /// </summary>
+    private async Task<bool> GesperrtDurchAsync(Buchung buchung, Application.Buchhaltung.BuchungPerioden perioden, CancellationToken cancellationToken) =>
+        buchung.Status == BuchungStatus.Festgeschrieben
+        || await new Buchhaltung.BuchungChecks(context).AbgeschlossenAsync(buchung, perioden, cancellationToken) is not null;
+
+    /// <summary>The refusal for the Beleg of a Buchung a closed year locks: it stays with it and is kept (S1-14, J-04).</summary>
+    private async Task<BelegResult?> FestgeschriebenAsync(Guid id, CancellationToken cancellationToken)
+    {
+        _ = MandantId;
+        var buchungId = await context.Set<Beleg>().AsNoTracking().Where(beleg => beleg.Id == id).Select(beleg => beleg.BuchungId).SingleOrDefaultAsync(cancellationToken);
+        if (buchungId is not { } gesucht)
+        {
+            return null;
+        }
+
+        var buchung = await context.Set<Buchung>().AsNoTracking().SingleOrDefaultAsync(candidate => candidate.Id == gesucht, cancellationToken);
+        return buchung is not null && buchung.Status != BuchungStatus.Vorschlag
+            && await GesperrtDurchAsync(buchung, await Buchhaltung.BuchungenQuery.PeriodenAsync(context, cancellationToken), cancellationToken)
+            ? BelegResult.Failed(BelegFailure.Festgeschrieben)
+            : null;
+    }
+
+    /// <summary>
+    /// Whether the change log shows this Beleg laid to a Buchung a closed year locks now – also when the Beleg was laid off it
+    /// before the year was closed. As <see cref="BelegteGemeldeteBuchungAsync"/>, by the label of the Buchung; when in doubt
+    /// the Beleg is kept. This covers a Kleinunternehmer without UVA too, whose Buchungen are never reported.
+    /// </summary>
+    private async Task<bool> BelegteGesperrteBuchungAsync(Guid belegId, CancellationToken cancellationToken)
+    {
+        if ((await Jahresabschluss.Jahresabschluesse.JahreAsync(context, cancellationToken)).Count == 0
+            || await BelegteLabelsAsync(belegId, cancellationToken) is not { Count: > 0 } labels)
+        {
+            return false;
+        }
+
+        // „RE-1 vom 14.08.2026“: the Belegnummer is what comes before the date, so that only those Buchungen are read.
+        var nummern = labels.Where(label => label.Length > 15).Select(label => label[..^15]).Distinct().ToList();
+        var buchungen = await context.Set<Buchung>().AsNoTracking()
+            .Where(buchung => buchung.Status != BuchungStatus.Vorschlag && nummern.Contains(buchung.Belegnummer))
+            .ToListAsync(cancellationToken);
+        var perioden = await Buchhaltung.BuchungenQuery.PeriodenAsync(context, cancellationToken);
+        foreach (var buchung in buchungen.Where(buchung => labels.Contains(Buchung.LabelOf(buchung.Belegnummer, buchung.Belegdatum))))
+        {
+            if (await GesperrtDurchAsync(buchung, perioden, cancellationToken))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
     public async Task<BelegFile?> OpenFileAsync(Guid id, CancellationToken cancellationToken)
     {
         _ = MandantId;
@@ -231,10 +315,10 @@ internal sealed partial class BelegService(
             cancellationToken);
 
     public async Task<BelegResult> UnlinkAsync(Guid id, CancellationToken cancellationToken) =>
-        await AnhangEinerUebernahmeAsync(id, cancellationToken) ?? await ChangeAsync(id, beleg => Done(beleg.Unlink), cancellationToken);
+        await AnhangEinerUebernahmeAsync(id, cancellationToken) ?? await FestgeschriebenAsync(id, cancellationToken) ?? await ChangeAsync(id, beleg => Done(beleg.Unlink), cancellationToken);
 
     public async Task<BelegResult> DiscardAsync(Guid id, CancellationToken cancellationToken) =>
-        await AnhangEinerUebernahmeAsync(id, cancellationToken) ?? await ChangeAsync(id, beleg => Done(() => beleg.Discard(time.GetUtcNow())), cancellationToken);
+        await AnhangEinerUebernahmeAsync(id, cancellationToken) ?? await FestgeschriebenAsync(id, cancellationToken) ?? await ChangeAsync(id, beleg => Done(() => beleg.Discard(time.GetUtcNow())), cancellationToken);
 
     /// <summary>
     /// The refusal for the annex a yearly transfer wrote for its Buchung while the transfer stands: it proves the Buchung and
@@ -334,6 +418,12 @@ internal sealed partial class BelegService(
             return BelegResult.Failed(BelegFailure.BelegteGemeldeteBuchung);
         }
 
+        // A Beleg that once proved a Buchung of a closed year is kept, also when it was laid off before the closing (S1-14).
+        if (await BelegteGesperrteBuchungAsync(beleg.Id, cancellationToken))
+        {
+            return BelegResult.Failed(BelegFailure.Festgeschrieben);
+        }
+
         // Rejecting the Vorschlag, removing the kept recognition and the row are one step; the file goes after it.
         var geloescht = await context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
@@ -421,16 +511,7 @@ internal sealed partial class BelegService(
     /// </summary>
     private async Task<bool> BelegteGemeldeteBuchungAsync(Guid belegId, CancellationToken cancellationToken)
     {
-        var key = belegId.ToString();
-        var entries = await context.AuditEntries.AsNoTracking()
-            .Where(entry => entry.EntityType == nameof(Beleg) && entry.EntityId == key)
-            .ToListAsync(cancellationToken);
-        var labels = entries
-            .SelectMany(entry => entry.Changes)
-            .Where(change => change.Field == "Buchung")
-            .SelectMany(change => new[] { change.Before, change.After })
-            .OfType<string>()
-            .ToHashSet(StringComparer.Ordinal);
+        var labels = await BelegteLabelsAsync(belegId, cancellationToken);
         if (labels.Count == 0)
         {
             return false;
@@ -441,6 +522,21 @@ internal sealed partial class BelegService(
             .Select(buchung => new { buchung.Belegnummer, buchung.Belegdatum })
             .ToListAsync(cancellationToken);
         return reported.Any(buchung => labels.Contains(Buchung.LabelOf(buchung.Belegnummer, buchung.Belegdatum)));
+    }
+
+    /// <summary>The labels of every Buchung the change log shows this Beleg laid to („RE-2026-0219 vom 14.08.2026“).</summary>
+    private async Task<HashSet<string>> BelegteLabelsAsync(Guid belegId, CancellationToken cancellationToken)
+    {
+        var key = belegId.ToString();
+        var entries = await context.AuditEntries.AsNoTracking()
+            .Where(entry => entry.EntityType == nameof(Beleg) && entry.EntityId == key)
+            .ToListAsync(cancellationToken);
+        return entries
+            .SelectMany(entry => entry.Changes)
+            .Where(change => change.Field == "Buchung")
+            .SelectMany(change => new[] { change.Before, change.After })
+            .OfType<string>()
+            .ToHashSet(StringComparer.Ordinal);
     }
 
     public async Task<IReadOnlyList<DuplicateHint>> FindDuplicateHintsAsync(DuplicateHintQuery query, CancellationToken cancellationToken)

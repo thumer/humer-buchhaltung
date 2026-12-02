@@ -128,6 +128,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, Mandant
         EigenverbrauchModel.Configure(builder);
         UebernahmeModel.Configure(builder);
         RechnungenModel.Configure(builder);
+        JahresabschlussModel.Configure(builder);
         AssistentModel.Configure(builder);
         SteuerwissenModel.Configure(builder);
         BankModel.Configure(builder);

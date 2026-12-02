@@ -148,6 +148,9 @@ public enum EigenverbrauchFailure
 
     /// <summary>The annex could not be stored as a Beleg of the Buchung.</summary>
     Anhang,
+
+    /// <summary>The year is closed (S1-14): its Eigenverbrauch and its transfer stay as they are.</summary>
+    JahrAbgeschlossen,
 }
 
 public sealed record EigenverbrauchResult(

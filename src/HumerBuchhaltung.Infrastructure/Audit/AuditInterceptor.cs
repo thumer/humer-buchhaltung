@@ -93,6 +93,7 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
         await EnsureReportedStaysAsync(context, changed, cancellationToken);
         await UebernommenBleibtStehen.EnsureAsync(context, changed, cancellationToken);
         await AusgestelltBleibtStehen.EnsureAsync(context, changed, cancellationToken);
+        await AbgeschlossenBleibtStehen.EnsureAsync(context, changed, cancellationToken);
         var names = await NameLookup.LoadAsync(context, changed, cancellationToken);
         var actor = actors.Current;
         var now = time.GetUtcNow();
@@ -309,6 +310,9 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
 
             // The end customer is recorded like every field of the books: the change log is the history of the case.
             Vermittlungsfall fall => Of(fall, fall.Id.ToString(), fall.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version], cancellationToken)),
+
+            // The closing of a year: who, when, the note and how many Buchungen were festgeschrieben with it.
+            Domain.Jahresabschluss.AbgeschlossenesJahr abschluss => Of(abschluss, abschluss.Id.ToString(), abschluss.DisplayLabel, await AllFieldChangesAsync(context, entry, keys, cancellationToken)),
 
             // The Assistent: title and archive of a thread (its run marks change with every question and are no change by a
             // person); who asked or answered when and with how many tokens – the text stays in the message, which is never
