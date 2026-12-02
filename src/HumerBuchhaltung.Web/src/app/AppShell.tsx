@@ -19,6 +19,7 @@ import {
   HousePlug,
   Inbox,
   Landmark,
+  ListChecks,
   Menu as MenuIcon,
   MessagesSquare,
   ReceiptText,
@@ -258,6 +259,13 @@ function MandantNavItems({ mandantId, onNavigate }: { mandantId: string; onNavig
               <NavItem icon={<HousePlug />} onNavigate={onNavigate}>
                 <Link to="/m/$mandantId/eigenverbrauch" params={{ mandantId }}>
                   Eigenverbrauch
+                </Link>
+              </NavItem>
+            ) : null}
+            {bereiche.betrieb ? (
+              <NavItem icon={<ListChecks />} onNavigate={onNavigate}>
+                <Link to="/m/$mandantId/pruefung" params={{ mandantId }}>
+                  Prüfung
                 </Link>
               </NavItem>
             ) : null}

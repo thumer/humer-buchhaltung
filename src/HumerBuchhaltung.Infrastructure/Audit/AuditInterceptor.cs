@@ -47,6 +47,10 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
 
         // A completed backup is itself a line of a log.
         typeof(BackupRun),
+
+        // The last Prüflauf of a scope is a log line too (when, by whom, what it found), overwritten by every run; recording it
+        // would add an entry each time someone opens the Prüfung. What a person decides there is recorded (Pruefentscheidung).
+        typeof(Domain.Pruefung.Prueflauf),
     ];
 
     public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result) =>
@@ -293,6 +297,8 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
                 karte.Id.ToString(),
                 karte.DisplayLabel,
                 await AllFieldChangesAsync(context, entry, [.. keys, nameof(AssistentKarte.Version), nameof(AssistentKarte.ThreadId), nameof(AssistentKarte.NachrichtId), nameof(AssistentKarte.Daten)], cancellationToken)),
+            // A decision „bewusst so“ on a Prüfhinweis: its key, rule, reason, who and when; taking it back deletes it.
+            Domain.Pruefung.Pruefentscheidung entscheidung => Of(entscheidung, entscheidung.Id.ToString(), entscheidung.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version], cancellationToken)),
             _ => null,
         };
 

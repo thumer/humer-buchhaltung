@@ -102,6 +102,13 @@ public sealed class BackupRestoreTests
             var gutschrift = offen!.Single(beleg => beleg.FileName == "Gutschrift-Einspeisung-November.pdf");
             using var erkannt = await person.PostAsJsonAsync($"/api/mandanten/{sonnenstrom}/belege/{gutschrift.Id}/erkennung", new { });
             Assert.AreEqual(HttpStatusCode.OK, erkannt.StatusCode, await erkannt.Content.ReadAsStringAsync());
+
+            // A Prüflauf of the year (its last run is kept) and a decision „bewusst so“ on one of its hints.
+            using var lauf = await person.PostAsJsonAsync($"/api/mandanten/{sonnenstrom}/pruefung/laeufe", new { jahr = 2026 });
+            Assert.AreEqual(HttpStatusCode.OK, lauf.StatusCode, await lauf.Content.ReadAsStringAsync());
+            var schluessel = (await lauf.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("offen")[0].GetProperty("schluessel").GetString();
+            using var entschieden = await person.PostAsJsonAsync($"/api/mandanten/{sonnenstrom}/pruefung/entscheidungen", new { jahr = 2026, schluessel = new[] { schluessel }, begruendung = "Für die Probe der Sicherung bewusst so." });
+            Assert.AreEqual(HttpStatusCode.OK, entschieden.StatusCode, await entschieden.Content.ReadAsStringAsync());
         }
 
         // Every file in the store when the backup runs: the ones written above, the uploaded and the demo Belege.
@@ -175,6 +182,9 @@ public sealed class BackupRestoreTests
 
                          // The invented threads of the Assistent with their answers and a card.
                          "AssistentThreads", "AssistentNachrichten", "AssistentKarten",
+
+                         // The Prüflauf: a decision „bewusst so“ and the last run of a year.
+                         "Pruefentscheidungen", "Prueflaeufe",
                      })
             {
                 Assert.IsNotEmpty(before[$"[core].[{table}]"], $"The rehearsal must cover the table {table}.");

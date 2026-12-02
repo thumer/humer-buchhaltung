@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace HumerBuchhaltung.Infrastructure.Persistence.Migrations;
 
 /// <inheritdoc />
-public partial class _20261201225556_AddAssistent : Migration
+public partial class _20261202072423_AddAssistent : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)

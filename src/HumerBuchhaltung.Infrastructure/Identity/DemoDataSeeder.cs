@@ -78,6 +78,7 @@ internal sealed partial class DemoDataSeeder(
 
         // After the Belege it takes along, before the quarters are reported (it seeds a fresh database only).
         await Buchhaltung.DemoVorschlaegeSeeder.SeedAsync(scopeFactory, cancellationToken);
+        await Pruefung.DemoPruefungSeeder.SeedAsync(scopeFactory, cancellationToken);
 
         // Last: reporting locks the quarters, so every other step that adds Buchungen comes first.
         await Uva.DemoUvaSeeder.SeedAsync(scopeFactory, cancellationToken);
