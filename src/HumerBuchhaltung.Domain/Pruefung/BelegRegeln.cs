@@ -4,14 +4,18 @@ namespace HumerBuchhaltung.Domain.Pruefung;
 
 /// <summary>
 /// A confirmed Buchung without a Beleg, by the rule of the Buchungsliste (<c>BelegPflicht</c>): it has none and is no Storno.
-/// Rows of the takeover of earlier workbooks are left out: their documents stay in the folders the workbooks were kept with.
+/// Rows of the takeover of earlier workbooks are left out: their documents stay in the folders the workbooks were kept with. So
+/// are bank fees booked from the bank statement (Herkunft Bank, no Umsatzsteuer): the statement is their Beleg.
 /// Only a hint; whoever keeps the Beleg on paper says so with „bewusst so“.
 /// </summary>
 public sealed class BelegFehltRegel() : Pruefregel("BelegFehlt", "Beleg fehlt")
 {
     protected override IEnumerable<Pruefhinweis> Finde(PruefGrundlagen grundlagen)
     {
-        foreach (var buchung in grundlagen.Buchungen.Where(buchung => !buchung.IstVorschlag && BelegPflichtRegel.FehltBeleg(buchung.Belege, buchung.IstStorno) && buchung.Herkunft != Herkunft.Uebernahme))
+        foreach (var buchung in grundlagen.Buchungen.Where(buchung => !buchung.IstVorschlag
+            && BelegPflichtRegel.FehltBeleg(buchung.Belege, buchung.IstStorno)
+            && buchung.Herkunft != Herkunft.Uebernahme
+            && !Bankspesen(buchung)))
         {
             yield return Hinweis(
                 PruefSchwere.Hinweis,
@@ -19,6 +23,13 @@ public sealed class BelegFehltRegel() : Pruefregel("BelegFehlt", "Beleg fehlt")
                 [grundlagen.Verweis(buchung)]);
         }
     }
+
+    /// <summary>
+    /// Bank fees, interest and Kapitalertragsteuer from the bank statement: booked from a line of the account (Herkunft Bank) and
+    /// without any Umsatzsteuer. The statement is their Beleg; a Vorsteuer, which needs an invoice, is not claimed with them.
+    /// </summary>
+    private static bool Bankspesen(PruefBuchung buchung) =>
+        buchung.Herkunft == Herkunft.Bank && buchung.Positionen.All(position => position.Umsatzsteuer == 0m);
 }
 
 /// <summary>
