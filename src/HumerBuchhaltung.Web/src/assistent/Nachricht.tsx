@@ -122,6 +122,21 @@ export function VerweisLink({ mandantId, verweis }: { mandantId: string; verweis
           {inhalt}
         </Link>
       )
+    case 'Unterlage':
+    case 'EigeneUnterlage': {
+      // „<Unterlage>:<Abschnitt>“: the version opens with the cited section marked.
+      const [unterlageId = '', abschnitt = ''] = verweis.kennung.split(':')
+      return (
+        <Link
+          to="/m/$mandantId/assistent/unterlagen/$bereich/$unterlageId"
+          params={{ mandantId, bereich: verweis.art === 'Unterlage' ? 'allgemein' : 'eigen', unterlageId }}
+          hash={`abschnitt-${abschnitt}`}
+          {...props}
+        >
+          {inhalt}
+        </Link>
+      )
+    }
     case 'Geschaeftspartner':
     case 'Kategorie':
       return (

@@ -48,6 +48,7 @@ import { RechnungenPage } from '../rechnungen/RechnungenPage.tsx'
 import { validateRechnungenSuche } from '../rechnungen/texte.ts'
 import { UebernehmenPage as RechnungUebernehmenPage } from '../rechnungen/UebernehmenPage.tsx'
 import { AssistentPage, AssistentThreadPage } from '../assistent/AssistentPage.tsx'
+import { AdminUnterlagePage, AdminUnterlagenPage, MandantUnterlagePage, MandantUnterlagenPage } from '../steuerwissen/UnterlagenPages.tsx'
 import { UebernahmePage } from '../uebernahme/UebernahmePage.tsx'
 import { validateVermittlungsfaelleSuche } from '../vermittlung/suche.ts'
 import { VermittlungsfaellePage } from '../vermittlung/VermittlungsfaellePage.tsx'
@@ -123,6 +124,15 @@ const workPages = [
   createRoute({ getParentRoute: () => mandantRoute, path: 'assistent/$threadId', component: AssistentThreadPage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'bank', validateSearch: validateBankSuche, component: BankPage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'bank/zeile/$bewegungId/buchung', component: BankBuchungPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'assistent/unterlagen', component: MandantUnterlagenPage }),
+  createRoute({
+    getParentRoute: () => mandantRoute,
+    path: 'assistent/unterlagen/$bereich/$unterlageId',
+    beforeLoad: ({ params }) => {
+      if (params.bereich !== 'allgemein' && params.bereich !== 'eigen') throw notFound()
+    },
+    component: MandantUnterlagePage,
+  }),
 ] as const
 
 const stammdatenIndexRoute = createRoute({
@@ -162,6 +172,8 @@ const adminUsersRoute = createRoute({ getParentRoute: () => adminRoute, path: 'b
 const adminMandantenRoute = createRoute({ getParentRoute: () => adminRoute, path: 'mandanten', component: MandantenAdminPage })
 const adminAuditRoute = createRoute({ getParentRoute: () => adminRoute, path: 'protokoll', component: AdminAuditPage })
 const adminBackupRoute = createRoute({ getParentRoute: () => adminRoute, path: 'sicherung', component: BackupPage })
+const adminUnterlagenRoute = createRoute({ getParentRoute: () => adminRoute, path: 'unterlagen', component: AdminUnterlagenPage })
+const adminUnterlageRoute = createRoute({ getParentRoute: () => adminRoute, path: 'unterlagen/$unterlageId', component: AdminUnterlagePage })
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
@@ -175,7 +187,7 @@ const routeTree = rootRoute.addChildren([
   ]),
   accountRoute,
   galleryRoute,
-  adminRoute.addChildren([adminUsersRoute, adminMandantenRoute, adminAuditRoute, adminBackupRoute]),
+  adminRoute.addChildren([adminUsersRoute, adminMandantenRoute, adminAuditRoute, adminBackupRoute, adminUnterlagenRoute, adminUnterlageRoute]),
 ])
 
 export function createAppRouter(context: RouterContext) {

@@ -68,8 +68,16 @@ internal sealed partial class UnterlagenVorbereitung(UnterlagenWarteschlange war
 /// </summary>
 internal sealed partial class UnterlagenEinbettung(AppDbContext context, IAssistentModell modell, UnterlagenWarteschlange warteschlange, TimeProvider time, ILogger<UnterlagenEinbettung> logger)
 {
-    /// <summary>Sections per request; far below the limits of the service (2,048 inputs, 300,000 tokens).</summary>
-    private const int JeAufruf = 64;
+    /// <summary>
+    /// Sections per request: far below the limits of the service (2,048 inputs, 300,000 tokens), and at most about 6,400
+    /// tokens, so that several requests fit into the tokens per minute of the deployment.
+    /// </summary>
+    private const int JeAufruf = 16;
+
+    /// <summary>How often a request refused as busy (429) is tried again, a minute apart, before the preparation fails.</summary>
+    private const int MaxWarten = 3;
+
+    private static readonly TimeSpan Pause = TimeSpan.FromMinutes(1);
 
     public async Task VorbereitenAsync(bool mandant, Guid unterlageId, CancellationToken cancellationToken)
     {
@@ -102,7 +110,16 @@ internal sealed partial class UnterlagenEinbettung(AppDbContext context, IAssist
         ModellProblem? problem = null;
         foreach (var teil in offen.Chunk(JeAufruf))
         {
-            var antwort = await modell.EinbettenAsync(new EinbettungsAnfrage(SteuerwissenService.Zweck, [.. teil.Select(Eingabe)]), cancellationToken);
+            var anfrage = new EinbettungsAnfrage(SteuerwissenService.Zweck, [.. teil.Select(Eingabe)]);
+            var antwort = await modell.EinbettenAsync(anfrage, cancellationToken);
+
+            // A long Unterlage can reach the tokens per minute of the deployment; in the background there is time to wait.
+            for (var warten = 1; antwort.Problem == ModellProblem.Ausgelastet && warten <= MaxWarten; warten++)
+            {
+                await Task.Delay(Pause, time, cancellationToken);
+                antwort = await modell.EinbettenAsync(anfrage, cancellationToken);
+            }
+
             if (antwort.Vektoren is not { } vektoren || vektoren.Count != teil.Length)
             {
                 problem = antwort.Problem ?? ModellProblem.NichtErreichbar;

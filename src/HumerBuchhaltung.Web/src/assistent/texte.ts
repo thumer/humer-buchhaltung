@@ -14,7 +14,7 @@ export const beispielFragen = [
 
 /** The one calm explanation of what the Assistent is and where the data go. */
 export const hinweisDaten =
-  'Der Assistent beantwortet Fragen zu den Daten dieses Mandanten. Deine Frage und die Daten, die er dafür liest, gehen an ein Sprachmodell in Microsoft Azure in der EU. Er ändert nichts selbst: Vorschläge stehen als Karte da, die jemand übernimmt oder verwirft.'
+  'Der Assistent beantwortet Fragen zu den Daten dieses Mandanten; allgemeine Steuerfragen nur aus den hinterlegten Unterlagen, mit Quelle und Jahr. Deine Frage und die Daten, die er dafür liest, gehen an ein Sprachmodell in Microsoft Azure in der EU. Er ändert nichts selbst: Vorschläge stehen als Karte da, die jemand übernimmt oder verwirft.'
 
 export const verweisArten: Record<VerweisArt, string> = {
   Buchung: 'Buchung',
@@ -29,6 +29,8 @@ export const verweisArten: Record<VerweisArt, string> = {
   Eigenverbrauch: 'Eigenverbrauch',
   Geschaeftspartner: 'Geschäftspartner',
   Kategorie: 'Kategorie',
+  Unterlage: 'Stelle einer Unterlage',
+  EigeneUnterlage: 'Stelle einer eigenen Unterlage',
 }
 
 export const zahlungswege: Record<Zahlungsweg, string> = {
