@@ -61,5 +61,34 @@ internal static class Regelwerk2025
         // § 4 Abs. 1 Z 7 GSVG: twelve times the Geringfügigkeitsgrenze 2025 (551,10 €), and the Umsatzgrenze of § 6 Abs. 1 Z 27
         // UStG (55.000 € since 2025); values as the SVS lists them for 2025.
         GsvgAusnahme = new(Einkuenfte: 6_613.20m, Umsatz: 55_000m),
+        Veranlagung = Veranlagung(),
     };
+
+    /// <summary>
+    /// The Arbeitnehmerveranlagung 2025 (sources in <see cref="VeranlagungBausteine"/>):
+    /// <list type="bullet">
+    /// <item>Kennzahlen of the form L 1 2025 (BMF, Softwarehersteller, Stand 8 October 2025).</item>
+    /// <item>Telearbeitspauschale 3 € per day, at most 100 days (§ 26 Z 9 lit. a EStG, BGBl. I Nr. 144/2024); digital work
+    /// equipment is reduced by it and by the difference deducted as Werbungskosten (§ 16 Abs. 1 Z 7 and Z 7a lit. b EStG).</item>
+    /// <item>Ergonomic furniture up to 300 € a year with at least 26 Telearbeitstage, the excess carried forward (§ 16 Abs. 1 Z 7a
+    /// lit. a EStG).</item>
+    /// <item>Pflichtveranlagung: § 41 Abs. 1 Z 1, 2, 3 and 13 EStG in the version valid 1 January to 23 December 2025
+    /// (BGBl. I Nr. 144/2024); a declaration is due when the Einkommen exceeds 14 517 € in the cases of Z 1, 2, 5, 6, 7 and 12 to 18
+    /// (§ 42 Abs. 1 Z 3 EStG in the same version, RIS Paragraf=42, FassungVom=30.06.2025).</item>
+    /// </list>
+    /// </summary>
+    private static Veranlagungsregeln Veranlagung() => new(
+        VeranlagungBausteine.ZeilenAb2025(),
+        VeranlagungBausteine.Werbungskostenpauschale,
+        VeranlagungBausteine.Telearbeit2025(),
+        VeranlagungBausteine.Mobiliar2025(),
+        VeranlagungBausteine.Freibetrag(),
+        erklaerungsgrenze: 14_517m,
+        [
+            new(PflichtveranlagungGrund.Nebeneinkuenfte, "§ 41 Abs. 1 Z 1 EStG", ErklaerungspflichtUeberGrenze: true),
+            new(PflichtveranlagungGrund.MehrereBezuegeGleichzeitig, "§ 41 Abs. 1 Z 2 EStG", ErklaerungspflichtUeberGrenze: true),
+            new(PflichtveranlagungGrund.BezuegeNach69, "§ 41 Abs. 1 Z 3 EStG", ErklaerungspflichtUeberGrenze: false),
+            new(PflichtveranlagungGrund.TelearbeitspauschaleZuHoch, "§ 41 Abs. 1 Z 13 EStG", ErklaerungspflichtUeberGrenze: true),
+        ],
+        VeranlagungBausteine.Fristen());
 }
