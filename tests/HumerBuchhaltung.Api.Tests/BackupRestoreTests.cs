@@ -112,6 +112,10 @@ public sealed class BackupRestoreTests
             var schluessel = (await lauf.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("offen")[0].GetProperty("schluessel").GetString();
             using var entschieden = await person.PostAsJsonAsync($"/api/mandanten/{sonnenstrom}/pruefung/entscheidungen", new { jahr = 2026, schluessel = new[] { schluessel }, begruendung = "Für die Probe der Sicherung bewusst so." });
             Assert.AreEqual(HttpStatusCode.OK, entschieden.StatusCode, await entschieden.Content.ReadAsStringAsync());
+
+            // A review of the year by the stand-in of the language model, with its conjectures.
+            using var durchsicht = await person.PostAsJsonAsync($"/api/mandanten/{sonnenstrom}/pruefung/durchsichten", new { jahr = 2026 });
+            Assert.AreEqual(HttpStatusCode.OK, durchsicht.StatusCode, await durchsicht.Content.ReadAsStringAsync());
         }
 
         // Every file in the store when the backup runs: the ones written above, the uploaded and the demo Belege.
@@ -192,8 +196,8 @@ public sealed class BackupRestoreTests
                          // The demo statement of the bank: its import, lines, two assignments and a learned rule.
                          "Bankimporte", "Bankbewegungen", "Bankzuordnungen", "Bankregeln",
 
-                         // The Prüflauf: a decision „bewusst so“ and the last run of a year.
-                         "Pruefentscheidungen", "Prueflaeufe",
+                         // The Prüflauf: a decision „bewusst so“, the last run of a year and its review by the language model.
+                         "Pruefentscheidungen", "Prueflaeufe", "PruefDurchsichten",
 
                          // The invented Unterlagen with their sections and embeddings, and the use of the general ones.
                          "Unterlagen", "UnterlageAbschnitte", "MandantUnterlagen", "MandantUnterlageAbschnitte", "AllgemeinerVerbrauch",

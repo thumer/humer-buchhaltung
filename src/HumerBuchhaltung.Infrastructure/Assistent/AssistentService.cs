@@ -5,6 +5,8 @@ using HumerBuchhaltung.Application.Buchhaltung;
 using HumerBuchhaltung.Application.Mandanten;
 using HumerBuchhaltung.Domain.Assistent;
 using HumerBuchhaltung.Domain.Buchhaltung;
+using HumerBuchhaltung.Domain.Pruefung;
+using HumerBuchhaltung.Domain.Regelwerk;
 using HumerBuchhaltung.Domain.Stammdaten;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -82,7 +84,17 @@ internal sealed partial class AssistentService(
             return AssistentResult<AssistentThreadView>.Invalid(new FieldError("titel", FieldErrorCode.TooLong, AssistentThread.TitelMaxLength));
         }
 
+        if (eingabe.Pruefhinweis is { } bezug && BezugFehler(bezug) is { } fehler)
+        {
+            return AssistentResult<AssistentThreadView>.Invalid(fehler);
+        }
+
         var thread = AssistentThread.Create(Guid.CreateVersion7(), MandantId, string.IsNullOrEmpty(titel) ? AssistentRegeln.NeuerThread : titel, Person, time.GetUtcNow());
+        if (eingabe.Pruefhinweis is { } hinweis)
+        {
+            thread.ZuPruefhinweis(hinweis.Jahr, string.IsNullOrWhiteSpace(hinweis.Zeitraum) ? null : hinweis.Zeitraum.Trim(), hinweis.Schluessel.Trim());
+        }
+
         context.Add(thread);
         await context.SaveChangesAsync(cancellationToken);
         return AssistentResult<AssistentThreadView>.Ok((await GetAsync(thread.Id, cancellationToken))!);
@@ -707,7 +719,29 @@ internal sealed partial class AssistentService(
         thread.ArchiviertAm is not null,
         nachrichten,
         thread.Laeuft(jetzt, LaengsterLauf),
-        thread.Version);
+        thread.Version,
+        thread.PruefhinweisSchluessel is { } schluessel && thread.PruefhinweisJahr is { } jahr ? new AssistentPruefhinweisBezug(jahr, thread.PruefhinweisZeitraum, schluessel) : null);
+
+    /// <summary>
+    /// What is wrong with the Prüfhinweis a new thread is to refer to: a key of the shape of one, a year of the Prüfung, a
+    /// period of that year or none. Whether the hint is found now is up to the page of the Prüfung; the thread only keeps the way back.
+    /// </summary>
+    private static FieldError? BezugFehler(AssistentPruefhinweisBezug bezug)
+    {
+        if (string.IsNullOrWhiteSpace(bezug.Schluessel) || bezug.Schluessel.Trim().Length > Pruefhinweis.SchluesselMaxLength)
+        {
+            return new FieldError("pruefhinweis.schluessel", FieldErrorCode.InvalidValue);
+        }
+
+        if (bezug.Jahr is < 2000 or > 2100)
+        {
+            return new FieldError("pruefhinweis.jahr", FieldErrorCode.InvalidValue);
+        }
+
+        return string.IsNullOrWhiteSpace(bezug.Zeitraum) || (Voranmeldungszeitraum.TryParse(bezug.Zeitraum.Trim(), out var zeitraum) && zeitraum.Jahr == bezug.Jahr)
+            ? null
+            : new FieldError("pruefhinweis.zeitraum", FieldErrorCode.InvalidValue);
+    }
 
     /// <summary>The names of the people as they are now; a person without name appears as „Person“.</summary>
     private async Task<IReadOnlyDictionary<Guid, string>> NamenAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken)

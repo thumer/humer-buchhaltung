@@ -367,6 +367,16 @@ public sealed class PruefungTests
         StringAssert.Contains(Hinweis(jahr, "offen", "BetragFaktor")!.Value.GetProperty("text").GetString(), "415,80 €");
         Assert.HasCount(4, jahr.GetProperty("zeitraeume").EnumerateArray(), "The quarters of the year to choose from.");
         Assert.AreEqual(0, q1.GetProperty("zahlen").GetProperty("fehler").GetInt32(), "The reported first quarter is in order.");
+
+        // The review by the stand-in of the model: one or two sensible conjectures, never an error, beside the fixed rules.
+        var durchsicht = await PostOkAsync(demo, $"{path}/durchsichten", new { jahr = 2026 });
+        var danach = await PostOkAsync(demo, $"{path}/laeufe", new { jahr = 2026 });
+        var vermutungen = danach.GetProperty("offen").EnumerateArray().Where(hinweis => hinweis.GetProperty("quelle").GetString() == "Assistent").ToList();
+
+        Assert.AreEqual(JsonValueKind.Null, durchsicht.GetProperty("problem").ValueKind, durchsicht.ToString());
+        Assert.IsTrue(vermutungen.Count is 1 or 2, string.Join(", ", vermutungen.Select(hinweis => hinweis.GetProperty("titel").GetString())));
+        Assert.IsTrue(vermutungen.All(hinweis => hinweis.GetProperty("schwere").GetString() != "Fehler"));
+        Assert.AreEqual(jahr.GetProperty("zahlen").GetProperty("fehler").GetInt32(), danach.GetProperty("zahlen").GetProperty("fehler").GetInt32());
     }
 
     [TestMethod]

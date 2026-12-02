@@ -46,6 +46,9 @@ internal static class BankAnswers
             BankFailure.NichtsNeues => Conflict(
                 "Nichts Neues",
                 "Alle Zeilen dieser Datei sind schon importiert. Es wurde nichts verdoppelt."),
+            BankFailure.NurFraglich => Conflict(
+                "Nur fragliche Zeilen",
+                "Neu wären nur Zeilen, die vielleicht schon vorhanden sind, und keine davon ist zum Übernehmen angekreuzt. Importiert wurde nichts; wer sicher ist, dass es andere Bewegungen sind, kreuzt sie in der Vorschau an."),
             BankFailure.Stale => Conflict(
                 "Inzwischen geändert",
                 "Die Zeile oder das Konto wurde inzwischen an anderer Stelle geändert, oder es wurde gleichzeitig importiert. Bitte die Seite neu laden und noch einmal versuchen."),
@@ -95,6 +98,7 @@ internal static class BankAnswers
             LesefehlerGrund.KeineTextschicht => $"Dieses PDF hat keine lesbare Textschicht (etwa ein Scan). Ohne zu raten lässt es sich nicht lesen. {CsvStatt}",
             LesefehlerGrund.PdfAufbau => $"Seite {seite} des PDF hat nicht den Aufbau der Umsatzliste von Mein ELBA (Spalten Datum, Buchungstext, Valuta, Betrag). {CsvStatt}",
             LesefehlerGrund.PdfZeile => $"Seite {seite}, Zeile {zeile} des PDF passt weder zu einer neuen Buchung noch zum Text der vorigen; verlässlich lesbar ist das nicht. {CsvStatt}",
+            LesefehlerGrund.PdfZuGross => $"Dieses PDF ist für eine Umsatzliste viel zu umfangreich (Seiten, Wörter oder Lesezeit). {CsvStatt}",
             LesefehlerGrund.PdfSummen => $"Die Summen und Kontostände im PDF stimmen nicht mit den gelesenen Zeilen überein; verlässlich lesbar ist das nicht. {CsvStatt}",
             _ => CsvStatt,
         };

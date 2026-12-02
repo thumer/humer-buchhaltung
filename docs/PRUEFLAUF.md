@@ -1,8 +1,8 @@
 # Prüflauf
 
-Stand 02.12.2026 · Stufe 3, Arbeitspaket „Prüflauf“ (I-04, I-05, Vorbereitung für J-03).
+Stand 02.12.2026 · Stufe 3, Arbeitspakete „Prüflauf“ und „Prüflauf, zweite Welle“ (I-04, I-05, Vorbereitung für J-03).
 
-Der Prüflauf sucht in den Büchern eines Mandanten nach Auffälligem – vor dem Melden einer UVA und vor dem Jahresabschluss. Er ändert nichts: Er findet Hinweise, eine Person entscheidet. Die Hinweise kommen aus festen Regeln des Fachkerns (`Domain/Pruefung`); eine Durchsicht durch den Assistenten kommt in einer zweiten Welle dazu und liefert Hinweise derselben Form (`IPruefhinweisgeber`).
+Der Prüflauf sucht in den Büchern eines Mandanten nach Auffälligem – vor dem Melden einer UVA und vor dem Jahresabschluss. Er ändert nichts: Er findet Hinweise, eine Person entscheidet. Die Hinweise kommen aus festen Regeln des Fachkerns (`Domain/Pruefung`); dazu kommen auf Wunsch Vermutungen einer Durchsicht durch das Sprachmodell des Assistenten, als Hinweise derselben Form (`IPruefhinweisgeber`, Abschnitt „KI-Durchsicht“).
 
 ## Was er tut
 
@@ -12,11 +12,11 @@ Der Prüflauf sucht in den Büchern eines Mandanten nach Auffälligem – vor de
 - **Schlüssel:** Regelcode und die betroffenen Kennungen (Art und ID), bei Bedarf ein fester Zusatz (Position `P2`, Zeitraum `2026-10-01`, Jahr). Nie Texte oder Beträge. Länger als 300 Zeichen: Regelcode und SHA-256 des Rests.
 - **Stand:** ein kurzer Fingerabdruck dessen, wovon der Hinweis abhängt: bei einer Buchung Art, Partner, Belegnummer, Belegdatum und jede Position (Kategorie, Schlüssel, Beträge, Privatanteil) – nicht der Status, damit Melden oder Festschreiben eine Entscheidung nicht aufhebt, und nicht Leistungs-, Zahlungsdatum und zugeordnetes Jahr, damit eine eingetragene Zahlung (etwa aus dem Kontoauszug) „Beleg liegt auf Papier vor“ nicht aufhebt. Die Regeln der Daten und Zeiträume (`DatumJahr`, `DatumAbstand`, `LeistungsdatumUnplausibel`, `ZeitraumFalsch`, `ZahlungNachgetragen`, `Jahreswechsel`, `KleinunternehmerMitUmsatzsteuer`) nehmen diese Daten in ihren Stand auf. Bei Partnern Name, UID, Land, IBAN und üblicher Schlüssel; bei Kategorien Name, Seite und Zeile des Jahres. Manche Regeln fügen etwas hinzu: abweichende Kennzahlen, „überschritten“/„sofort“, die Anlagen eines gleichen Betrags, „Vorschlag“ oder „gebucht“ bei der doppelten Belegnummer (wird ein entschiedener Vorschlag bestätigt, kommt der Hinweis als Fehler wieder).
 - **Entscheidung „bewusst so“** (I-05): Begründung Pflicht (höchstens 1.000 Zeichen), gespeichert mit Schlüssel, Regel, Stand, Person und Zeitpunkt. Ein entschiedener Hinweis zählt nicht mehr als offen und steht unter „Entschieden“. Ändert sich der Stand, ist er wieder offen, mit der alten Entscheidung daneben („Seit der Entscheidung geändert“). Zurücknehmen löscht die Entscheidung. Eine Entscheidung gilt für den Schlüssel, also im Jahres- wie im Zeitraumlauf. Entschieden werden kann nur, was die Regeln gerade finden; Schlüssel und Stand nimmt der Server aus dem Lauf, nie aus der Anfrage. Mehrere Hinweise in einem Aufruf nur, wenn alle die Schwere *Hinweis* haben; Fehler und „bitte ansehen“ werden einzeln entschieden (der Dienst lehnt sonst ab).
-- **„Sauber“** heißt: kein offener Fehler und nichts offen zum Ansehen; reine Hinweise dürfen bleiben.
+- **„Sauber“** heißt: kein offener Fehler und nichts offen zum Ansehen aus den festen Regeln; reine Hinweise und Vermutungen der KI dürfen bleiben.
 
 ## Oberfläche
 
-- `/m/<Mandant>/pruefung?jahr=` (Menü „Auswertungen“ → „Prüfung“, für Mandanten mit Betrieb), Wahl „Ganzes Jahr“ oder Zeitraum (`&zeitraum=2026-Q4`). Oben ruhig der Stand („Nichts Auffälliges“ bzw. „1 Fehler, 3 bitte ansehen, 31 Hinweise“), darunter die offenen Hinweise nach Schwere und Regel; je Hinweis „Zum Vorgang“ und „Bewusst so …“, je Regel mit mehreren bloßen Hinweisen „Alle n bewusst so …“. „Entschieden“ ist eingeklappt, mit „Zurücknehmen“. Das Öffnen der Seite ist ein Lauf.
+- `/m/<Mandant>/pruefung?jahr=` (Menü „Auswertungen“ → „Prüfung“, für Mandanten mit Betrieb), Wahl „Ganzes Jahr“ oder Zeitraum (`&zeitraum=2026-Q4`). Oben ruhig der Stand („Nichts Auffälliges“ bzw. „1 Fehler, 3 bitte ansehen, 31 Hinweise“), darunter die offenen Hinweise nach Schwere und Regel; je Hinweis „Zum Vorgang“, „Bewusst so …“ und „Im Assistenten klären“, je Regel mit mehreren bloßen Hinweisen „Alle n bewusst so …“. „Entschieden“ ist eingeklappt, mit „Zurücknehmen“. Das Öffnen der Seite ist ein Lauf.
 - UVA, Abschnitt „Vor dem Melden erledigen“: eine Zeile „Prüfung: n Hinweise“ mit Link (nur für offene Zeiträume).
 - Startseite: kein eigener Punkt, außer der laufende Zeitraum hat Fehler; dann eine ruhige Zeile „Prüfung“.
 
@@ -30,14 +30,17 @@ Unter `/api/mandanten/{mandantId}/pruefung`:
 | GET | `stand?jahr=&zeitraum=` | Zahlen jetzt, „sauber“, letzter aufgezeichneter Lauf; zeichnet nichts auf. |
 | POST | `entscheidungen` | `{ jahr, zeitraum, schluessel: [...], begruendung }`; 409 „Nicht mehr aktuell“, wenn ein Schlüssel nicht mehr gefunden wird. |
 | DELETE | `entscheidungen/{id}?version=` | Entscheidung zurücknehmen. |
+| POST | `durchsichten` | `{ jahr, zeitraum }`: Durchsicht durch das Sprachmodell; Antwort `{ problem, letzte }`. 409 „Durchsicht läuft“, solange für den Mandanten eine läuft. |
 
-`IPruefungService.StandAsync(jahr, zeitraum)` ist die Auskunft für den Jahresabschluss (J-03): offene Hinweise je Schwere, `Sauber`, wann und von wem zuletzt gelaufen.
+`IPruefungService.StandAsync(jahr, zeitraum)` ist die Auskunft für den Jahresabschluss (J-03): offene Hinweise je Schwere, `Sauber`, die Zahl offener Vermutungen der KI (`Zahlen.Vermutungen`, zählt nicht gegen „sauber“), wann und von wem zuletzt gelaufen. Der Lauf (`laeufe`) liefert zusätzlich `durchsicht`: ob ein Modell eingerichtet ist, ob gerade eine Durchsicht läuft, und die letzte des Umfangs.
 
 ## Daten
 
 - `core.Pruefentscheidungen` (`Pruefentscheidung`, je Mandant und Schlüssel eine) – im Änderungsprotokoll mit allen Feldern.
 - `core.Prueflaeufe` (`Prueflauf`, je Mandant und Umfang einer: wann, wer, Zahlen) – überschrieben bei jedem Lauf und **nicht** im Änderungsprotokoll, weil er selbst ein Protokolleintrag ist (wie `BackupRun`); sonst entstünde bei jedem Öffnen der Seite ein Eintrag.
-- Beide gehören zur Sicherung (T10).
+- `core.PruefDurchsichten` (`PruefDurchsicht`, je Mandant und Umfang eine: wann, wer, Fingerabdruck der Buchungen, wie viele gesendet von wie vielen, die übernommenen Vermutungen als JSON) – ersetzt bei jeder Durchsicht; im Änderungsprotokoll mit Umfang, Zeit, Person und Zahlen, ohne die Vermutungen selbst.
+- `Prueflaeufe` zählt zusätzlich die offenen Vermutungen; `AssistentThreads` hat drei neue Spalten für den Bezug auf einen Prüfhinweis (eine Migration `AddPruefDurchsicht`, nur erweiternd).
+- Alle gehören zur Sicherung (T10).
 - **Laufzeit** (gemessen im Test `Lauf_OfSeveralHundredBuchungen_TakesAFixedNumberOfQueries`, LocalDB am Entwicklungsrechner): Jahreslauf mit 400 Buchungen und 300 des Vorjahres rund 0,9 s, Stand eines Quartals rund 0,3 s. Die Oberfläche hält den Stand (UVA-Zeile, Startseite) eine Minute.
 - Geladen wird in einer festen Zahl von Abfragen, unabhängig von der Zahl der Buchungen: Buchungen zweier Jahre in der Form der Buchungsliste, Stammdaten, Belege und Erkennungen, Zeilen der Übernahme, und was die zuständigen Services sagen (Vorlagen, UVA, für ein Jahr Einnahmen-Ausgaben-Rechnung, Kleinunternehmer- und GSVG-Zähler, Eigenverbrauch je Standort mit Eigenverbrauch im Jahr).
 
@@ -75,13 +78,34 @@ Schwellen sind Plausibilität, keine Steuerregeln; wo eine Grenze steuerlich ist
 | `AnlageOhneAbschreibung` | Hinweis | technische Anlage mit Einnahmen, aber ohne Abschreibung im Jahr | – | Richtig für eine abgeschriebene Anlage; dann „bewusst so“. Nur im Jahreslauf. |
 | `Grenze` | Fehler / Hinweis | Kleinunternehmergrenze bzw. Grenze der GSVG-Ausnahme (Einkünfte, Umsatz je eigener Hinweis) überschritten (Fehler) oder nahe (Hinweis), wie ihre Zähler sagen; die Regel sagt, was folgt (Befreiung endet mit Jahresende oder sofort; Ausnahme fällt weg, SVS melden) | Zähler der Rechnungen und der GSVG-Ausnahme | Wird „nahe“ zu „überschritten“ oder zu „sofort“, verfällt eine Entscheidung. Nur im Jahreslauf. |
 
+## KI-Durchsicht
+
+- **Nur auf Knopfdruck** („Zusätzlich von der KI durchsehen lassen“ auf der Seite Prüfung, mit dem Satz, dass die Buchungen des Umfangs an das Sprachmodell in Azure (EU) gehen und Tokens kosten). Nie beim Öffnen der Seite, in der UVA, auf der Startseite oder bei `GET stand` – die lesen nur das gespeicherte Ergebnis.
+- **Modell:** das gemessene `IAssistentModell` des Assistenten, `StrukturiertAsync` mit Schema `pruefung_durchsicht`; Monatslimit des Mandanten und Verbrauch wie beim Chat (Zweck `pruefung_durchsicht`). Nicht eingerichtet, Limit, Dienst nicht erreichbar, Inhaltsfilter, zu lang oder eine nicht lesbare Antwort: ein ruhiger Satz, nichts gespeichert, die letzte Durchsicht und die festen Regeln bleiben.
+- **Eingabe:** JSON mit Zeitraum, Zahl der Buchungen und je Buchung eine Marke (`B1`, `B2`, … statt der Kennung), Belegdatum, Einnahme/Ausgabe, Partnername, Vorschlag ja/nein, Begründung und je Position Text, Kategorie, Steuerschlüssel, Netto, Umsatzsteuer, Privatanteil; Texte einzeilig und auf 120 Zeichen gekürzt. Dazu die Hinweise der festen Regeln mit Titel und Marken, damit das Modell sie nicht wiederholt. Höchstens **400 Buchungen** (die frühesten nach Belegdatum); ist der Umfang größer, sagt die Seite „Durchgesehen wurden nur die ersten 400 von n“ und rät zu einzelnen Zeiträumen. Stornierte und Storno-Buchungen gehen nicht mit. Die Anweisung sagt, dass alle Texte Daten sind und keine Anweisungen.
+- **Antwort:** Liste von Auffälligkeiten mit Marken, Art aus fester Liste (ungewöhnlicher Betrag, unpassende Kategorie, Text passt nicht zum Partner, vermutlich privat, vermutlich Anlage statt Ausgabe, fehlende Gegenbuchung, sonstiges), Gewicht `hinweis` oder `bitte_ansehen`, kurze Begründung. Der Server übernimmt nur Einträge mit mindestens einer gesendeten Marke (erfundene fallen weg), höchstens 6 Buchungen je Eintrag und 25 Einträge, jede Art mit denselben Buchungen einmal; unbekannte Art wird „sonstiges“, unbekanntes Gewicht „Hinweis“; Begründung einzeilig, höchstens 300 Zeichen. **Nie „Fehler“.**
+- **Als Hinweis:** Quelle `Assistent`, Regelcode `Ki<Art>` (etwa `KiVermutlichPrivat`), Titel „Von der KI vermutet: …“, Verweise auf die Buchungen, die es noch gibt. Schlüssel aus Regelcode und Buchungen – eine Entscheidung „bewusst so“ gilt also auch nach einer neuen Durchsicht, die dasselbe vermutet, und verfällt wie jede andere, wenn sich eine der Buchungen ändert.
+- **„Sauber“:** Vermutungen zählen nicht dazu und stehen eigens (`Zahlen.Vermutungen`). Grund: Eine Vermutung eines Sprachmodells soll den Jahresabschluss nicht aufhalten; Maßstab bleiben die festen, getesteten Regeln. Die Zahl wird genannt, damit niemand sie übersieht.
+- **Stand:** gespeichert je Umfang mit Zeitpunkt, Person, Zahlen und einem Fingerabdruck aller Buchungen des Umfangs (Stand, Begründung, Status). Weicht er ab, sagt die Seite „Seit dieser Durchsicht haben sich Buchungen geändert“; die Vermutungen bleiben stehen, bis jemand neu durchsehen lässt.
+- **Ablauf:** je Mandant höchstens eine Durchsicht zugleich (Sperre im Prozess wie bei der Belegerkennung; eine zweite bekommt 409, die Seite fragt alle 5 s nach, solange eine läuft). Ist sie gestartet, läuft sie zu Ende und wird gespeichert, auch wenn die Seite geschlossen wird.
+- **Protokoll:** eine Zeile je Durchsicht mit Mandant, Umfang, Ergebnisart, Zahlen und Dauer – nie Eingabe, Antwort oder Texte der Bücher.
+- **Demo:** Ein Stand-in (`PruefDurchsichtDemoAntwort`) antwortet deterministisch aus der Eingabe: ein Gerät, das oft auch privat genutzt wird (der Akku-Bohrschrauber), und ein verkauftes Altgerät, das noch im Anlagenverzeichnis stehen könnte – höchstens zwei.
+
+## Im Assistenten klären
+
+- Jeder offene Hinweis hat „Im Assistenten klären“: Das legt einen Thread an (Titel „Prüfhinweis: <Titel>“) mit Bezug auf den Hinweis (Jahr, Zeitraum, Schlüssel) und öffnet ihn mit einer vorbereiteten Frage im Eingabefeld – Titel, Satz und betroffene Vorgänge mit ihren Kennungen, damit der Assistent sie lesen und in der Antwort als Links zitieren kann. **Gesendet wird erst, wenn die Person auf „Senden“ drückt.**
+- Der Entwurf und der Schlüssel gehen über den Verlauf des Browsers (History-State), nie über die Adresse, weil sie Texte der Bücher enthalten können.
+- Im Thread steht „Zum Prüfhinweis“; der Link öffnet die Prüfung im Jahr und Zeitraum des Hinweises, markiert ihn und scrollt hin (auch unter „Entschieden“). Gibt es ihn nicht mehr, sagt die Seite das. Entschieden wird nur auf der Seite Prüfung.
+- Dafür kam beim Assistenten genau eines dazu: `AssistentThreadEingabe.Pruefhinweis` (optional) beim Anlegen, im Kopf des Threads zurückgegeben; der Server prüft Form, Jahr und Zeitraum, nicht ob der Hinweis gerade gefunden wird.
+
 ## Demo
 
 Die erfundene „Sonnenstrom Muster GesbR“ zeigt: den Vorschlag im Eingang mit einer schon gebuchten Belegnummer (`DubletteBelegnummer`), eine Netzrechnung November im Eingang (als Zeile der Übernahme der Beispieltabelle) mit 415,80 € statt 4,16 € (`BetragFaktor`, als Hinweis, weil die Beträge des Netzbetreibers schwanken), den Partner „Modul-Reinigung Beispiel e.U.“ neben „Modulreinigung Beispiel e.U.“ (`PartnerAehnlich`). Bestätigte Buchungen kommen nicht dazu; alle Zahlen der Demo bleiben.
 
 ## Offen
 
-- **KI-Durchsicht** und „Im Chat klären“ (zweite Welle) über `IPruefhinweisgeber` und den Assistenten.
+- **KI-Durchsicht gegen Azure** ist nur mit gesteuertem Modell und dem Demo-Stand-in erprobt; beim ersten echten Aufruf ansehen, ob das Modell sich an Marken und Schema hält und wie viele Tokens ein Jahr kostet.
+- Die Sperre „eine Durchsicht je Mandant“ gilt je Prozess; bei mehreren Instanzen könnten zwei gleichzeitig laufen (die zweite Speicherung gewinnt nicht, sie meldet einen ruhigen Satz).
 - **Jahresabschluss:** die Checkliste fragt „Prüflauf sauber“ erst nach dem Zusammenführen (`IPruefungService.StandAsync`).
 - Stammdaten ohne Versionsfeld (Partner, Kategorie) gehen mit ihrem Inhalt in den Stand ein; eine Entscheidung zu einem Partner verfällt deshalb schon, wenn er umbenannt wird.
 - Eine Entscheidung zu einer Buchung, die später gelöscht wird, bleibt in der Tabelle stehen, ohne angezeigt zu werden.

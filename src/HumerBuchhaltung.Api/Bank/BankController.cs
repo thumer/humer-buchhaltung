@@ -78,9 +78,9 @@ public sealed class BankController(IBankService bank, IOptions<JsonOptions> json
     }
 
     [HttpGet("konten/{kontoId:guid}/zeilen", Name = "ListBankzeilen")]
-    [EndpointSummary("Lists the lines of an account (open, cleared or all), newest first, with proposals for the open ones and the counts above them.")]
-    public async Task<Results<Ok<BankArbeitsliste>, ProblemHttpResult>> ListeAsync(Guid kontoId, [FromQuery] BankFilter? filter, CancellationToken cancellationToken) =>
-        await bank.ListeAsync(kontoId, filter ?? BankFilter.Offen, cancellationToken) is { } liste ? TypedResults.Ok(liste) : NichtGefunden();
+    [EndpointSummary("Lists the lines of an account (open, cleared or all), newest first, with proposals for the open ones and the counts above them; cleared lines up to anzahl (100 without it), the rest counted in weitere.")]
+    public async Task<Results<Ok<BankArbeitsliste>, ProblemHttpResult>> ListeAsync(Guid kontoId, [FromQuery] BankFilter? filter, [FromQuery] int? anzahl, CancellationToken cancellationToken) =>
+        await bank.ListeAsync(kontoId, filter ?? BankFilter.Offen, anzahl, cancellationToken) is { } liste ? TypedResults.Ok(liste) : NichtGefunden();
 
     [HttpGet("konten/{kontoId:guid}/offene-posten", Name = "GetBankOffenePosten")]
     [EndpointSummary("Returns the open items of an account for the days its statements cover: lines not cleared, and Buchungen paid through the bank without a line.")]

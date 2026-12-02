@@ -72,6 +72,9 @@ public enum LesefehlerGrund
 
     /// <summary>The sums or balances the PDF states do not match the lines read: not reliable.</summary>
     PdfSummen,
+
+    /// <summary>The PDF has far more pages or words than a list of bookings, or takes too long to read.</summary>
+    PdfZuGross,
 }
 
 /// <summary>

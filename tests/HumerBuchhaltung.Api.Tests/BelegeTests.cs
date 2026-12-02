@@ -124,9 +124,26 @@ public sealed class BelegeTests
         return (open, reported);
     }
 
-    /// <summary>How many files in the document store have exactly this content; tests running at the same time store other contents.</summary>
+    /// <summary>
+    /// How many files in the document store have exactly this content; tests running at the same time store other contents,
+    /// and may delete theirs while this one looks (a file gone in between is not a copy).
+    /// </summary>
     private static int StoredCopiesOf(byte[] content) =>
-        Directory.EnumerateFiles(s_factory.DocumentFolder).Count(path => new FileInfo(path).Length == content.Length && File.ReadAllBytes(path).AsSpan().SequenceEqual(content));
+        Directory.EnumerateFiles(s_factory.DocumentFolder).Count(path => HasContent(path, content));
+
+    private static bool HasContent(string path, byte[] content)
+    {
+        try
+        {
+            var file = new FileInfo(path);
+            return file.Exists && file.Length == content.Length && File.ReadAllBytes(path).AsSpan().SequenceEqual(content);
+        }
+        catch (IOException)
+        {
+            // Deleted or still being written by another test between listing and reading.
+            return false;
+        }
+    }
 
     private static async Task<int> CountBelegeAsync(Guid mandantId)
     {

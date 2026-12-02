@@ -94,6 +94,12 @@ internal sealed class StammdatenService(AppDbContext context, MandantScope scope
             return StammdatenResult<TData>.Failed(StammdatenFailure.NotFound);
         }
 
+        // A learned bank rule names it: say so, instead of only „still in use“.
+        if (await context.Set<Domain.Bank.Bankregel>().AnyAsync(regel => regel.GeschaeftspartnerId == id || regel.KategorieId == id, cancellationToken))
+        {
+            return StammdatenResult<TData>.Failed(StammdatenFailure.InBankregel);
+        }
+
         var data = entity.ToData();
         if (await Jahresabschluss.StammdatenSperre.PruefenAsync(context, id, data, default, cancellationToken) is { Count: > 0 } gesperrt)
         {

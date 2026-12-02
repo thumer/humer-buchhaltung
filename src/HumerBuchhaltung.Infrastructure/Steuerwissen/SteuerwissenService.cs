@@ -123,7 +123,13 @@ internal sealed partial class SteuerwissenService(
             return UnterlageResult<UnterlageView>.Failed(UnterlageFailure.Format);
         }
 
-        if (UnterlagenText.AusPdf(inhalt) is not { Count: > 0 } abschnitte)
+        var abschnitte = UnterlagenText.AusPdf(inhalt, cancellationToken, out var zuUmfangreich);
+        if (zuUmfangreich)
+        {
+            return UnterlageResult<UnterlageView>.Failed(UnterlageFailure.ZuUmfangreich);
+        }
+
+        if (abschnitte is not { Count: > 0 })
         {
             return UnterlageResult<UnterlageView>.Failed(UnterlageFailure.KeinText);
         }

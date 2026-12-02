@@ -52,6 +52,11 @@ internal sealed class BankService(
 
     private const int MaxSuchtreffer = 20;
 
+    /// <summary>Cleared lines a list shows at first; more on request, at most <see cref="MaxAnzahl"/>.</summary>
+    private const int StandardAnzahl = 100;
+
+    private const int MaxAnzahl = 1000;
+
     private Guid MandantId =>
         scope.CurrentMandantId ?? throw new InvalidOperationException("No Mandant is open; the access check must run first.");
 
@@ -61,23 +66,23 @@ internal sealed class BankService(
     {
         _ = MandantId;
         var konten = await context.Set<Bankkonto>().AsNoTracking().OrderBy(konto => konto.Label).ToListAsync(cancellationToken);
-        var daten = await BankDaten.LesenAsync(context, null, cancellationToken);
+        var staende = await BankStaende.LesenAsync(context, null, cancellationToken);
         var importe = await context.Set<Bankimport>().AsNoTracking()
             .GroupBy(import => import.BankkontoId)
             .Select(gruppe => new { KontoId = gruppe.Key, Von = gruppe.Min(import => import.Von), Bis = gruppe.Max(import => import.Bis), Letzter = gruppe.Max(import => import.ImportiertAm) })
             .ToDictionaryAsync(entry => entry.KontoId, cancellationToken);
         var stand = konten.Select(konto =>
         {
-            var zeilen = daten.Zeilen.Where(zeile => zeile.BankkontoId == konto.Id).Select(daten.Stand).ToList();
+            var zeilen = staende.Where(zeile => zeile.BankkontoId == konto.Id).ToList();
             var import = importe.GetValueOrDefault(konto.Id);
             return new BankkontoStand(
                 konto.Id,
                 konto.Label,
                 konto.Iban,
                 konto.IsActive,
-                zeilen.Count(entry => entry == BankbewegungStand.Offen),
-                zeilen.Count(entry => entry == BankbewegungStand.ImEingang),
-                zeilen.Count(entry => entry is BankbewegungStand.Zugeordnet or BankbewegungStand.KeinGeschaeftsfall),
+                zeilen.Count(entry => entry.Stand == BankbewegungStand.Offen),
+                zeilen.Count(entry => entry.Stand == BankbewegungStand.ImEingang),
+                zeilen.Count(entry => BankStaende.Geklaert(entry.Stand)),
                 import?.Von,
                 import?.Bis,
                 import?.Letzter);
@@ -85,7 +90,7 @@ internal sealed class BankService(
         return new BankUebersicht(stand, stand.Sum(konto => konto.Offen));
     }
 
-    public async Task<BankArbeitsliste?> ListeAsync(Guid bankkontoId, BankFilter filter, CancellationToken cancellationToken)
+    public async Task<BankArbeitsliste?> ListeAsync(Guid bankkontoId, BankFilter filter, int? anzahl, CancellationToken cancellationToken)
     {
         _ = MandantId;
         if (!Enum.IsDefined(filter) || !await context.Set<Bankkonto>().AnyAsync(konto => konto.Id == bankkontoId, cancellationToken))
@@ -93,28 +98,38 @@ internal sealed class BankService(
             return null;
         }
 
-        var daten = await BankDaten.LesenAsync(context, bankkontoId, cancellationToken);
-        var offen = daten.Zeilen.Where(zeile => daten.Stand(zeile) == BankbewegungStand.Offen).ToList();
-        var vorschlaegeJeZeile = await VorschlaegeAsync(offen, daten, cancellationToken);
-        var gezeigt = daten.Zeilen.Where(zeile => filter switch
+        // Lean first: where every line stands. Then only the lines shown are read with their text and proposals; open lines
+        // all (they wait for work), cleared ones newest first up to the number asked for.
+        var staende = await BankStaende.LesenAsync(context, bankkontoId, cancellationToken);
+        var grenze = Math.Clamp(anzahl ?? StandardAnzahl, 1, MaxAnzahl);
+        var passend = staende.Where(zeile => filter switch
         {
-            BankFilter.Offen => daten.Stand(zeile) is BankbewegungStand.Offen or BankbewegungStand.ImEingang,
-            BankFilter.Geklaert => daten.Stand(zeile) is BankbewegungStand.Zugeordnet or BankbewegungStand.KeinGeschaeftsfall,
+            BankFilter.Offen => zeile.Stand is BankbewegungStand.Offen or BankbewegungStand.ImEingang,
+            BankFilter.Geklaert => BankStaende.Geklaert(zeile.Stand),
             _ => true,
         }).ToList();
-        var ansichten = await AnsichtenAsync(gezeigt, daten, vorschlaegeJeZeile, cancellationToken);
-        var importe = await context.Set<Bankimport>().AsNoTracking().Where(import => import.BankkontoId == bankkontoId).ToListAsync(cancellationToken);
-        var staende = daten.Zeilen.Select(daten.Stand).ToList();
+        var gezeigt = passend.Where(zeile => !BankStaende.Geklaert(zeile.Stand)).Take(MaxAnzahl)
+            .Concat(passend.Where(zeile => BankStaende.Geklaert(zeile.Stand)).Take(grenze))
+            .Select(zeile => zeile.Id)
+            .ToHashSet();
+
+        var daten = await BankDaten.LesenAsync(context, bankkontoId, gezeigt, cancellationToken);
+        var zeilen = daten.Zeilen.Where(zeile => gezeigt.Contains(zeile.Id)).ToList();
+        var offen = zeilen.Where(zeile => daten.Stand(zeile) == BankbewegungStand.Offen).ToList();
+        var vorschlaegeJeZeile = await VorschlaegeAsync(offen, daten, cancellationToken);
+        var ansichten = await AnsichtenAsync(zeilen, daten, vorschlaegeJeZeile, cancellationToken);
+        var importe = await context.Set<Bankimport>().AsNoTracking().Where(import => import.BankkontoId == bankkontoId).Select(import => new { import.Von, import.Bis }).ToListAsync(cancellationToken);
         return new BankArbeitsliste(
             bankkontoId,
             filter,
-            staende.Count(stand => stand == BankbewegungStand.Offen),
-            staende.Count(stand => stand == BankbewegungStand.ImEingang),
-            staende.Count(stand => stand is BankbewegungStand.Zugeordnet or BankbewegungStand.KeinGeschaeftsfall),
+            staende.Count(zeile => zeile.Stand == BankbewegungStand.Offen),
+            staende.Count(zeile => zeile.Stand == BankbewegungStand.ImEingang),
+            staende.Count(zeile => BankStaende.Geklaert(zeile.Stand)),
             vorschlaegeJeZeile.Values.Count(liste => liste.FirstOrDefault() is { Eindeutig: true }),
             importe.Count == 0 ? null : importe.Min(import => import.Von),
             importe.Count == 0 ? null : importe.Max(import => import.Bis),
-            ansichten);
+            ansichten,
+            passend.Count - ansichten.Count);
     }
 
     public async Task<BankbewegungView?> GetAsync(Guid bewegungId, CancellationToken cancellationToken)
@@ -127,13 +142,14 @@ internal sealed class BankService(
     public async Task<IReadOnlyList<BankBuchungTreffer>?> SuchenAsync(Guid bewegungId, string? suche, CancellationToken cancellationToken)
     {
         _ = MandantId;
-        var zeile = await context.Set<Bankbewegung>().AsNoTracking().SingleOrDefaultAsync(entry => entry.Id == bewegungId, cancellationToken);
-        if (zeile is null)
+        var kontoId = await context.Set<Bankbewegung>().AsNoTracking().Where(entry => entry.Id == bewegungId).Select(entry => (Guid?)entry.BankkontoId).SingleOrDefaultAsync(cancellationToken);
+        if (kontoId is not { } konto)
         {
             return null;
         }
 
-        var daten = await BankDaten.LesenAsync(context, zeile.BankkontoId, cancellationToken);
+        var daten = await BankDaten.LesenAsync(context, konto, [bewegungId], cancellationToken);
+        var zeile = daten.Zeilen.Single(entry => entry.Id == bewegungId);
         var partnerNamen = daten.Partner.ToDictionary(partner => partner.Id, partner => partner.Name);
         var text = Checker.Clean(suche);
         var vergleich = Buchungstext.Vergleichsform(text);
@@ -161,31 +177,77 @@ internal sealed class BankService(
             return null;
         }
 
-        var importe = await context.Set<Bankimport>().AsNoTracking().Where(import => import.BankkontoId == bankkontoId).ToListAsync(cancellationToken);
-        var daten = await BankDaten.LesenAsync(context, bankkontoId, cancellationToken);
-        var offen = daten.Zeilen.Where(zeile => daten.Stand(zeile) == BankbewegungStand.Offen).ToList();
-        var ansichten = await AnsichtenAsync(offen, daten, new Dictionary<Guid, IReadOnlyList<BankVorschlag>>(), cancellationToken);
-        if (importe.Count == 0)
+        var staende = await BankStaende.LesenAsync(context, bankkontoId, cancellationToken);
+        var offenIds = staende.Where(zeile => zeile.Stand == BankbewegungStand.Offen).Select(zeile => zeile.Id).Take(MaxAnzahl).ToHashSet();
+        var daten = await BankDaten.LesenAsync(context, bankkontoId, offenIds, cancellationToken);
+        var ansichten = await AnsichtenAsync([.. daten.Zeilen.Where(zeile => offenIds.Contains(zeile.Id))], daten, new Dictionary<Guid, IReadOnlyList<BankVorschlag>>(), cancellationToken);
+
+        // The days the statements cover, piece by piece: a gap between two statements is no day „without bank line“.
+        var abschnitte = Abschnitte(await context.Set<Bankimport>().AsNoTracking()
+            .Where(import => import.BankkontoId == bankkontoId)
+            .Select(import => new BankAbschnitt(import.Von, import.Bis))
+            .ToListAsync(cancellationToken));
+        if (abschnitte.Count == 0)
         {
-            return new BankOffenePosten(bankkontoId, null, null, ansichten, []);
+            return new BankOffenePosten(bankkontoId, null, null, ansichten, [], []);
         }
 
-        var von = importe.Min(import => import.Von);
-        var bis = importe.Max(import => import.Bis);
-        var partnerNamen = daten.Partner.ToDictionary(partner => partner.Id, partner => partner.Name);
+        var von = abschnitte[0].Von;
+        var bis = abschnitte[^1].Bis;
 
-        // Paid through the bank in the days the statements cover, and not (fully) found on a line. Cash, private money and
+        // Paid through the bank in those days, and not (fully) found on a line of any account. Cash, private money and
         // withdrawals never need a bank line (C-15).
-        var ohneZeile = daten.Buchungen.Values
-            .Where(buchung => buchung.Status != BuchungStatus.Vorschlag
-                && buchung.Zahlungsweg == Zahlungsweg.Bank
-                && buchung.Zahlungsdatum is { } tag && tag >= von && tag <= bis
-                && buchung.Brutto != 0m
-                && daten.Zugeordnet(buchung.Id) != BankDaten.Erwartet(buchung))
+        var bezahlt = await context.Set<Buchung>().IgnoreAutoIncludes().AsNoTracking()
+            .Where(buchung => buchung.Status != BuchungStatus.Vorschlag && buchung.Zahlungsweg == Zahlungsweg.Bank && buchung.Zahlungsdatum >= von && buchung.Zahlungsdatum <= bis)
+            .Select(buchung => buchung.Id)
+            .ToListAsync(cancellationToken);
+        var buchungen = await BankDaten.BuchungenAsync(context, DateOnly.MaxValue, bezahlt, cancellationToken);
+        var zugeordnet = await context.Set<Bankzuordnung>().AsNoTracking()
+            .Where(zuordnung => bezahlt.Contains(zuordnung.BuchungId))
+            .GroupBy(zuordnung => zuordnung.BuchungId)
+            .Select(gruppe => new { BuchungId = gruppe.Key, Summe = gruppe.Sum(zuordnung => zuordnung.Betrag) })
+            .ToDictionaryAsync(entry => entry.BuchungId, entry => entry.Summe, cancellationToken);
+        var partnerNamen = daten.Partner.ToDictionary(partner => partner.Id, partner => partner.Name);
+        var ohneZeile = buchungen.Values
+            .Where(buchung => buchung.Brutto != 0m
+                && buchung.Zahlungsdatum is { } tag && abschnitte.Any(abschnitt => abschnitt.Von <= tag && tag <= abschnitt.Bis)
+                && zugeordnet.GetValueOrDefault(buchung.Id) != BankDaten.Erwartet(buchung))
             .OrderBy(buchung => buchung.Zahlungsdatum)
-            .Select(buchung => Posten(daten, buchung.Id, BankDaten.Erwartet(buchung) - daten.Zugeordnet(buchung.Id), null, partnerNamen))
+            .Select(buchung => new BankVorschlagPosten(
+                buchung.Id,
+                BankDaten.Erwartet(buchung) - zugeordnet.GetValueOrDefault(buchung.Id),
+                buchung.Belegnummer,
+                partnerNamen.GetValueOrDefault(buchung.PartnerId) ?? string.Empty,
+                buchung.Art,
+                buchung.Belegdatum,
+                buchung.Zahlungsdatum,
+                buchung.Zahlungsweg,
+                buchung.Brutto,
+                BankDaten.Erwartet(buchung) - zugeordnet.GetValueOrDefault(buchung.Id),
+                null,
+                null,
+                null))
             .ToList();
-        return new BankOffenePosten(bankkontoId, von, bis, ansichten, ohneZeile);
+        return new BankOffenePosten(bankkontoId, von, bis, ansichten, ohneZeile, abschnitte);
+    }
+
+    /// <summary>Overlapping or touching periods of statements joined, in order.</summary>
+    private static List<BankAbschnitt> Abschnitte(IEnumerable<BankAbschnitt> einzelne)
+    {
+        var ergebnis = new List<BankAbschnitt>();
+        foreach (var abschnitt in einzelne.OrderBy(entry => entry.Von))
+        {
+            if (ergebnis.Count > 0 && abschnitt.Von <= ergebnis[^1].Bis.AddDays(1))
+            {
+                ergebnis[^1] = ergebnis[^1] with { Bis = abschnitt.Bis > ergebnis[^1].Bis ? abschnitt.Bis : ergebnis[^1].Bis };
+            }
+            else
+            {
+                ergebnis.Add(abschnitt);
+            }
+        }
+
+        return ergebnis;
     }
 
     public async Task<Wartend?> WartendAsync(CancellationToken cancellationToken)
@@ -196,16 +258,9 @@ internal sealed class BankService(
             return null;
         }
 
-        if (!await context.Set<Bankbewegung>().AnyAsync(zeile => zeile.Stand != BankbewegungStand.KeinGeschaeftsfall, cancellationToken))
-        {
-            return new Wartend(0, null);
-        }
-
-        var daten = await BankDaten.LesenAsync(context, null, cancellationToken);
-        var offen = daten.Zeilen.Where(zeile => daten.Stand(zeile) == BankbewegungStand.Offen).ToList();
+        var offen = (await BankStaende.LesenAsync(context, null, cancellationToken)).Where(zeile => zeile.Stand == BankbewegungStand.Offen).ToList();
         return new Wartend(offen.Count, offen.Count == 0 ? null : offen.Min(zeile => zeile.Buchungsdatum));
     }
-
     public async Task<IReadOnlyList<BankregelView>> RegelnAsync(CancellationToken cancellationToken)
     {
         _ = MandantId;
@@ -261,7 +316,9 @@ internal sealed class BankService(
             auszug.Kontrolle,
             auszug.Art == BankauszugArt.Pdf,
             schonImportiert,
-            zeilen));
+            zeilen,
+            !gelesen.KontoGenannt,
+            auszug.Art == BankauszugArt.Pdf && auszug.Kontrolle is null));
     }
 
     public async Task<BankResult<BankimportErgebnis>> ImportierenAsync(Guid bankkontoId, BankDatei datei, BankImportBestaetigung bestaetigung, CancellationToken cancellationToken)
@@ -321,7 +378,7 @@ internal sealed class BankService(
                 var neu = befunde.Where(befund => befund.Stand == Dublettenstand.Neu || (befund.Stand == Dublettenstand.Fraglich && fraglichGewaehlt.Contains(befund.Fingerabdruck))).ToList();
                 if (neu.Count == 0)
                 {
-                    return BankResult<BankimportErgebnis>.Failed(BankFailure.NichtsNeues);
+                    return BankResult<BankimportErgebnis>.Failed(befunde.Any(befund => befund.Stand == Dublettenstand.Fraglich) ? BankFailure.NurFraglich : BankFailure.NichtsNeues);
                 }
 
                 var fraglich = befunde.Count(befund => befund.Stand == Dublettenstand.Fraglich);
@@ -331,8 +388,10 @@ internal sealed class BankService(
                     konto.Id,
                     auszug.Art,
                     gelesen.Pruefsumme,
-                    auszug.Von!.Value,
-                    auszug.Bis!.Value,
+
+                    // The days the statement covers: the period a PDF names, else the days of its first and last line.
+                    auszug.ZeitraumVon is { } von && von <= auszug.Von!.Value ? von : auszug.Von!.Value,
+                    auszug.ZeitraumBis is { } bis && bis >= auszug.Bis!.Value ? bis : auszug.Bis!.Value,
                     auszug.Zeilen.Count,
                     neu.Count,
                     befunde.Count(befund => befund.Stand == Dublettenstand.SchonVorhanden),
@@ -388,10 +447,12 @@ internal sealed class BankService(
         var kontoIds = konten.Select(entry => entry.BankkontoId).Distinct().OrderBy(id => id).ToList();
         var ergebnis = await InTransaktionAsync(mandantId, kontoIds, async () =>
         {
+            // Read once; each line writes what it did into it, so that the next line sees the Buchungen as they are now.
+            var daten = await BankDaten.LesenAsync(context, kontoIds.Count == 1 ? kontoIds[0] : null, ids, cancellationToken);
             var probleme = new List<BankProblem>();
             foreach (var eingabe in zuordnungen)
             {
-                if (await ZuordnenEinzelnAsync(mandantId, eingabe, durch, cancellationToken) is { } problem)
+                if (await ZuordnenEinzelnAsync(mandantId, eingabe, daten, durch, cancellationToken) is { } problem)
                 {
                     probleme.Add(problem);
 
@@ -418,7 +479,7 @@ internal sealed class BankService(
     }
 
     /// <summary>Assigns one line inside the transaction of the step; returns what refused it, or null.</summary>
-    private async Task<BankProblem?> ZuordnenEinzelnAsync(Guid mandantId, BankZuordnungEingabe eingabe, Confirmation durch, CancellationToken cancellationToken)
+    private async Task<BankProblem?> ZuordnenEinzelnAsync(Guid mandantId, BankZuordnungEingabe eingabe, BankDaten daten, Confirmation durch, CancellationToken cancellationToken)
     {
         BankProblem Problem(BankFailure failure, params FieldError[] errors) => new(eingabe.BewegungId, failure, errors, null, null);
 
@@ -427,7 +488,6 @@ internal sealed class BankService(
             return Problem(BankFailure.Invalid, new FieldError("version", FieldErrorCode.Required));
         }
 
-        var daten = await BankDaten.LesenAsync(context, (await context.Set<Bankbewegung>().AsNoTracking().SingleAsync(zeile => zeile.Id == eingabe.BewegungId, cancellationToken)).BankkontoId, cancellationToken);
         var zeile = daten.Zeilen.Single(entry => entry.Id == eingabe.BewegungId);
         if (zeile.Version != version)
         {
@@ -439,22 +499,13 @@ internal sealed class BankService(
             return Problem(BankFailure.FalscherStand);
         }
 
-        // The Buchungen and parts: as the person chose, or the best proposal as shown.
-        List<(Guid BuchungId, decimal? Betrag)> gewaehlt;
-        if (eingabe.Posten is { Count: > 0 } posten)
+        // The Buchungen and parts exactly as the person saw and confirmed them; never what the rules would pick now.
+        if (eingabe.Posten is not { Count: > 0 } posten)
         {
-            gewaehlt = [.. posten.Select(entry => (entry.BuchungId, entry.Betrag))];
+            return Problem(BankFailure.Invalid, new FieldError("posten", FieldErrorCode.Required));
         }
-        else
-        {
-            var vorschlag = (await VorschlaegeAsync([zeile], daten, cancellationToken)).GetValueOrDefault(zeile.Id)?.FirstOrDefault();
-            if (vorschlag is not { Art: BankVorschlagArt.Zuordnung or BankVorschlagArt.Sammelzahlung or BankVorschlagArt.Teilzahlung })
-            {
-                return Problem(BankFailure.Invalid, new FieldError("posten", FieldErrorCode.Required));
-            }
 
-            gewaehlt = [.. vorschlag.Posten.Select(entry => (entry.BuchungId, (decimal?)entry.Betrag))];
-        }
+        List<(Guid BuchungId, decimal? Betrag)> gewaehlt = [.. posten.Select(entry => (entry.BuchungId, entry.Betrag))];
 
         if (gewaehlt.Count > Buchung.MaxPositionen || gewaehlt.Select(entry => entry.BuchungId).Distinct().Count() != gewaehlt.Count)
         {
@@ -491,7 +542,8 @@ internal sealed class BankService(
         foreach (var (buchung, betrag) in teile)
         {
             var bisher = (daten.ZuordnungenJeBuchung.GetValueOrDefault(buchung.Id) ?? [])
-                .Select(zuordnung => (Tag: daten.Zeilen.FirstOrDefault(entry => entry.Id == zuordnung.BankbewegungId)?.Buchungsdatum ?? zeile.Buchungsdatum, zuordnung.Betrag))
+                .Where(zuordnung => zuordnung.BankbewegungId != zeile.Id)
+                .Select(zuordnung => (Tag: daten.Tag(zuordnung.BankbewegungId) ?? zeile.Buchungsdatum, zuordnung.Betrag))
                 .Append((zeile.Buchungsdatum, betrag))
                 .ToList();
             var bild = Teilzahlung.Bewerten(BankDaten.Erwartet(buchung), bisher, tag => perioden.ZeitraumOf(tag)?.Kennung ?? tag.Year.ToString(CultureInfo.InvariantCulture));
@@ -537,10 +589,10 @@ internal sealed class BankService(
         context.ChangeTracker.Clear();
         var bewegung = await context.Set<Bankbewegung>().SingleAsync(entry => entry.Id == zeile.Id, cancellationToken);
         await AufraeumenAsync(bewegung, daten, cancellationToken);
-        foreach (var (buchung, betrag, wurdeGesetzt, rechnungId) in gesetzt)
-        {
-            context.Add(Bankzuordnung.Create(Guid.CreateVersion7(), mandantId, bewegung.Id, buchung.Id, rechnungId, betrag, wurdeGesetzt, buchung.Zahlungsdatum, buchung.Zahlungsweg, durch));
-        }
+        var neue = gesetzt
+            .Select(entry => Bankzuordnung.Create(Guid.CreateVersion7(), mandantId, bewegung.Id, entry.Buchung.Id, entry.RechnungId, entry.Betrag, entry.Gesetzt, entry.Buchung.Zahlungsdatum, entry.Buchung.Zahlungsweg, durch))
+            .ToList();
+        context.AddRange(neue);
 
         bewegung.Zuordnen(durch);
         if (eingabe.Merken && gesetzt.Count > 0)
@@ -551,6 +603,7 @@ internal sealed class BankService(
         }
 
         await context.SaveChangesAsync(cancellationToken);
+        daten.Fortschreiben(bewegung, neue, [.. schritte.Where(schritt => schritt.Setzen is not null && gesetzt.Any(entry => entry.Buchung.Id == schritt.Buchung.Id && entry.Gesetzt)).Select(schritt => (schritt.Buchung.Id, schritt.Setzen!.Value))]);
         return null;
     }
 
@@ -724,7 +777,7 @@ internal sealed class BankService(
             gegenzeile.AlsRueckbuchung(bewegung, durch);
             await context.SaveChangesAsync(cancellationToken);
             return null;
-        }, cancellationToken);
+        }, cancellationToken, gegenId);
     }
 
     public async Task<BankResult<BankbewegungView>> ZuruecknehmenAsync(Guid bewegungId, int? version, CancellationToken cancellationToken)
@@ -743,7 +796,7 @@ internal sealed class BankService(
 
         var fehler = await InTransaktionAsync(mandantId, [konto], async () =>
         {
-            var daten = await BankDaten.LesenAsync(context, konto, cancellationToken);
+            var daten = await BankDaten.LesenAsync(context, konto, [bewegungId], cancellationToken);
             var zeile = daten.Zeilen.Single(entry => entry.Id == bewegungId);
             if (zeile.Version != expected)
             {
@@ -823,7 +876,7 @@ internal sealed class BankService(
     /// The frame of a step on one line: under the lock of its account, in one transaction, only on an open line of the version
     /// read. <paramref name="schritt"/> returns what refused it, or null; the answer is then the line as it is now.
     /// </summary>
-    private async Task<BankResult<BankbewegungView>> SchrittAsync(Guid bewegungId, int? version, Func<Bankbewegung, BankDaten, Task<BankResult<BankbewegungView>?>> schritt, CancellationToken cancellationToken)
+    private async Task<BankResult<BankbewegungView>> SchrittAsync(Guid bewegungId, int? version, Func<Bankbewegung, BankDaten, Task<BankResult<BankbewegungView>?>> schritt, CancellationToken cancellationToken, Guid? auch = null)
     {
         var mandantId = MandantId;
         if (version is not { } expected)
@@ -839,7 +892,7 @@ internal sealed class BankService(
 
         var fehler = await InTransaktionAsync(mandantId, [konto], async () =>
         {
-            var daten = await BankDaten.LesenAsync(context, konto, cancellationToken);
+            var daten = await BankDaten.LesenAsync(context, konto, auch is { } weitere ? [bewegungId, weitere] : [bewegungId], cancellationToken);
             var zeile = daten.Zeilen.Single(entry => entry.Id == bewegungId);
             if (zeile.Version != expected)
             {
@@ -928,7 +981,7 @@ internal sealed class BankService(
         foreach (var zuordnung in eigene.Where(entry => daten.Buchungen.ContainsKey(entry.BuchungId)))
         {
             var spaeter = (daten.ZuordnungenJeBuchung.GetValueOrDefault(zuordnung.BuchungId) ?? [])
-                .Any(andere => andere.BankbewegungId != zeile.Id && andere.ZahlungGesetzt && andere.ZugeordnetAm > zuordnung.ZugeordnetAm);
+                .Any(andere => andere.BankbewegungId != zeile.Id && andere.ZahlungGesetzt);
             if (spaeter)
             {
                 return BankResult<BankbewegungView>.Failed(BankFailure.FalscherStand);
@@ -1042,7 +1095,8 @@ internal sealed class BankService(
 
     // --- Reading a file -------------------------------------------------------------------------------------------------------
 
-    private sealed record Gelesen(Bankauszug? Auszug, string Pruefsumme, BankResult<BankauszugVorschau>? Fehler);
+    /// <summary>The file as read; <see cref="KontoGenannt"/>: it names its account (the PDF in its head, the CSV in its name).</summary>
+    private sealed record Gelesen(Bankauszug? Auszug, string Pruefsumme, BankResult<BankauszugVorschau>? Fehler, bool KontoGenannt = false);
 
     /// <summary>
     /// Reads the file once, at most <see cref="BankauszugDatei.MaxBytes"/>: its kind by content, its lines by the reader of
@@ -1074,9 +1128,9 @@ internal sealed class BankService(
         Bankauszug auszug;
         if (art == BankauszugArt.Pdf)
         {
-            var seiten = PdfTextschicht.Lesen(inhalt);
+            var seiten = PdfTextschicht.Lesen(inhalt, cancellationToken, out var zuGross);
             auszug = seiten is null
-                ? Bankauszug.Abgelehnt(BankauszugArt.Pdf, [new BankauszugFehler(LesefehlerGrund.KeineTextschicht)])
+                ? Bankauszug.Abgelehnt(BankauszugArt.Pdf, [new BankauszugFehler(zuGross ? LesefehlerGrund.PdfZuGross : LesefehlerGrund.KeineTextschicht)])
                 : ElbaPdf.Lesen(seiten);
         }
         else
@@ -1095,7 +1149,7 @@ internal sealed class BankService(
             return new Gelesen(null, pruefsumme, new BankResult<BankauszugVorschau>(null, BankFailure.AnderesKonto, [], [], DateiIbanEnde: BankauszugDatei.Ende(dateiIban!)));
         }
 
-        return new Gelesen(auszug, pruefsumme, null);
+        return new Gelesen(auszug, pruefsumme, null, dateiIban is not null);
     }
 
     private sealed record Gespeichert(List<GespeicherteBankzeile> Zeilen, Dictionary<Guid, BankbewegungStand> Staende);
@@ -1122,7 +1176,7 @@ internal sealed class BankService(
     private async Task<List<BankbewegungView>> AnsichtenAsync(Guid kontoId, IReadOnlySet<Guid> ids, CancellationToken cancellationToken)
     {
         context.ChangeTracker.Clear();
-        var daten = await BankDaten.LesenAsync(context, kontoId, cancellationToken);
+        var daten = await BankDaten.LesenAsync(context, kontoId, ids, cancellationToken);
         var zeilen = daten.Zeilen.Where(zeile => ids.Contains(zeile.Id)).ToList();
         var offen = zeilen.Where(zeile => daten.Stand(zeile) == BankbewegungStand.Offen).ToList();
         return await AnsichtenAsync(zeilen, daten, await VorschlaegeAsync(offen, daten, cancellationToken), cancellationToken);
@@ -1199,6 +1253,7 @@ internal sealed class BankService(
                         .ToList()
                     : [];
                 var (zuruecknehmbar, hinweis) = Ruecknahme(zeile, stand, daten);
+                var abweichung = daten.Abweichung(zeile);
                 return new BankbewegungView(
                     zeile.Id,
                     zeile.BankkontoId,
@@ -1215,10 +1270,11 @@ internal sealed class BankService(
                     zeile.RueckbuchungZuId,
                     vorschlaegeView,
                     zuruecknehmbar,
-                    hinweis,
+                    abweichung ?? hinweis,
                     stand == BankbewegungStand.Offen ? null : zeile.GeklaertAm,
                     stand == BankbewegungStand.Offen || zeile.GeklaertVon is null ? null : namen.GetValueOrDefault(zeile.GeklaertVon.Value),
-                    zeile.Version);
+                    zeile.Version,
+                    abweichung is not null);
             }),
         ];
     }
@@ -1263,13 +1319,18 @@ internal sealed class BankService(
                     : $"Die Zahlung von {buchung.Belegnummer} ist gemeldet und bleibt stehen. Korrigiert wird mit einem Storno.");
             }
 
-            if ((daten.ZuordnungenJeBuchung.GetValueOrDefault(buchung.Id) ?? []).Any(andere => andere.BankbewegungId != zeile.Id && andere.ZahlungGesetzt && andere.ZugeordnetAm > zuordnung.ZugeordnetAm))
+            if ((daten.ZuordnungenJeBuchung.GetValueOrDefault(buchung.Id) ?? []).Any(andere => andere.BankbewegungId != zeile.Id && andere.ZahlungGesetzt))
             {
-                return (false, $"Eine spätere Zeile hat die Zahlung von {buchung.Belegnummer} vervollständigt; zuerst jene zurücknehmen.");
+                return (false, $"Eine andere Zeile hat die Zahlung von {buchung.Belegnummer} vervollständigt; zuerst jene zurücknehmen.");
             }
         }
 
-        return (true, null);
+        // A Buchung entered for this very line: taking back lets go of the line, the Buchung stays.
+        var erfasst = eigene.Select(zuordnung => daten.Buchungen.GetValueOrDefault(zuordnung.BuchungId))
+            .FirstOrDefault(buchung => buchung is { Herkunft: Herkunft.Bank } && buchung.Zahlungsdatum == zeile.Buchungsdatum && eigene.Any(zuordnung => zuordnung.BuchungId == buchung.Id && !zuordnung.ZahlungGesetzt));
+        return erfasst is null
+            ? (true, null)
+            : (true, $"Zurücknehmen löst nur die Zuordnung. Die Buchung {erfasst.Belegnummer} bleibt stehen und ist weiter bezahlt; gelöscht oder storniert wird sie in der Buchungsliste.");
     }
 
     private BankVorschlagView Vorschlagsansicht(

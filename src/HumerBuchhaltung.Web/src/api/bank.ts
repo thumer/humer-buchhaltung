@@ -85,6 +85,10 @@ export interface BankauszugVorschau {
   kontrolle: BankauszugKontrolle | null
   ausPdf: boolean
   dateiSchonImportiert: boolean
+  /** The file names no account (a CSV whose name was changed): the person checks it is the right one. */
+  kontoNichtGenannt: boolean
+  /** A PDF that states neither balances nor sums: its lines were not checked against anything. */
+  nichtGegengeprueft: boolean
   zeilen: BankVorschauZeile[]
 }
 
@@ -216,6 +220,8 @@ export interface Bankbewegung {
   geklaertAm: string | null
   geklaertVon: string | null
   version: number
+  /** A Vorschlag of the line was confirmed in the Eingang with another amount, day or way of payment; hinweis says what. */
+  bitteAnsehen: boolean
 }
 
 export interface BankArbeitsliste {
@@ -229,6 +235,8 @@ export interface BankArbeitsliste {
   auszuegeAb: string | null
   auszuegeBis: string | null
   zeilen: Bankbewegung[]
+  /** Cleared lines of the filter not shown yet (ask for more with a larger nzahl). */
+  weitere: number
 }
 
 /** A Buchung found by „Andere Buchung …“. */
@@ -243,11 +251,11 @@ export interface BankZuordnungPosten {
   betrag?: number | null
 }
 
-/** Assigning one line; `posten: null` takes the best proposal as shown. */
+/** Assigning one line to the Buchungen the person saw and confirmed. */
 export interface BankZuordnungEingabe {
   bewegungId: string
   version: number
-  posten: BankZuordnungPosten[] | null
+  posten: BankZuordnungPosten[]
   zahlungsdatumUebernehmen: boolean
   merken: boolean
 }
@@ -291,6 +299,8 @@ export interface BankOffenePosten {
   bis: string | null
   bankzeilen: Bankbewegung[]
   buchungenOhneBankzeile: BankVorschlagPosten[]
+  /** The days the statements actually cover; a gap between two statements is no day without bank line. */
+  abschnitte: { von: string; bis: string }[] | null
 }
 
 /** A statement has at most 5 MB; checked here too, so that nobody waits for a refusal. */
@@ -302,7 +312,7 @@ export const bankKeys = {
   /** Everything about the bank lines of a Mandant; invalidated after every change. */
   all: (mandantId: string) => ['mandanten', mandantId, 'bank'] as const,
   uebersicht: (mandantId: string) => [...bankKeys.all(mandantId), 'uebersicht'] as const,
-  zeilen: (mandantId: string, kontoId: string, filter: BankFilter) => [...bankKeys.all(mandantId), 'zeilen', kontoId, filter] as const,
+  zeilen: (mandantId: string, kontoId: string, filter: BankFilter, anzahl = 100) => [...bankKeys.all(mandantId), 'zeilen', kontoId, filter, anzahl] as const,
   zeile: (mandantId: string, id: string) => [...bankKeys.all(mandantId), 'zeile', id] as const,
   offenePosten: (mandantId: string, kontoId: string) => [...bankKeys.all(mandantId), 'offene-posten', kontoId] as const,
   regeln: (mandantId: string) => [...bankKeys.all(mandantId), 'regeln'] as const,
@@ -315,10 +325,10 @@ export const bankUebersichtQuery = (mandantId: string) =>
     queryFn: ({ signal }) => api<BankUebersicht>(base(mandantId), { signal }),
   })
 
-export const bankzeilenQuery = (mandantId: string, kontoId: string, filter: BankFilter) =>
+export const bankzeilenQuery = (mandantId: string, kontoId: string, filter: BankFilter, anzahl = 100) =>
   queryOptions({
-    queryKey: bankKeys.zeilen(mandantId, kontoId, filter),
-    queryFn: ({ signal }) => api<BankArbeitsliste>(`${base(mandantId)}/konten/${kontoId}/zeilen?filter=${filter}`, { signal }),
+    queryKey: bankKeys.zeilen(mandantId, kontoId, filter, anzahl),
+    queryFn: ({ signal }) => api<BankArbeitsliste>(`${base(mandantId)}/konten/${kontoId}/zeilen?filter=${filter}&anzahl=${anzahl}`, { signal }),
   })
 
 export const bankzeileQuery = (mandantId: string, id: string) =>

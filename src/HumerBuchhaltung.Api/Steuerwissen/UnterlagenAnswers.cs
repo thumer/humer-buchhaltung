@@ -38,6 +38,7 @@ internal static class UnterlagenAnswers
             UnterlageFailure.KeinText => Unprocessable("Kein Text im PDF", "Das PDF enthält keinen lesbaren Text (vermutlich ein Scan). Bitte ein PDF mit Textschicht hochladen oder den Text als Notiz einfügen."),
             UnterlageFailure.Format => Unprocessable("Kein PDF", "Hochgeladen werden PDF-Dateien mit Text. Eine Text- oder Markdown-Datei bitte als Text einfügen."),
             UnterlageFailure.ZuGross => Unprocessable("Zu groß", $"Die Datei ist größer als {UploadCheck.MaxBytes / (1024 * 1024)} MB. Bitte in Teilen hochladen."),
+            UnterlageFailure.ZuUmfangreich => Unprocessable("Zu umfangreich", "Das PDF hat zu viele Seiten oder zu viel Text, um es auf einmal zu lesen. Bitte in Teilen hochladen, etwa je Kapitel."),
             UnterlageFailure.Leer => Unprocessable("Leer", "Die Datei ist leer."),
             _ => throw UnexpectedOutcome.Of(result.Failure),
         };

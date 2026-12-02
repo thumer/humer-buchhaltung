@@ -24,10 +24,13 @@ internal static class UnterlagenText
 
     private const int UeberschriftMax = 90;
 
-    /// <summary>The sections of a PDF, or null when it has no usable text layer (a scan) or cannot be read.</summary>
-    public static IReadOnlyList<TextAbschnitt>? AusPdf(byte[] inhalt)
+    /// <summary>
+    /// The sections of a PDF, or null when it has no usable text layer (a scan), cannot be read, or – with
+    /// <paramref name="zuGross"/> – has more pages or words than the reader of the text layer takes.
+    /// </summary>
+    public static IReadOnlyList<TextAbschnitt>? AusPdf(byte[] inhalt, CancellationToken cancellationToken, out bool zuGross)
     {
-        if (PdfTextschicht.Lesen(inhalt) is not { } seiten)
+        if (PdfTextschicht.Lesen(inhalt, cancellationToken, out zuGross) is not { } seiten)
         {
             return null;
         }

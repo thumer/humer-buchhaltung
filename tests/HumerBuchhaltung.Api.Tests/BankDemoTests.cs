@@ -81,7 +81,7 @@ public sealed class BankDemoTests
             var posten = zeile.GetProperty("vorschlaege")[0].GetProperty("posten")[0];
             Assert.AreEqual(rechnung.GetProperty("id").GetGuid(), posten.GetProperty("rechnungId").GetGuid());
 
-            using var antwort = await client.PostAsJsonAsync($"{path}/bank/zuordnungen", new { zuordnungen = new[] { new { bewegungId = zeile.GetProperty("id").GetGuid(), version = zeile.GetProperty("version").GetInt32() } } });
+            using var antwort = await client.PostAsJsonAsync($"{path}/bank/zuordnungen", new { zuordnungen = new[] { new { bewegungId = zeile.GetProperty("id").GetGuid(), version = zeile.GetProperty("version").GetInt32(), posten = new[] { new { buchungId = posten.GetProperty("buchungId").GetGuid(), betrag = posten.GetProperty("betrag").GetDecimal() } } } } });
             Assert.AreEqual(HttpStatusCode.OK, antwort.StatusCode, await antwort.Content.ReadAsStringAsync());
 
             var bezahlt = await client.GetFromJsonAsync<JsonElement>($"{path}/rechnungen/{rechnung.GetProperty("id").GetGuid()}");

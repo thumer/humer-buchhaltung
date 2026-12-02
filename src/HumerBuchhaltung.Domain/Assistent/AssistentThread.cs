@@ -52,6 +52,17 @@ public sealed class AssistentThread : IBuchhaltungsdaten
     /// <summary>What the Assistent does right now, in plain words („sieht Buchungen an“).</summary>
     public string? LaufSchritt { get; private set; }
 
+    /// <summary>
+    /// The Prüfhinweis the thread was opened to clarify („Im Assistenten klären“): its key, and the year and period of the
+    /// Prüfung it was found in (null: the year). Set once, when the thread is opened; the decision stays on the page of the
+    /// Prüfung.
+    /// </summary>
+    public string? PruefhinweisSchluessel { get; private set; }
+
+    public int? PruefhinweisJahr { get; private set; }
+
+    public string? PruefhinweisZeitraum { get; private set; }
+
     public int Version { get; private set; }
 
     public string DisplayLabel => $"Assistent: {Titel}";
@@ -66,6 +77,20 @@ public sealed class AssistentThread : IBuchhaltungsdaten
         var thread = new AssistentThread { Id = id, MandantId = mandantId, AngelegtVon = angelegtVon, AngelegtAm = am, ZuletztAktivAm = am, Version = 1 };
         thread.Rename(titel);
         return thread;
+    }
+
+    /// <summary>Names the Prüfhinweis the thread is about. The caller has checked the year and the period.</summary>
+    public void ZuPruefhinweis(int jahr, string? zeitraum, string schluessel)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(schluessel);
+        if (schluessel.Length > Pruefung.Pruefhinweis.SchluesselMaxLength || zeitraum?.Length > Pruefung.Prueflauf.UmfangMaxLength || PruefhinweisSchluessel is not null)
+        {
+            throw new ArgumentException("A thread refers to one Prüfhinweis, named by its key once.", nameof(schluessel));
+        }
+
+        PruefhinweisSchluessel = schluessel;
+        PruefhinweisJahr = jahr;
+        PruefhinweisZeitraum = zeitraum;
     }
 
     /// <summary>A title is trimmed and kept to <see cref="TitelMaxLength"/>; an empty one is refused.</summary>

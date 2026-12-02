@@ -2,9 +2,9 @@
 
 Stand 02.12.2026 · gebaut und im Demo-Modus vorführbar, gegen Azure nicht erprobt.
 
-Der Assistent beantwortet Fragen zu den **Daten des geöffneten Mandanten**. Er liest sie über Werkzeuge, die nur die bestehenden Services aufrufen, und nennt die Vorgänge, auf die er sich stützt, als anklickbare Verweise. Er bucht und ändert nichts: Vorschläge stehen als **Karte** unter der Antwort, und erst ein Mensch übernimmt sie. Steuerbeträge rechnet er nicht; jede Zahl kommt aus einem Werkzeugergebnis, das der Fachkern gerechnet hat. Allgemeine Steuerfragen beantwortet er nur aus hinterlegten Unterlagen und nennt dabei Quelle und Jahr; was sie nicht abdecken, kennzeichnet der Server als „nicht belegt“ (Abschnitt 12). Er ist keine Steuerberatung; die Seite sagt das ruhig, einmal.
+Der Assistent beantwortet Fragen zu den **Daten des geöffneten Mandanten**. Er liest sie über Werkzeuge, die nur die bestehenden Services aufrufen, und nennt die Vorgänge, auf die er sich stützt, als anklickbare Verweise. Er bucht und ändert nichts: Vorschläge stehen als **Karte** unter der Antwort, und erst ein Mensch übernimmt sie. Steuerbeträge rechnet er nicht; jede Zahl kommt aus einem Werkzeugergebnis, das der Fachkern gerechnet hat. Allgemeine Steuerfragen beantwortet er nur aus hinterlegten Unterlagen und nennt dabei Quelle und Jahr; was sie nicht abdecken, kennzeichnet der Server als „nicht belegt“ (Abschnitt 13). Er ist keine Steuerberatung; die Seite sagt das ruhig, einmal.
 
-Anforderungen: I-01 (Threads mit Verlauf je Mandant), I-07 (gemeinsame Threads), I-02 (Werkzeuge und Zitate), I-03 (Vorschläge erst nach Bestätigung), I-08 (Kosten und Monatslimit). I-06 und I-09 (Steuerwissen aus hinterlegten Unterlagen je Veranlagungsjahr) als Werkzeug `steuerwissen_suchen`, Abschnitt 12.
+Anforderungen: I-01 (Threads mit Verlauf je Mandant), I-07 (gemeinsame Threads), I-02 (Werkzeuge und Zitate), I-03 (Vorschläge erst nach Bestätigung), I-08 (Kosten und Monatslimit). I-06 und I-09 (Steuerwissen aus hinterlegten Unterlagen je Veranlagungsjahr) als Werkzeug `steuerwissen_suchen`, Abschnitt 13.
 
 ## 1. Aufbau
 
@@ -55,7 +55,7 @@ Alle lesen nur, nur den geöffneten Mandanten und nur über die bestehenden Serv
 | `fahrten_und_eigenverbrauch` | `IFahrtenService`, `IEigenverbrauchService` | Summen des Jahres |
 | `buchung_vorschlagen` | `IStammdatenService`, `IBelegService`, `Betragsvorschlag` | **keine Daten, eine Karte** „Buchung anlegen“ |
 | `kategorie_aendern_vorschlagen` | `IBuchungService`, `IStammdatenService` | **eine Karte** „Kategorie ändern“ |
-| `steuerwissen_suchen` | `ISteuerwissenService.SuchenAsync` | die passenden Abschnitte der hinterlegten Unterlagen eines Jahres – allgemeine und die des Mandanten – mit Titel, Herausgeber, Jahr, Stand und Seite; setzt die Belegpflicht (Abschnitt 12) |
+| `steuerwissen_suchen` | `ISteuerwissenService.SuchenAsync` | die passenden Abschnitte der hinterlegten Unterlagen eines Jahres – allgemeine und die des Mandanten – mit Titel, Herausgeber, Jahr, Stand und Seite; setzt die Belegpflicht (Abschnitt 13) |
 
 Ein Ergebnis über 16.000 Zeichen wird gekürzt, mit dem Hinweis, enger zu suchen. Höchstens acht Aufrufe je Runde; mehr bekommen „nicht ausgeführt“.
 
@@ -103,7 +103,7 @@ Jeder Aufruf des Modells – Chat wie strukturierte Antwort eines anderen Teils 
 | `Assistent__ReasoningEffort` | Vorgabe `low` |
 | `Assistent__MaxAusgabeTokens`, `__Timeout`, `__Gesamtzeit`, `__MaxRunden`, `__MaxAufrufeJeRunde`, `__MaxErgebnisZeichen`, `__MaxVerlaufNachrichten`, `__MaxVerlaufZeichen` | 16.000, 90 s, 180 s, 6, 8, 16.000, 20, 24.000 |
 | `Assistent__MonatslimitTokens`, `__FragenJeMinute` | 2.000.000, 10 |
-| `Assistent__EmbeddingDeployment`, `__EmbeddingDimensionen`, `__MonatslimitTokensAllgemein` | `text-embedding-3-large`, 1.024, 5.000.000 (Steuerwissen, Abschnitt 12) |
+| `Assistent__EmbeddingDeployment`, `__EmbeddingDimensionen`, `__MonatslimitTokensAllgemein` | `text-embedding-3-large`, 1.024, 5.000.000 (Steuerwissen, Abschnitt 13) |
 | `Assistent__Preise__…` | Preise je 1 Mio. Tokens und ihr Stand |
 
 Die Anwendung prüft die Einstellungen beim Start (`AssistentOptions.Fehler`): `Enabled` ohne https-Endpunkt und Bereitstellung, Grenzen und Zeiten ≤ 0, negative Preise halten den Start mit dem Grund an, statt bei der ersten Frage still zu scheitern.
@@ -148,11 +148,15 @@ Im Demo-Modus antwortet ein **Stand-in ohne Verbindung nach außen** (`DemoAssis
 
 Tests: API mit frei steuerbarem Modell (`AssistentTests`, `AssistentBetriebTests`: gemeinsame Threads, Zitate, kein Weg zur Buchung ohne Mensch, fremde und erfundene Kennungen, veraltete Karte, eine Antwort je Thread, Dienstfehler, Protokoll ohne Inhalte, fremder Zugang 404 auf jeder Route, Monatslimit, Rate-Limit, nicht eingerichtet, Demo), Azure-Anbindung gegen nachgespieltes HTTP, Regeln.
 
-## 12. Steuerwissen aus hinterlegten Unterlagen
+## 12. Thread zu einem Prüfhinweis
 
-Allgemeine Steuerfragen („Wie hoch ist …“, „Was gilt …“) beantwortet der Assistent **nur aus Unterlagen, die jemand hinterlegt hat**, je Veranlagungsjahr (I-06, I-09). Jede Aussage nennt die Stelle mit Titel, Seite, Jahr und Stand; ein Klick öffnet den Abschnitt wörtlich, mit Weg zum Original. Was die Unterlagen nicht abdecken, kann er nicht belegen und sagt das. Er bleibt keine Steuerberatung.
+„Im Assistenten klären“ auf der Seite Prüfung legt einen Thread mit `pruefhinweis: { jahr, zeitraum, schluessel }` an (`POST …/assistent/threads`; der Kopf des Threads gibt den Bezug zurück) und öffnet ihn mit einer vorbereiteten Frage im Eingabefeld. Nichts geht an das Modell, bevor die Person sendet. Der Thread zeigt „Zum Prüfhinweis“; entschieden wird auf der Seite Prüfung.
 
-### 12.1 Zwei Arten von Unterlagen
+## 13. Steuerwissen aus hinterlegten Unterlagen
+
+Allgemeine Steuerfragen („Wie hoch ist …“, „Was gilt …“) beantwortet der Assistent **nur aus Unterlagen, die jemand hinterlegt hat**, je Veranlagungsjahr (I-06, I-09). Jede Aussage nennt die Stelle mit Titel, Seite, Jahr und Stand; ein Klick öffnet den Abschnitt wörtlich, mit Weg zum Original. Was die Unterlagen nicht abdecken, kann er nicht belegen und sagt das. Er ist keine Steuerberatung.
+
+### 13.1 Zwei Arten von Unterlagen
 
 | | Allgemeine Unterlagen | Unterlagen des Mandanten |
 |---|---|---|
@@ -164,26 +168,26 @@ Allgemeine Steuerfragen („Wie hoch ist …“, „Was gilt …“) beantwortet
 
 Eine Fassung hat Titel, Art, Veranlagungsjahr oder Jahre von–bis, Herausgeber, optional die Adresse der Quelle, das Datum ihres Standes, „aktiv“ und „ersetzt durch“. **Der Text einer Fassung ändert sich nie.** „Neue Fassung“ legt eine neue an; die alte bleibt lesbar, wird nicht mehr durchsucht und zeigt den Weg zur neuen. Ausschalten nimmt eine Fassung aus der Suche, ohne sie zu löschen. Gelöscht wird nichts.
 
-### 12.2 Inhalt
+### 13.2 Inhalt
 
 - **PDF mit Textschicht**, höchstens 25 MB, geprüft am Inhalt (`UploadCheck`), gelesen mit PdfPig über `PdfTextschicht` des Bankimports. Ein PDF ohne Text (Scan) wird mit einem Satz abgelehnt: „Bitte ein PDF mit Textschicht hochladen oder den Text als Notiz einfügen.“
 - **Text oder Markdown**, eingetippt oder eingefügt, höchstens 200.000 Zeichen. Überschriften (`#`) gliedern ihn.
 - Die Originaldatei liegt unveränderlich in `IDocumentStore` (Name ist eine Kennung). Der Text wird in **Abschnitte** von höchstens 1.600 Zeichen geschnitten, entlang von Überschriften und Absätzen, je Abschnitt mit Seite (PDF) und Überschrift. Ein Abschnitt ist die Einheit, die gesucht und zitiert wird.
 
-### 12.3 Vorbereitung und Suche
+### 13.3 Vorbereitung und Suche
 
 - Nach dem Speichern macht ein Hintergrunddienst (`UnterlagenVorbereitung`) die **Einbettungen** der Abschnitte über das gemessene Modell (`IAssistentModell.EinbettenAsync`, Bereitstellung `text-embedding-3-large` derselben Ressource, 1.024 Dimensionen, je Aufruf 16 Abschnitte). Stand je Fassung: „Wird vorbereitet“, „Bereit“ (nach Bedeutung, oder nach Wörtern, wenn kein Modell eingerichtet ist), „Vorbereitung fehlgeschlagen“. Fehlgeschlagen oder hängengeblieben (ein Neustart vergisst die Warteschlange) lässt sich mit „Neu vorbereiten“ wiederholen; schon eingebettete Abschnitte bleiben. Ist der Dienst ausgelastet (429), wartet die Vorbereitung bis zu dreimal eine Minute.
 - Die Vektoren stehen je Abschnitt als Bytes (32-Bit-Gleitkomma) in der Tabelle; sie kommen aus der Sicherung unverändert zurück (T10).
 - **Suche** (`ISteuerwissenService.SuchenAsync`): nur Fassungen, die aktiv, nicht ersetzt und für das Jahr gültig sind – allgemeine und die des geöffneten Mandanten, nie die eines anderen (Tests). Die Frage wird eingebettet; Passung = 0,8 × Kosinus + 0,2 × Anteil der Suchwörter. Treffer ab Kosinus 0,30 oder der Hälfte der Wörter; ohne Vektoren nach Wörtern ab einem Drittel. Höchstens fünf Abschnitte.
 - **Verbrauch:** Einbettungen einer Unterlage des Mandanten und jede Frage zählen beim Mandanten (`AssistentVerbrauch`, Zweck „Steuerwissen“). Einbettungen allgemeiner Unterlagen gehören keinem Mandanten und zählen in `AllgemeinerVerbrauch` mit eigenem Limit `Assistent:MonatslimitTokensAllgemein` (Vorgabe 5.000.000 Tokens), damit eine lange Anleitung nie das Limit eines Mandanten verbraucht. Die Seite der Verwaltung zeigt den Monat.
 
-### 12.4 Belegpflicht
+### 13.4 Belegpflicht
 
 - Die Anweisungen sagen: allgemeine Steuerfragen immer mit `steuerwissen_suchen`, nur aus den gelieferten Abschnitten, jede Aussage mit Marke; ohne Treffer ausdrücklich „nicht belegt“, nichts aus eigenem Wissen.
 - Darauf allein verlässt sich nichts: Hat eine Antwort `steuerwissen_suchen` gerufen und bleibt nach der Prüfung der Zitate **keine Stelle einer Unterlage** stehen, hängt der Server den festen Satz an: „Nicht belegt: Diese Antwort stützt sich auf keine Stelle der hinterlegten Unterlagen. Bitte nicht als Auskunft verwenden; im Zweifel die Steuerberatung fragen.“ (`AssistentRegeln.MitBelegpflicht`, Test). Erfundene Stellen fallen wie jedes Zitat weg.
 - Das Werkzeugergebnis nennt die Jahre, für die es Unterlagen gibt; die Antwort kann so sagen „für 2027 ist nichts hinterlegt, für 2026 schon“.
 
-### 12.5 Was hinterlegen – Hinweis für den Betrieb
+### 13.5 Was hinterlegen – Hinweis für den Betrieb
 
 - Hinterlegen, was die Fragen der Mandanten trägt: die Ausfüllhilfen der Formulare des Jahres, das Steuerbuch des Jahres, einschlägige Richtlinien; beim Mandanten Bescheide und eigene Entscheidungen mit Grund.
 - **Urheberrecht und Quelle:** Nur Unterlagen hinterlegen, die frei abrufbar sind oder deren Nutzung erlaubt ist, und Herausgeber, Stand und Adresse der Quelle immer angeben. Frei sind in Österreich vor allem Gesetze, Verordnungen und amtliche Erlässe (§ 7 UrhG); bei anderen Veröffentlichungen, auch von Behörden, und bei Texten von Verlagen, Kammern oder Beratern vorher die Nutzungsbedingungen prüfen; im Zweifel nicht hinterlegen. Die Unterlagen gehen abschnittsweise an das Sprachmodell (EU-Datenzone, wie die Fragen).
@@ -191,7 +195,7 @@ Eine Fassung hat Titel, Art, Veranlagungsjahr oder Jahre von–bis, Herausgeber,
 - Grenzen: 25 MB je PDF, 200.000 Zeichen je Text, keine Scans (keine Texterkennung), Tabellen im PDF werden als Text gelesen; die Suche findet Abschnitte, keine Zusammenhänge über viele Seiten.
 - **Protokoll und Änderungsprotokoll:** Protokollzeilen tragen Kennungen, Anzahl der Abschnitte, Größe, Dauer und Ergebnis, nie Titel, Text oder Frage. Das Änderungsprotokoll hält Anlegen, Ändern der Angaben, Aus- und Einschalten und Ersetzen je Fassung fest, ohne Text; der Stand der Vorbereitung ist keine Änderung einer Person und steht nicht darin, ebenso wenig die Abschnitte (aus der Datei abgeleitet, nie geändert außer ihrem Vektor) und der allgemeine Verbrauch (selbst ein Protokoll).
 
-### 12.6 Quellen zur Einbettung (gelesen am 02.12.2026) und erster echter Aufruf
+### 13.6 Quellen zur Einbettung (gelesen am 02.12.2026) und erster echter Aufruf
 
 | Thema | Befund | Sicherheit | Quelle |
 |---|---|---|---|
@@ -210,14 +214,14 @@ Die Bereitstellung `text-embedding-3-large` gibt es schon (`infra/modules/belege
 3. Zählen `usage.prompt_tokens` im Verbrauch, und passt die Abrechnung im Portal?
 4. Stand der Unterlage wird „Bereit“, nicht „Bereit (nach Wörtern)“; eine Frage dazu findet den Abschnitt nach Bedeutung (Protokoll: „Steuerwissen searched … by meaning True“).
 
-### 12.7 Demo und Tests
+### 13.7 Demo und Tests
 
 Der Demo-Modus legt eine **erfundene** „Beispiel-Anleitung zur Musterpauschale“ für 2026 und eine erfundene Notiz bei „Sonnenstrom Muster GesbR“ an und bereitet sie mit dem Stand-in vor (deterministische Vektoren ohne Netz, `DemoAssistentModell.EinbettenAsync`). Tests (`SteuerwissenTests`, `SteuerwissenRegelnTests`): PDF mit Text wird geschnitten und zitiert, Scan und Nicht-PDF abgelehnt; nur die Verwaltung schreibt allgemeine Unterlagen, jede angemeldete Person liest sie; Unterlagen eines Mandanten sieht weder ein fremder Zugang noch ein Administrator ohne Zuordnung; Antwort mit Zitat, Antwort ohne Zitat wird „nicht belegt“; die Suche findet nie die Unterlage eines anderen Mandanten, keine ersetzte, ausgeschaltete oder für ein anderes Jahr; Dienst nicht erreichbar → „fehlgeschlagen“ und Suche nach Wörtern; Vorbereitung wiederholbar; Wortsuche ohne Füllwörter, mit und ohne Umlaute; Vektoren als Bytes hin und zurück.
 
-## 13. Offen
+## 14. Offen
 
 - Erster echter Aufruf (Abschnitt 10); danach Qualität der Antworten mit echten Fragen ansehen.
-- Prüflauf und Bank über `IAssistentModell` (zweite Welle).
-- Steuerwissen: erster echter Aufruf der Einbettungen (Abschnitt 12.6); Schwellen der Suche an echten Unterlagen nachstellen; Einbettungen in der Euro-Schätzung zu ihrem eigenen Preis rechnen; Texterkennung für Scans gibt es nicht.
+- Bank über `IAssistentModell` (zweite Welle). Der Prüflauf nutzt das Modell bereits für seine KI-Durchsicht (`StrukturiertAsync`, Schema `pruefung_durchsicht`, `docs/PRUEFLAUF.md`).
+- Steuerwissen: erster echter Aufruf der Einbettungen (Abschnitt 13.6); Schwellen der Suche an echten Unterlagen nachstellen; Einbettungen in der Euro-Schätzung zu ihrem eigenen Preis rechnen; Texterkennung für Scans gibt es nicht.
 - Vorschlag eines Belegs mit mehreren Belegen, Anlage oder Privatanteil auf der Karte (heute: ein Beleg, keine Anlage, kein Privatanteil – im Eingang ergänzbar).
 - Die Preise sind ein Stand vom 01.12.2026; bei Änderung `Assistent:Preise` anpassen.

@@ -140,6 +140,11 @@ public static class DependencyInjection
         services.AddScoped<Pruefung.PruefGrundlagenLader>();
         services.AddScoped<Application.Pruefung.IPruefungService, Pruefung.PruefungService>();
 
+        // The review by the language model, only on request; its stored conjectures join every run as a further source.
+        services.AddScoped<Application.Pruefung.IPruefDurchsichtService, Pruefung.PruefDurchsichtService>();
+        services.AddScoped<Application.Pruefung.IPruefhinweisgeber, Pruefung.DurchsichtHinweisgeber>();
+        services.AddSingleton<Pruefung.PruefDurchsichtSperre>();
+
         // Files live in the storage account when one is configured (Azure), otherwise in a folder.
         var storageSection = configuration.GetSection(StorageOptions.SectionName);
         services.Configure<StorageOptions>(storageSection);

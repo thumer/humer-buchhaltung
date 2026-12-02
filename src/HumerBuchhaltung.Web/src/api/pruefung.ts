@@ -55,14 +55,41 @@ export interface Pruefhinweis {
   entscheidung: PruefEntscheidung | null
 }
 
-/** Open hints by severity, and how many are decided. `sauber`: no error and nothing to look at. */
+/**
+ * Open hints of the fixed rules by severity, and how many hints are decided. `sauber`: no error and nothing to look at.
+ * `vermutungen`: open conjectures of the review by the language model, counted apart; they never make a scope unclean.
+ */
 export interface PruefZahlen {
   fehler: number
   bitteAnsehen: number
   hinweise: number
   entschieden: number
+  vermutungen: number
   offen: number
   sauber: boolean
+}
+
+/** The last review of the scope by the language model; `geaendert`: the Buchungen of the scope changed since. */
+export interface PruefDurchsichtLetzte {
+  am: string
+  von: string | null
+  durchgesehen: number
+  gesamt: number
+  vermutungen: number
+  geaendert: boolean
+}
+
+/** Whether a review can be asked for (a model is set up), whether one runs now, and the last one of the scope. */
+export interface PruefDurchsichtStand {
+  verfuegbar: boolean
+  laeuft: boolean
+  letzte: PruefDurchsichtLetzte | null
+}
+
+/** What a review ended with: the review stored now, or a calm sentence why there is none this time. */
+export interface PruefDurchsichtErgebnis {
+  problem: string | null
+  letzte: PruefDurchsichtLetzte | null
 }
 
 export interface PruefLauf {
@@ -92,6 +119,7 @@ export interface Pruefung {
   /** The Voranmeldungszeiträume of the year to choose from; empty without UVA. */
   zeitraeume: PruefZeitraumWahl[]
   vorherigerLauf: PruefLauf | null
+  durchsicht: PruefDurchsichtStand
 }
 
 /** Where the Prüfung of a scope stands now, and its last recorded run. */
@@ -155,5 +183,15 @@ export function useEntscheiden(mandantId: string) {
 export function useEntscheidungZuruecknehmen(mandantId: string) {
   return usePruefungMutation(mandantId, (entscheidung: PruefEntscheidung) =>
     api<PruefEntscheidung>(`${base(mandantId)}/entscheidungen/${entscheidung.id}?version=${entscheidung.version}`, { method: 'DELETE' }),
+  )
+}
+
+/**
+ * Has the language model review the Buchungen of the scope: only on a person's click, it sends them to the model and costs
+ * tokens. Refused (409) while a review of the Mandant runs; a problem (limit, not set up) comes back as a sentence.
+ */
+export function useDurchsehen(mandantId: string) {
+  return usePruefungMutation(mandantId, ({ jahr, zeitraum }: { jahr: number; zeitraum: string | null }) =>
+    api<PruefDurchsichtErgebnis>(`${base(mandantId)}/durchsichten`, { body: { jahr, zeitraum } }),
   )
 }

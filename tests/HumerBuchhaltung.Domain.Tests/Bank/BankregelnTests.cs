@@ -14,13 +14,13 @@ public sealed class BankregelnTests
     [TestMethod]
     public void Zerlegen_OnlineBanking_KeepsTheLeadAndNamesThePayee()
     {
-        var teile = Buchungstext.Zerlegen("Online Banking vom 20.10 um 08:41 Empfänger: Elektro Probe Zahlungsreferenz: RE-2026-0262 IBAN Empfänger: AT54 1904 3000 0000 7733 BIC Empfänger: MUSTATW1XXX");
+        var teile = Buchungstext.Zerlegen("Online Banking vom 20.10 um 08:41 Empfänger: Elektro Probe Zahlungsreferenz: RE-2026-0262 IBAN Empfänger: AT68 0000 0000 0000 7733 BIC Empfänger: BSPLATW1XXX");
 
         Assert.AreEqual("Online Banking vom 20.10 um 08:41", teile.Vorspann);
         Assert.AreEqual("Elektro Probe", teile.Gegenpartei);
         Assert.AreEqual("RE-2026-0262", teile.Zahlungsreferenz);
-        Assert.AreEqual("AT541904300000007733", teile.GegenIban);
-        Assert.AreEqual("MUSTATW1XXX", teile.GegenBic);
+        Assert.AreEqual("AT680000000000007733", teile.GegenIban);
+        Assert.AreEqual("BSPLATW1XXX", teile.GegenBic);
     }
 
     [TestMethod]
@@ -79,7 +79,7 @@ public sealed class BankregelnTests
     [TestMethod]
     public void MerkmalVon_IbanThenNameThenReference()
     {
-        Assert.AreEqual((BankregelMerkmal.GegenIban, "AT371904300000002025"), Bankregel.MerkmalVon(Buchungstext.Zerlegen("Empfänger: Anna Muster IBAN Empfänger: AT371904300000002025")));
+        Assert.AreEqual((BankregelMerkmal.GegenIban, "AT510000000000002025"), Bankregel.MerkmalVon(Buchungstext.Zerlegen("Empfänger: Anna Muster IBAN Empfänger: AT510000000000002025")));
         Assert.AreEqual((BankregelMerkmal.Gegenpartei, "anna muster"), Bankregel.MerkmalVon(Buchungstext.Zerlegen("Empfänger: Anna Muster")));
         Assert.AreEqual((BankregelMerkmal.Text, "kontofuehrung november 2026"), Bankregel.MerkmalVon(Buchungstext.Zerlegen("Zahlungsreferenz: Kontoführung November 2026")));
         Assert.IsNull(Bankregel.MerkmalVon(BankzeileTeile.Leer));
@@ -88,10 +88,10 @@ public sealed class BankregelnTests
     [TestMethod]
     public void Regel_RecognisesLinesWithTheSameFeatureOnly()
     {
-        var regel = Bankregel.FuerKeinenGeschaeftsfall(Guid.NewGuid(), Guid.NewGuid(), BankregelMerkmal.GegenIban, "AT371904300000002025", KeinGeschaeftsfallGrund.Privat, Durch);
+        var regel = Bankregel.FuerKeinenGeschaeftsfall(Guid.NewGuid(), Guid.NewGuid(), BankregelMerkmal.GegenIban, "AT510000000000002025", KeinGeschaeftsfallGrund.Privat, Durch);
 
-        Assert.IsTrue(regel.Passt(Buchungstext.Zerlegen("Empfänger: Anna Muster IBAN Empfänger: AT37 1904 3000 0000 2025")));
-        Assert.IsFalse(regel.Passt(Buchungstext.Zerlegen("Empfänger: Anna Muster IBAN Empfänger: AT091904300000009901")));
+        Assert.IsTrue(regel.Passt(Buchungstext.Zerlegen("Empfänger: Anna Muster IBAN Empfänger: AT51 0000 0000 0000 2025")));
+        Assert.IsFalse(regel.Passt(Buchungstext.Zerlegen("Empfänger: Anna Muster IBAN Empfänger: AT230000000000009901")));
         Assert.ThrowsExactly<ArgumentException>(() => regel.LerneKeinenGeschaeftsfall(KeinGeschaeftsfallGrund.Rueckbuchung, Durch));
     }
 

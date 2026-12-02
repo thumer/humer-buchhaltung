@@ -25,7 +25,7 @@ public sealed class SteuerwissenRegelnTests
     [TestMethod]
     public void AusPdf_WithoutTextLayer_IsNull_AndBrokenFilesToo()
     {
-        Assert.IsNull(UnterlagenText.AusPdf("%PDF-1.4 kaputt"u8.ToArray()));
+        Assert.IsNull(UnterlagenText.AusPdf("%PDF-1.4 kaputt"u8.ToArray(), CancellationToken.None, out _));
     }
 
     [TestMethod]

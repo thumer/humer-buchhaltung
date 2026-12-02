@@ -23,6 +23,10 @@ internal static class StammdatenAnswers
                 statusCode: StatusCodes.Status409Conflict,
                 title: "Wird noch verwendet",
                 detail: "Dieser Eintrag wird an anderer Stelle noch verwendet und kann deshalb nicht gelöscht werden."),
+            StammdatenFailure.InBankregel => TypedResults.Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Wird von einer Bankregel verwendet",
+                detail: "Eine gelernte Regel der Bank schlägt diesen Eintrag vor. Bitte die Regel zuerst auf der Seite „Bank“ unter „Gelernte Regeln“ löschen."),
             _ => NotFound(),
         };
     }

@@ -13,7 +13,7 @@ Gelesen wird nach dem **Inhalt** der Datei, nie nach ihrem Namen (`BankauszugDat
 Ohne Kopfzeile, UTF-8 mit Byte-Order-Mark (Windows-1252 wird ebenfalls gelesen), Strichpunkt als Trenner, je Zeile sechs Spalten. Erfundenes Beispiel:
 
 ```
-17.10.2026;"Zahlungsempfänger: Netzbetreiber Beispiel GmbH Zahlungsreferenz: NB-2026-109 IBAN Zahlungsempfänger: DE89370400440532013000 BIC Zahlungsempfänger: COBADEFFXXX Empfänger-Kennung: DE98ZZZ09999999999 Auftraggeberreferenz: NB-2026-109 Mandat: NB-0042, 02.01.2024";17.10.2026;-12,19;EUR;17.10.2026 06:05:59:003
+17.10.2026;"Zahlungsempfänger: Netzbetreiber Beispiel GmbH Zahlungsreferenz: NB-2026-109 IBAN Zahlungsempfänger: DE89370400440532013000 BIC Zahlungsempfänger: BSPLDEF1XXX Empfänger-Kennung: DE98ZZZ09999999999 Auftraggeberreferenz: NB-2026-109 Mandat: NB-0042, 02.01.2024";17.10.2026;-12,19;EUR;17.10.2026 06:05:59:003
 ```
 
 | Spalte | Inhalt |
@@ -36,19 +36,19 @@ Der **Buchungstext** besteht aus beschrifteten Teilen; welche vorkommen, hängt 
 
 Ein Label zählt nur am Wortanfang und mit Doppelpunkt und Leerzeichen danach; ein Doppelpunkt in einer Referenz bleibt Teil von ihr. Der Text wird mit zusammengezogenen Leerzeichen gespeichert, die Teile daneben (`Buchungstext.Zerlegen`).
 
-Der Dateiname, den ELBA vergibt, enthält die IBAN des Kontos. Er wird **nur** gelesen, um sie mit dem gewählten Konto zu vergleichen (eine fremde IBAN lehnt ab), und weder gespeichert noch protokolliert.
+Der Dateiname, den ELBA vergibt, enthält die IBAN des Kontos. Er wird **nur** gelesen, um sie mit dem gewählten Konto zu vergleichen (eine fremde IBAN lehnt ab), und weder gespeichert noch protokolliert. Nennt eine CSV kein Konto (umbenannte Datei), sagt die Vorschau: „Die Datei nennt kein Konto – bitte prüfen, dass sie zum gewählten Konto gehört.“
 
 ### PDF-Umsatzliste aus „Mein ELBA“ (Ersatz)
 
 Gelesen wird die Textschicht (PdfPig, Apache 2.0) über die Lage der Wörter (`ElbaPdf`): Jede Seite hat die Spaltentitel „Datum · Buchungstext · Valuta · Betrag“; eine Buchung beginnt mit ihrem Tag in der ersten Spalte und hat Valuta und Betrag mit „EUR“ in derselben Zeile; Zeilen darunter in der Textspalte setzen ihren Text fort (ein am Zeilenende getrenntes Label wie „Empfänger-“/„Kennung:“ wird wieder zusammengefügt). Monatsüberschriften, Kopf und Fuß der Seiten und Mitteilungen der Bank ohne Betrag (Zinssätze) werden übersprungen. Das PDF druckt den Namen der Gegenseite ohne Label; er wird als Gegenpartei genommen, wenn eine IBAN oder ein Mandat folgt.
 
-Die letzte Seite nennt Kontostand davor und danach, Gutschriften und Lastschriften. Stimmen die gelesenen Zeilen damit nicht auf den Cent überein, wird das PDF abgelehnt („bitte CSV exportieren“). Ohne Textschicht (Scan) oder mit einer Zeile, die keiner Regel folgt, ebenso – geraten wird nicht. Die Vorschau sagt bei jedem PDF: „Aus PDF gelesen – bitte Summe und Anzahl mit dem Auszug vergleichen.“ Den Weg über die Belegerkennung gibt es bewusst nicht.
+Die letzte Seite nennt Kontostand davor und danach, Gutschriften und Lastschriften. Stimmen die gelesenen Zeilen damit nicht auf den Cent überein, wird das PDF abgelehnt („bitte CSV exportieren“). Nennt das PDF keinen solchen Block, sagt die Vorschau ausdrücklich „nicht gegengeprüft“, und eine Seite mit Text, aber ohne Spaltenkopf wird dann nicht übersprungen, sondern abgelehnt. Ein PDF mit mehr als 500 Seiten, mehr als 250.000 Wörtern oder über 20 Sekunden Lesezeit wird aufgegeben. Ohne Textschicht (Scan) oder mit einer Zeile, die keiner Regel folgt, ebenso – geraten wird nicht. Die Vorschau sagt bei jedem PDF: „Aus PDF gelesen – bitte Summe und Anzahl mit dem Auszug vergleichen.“ Den Weg über die Belegerkennung gibt es bewusst nicht.
 
 ## 2. Dubletten
 
 Jede Zeile bekommt einen **Fingerabdruck** (`Bankfingerabdruck`): SHA-256 über Buchungsdatum, Valuta, Betrag, Währung, Text (Leerzeichen zusammengezogen), Zeitstempel der Bank und die laufende Nummer desselben Inhalts in der Datei. Er ist je Konto eindeutig (Index in der Datenbank).
 
-- Derselbe Auszug zweimal, überlappende Zeiträume, ein späterer Auszug mit früheren Zeilen: jede bekannte Zeile wird wiedererkannt und nicht noch einmal gespeichert; ohne neue Zeile antwortet der Import „Nichts Neues“.
+- Derselbe Auszug zweimal, überlappende Zeiträume, ein späterer Auszug mit früheren Zeilen: jede bekannte Zeile wird wiedererkannt und nicht noch einmal gespeichert; ohne neue Zeile antwortet der Import „Nichts Neues“, sind nur fragliche Zeilen ausgelassen, „Nur fragliche Zeilen“.
 - Zwei wirklich gleiche Zeilen eines Tages bekommen #1 und #2 und bleiben beide; enthielt ein früherer Auszug nur die erste, ist die zweite neu.
 - **Fraglich** ist eine Zeile ohne exakten Treffer, wenn das Konto schon eine Zeile mit demselben Tag und Betrag hat, die keine Zeile dieser Datei exakt ist – etwa dieselbe Bewegung aus PDF und CSV (das PDF hat keinen Zeitstempel) oder ein Zeitstempel, den die Bank geändert hätte. Sie wird neben der vorhandenen gezeigt und nur übernommen, wenn die Person sie ankreuzt.
 
@@ -72,7 +72,7 @@ Vorschläge kommen von `IBankVorschlaggeber`; einzige Umsetzung sind derzeit die
 | schon am selben Tag bezahlt / bis 7 Tage daneben | 20 / 10 |
 | bis 30 Tage nach Beleg oder Fälligkeit / sonst im Fenster | 10 / 5 |
 
-Fenster: 20 Tage vor dem Belegdatum bis 120 Tage nach Beleg oder Fälligkeit; eine schon bezahlte Buchung nur bis 10 Tage neben ihrem Zahlungstag. **Eindeutig** heißt: genauer Betrag, mindestens 80 Punkte und 20 mehr als der nächste. Eindeutige Vorschläge lassen sich gesammelt bestätigen („Alle eindeutigen zuordnen“, alle oder keiner).
+Fenster: 20 Tage vor dem Belegdatum bis 120 Tage nach Beleg oder Fälligkeit; eine schon bezahlte Buchung nur bis 10 Tage neben ihrem Zahlungstag. **Eindeutig** heißt: genauer Betrag, mindestens 80 Punkte und 20 mehr als der nächste. Eindeutige Vorschläge lassen sich gesammelt bestätigen („Alle eindeutigen zuordnen“, alle oder keiner). Dabei schickt die Seite genau die gezeigten Buchungen mit; der Dienst ordnet nie etwas zu, das niemand gesehen hat (ohne Buchungen wird abgelehnt), und prüft nach jeder Zeile neu – zeigen zwei Zeilen dieselbe Buchung, wird der ganze Schritt abgelehnt.
 
 - **Sammelzahlung:** 2 bis 6 offene Buchungen eines erkannten Partners, deren offene Beträge genau die Zeile ergeben; bei mehreren Kombinationen die mit den meisten Belegnummern im Text, dann die zeitlich engste – bleiben mehrere, sagt der Vorschlag es und ist nie eindeutig.
 - **Teilzahlung:** weniger als der offene Betrag, nur wenn Partner über IBAN oder Regel oder die Belegnummer passen.
@@ -87,16 +87,16 @@ Jeder Schritt läuft unter der Sperre des Kontos in einer Transaktion, nur auf e
 - **Zuordnen:** legt `Bankzuordnung`en an (Zeile ↔ Buchung mit Betrag, n:m). Ist die Buchung damit voll bezahlt, wird die Zahlung über die **bestehenden Wege** gesetzt: `IBuchungService.UpdateAsync` mit neuem Zahlungsdatum und Zahlungsweg Bank, bei einer Rechnung `IRechnungService.ZahlungAsync` („bezahlt am“). Damit gelten alle Regeln gemeldeter Zeiträume, des Nachholens und des Jahres der Einnahmen-Ausgaben-Rechnung; lehnen die Bücher ab, ändert sich nichts. Eine schon über die Bank bezahlte Buchung behält ihren Tag, außer „Zahlungsdatum der Bank übernehmen“ ist gewählt.
 - **Welches Datum?** Das **Buchungsdatum** der Bank: Zufluss ist die Gutschrift am Konto, als Abfluss gilt die Belastung (§ 19 EStG). Die Valuta ist ein Zinsdatum und wird nur angezeigt. Der Auftragstag einer eigenen Überweisung steht nicht im Auszug.
 - **Teilzahlung:** Eine Buchung hat einen Zahlungstag; das Buchungsmodell bleibt. Teile werden einzeln zugeordnet, bezahlt ist die Buchung erst, wenn sie den vollen Betrag ergeben – am Tag der letzten Zeile. Liegen die Teile in verschiedenen Voranmeldungszeiträumen oder Jahren, wird abgelehnt: Bei Istbesteuerung und in der Einnahmen-Ausgaben-Rechnung zählt jeder Teil mit seinem Zufluss, also muss die Buchung in eine je Zahlung geteilt werden. Rechnungen kennen keine Teilzahlung; eine Rechnung wird erst mit dem vollen Betrag „bezahlt am“.
-- **Vorschlag in den Eingang:** `IVorschlagService.ProposeAsync` mit Herkunft `Bank` und Bezeichnung „Bank <Konto>“. Fehlt Partner, Kategorie oder Steuerschlüssel, wird nichts gespeichert; die Seite öffnet stattdessen das Buchungsformular vorbefüllt. Wird der Vorschlag im Eingang bestätigt, gilt die Zeile als zugeordnet; wird er abgelehnt, ist sie wieder offen.
+- **Vorschlag in den Eingang:** `IVorschlagService.ProposeAsync` mit Herkunft `Bank` und Bezeichnung „Bank <Konto>“. Fehlt Partner, Kategorie oder Steuerschlüssel, wird nichts gespeichert; die Seite öffnet stattdessen das Buchungsformular vorbefüllt. Wird der Vorschlag im Eingang bestätigt, gilt die Zeile als zugeordnet – mit „bitte ansehen“, wenn er dort mit anderem Betrag, Tag oder Zahlungsweg bestätigt wurde; wird er abgelehnt, ist sie wieder offen.
 - **Buchung erfassen:** über `IBuchungService.CreateAsync` (bestätigt durch die Person), bezahlt am Tag der Zeile über die Bank, Bruttobetrag gleich dem Betrag der Zeile; Buchung und Zuordnung in einer Transaktion.
 - **Kein Geschäftsfall:** Privat (Entnahme oder Einlage), Umbuchung, Sonstiges, mit Notiz.
 - **Rückbuchung:** beide Zeilen werden als Paar „kein Geschäftsfall, Rückbuchung“ markiert. Hatte die frühere Zeile eine Zahlung gesetzt, wird sie über die Bücher zurückgenommen; ist sie gemeldet, wird abgelehnt.
-- **Merken:** beim Zuordnen, beim Vorschlag, beim Erfassen und bei „kein Geschäftsfall“ entsteht eine `Bankregel` für das Merkmal der Zeile (IBAN der Gegenseite, sonst ihr Name, sonst die Referenz) → Partner mit Kategorie und Art, oder kein Geschäftsfall mit Grund. Je Merkmal eine Regel; erneutes Lernen ersetzt sie. Regeln sind in einer Liste einsehbar und löschbar (das Protokoll behält sie). Eine Regel füllt nur Vorschläge.
-- **Zurücknehmen:** solange nichts Gemeldetes oder Festgeschriebenes daran hängt. Eine gesetzte Zahlung wird über die Bücher auf den vorigen Stand gebracht (bei einer Rechnung „Zahlung zurücknehmen“), ein wartender Vorschlag im Eingang abgelehnt. Hat eine spätere Zeile die Zahlung einer Teilzahlung vervollständigt, geht zuerst jene zurück. Eine aus der Zeile erfasste oder im Eingang bestätigte Buchung bleibt bestehen; sie wird in der Buchungsliste geändert oder gelöscht.
+- **Merken:** beim Zuordnen, beim Vorschlag, beim Erfassen und bei „kein Geschäftsfall“ entsteht eine `Bankregel` für das Merkmal der Zeile (IBAN der Gegenseite, sonst ihr Name, sonst die Referenz) → Partner mit Kategorie und Art, oder kein Geschäftsfall mit Grund. Je Merkmal eine Regel; erneutes Lernen ersetzt sie. Regeln sind in einer Liste einsehbar und löschbar (das Protokoll behält sie). Einen Geschäftspartner oder eine Kategorie, die eine Regel vorschlägt, kann man erst nach der Regel löschen; die Ablehnung nennt die Regel als Grund. Eine Regel füllt nur Vorschläge.
+- **Zurücknehmen:** solange nichts Gemeldetes oder Festgeschriebenes daran hängt. Eine gesetzte Zahlung wird über die Bücher auf den vorigen Stand gebracht (bei einer Rechnung „Zahlung zurücknehmen“), ein wartender Vorschlag im Eingang abgelehnt. Hat eine spätere Zeile die Zahlung einer Teilzahlung vervollständigt, geht zuerst jene zurück. Eine aus der Zeile erfasste oder im Eingang bestätigte Buchung bleibt bestehen; der Hinweis an der Zeile sagt das und dass sie in der Buchungsliste gelöscht oder storniert wird. Hat eine andere Zeile die Zahlung einer Teilzahlung vervollständigt, geht zuerst jene zurück – auch wenn beide im selben Schritt zugeordnet wurden. Teile auf anderen Konten zählen mit ihrem eigenen Tag.
 
 ## 5. Offene Posten und Startseite
 
-Je Konto für die Tage, die importierte Auszüge abdecken (vom ersten bis zum letzten Tag aller Importe): Bankzeilen ohne Klärung und bestätigte Buchungen mit Zahlungsweg Bank und Zahlungstag in diesen Tagen, denen noch keine Zeile (voll) zugeordnet ist. Bar, privat ausgelegt und Entnahme zählen nie (C-15). „Was ist zu tun?“ nennt „Bankzeilen zu klären“ (`OffenePunkteView.Bankzeilen`), sobald ein Auszug importiert ist.
+Je Konto für die Tage, die importierte Auszüge tatsächlich abdecken – je Import der im PDF genannte Zeitraum, bei einer CSV die Tage der ersten bis letzten Zeile; Lücken zwischen Auszügen zählen nicht: Bankzeilen ohne Klärung und bestätigte Buchungen mit Zahlungsweg Bank und Zahlungstag in diesen Tagen, denen noch keine Zeile (voll) zugeordnet ist. Bar, privat ausgelegt und Entnahme zählen nie (C-15). „Was ist zu tun?“ nennt „Bankzeilen zu klären“ (`OffenePunkteView.Bankzeilen`), sobald ein Auszug importiert ist.
 
 ## 6. Daten
 
@@ -107,6 +107,8 @@ API unter `/api/mandanten/{mandantId}/bank/…` (Liste im Endpunktverzeichnis), 
 ## 7. Demo
 
 „Sonnenstrom Muster GesbR“, Firmenkonto: ein erfundener Auszug Oktober/November 2026 (`Infrastructure/Bank/demo-auszug.csv`): zwei Zeilen geklärt, eine Sammelzahlung der beiden September-Gutschriften (eindeutig), die noch offene Telefonrechnung, ein Einkauf aus Deutschland, eine Lastschrift mit Rücklastschrift und zweitem Einzug, eine Privatentnahme mit gelernter Regel, die Netzrechnung Oktober ohne Buchung und die Zahlung der offenen Rechnung. Zum Hochladen gibt es `Web/src/bank/beispiel-auszug.csv` (November, überlappend: drei Zeilen schon vorhanden, zwei neu – eine Sammelgutschrift ohne Buchung und Bankspesen, für die Partner und Kategorie zu wählen sind).
+
+Die Gegenkonten in Demo, Beispielauszug, Tests und dieser Beschreibung haben erfundene IBAN auf den offensichtlich erfundenen Bankleitzahlen `00000` (AT) bzw. `00000000` (DE) mit gültiger Prüfziffer und erfundene BIC (`BSPL…`). Das eigene Konto ist das Dokumentationsbeispiel `AT61 1904 3002 3457 3201`; der Netzbetreiber trägt wie im Demo-Seed das deutsche Dokumentationsbeispiel.
 
 ## 8. Grenzen und Offenes
 

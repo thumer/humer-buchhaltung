@@ -103,6 +103,9 @@ public enum UnterlageFailure
 
     ZuGross,
 
+    /// <summary>A PDF with more pages or words than the reader of the text layer takes (hundreds of pages).</summary>
+    ZuUmfangreich,
+
     Leer,
 }
 

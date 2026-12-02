@@ -15,12 +15,17 @@ public sealed record BewerteterPruefhinweis(Pruefhinweis Hinweis, PruefhinweisZu
     public bool IstOffen => Zustand != PruefhinweisZustand.Entschieden;
 }
 
-/// <summary>The open hints of a run by severity, and how many are decided.</summary>
-public sealed record PruefZahlen(int Fehler, int BitteAnsehen, int Hinweise, int Entschieden)
+/// <summary>
+/// The open hints of the fixed rules by severity, how many hints are decided, and how many open conjectures of the review by
+/// the language model there are (<see cref="Vermutungen"/>). Conjectures are counted apart and never make a scope unclean: a
+/// guess of a model does not hold up the Jahresabschluss, and the fixed rules stay the measure of „sauber“.
+/// </summary>
+public sealed record PruefZahlen(int Fehler, int BitteAnsehen, int Hinweise, int Entschieden, int Vermutungen = 0)
 {
+    /// <summary>Open hints of the fixed rules.</summary>
     public int Offen => Fehler + BitteAnsehen + Hinweise;
 
-    /// <summary>Nothing open that is an error or should be looked at; plain hints may stay.</summary>
+    /// <summary>Nothing open of the fixed rules that is an error or should be looked at; plain hints and conjectures may stay.</summary>
     public bool Sauber => Fehler == 0 && BitteAnsehen == 0;
 }
 
@@ -44,11 +49,12 @@ public static class PruefBewertung
     {
         ArgumentNullException.ThrowIfNull(bewertet);
         var liste = bewertet.ToList();
-        var offen = liste.Where(entry => entry.IstOffen).ToList();
+        var offen = liste.Where(entry => entry.IstOffen && entry.Hinweis.Quelle == PruefQuelle.Regel).ToList();
         return new PruefZahlen(
             offen.Count(entry => entry.Hinweis.Schwere == PruefSchwere.Fehler),
             offen.Count(entry => entry.Hinweis.Schwere == PruefSchwere.BitteAnsehen),
             offen.Count(entry => entry.Hinweis.Schwere == PruefSchwere.Hinweis),
-            liste.Count(entry => !entry.IstOffen));
+            liste.Count(entry => !entry.IstOffen),
+            liste.Count(entry => entry.IstOffen && entry.Hinweis.Quelle != PruefQuelle.Regel));
     }
 }

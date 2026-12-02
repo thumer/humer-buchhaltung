@@ -38,8 +38,11 @@ public static class Pruefregeln
         new GrenzeRegel(),
     ];
 
-    /// <summary>The title of a rule for the screen; the code itself for one this version does not know (an assistant's).</summary>
-    public static string Titel(string code) => Alle.FirstOrDefault(regel => regel.Code == code)?.Titel ?? code;
+    /// <summary>
+    /// The title of a rule for the screen, of a kind of conjecture of the review by the language model as well; the code itself
+    /// for one this version does not know.
+    /// </summary>
+    public static string Titel(string code) => Alle.FirstOrDefault(regel => regel.Code == code)?.Titel ?? PruefDurchsichtRegeln.Titel(code) ?? code;
 
     /// <summary>
     /// Every hint of every rule, each key once: by severity, then in the order of the rules, then by text. The same input

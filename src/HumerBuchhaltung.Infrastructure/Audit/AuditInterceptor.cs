@@ -351,6 +351,10 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
 
             // A decision „bewusst so“ on a Prüfhinweis: its key, rule, reason, who and when; taking it back deletes it.
             Domain.Pruefung.Pruefentscheidung entscheidung => Of(entscheidung, entscheidung.Id.ToString(), entscheidung.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version], cancellationToken)),
+
+            // A review by the language model a person asked for: scope, when, who, how many Buchungen and conjectures. The
+            // conjectures themselves (the model's words) stay in the row, as the text of an answer stays in its message.
+            Domain.Pruefung.PruefDurchsicht durchsicht => Of(durchsicht, durchsicht.Id.ToString(), durchsicht.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version, nameof(Domain.Pruefung.PruefDurchsicht.Ergebnis), nameof(Domain.Pruefung.PruefDurchsicht.DatenStand)], cancellationToken)),
             _ => null,
         };
 

@@ -28,7 +28,7 @@ public sealed class AssistentController(IAssistentService assistent) : MandantSc
         TypedResults.Ok(await assistent.ListAsync(archiviert, cancellationToken));
 
     [HttpPost("threads", Name = "CreateAssistentThread")]
-    [EndpointSummary("Begins a thread; without a title it takes the beginning of its first question.")]
+    [EndpointSummary("Begins a thread; without a title it takes the beginning of its first question. Opened for a Prüfhinweis, it keeps the way back to it.")]
     public async Task<Results<Ok<AssistentThreadView>, ValidationProblem, ProblemHttpResult>> CreateAsync([FromBody] AssistentThreadEingabe eingabe, CancellationToken cancellationToken) =>
         AssistentAnswers.From(await assistent.CreateAsync(eingabe, cancellationToken));
 
