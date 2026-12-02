@@ -83,6 +83,9 @@ public sealed record UnterlageUpload(Stream Inhalt, string? Dateiname);
 /// <summary>The original file of a version.</summary>
 public sealed record UnterlageOriginal(string Dateiname, string MediaType, Stream Inhalt);
 
+/// <summary>A Unterlage deleted for good: the newest version it was deleted from, its title, and how many versions went.</summary>
+public sealed record UnterlageLoeschung(Guid Id, string Titel, int Fassungen);
+
 public enum UnterlageFailure
 {
     NotFound,
@@ -170,6 +173,15 @@ public interface ISteuerwissenService
 
     /// <summary>Makes the vectors anew (after a failure, or when it waited too long), in the background.</summary>
     Task<UnterlageResult<UnterlageView>> VorbereitenAsync(UnterlagenBereich bereich, Guid id, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Deletes a Unterlage for good, with all its versions (the chain of „ersetzt durch“), their sections and vectors and their
+    /// stored files. It starts from the newest version, based on its version read, so that a version added or a change made
+    /// meanwhile is never deleted unseen. Nothing refers to a version by key: answers of the Assistent keep their citation as a
+    /// copy and show it as no longer there, and a preparation still waiting skips it. The change log keeps every version as
+    /// deleted, with its data and without its text.
+    /// </summary>
+    Task<UnterlageResult<UnterlageLoeschung>> LoeschenAsync(UnterlagenBereich bereich, Guid id, int? version, CancellationToken cancellationToken);
 
     /// <summary>
     /// The sections of searchable Unterlagen of the year – general ones and those of the open Mandant, nothing of another –

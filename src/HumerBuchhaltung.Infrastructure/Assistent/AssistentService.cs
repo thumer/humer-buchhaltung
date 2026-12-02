@@ -127,6 +127,7 @@ internal sealed partial class AssistentService(
         var namen = await NamenAsync(
             [thread.AngelegtVon, .. thread.LaeuftFuer is { } fuer ? new[] { fuer } : Array.Empty<Guid>(), .. nachrichten.Select(n => n.VerfasserId).OfType<Guid>(), .. karten.Select(k => k.ErledigtVon).OfType<Guid>()],
             cancellationToken);
+        var verweise = await VerweiseAsync(nachrichten, cancellationToken);
         var jetzt = time.GetUtcNow();
         var laeuft = thread.Laeuft(jetzt, LaengsterLauf);
         return new AssistentThreadView(
@@ -139,12 +140,42 @@ internal sealed partial class AssistentService(
                     nachricht.VerfasserId is { } verfasser ? namen.GetValueOrDefault(verfasser, "Person") : null,
                     nachricht.ErstelltAm,
                     nachricht.Text,
-                    JsonSerializer.Deserialize<List<AssistentVerweis>>(nachricht.Verweise, AssistentLauf.Json) ?? [],
+                    verweise[nachricht.Id],
                     JsonSerializer.Deserialize<List<string>>(nachricht.Schritte, AssistentLauf.Json) ?? [],
                     [.. karten.Where(karte => karte.NachrichtId == nachricht.Id).Select(karte => KarteView(karte, namen))],
                     nachricht.EingabeTokens + nachricht.AusgabeTokens)),
             ],
             laeuft ? new AssistentLaufView(thread.LaeuftSeit!.Value, thread.LaeuftFuer is { } person ? namen.GetValueOrDefault(person) : null, thread.LaufSchritt) : null);
+    }
+
+    /// <summary>
+    /// The citations of each message as they were written, those of a Unterlage deleted for good since marked as no longer
+    /// there: their label is a copy and stays readable, only the way to the Unterlage is gone.
+    /// </summary>
+    private async Task<Dictionary<Guid, List<AssistentVerweis>>> VerweiseAsync(List<AssistentNachricht> nachrichten, CancellationToken cancellationToken)
+    {
+        var verweise = nachrichten.ToDictionary(nachricht => nachricht.Id, nachricht => JsonSerializer.Deserialize<List<AssistentVerweis>>(nachricht.Verweise, AssistentLauf.Json) ?? []);
+        var zitiert = verweise.Values.SelectMany(liste => liste).Where(verweis => verweis.Art is VerweisArt.Unterlage or VerweisArt.EigeneUnterlage).ToList();
+        if (zitiert.Count == 0)
+        {
+            return verweise;
+        }
+
+        var allgemeine = zitiert.Where(verweis => verweis.Art == VerweisArt.Unterlage).Select(UnterlageIdOf).OfType<Guid>().Distinct().ToList();
+        var eigene = zitiert.Where(verweis => verweis.Art == VerweisArt.EigeneUnterlage).Select(UnterlageIdOf).OfType<Guid>().Distinct().ToList();
+        var allgemeineDa = (await context.Set<Domain.Steuerwissen.Unterlage>().AsNoTracking().Where(unterlage => allgemeine.Contains(unterlage.Id)).Select(unterlage => unterlage.Id).ToListAsync(cancellationToken)).ToHashSet();
+        var eigeneDa = (await context.Set<Domain.Steuerwissen.MandantUnterlage>().AsNoTracking().Where(unterlage => eigene.Contains(unterlage.Id)).Select(unterlage => unterlage.Id).ToListAsync(cancellationToken)).ToHashSet();
+        bool Fehlt(AssistentVerweis verweis) => UnterlageIdOf(verweis) is { } id && verweis.Art switch
+        {
+            VerweisArt.Unterlage => !allgemeineDa.Contains(id),
+            VerweisArt.EigeneUnterlage => !eigeneDa.Contains(id),
+            _ => false,
+        };
+
+        return verweise.ToDictionary(entry => entry.Key, entry => entry.Value.Select(verweis => Fehlt(verweis) ? verweis with { NichtMehrHinterlegt = true } : verweis).ToList());
+
+        // „<Unterlage>:<Abschnitt>“, as the tool of the Steuerwissen writes it.
+        static Guid? UnterlageIdOf(AssistentVerweis verweis) => Guid.TryParse(verweis.Kennung.Split(':')[0], out var id) ? id : null;
     }
 
     public async Task<AssistentResult<AssistentThreadKopf>> UpdateAsync(Guid id, AssistentThreadAenderung aenderung, CancellationToken cancellationToken)

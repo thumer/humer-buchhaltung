@@ -7,7 +7,8 @@ public sealed record StoredDocument(string Name, long Length);
 /// Where files are kept: in Azure the blob storage, on a development machine a folder.
 /// Files are written once and never changed, so a name always stands for the same content. The one
 /// way out is <see cref="DeleteAsync"/>, for the file of a Beleg that is deleted for good because it
-/// never documented the books (see <c>IBelegService.DeleteAsync</c>).
+/// never documented the books (see <c>IBelegService.DeleteAsync</c>), and for the files of a Unterlage
+/// deleted for good with all its versions (see <c>ISteuerwissenService.LoeschenAsync</c>).
 /// </summary>
 public interface IDocumentStore
 {
