@@ -34,6 +34,21 @@ export interface AssistentThreadKopf {
   nachrichten: number
   laeuft: boolean
   version: number
+  /** The Prüfhinweis the thread was opened for („Im Assistenten klären“); the way back to it. */
+  pruefhinweis: AssistentPruefhinweisBezug | null
+}
+
+/** A Prüfhinweis by the year and period of its Prüfung (`zeitraum` null: the year) and its key. */
+export interface AssistentPruefhinweisBezug {
+  jahr: number
+  zeitraum: string | null
+  schluessel: string
+}
+
+/** A new thread: its title, and the Prüfhinweis it is opened for, if any. */
+export interface NeuerThread {
+  titel: string | null
+  pruefhinweis?: AssistentPruefhinweisBezug
 }
 
 export type VerweisArt =
@@ -165,7 +180,8 @@ export const assistentThreadQuery = (mandantId: string, id: string) =>
 export function useCreateThread(mandantId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (titel: string | null) => api<AssistentThread>(`${base(mandantId)}/threads`, { body: { titel } }),
+    mutationFn: (eingabe: string | null | NeuerThread) =>
+      api<AssistentThread>(`${base(mandantId)}/threads`, { body: eingabe !== null && typeof eingabe === 'object' ? eingabe : { titel: eingabe } }),
     onSuccess: async (thread) => {
       queryClient.setQueryData(assistentKeys.thread(mandantId, thread.kopf.id), thread)
       await queryClient.invalidateQueries({ queryKey: assistentKeys.threads(mandantId, false) })

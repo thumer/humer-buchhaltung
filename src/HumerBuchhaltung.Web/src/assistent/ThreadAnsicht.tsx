@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { Link, useLocation } from '@tanstack/react-router'
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { assistentStatusQuery, assistentThreadQuery, useSendNachricht, useUpdateThread, type AssistentThread } from '../api/assistent.ts'
 import { ApiError } from '../api/client.ts'
@@ -36,7 +37,10 @@ export function ThreadAnsicht({ threadId }: { threadId: string }) {
     refetchInterval: (query) => (send.isPending || query.state.data?.lauf ? NachsehenAlle : NachsehenRuhig),
     refetchIntervalInBackground: false,
   })
-  const [text, setText] = useState('')
+  // A thread opened from a Prüfhinweis brings its question as a draft: the person reads it, changes it, and sends it or not.
+  // Once the thread has messages (back in the history later), the draft is not offered again.
+  const entwurf = useLocation({ select: (location) => location.state.entwurf })
+  const [text, setText] = useState(() => ((thread.data?.nachrichten.length ?? 0) > 0 ? '' : (entwurf ?? '')))
   const [fehler, setFehler] = useState<string | null>(null)
   const [bearbeiten, setBearbeiten] = useState(false)
   const ende = useRef<HTMLDivElement>(null)
@@ -93,6 +97,20 @@ export function ThreadAnsicht({ threadId }: { threadId: string }) {
         </span>
       </header>
       <p className="-mt-3 text-xs text-ink-muted">Begonnen von {view.kopf.angelegtVon}. Alle Personen dieses Mandanten sehen den Thread.</p>
+      {view.kopf.pruefhinweis ? (
+        <p className="-mt-2 text-sm">
+          Zu einem Prüfhinweis.{' '}
+          <Link
+            to="/m/$mandantId/pruefung"
+            params={{ mandantId }}
+            search={{ jahr: view.kopf.pruefhinweis.jahr, zeitraum: view.kopf.pruefhinweis.zeitraum ?? undefined }}
+            state={{ pruefhinweis: view.kopf.pruefhinweis.schluessel }}
+          >
+            Zum Prüfhinweis
+          </Link>{' '}
+          <span className="text-ink-muted">– entschieden wird dort.</span>
+        </p>
+      ) : null}
 
       {view.nachrichten.length === 0 && !sichtbar ? (
         <div className="grid gap-2">
