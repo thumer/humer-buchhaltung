@@ -26,10 +26,15 @@ export interface Bereiche {
   vermittlung: boolean
   /** Closing the year: for a Mandant with a Gewinnermittlung in the year, like the other evaluations of a business. */
   jahresabschluss: boolean
+  /** The Arbeitnehmerveranlagung (Lohnzettel, later the Ausfüllhilfe of the L 1): for a Privatperson, whatever the year. */
+  veranlagung: boolean
 }
 
-/** Until the Stammdaten are known everything shows, so the menu does not jump for the usual case. */
-const alle: Bereiche = { uva: true, betrieb: true, rechnungen: true, eigenverbrauch: true, vermittlung: false, jahresabschluss: true }
+/**
+ * Until the Stammdaten are known everything of a business shows, so the menu does not jump for the usual case; the
+ * Vermittlungsfälle and the Veranlagung, which only some Mandanten have, wait for them.
+ */
+const alle: Bereiche = { uva: true, betrieb: true, rechnungen: true, eigenverbrauch: true, vermittlung: false, jahresabschluss: true, veranlagung: false }
 
 /** The Steuerprofile in force during the year: the one valid on 1 January and every one starting later in the year. */
 export function profileImJahr(profile: readonly StoredRecord[], jahr: number): StoredRecord[] {
@@ -46,13 +51,22 @@ export function profileImJahr(profile: readonly StoredRecord[], jahr: number): S
  * year has a Gewinnermittlung. A year before the first profile has neither (the business did not
  * exist yet). Without any profile at all the kind of Mandant decides: everything but a Privatperson
  * counts as a business, so that a new Mandant finds its pages before the Stammdaten are complete.
- * Vermittlungsfälle: see Bereiche.vermittlung; hatFaelle says whether the Mandant has any.
+ * Vermittlungsfälle: see Bereiche.vermittlung; hatFaelle says whether the Mandant has any. The Veranlagung goes with the
+ * kind of Mandant alone.
  */
 export function bereicheVon(mandant: Mandant, profile: readonly StoredRecord[], standorte: readonly StoredRecord[], jahr: number, hatFaelle = false): Bereiche {
   const imJahr = profileImJahr(profile, jahr)
   const uva = imJahr.some((profil) => profil.data['uvaZeitraum'] !== 'Keiner')
   const betrieb = profile.length === 0 ? mandant.type !== 'Privatperson' : imJahr.some((profil) => profil.data['gewinnermittlung'] !== 'Keine')
-  return { uva, betrieb, rechnungen: betrieb, eigenverbrauch: betrieb && standorte.length > 0, vermittlung: hatFaelle || (betrieb && mandant.type === 'Einzelunternehmen'), jahresabschluss: betrieb }
+  return {
+    uva,
+    betrieb,
+    rechnungen: betrieb,
+    eigenverbrauch: betrieb && standorte.length > 0,
+    vermittlung: hatFaelle || (betrieb && mandant.type === 'Einzelunternehmen'),
+    jahresabschluss: betrieb,
+    veranlagung: mandant.type === 'Privatperson',
+  }
 }
 
 export function useBereiche(mandantId: string, jahr: number): Bereiche {

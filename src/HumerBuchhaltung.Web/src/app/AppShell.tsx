@@ -3,6 +3,7 @@ import { Link, Outlet, useLocation, useNavigate, useParams, useRouteContext, use
 import {
   Banknote,
   BookOpen,
+  Briefcase,
   Building2,
   Calculator,
   CalendarDays,
@@ -170,8 +171,8 @@ function Sidebar({ mandantId, onNavigate }: { mandantId: string | undefined; onN
 
 /**
  * The pages of a Mandant: first the daily work (what came in, what is booked, the Belege), then
- * the Auswertungen of the year, then the Mandant itself. Auswertungen that cannot apply to the
- * Mandant in the chosen year stay out of the menu (`useBereiche`).
+ * the Auswertungen of the year, the Arbeitnehmerveranlagung of a Privatperson, then the Mandant
+ * itself. What cannot apply to the Mandant in the chosen year stays out of the menu (`useBereiche`).
  */
 function MandantNavItems({ mandantId, onNavigate }: { mandantId: string; onNavigate?: () => void }) {
   const jahr = jahrAus(useSearch({ strict: false }).jahr)
@@ -296,6 +297,20 @@ function MandantNavItems({ mandantId, onNavigate }: { mandantId: string; onNavig
                 </Link>
               </NavItem>
             ) : null}
+          </ul>
+        </>
+      ) : null}
+
+      {/* The Arbeitnehmerveranlagung of a Privatperson; the Ausfüllhilfe of the L 1 („Veranlagung“) comes first here once it exists. */}
+      {bereiche.veranlagung ? (
+        <>
+          <NavGroupLabel>Arbeitnehmerveranlagung</NavGroupLabel>
+          <ul className="grid gap-0.5">
+            <NavItem icon={<Briefcase />} onNavigate={onNavigate}>
+              <Link to="/m/$mandantId/lohnzettel" params={{ mandantId }}>
+                Lohnzettel
+              </Link>
+            </NavItem>
           </ul>
         </>
       ) : null}

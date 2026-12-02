@@ -26,8 +26,9 @@ const sicherheiten: Record<ErkennungsSicherheit, { label: string; tone: 'accent'
 const rang: Record<ErkennungsSicherheit, number> = { Hoch: 0, Mittel: 1, Niedrig: 2 }
 
 /** Where a Beleg stands with the recognition, as the list „Zuletzt geschickt“ says it. */
-export function erkennungsStand(beleg: Pick<Beleg, 'zustand'>, ergebnis: BelegErkennung | null | undefined, liest: boolean): string {
+export function erkennungsStand(beleg: Pick<Beleg, 'zustand' | 'lohnzettel'>, ergebnis: BelegErkennung | null | undefined, liest: boolean): string {
   if (beleg.zustand === 'Verworfen') return 'verworfen'
+  if (beleg.zustand === 'Zugeordnet' && beleg.lohnzettel) return `beim Lohnzettel ${beleg.lohnzettel.jahr}`
   if (liest) return 'wird gelesen …'
   if (ergebnis?.vorschlagOffen) return 'gelesen – Vorschlag im Eingang'
   if (beleg.zustand === 'Zugeordnet') return 'gebucht'
