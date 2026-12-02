@@ -276,7 +276,10 @@ function istZiel(ort: Ort, hinweis: Pruefhinweis) {
 function useZiel(markiert: boolean) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (markiert) ref.current?.scrollIntoView({ block: 'center' })
+    if (!markiert) return
+    // After the router has restored the scroll position of the new page; otherwise it would scroll back to the top.
+    const zeit = window.setTimeout(() => ref.current?.scrollIntoView({ block: 'center' }), 150)
+    return () => window.clearTimeout(zeit)
   }, [markiert])
   return ref
 }

@@ -22,7 +22,8 @@ export function ImAssistentenKlaeren({ mandantId, jahr, zeitraum, hinweis }: { m
 
   function oeffnen() {
     setFehler(null)
-    const titel = `Prüfhinweis: ${hinweis.titel}`
+    // A conjecture's title says already where it comes from („Von der KI vermutet: …“).
+    const titel = hinweis.quelle === 'Assistent' ? hinweis.titel : `Prüfhinweis: ${hinweis.titel}`
     create.mutate(
       { titel: titel.length > titelLaenge ? `${titel.slice(0, titelLaenge - 1)}…` : titel, pruefhinweis: { jahr, zeitraum, schluessel: hinweis.schluessel } },
       {
@@ -51,10 +52,10 @@ export function ImAssistentenKlaeren({ mandantId, jahr, zeitraum, hinweis }: { m
 
 /** The draft of the question: the hint as the page shows it, with the IDs the Assistent reads the records by. */
 export function frage(hinweis: Pruefhinweis): string {
-  const art = hinweis.quelle === 'Assistent' ? 'Vermutung der KI-Durchsicht' : `Prüfhinweis (${schwereTitel[hinweis.schwere]})`
+  const art = hinweis.quelle === 'Assistent' ? 'diese Vermutung der KI-Durchsicht' : `diesen Prüfhinweis (${schwereTitel[hinweis.schwere]})`
   const betrifft = hinweis.verweise.map(verweisText)
   return [
-    `Bitte hilf mir, diese ${art} zu verstehen: „${hinweis.titel}“.`,
+    `Bitte hilf mir, ${art} zu verstehen: „${hinweis.titel}“.`,
     hinweis.text,
     betrifft.length > 0 ? `Betrifft: ${betrifft.join('; ')}.` : null,
     'Was spricht dafür, dass es so stimmt, und was sollte ich mir ansehen? Bitte nenne die Vorgänge, auf die du dich stützt.',
