@@ -4,6 +4,7 @@ using HumerBuchhaltung.Domain.Buchhaltung;
 using HumerBuchhaltung.Domain.Meldungen;
 using HumerBuchhaltung.Domain.Regelwerk;
 using HumerBuchhaltung.Domain.Stammdaten;
+using HumerBuchhaltung.Infrastructure.Belege;
 using HumerBuchhaltung.Infrastructure.Identity;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -50,7 +51,8 @@ internal static class DemoVorschlaegeSeeder
         var kategorien = await context.Set<Kategorie>().AsNoTracking().ToDictionaryAsync(entry => entry.Name, entry => entry.Id, cancellationToken);
         var anlagen = await context.Set<TechnischeAnlage>().AsNoTracking().ToDictionaryAsync(entry => entry.Name, entry => entry.Id, cancellationToken);
         var belege = await context.Set<Beleg>().AsNoTracking()
-            .Where(beleg => beleg.FileName != null && beleg.BuchungId == null && beleg.VerworfenAm == null)
+            .Wartend(context)
+            .Where(beleg => beleg.FileName != null)
             .ToDictionaryAsync(beleg => beleg.FileName!, beleg => beleg.Id, cancellationToken);
         var regelwerk = Regelwerke.ForJahr(2026);
 

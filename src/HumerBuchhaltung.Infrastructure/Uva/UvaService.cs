@@ -8,6 +8,7 @@ using HumerBuchhaltung.Domain.Buchhaltung;
 using HumerBuchhaltung.Domain.Meldungen;
 using HumerBuchhaltung.Domain.Regelwerk;
 using HumerBuchhaltung.Domain.Stammdaten;
+using HumerBuchhaltung.Infrastructure.Belege;
 using HumerBuchhaltung.Infrastructure.Buchhaltung;
 using HumerBuchhaltung.Infrastructure.Identity;
 using HumerBuchhaltung.Infrastructure.Persistence;
@@ -516,7 +517,7 @@ internal sealed class UvaService(AppDbContext context, MandantScope scope, IActo
 
         // Belege waiting for the Belegprüfung, by the day they came in (Austrian time).
         var offen = await context.Set<Beleg>().AsNoTracking()
-            .Where(beleg => beleg.BuchungId == null && beleg.VerworfenAm == null)
+            .Wartend(context)
             .Select(beleg => beleg.EingegangenAm)
             .ToListAsync(cancellationToken);
 

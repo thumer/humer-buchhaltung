@@ -9,7 +9,7 @@ public enum BelegZustand
     /// <summary>Waits for the Belegprüfung: laid to no Buchung and not discarded.</summary>
     Offen,
 
-    /// <summary>Proves a Buchung.</summary>
+    /// <summary>Proves a Buchung, or is the PDF of a Lohnzettel (<see cref="BelegInfo.Lohnzettel"/>; then without a Buchung).</summary>
     Zugeordnet,
 
     /// <summary>Discarded in the Belegprüfung; kept, not booked, can be taken back.</summary>
@@ -32,10 +32,13 @@ public enum BelegFilter
 /// What the application knows about a stored Beleg. The file itself comes separately. A Beleg that goes only with what wrote
 /// it names it, as its Buchung does: <see cref="Jahresuebernahme"/> for the annex of a yearly transfer (Fahrtenliste,
 /// Eigenverbrauch), <see cref="Rechnung"/> for the PDF of an issued invoice or Stornorechnung. Such a Beleg is neither laid off
-/// nor discarded (<see cref="BelegFailure.AnhangEinerUebernahme"/>, <see cref="BelegFailure.BelegEinerRechnung"/>); lists and
-/// single reads fill both, the answers of a change do not. <see cref="AufbewahrenBis"/> is set for the Beleg of a Buchung a
-/// closed year locks: it stays with it (<see cref="BelegFailure.Festgeschrieben"/>) and is kept at least until that day
-/// (§ 132 BAO: seven years from the end of the latest year the Buchung counts in).
+/// nor discarded (<see cref="BelegFailure.AnhangEinerUebernahme"/>, <see cref="BelegFailure.BelegEinerRechnung"/>).
+/// <see cref="AufbewahrenBis"/> is set for the Beleg of a Buchung a closed year locks: it stays with it
+/// (<see cref="BelegFailure.Festgeschrieben"/>) and is kept at least until that day (§ 132 BAO: seven years from the end of the
+/// latest year the Buchung counts in). <see cref="Lohnzettel"/> names the Lohnzettel whose PDF the Beleg is: it is zugeordnet
+/// without a Buchung and is neither laid to one, discarded nor deleted while the Lohnzettel names it
+/// (<see cref="BelegFailure.BeimLohnzettel"/>). Lists, single reads and the answer to an upload of a file that is there
+/// already fill all of these; the answers of a change do not.
 /// </summary>
 public sealed record BelegInfo(
     Guid Id,
@@ -51,7 +54,8 @@ public sealed record BelegInfo(
     int Version,
     Buchhaltung.BuchungJahresuebernahme? Jahresuebernahme = null,
     Buchhaltung.BuchungRechnung? Rechnung = null,
-    DateOnly? AufbewahrenBis = null)
+    DateOnly? AufbewahrenBis = null,
+    Veranlagung.LohnzettelVerweis? Lohnzettel = null)
 {
     public static BelegInfo From(Beleg beleg)
     {
@@ -136,6 +140,12 @@ public enum BelegFailure
 
     /// <summary>The Beleg proves (or once proved) a Buchung a closed year locks (S1-14): it stays with it and is kept.</summary>
     Festgeschrieben,
+
+    /// <summary>
+    /// The Beleg is the PDF of a Lohnzettel: it is zugeordnet there and stays until it is taken out of that Lohnzettel. Until
+    /// then it is neither laid to a Buchung, laid off, discarded nor deleted.
+    /// </summary>
+    BeimLohnzettel,
 }
 
 public sealed record BelegResult(BelegInfo? Beleg, BelegFailure? Failure, Buchhaltung.BuchungJahresuebernahme? Jahresuebernahme = null)
@@ -250,7 +260,7 @@ public interface IBelegService
     /// never documented the books – it waits in the Belegprüfung, is discarded, or goes only with the
     /// Vorschlag the recognition made of it (then <paramref name="mitVorschlag"/> rejects that Vorschlag in
     /// the same step). Never the PDF of an invoice, a Beleg the application wrote, one an Eigenverbrauch year
-    /// names for an electricity bill, one of a confirmed Buchung, or one that once proved a Buchung reported
+    /// names for an electricity bill, the PDF of a Lohnzettel, one of a confirmed Buchung, or one that once proved a Buchung reported
     /// or festgeschrieben since. The change log keeps that it was deleted, with
     /// its technical name and checksum. Answers with the Beleg as it was.
     /// </summary>

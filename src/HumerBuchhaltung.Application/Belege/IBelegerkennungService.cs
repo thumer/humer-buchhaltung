@@ -69,6 +69,9 @@ public enum BelegErkennungFehler
     /// <summary>The Beleg goes with a Vorschlag from elsewhere (a takeover); that one is never replaced here.</summary>
     AndererVorschlag,
 
+    /// <summary>The Beleg is the PDF of a Lohnzettel: zugeordnet without a Buchung, so nothing is recognised for one.</summary>
+    BeimLohnzettel,
+
     /// <summary>A Vorschlag of an earlier recognition waits in the Eingang; recognising again replaces it only on request.</summary>
     VorschlagVorhanden,
 
