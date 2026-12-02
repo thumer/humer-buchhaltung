@@ -23,9 +23,14 @@ public sealed class PruefungController(IPruefungService pruefung, IPruefDurchsic
         PruefungAnswers.From(await pruefung.StandAsync(jahr, zeitraum, cancellationToken));
 
     [HttpPost("durchsichten", Name = "CreatePruefdurchsicht")]
-    [EndpointSummary("Has the language model review the Buchungen of a year or a Voranmeldungszeitraum for the implausible and stores its conjectures as hints. Sends the Buchungen of the scope to the model and costs tokens; changes no Buchung.")]
+    [EndpointSummary("Has the language model review the Buchungen of a year or a Voranmeldungszeitraum for the implausible and stores its conjectures as hints. Sends the Buchungen of the scope to the model and costs tokens; changes no Buchung. Bounded per person.")]
+    [TypeFilter<PruefDurchsichtRateLimitFilter>]
     public async Task<Results<Ok<PruefDurchsichtErgebnis>, ValidationProblem, ProblemHttpResult>> DurchsehenAsync([FromBody] PrueflaufAnfrage anfrage, CancellationToken cancellationToken) =>
         PruefungAnswers.From(await durchsicht.DurchsehenAsync(anfrage.Jahr, anfrage.Zeitraum, cancellationToken));
+
+    [HttpGet("durchsichten/laeuft", Name = "GetPruefdurchsichtLaeuft")]
+    [EndpointSummary("Whether a review by the language model runs for the Mandant right now. Reads nothing of the books and records no run.")]
+    public Ok<PruefDurchsichtLaeuft> Laeuft() => TypedResults.Ok(durchsicht.Laeuft());
 
     [HttpPost("entscheidungen", Name = "CreatePruefentscheidungen")]
     [EndpointSummary("Decides hints of the current run „bewusst so“ with a reason; they are not reported again until their records change.")]

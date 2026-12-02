@@ -16,9 +16,11 @@ public enum PruefVermutungArt
 
 /// <summary>
 /// One conjecture of a review as the server took it over: its kind, how urgent (a plain hint or „bitte ansehen“, never an
-/// error), the short reason in the model's words (shortened), and the Buchungen it is about (only ones that were sent).
+/// error), the short reason in the model's words (shortened), the Buchungen it is about (only ones that were sent), and their
+/// <see cref="Stand"/> at the review (<see cref="PruefDurchsichtRegeln.Stand"/>): once one of them changes, the conjecture is
+/// about books that are no more and counts no longer. Null in results stored before the stand was kept: those count as they are.
 /// </summary>
-public sealed record PruefVermutung(PruefVermutungArt Art, PruefSchwere Schwere, string Begruendung, IReadOnlyList<Guid> Buchungen);
+public sealed record PruefVermutung(PruefVermutungArt Art, PruefSchwere Schwere, string Begruendung, IReadOnlyList<Guid> Buchungen, string? Stand = null);
 
 /// <summary>
 /// The last review of a scope (a year or a Voranmeldungszeitraum) by the language model: when and by whom it was asked for, the

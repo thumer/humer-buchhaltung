@@ -50,8 +50,12 @@ public sealed record PruefDurchsichtUebernahme(IReadOnlyList<PruefVermutung> Ver
 /// </remarks>
 public static class PruefDurchsichtRegeln
 {
-    /// <summary>At most this many Buchungen go to the model in one review; a larger scope is reviewed in part and says so.</summary>
-    public const int MaxBuchungen = 400;
+    /// <summary>
+    /// At most this many Buchungen go to the model in one review: the earliest by Belegdatum, then Belegnummer, then ID (see
+    /// <see cref="Auswaehlen"/>). A larger scope is reviewed in part and says so. Bounded so that one call stays well within its
+    /// time and tokens: as a rule some 60 000 characters (about 20 000 tokens) of input.
+    /// </summary>
+    public const int MaxBuchungen = 150;
 
     /// <summary>At most this many conjectures are taken over from one review.</summary>
     public const int MaxVermutungen = 25;
@@ -193,7 +197,9 @@ public static class PruefDurchsichtRegeln
 
     /// <summary>
     /// The conjectures of the stored review as Prüfhinweise of the scope, each with the Buchungen that still belong to it (a
-    /// conjecture whose Buchungen are all gone is dropped). Never an error, whatever was stored.
+    /// conjecture whose Buchungen are all gone is dropped). Never an error, whatever was stored. A conjecture whose Buchungen
+    /// changed since the review (another <see cref="Stand"/>, one of them gone) is <see cref="Pruefhinweis.Ueberholt"/>; one
+    /// stored without a stand (before it was kept) is taken as it is.
     /// </summary>
     public static IReadOnlyList<Pruefhinweis> Hinweise(PruefGrundlagen grundlagen, IEnumerable<PruefVermutung> vermutungen)
     {
@@ -211,10 +217,38 @@ public static class PruefDurchsichtRegeln
 
             var schwere = vermutung.Schwere == PruefSchwere.BitteAnsehen ? PruefSchwere.BitteAnsehen : PruefSchwere.Hinweis;
             var text = Kurz(vermutung.Begruendung, BegruendungMaxLength) ?? Ersatz(vermutung.Art);
-            hinweise.Add(new Pruefhinweis(Regel(vermutung.Art), schwere, text, verweise, quelle: PruefQuelle.Assistent));
+            hinweise.Add(new Pruefhinweis(Regel(vermutung.Art), schwere, text, verweise, quelle: PruefQuelle.Assistent)
+            {
+                Ueberholt = vermutung.Stand is { } damals && !string.Equals(damals, Stand(grundlagen, vermutung.Buchungen), StringComparison.Ordinal),
+            });
         }
 
         return hinweise;
+    }
+
+    /// <summary>
+    /// A fingerprint of the given Buchungen as they are now (<see cref="PruefBuchung.Stand"/>: partner, number, date, every
+    /// Position); one that is gone counts as changed. Confirming a Vorschlag or entering a payment changes nothing in it.
+    /// </summary>
+    public static string Stand(PruefGrundlagen grundlagen, IEnumerable<Guid> buchungen)
+    {
+        ArgumentNullException.ThrowIfNull(grundlagen);
+        ArgumentNullException.ThrowIfNull(buchungen);
+        var text = new StringBuilder();
+        foreach (var id in buchungen.Distinct().Order())
+        {
+            text.Append(id).Append('=').Append(grundlagen.Buchungen.FirstOrDefault(buchung => buchung.Id == id)?.Stand ?? "-").Append('\n');
+        }
+
+        return Pruefhinweis.Hash(text.ToString(), Pruefentscheidung.StandLength);
+    }
+
+    /// <summary>The conjectures with the stand of their Buchungen at the review, as they are stored.</summary>
+    public static IReadOnlyList<PruefVermutung> MitStand(PruefGrundlagen grundlagen, IEnumerable<PruefVermutung> vermutungen)
+    {
+        ArgumentNullException.ThrowIfNull(grundlagen);
+        ArgumentNullException.ThrowIfNull(vermutungen);
+        return [.. vermutungen.Select(vermutung => vermutung with { Stand = Stand(grundlagen, vermutung.Buchungen) })];
     }
 
     /// <summary>

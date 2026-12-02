@@ -140,8 +140,12 @@ public sealed record ModellAntwort(
     public static ModellAntwort Failed(ModellProblem problem, ModellVerbrauch? verbrauch = null) => new(null, [], [], verbrauch ?? ModellVerbrauch.Keiner, problem);
 }
 
-/// <summary>One structured answer: instructions, the input as text, a name and a JSON Schema the answer is to follow.</summary>
-public sealed record StrukturierteAnfrage(string Anweisungen, string Eingabe, string SchemaName, string Schema, int MaxAusgabeTokens);
+/// <summary>
+/// One structured answer: instructions, the input as text, a name and a JSON Schema the answer is to follow.
+/// <see cref="Zeitlimit"/>: how long this call may take, for a caller that sends more than a question does; null keeps the time
+/// of the settings.
+/// </summary>
+public sealed record StrukturierteAnfrage(string Anweisungen, string Eingabe, string SchemaName, string Schema, int MaxAusgabeTokens, TimeSpan? Zeitlimit = null);
 
 /// <summary>The JSON as the model wrote it (unchecked), the tokens, or a problem.</summary>
 public sealed record StrukturierteAntwort(string? Json, ModellVerbrauch Verbrauch, ModellProblem? Problem = null);

@@ -3,6 +3,7 @@ using HumerBuchhaltung.Api.Auth;
 using HumerBuchhaltung.Api.Backup;
 using HumerBuchhaltung.Api.Jahresabschluss;
 using HumerBuchhaltung.Api.Operations;
+using HumerBuchhaltung.Api.Pruefung;
 using HumerBuchhaltung.Api.Steuerwissen;
 using HumerBuchhaltung.Application;
 using HumerBuchhaltung.Application.Audit;
@@ -97,6 +98,7 @@ builder.Services.AddAuthentication()
 builder.Services.AddAuthRateLimit(appOptions.AuthRequestsPerMinute);
 builder.Services.AddAssistentRateLimit(builder.Configuration.GetValue("Assistent:FragenJeMinute", 10));
 builder.Services.AddUnterlagenRateLimit(builder.Configuration.GetValue("Assistent:UnterlagenJeZehnMinuten", 10));
+builder.Services.AddPruefDurchsichtRateLimit(builder.Configuration.GetValue("PruefDurchsicht:JePersonUndZehnMinuten", 3));
 
 var app = builder.Build();
 

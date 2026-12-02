@@ -58,7 +58,7 @@ internal sealed class PruefungService(
             grundlagen.Regelwerk is not null,
             zahlen,
             [.. bewertet.Where(entry => entry.IstOffen).Select(entry => View(entry, namen))],
-            [.. bewertet.Where(entry => !entry.IstOffen).Select(entry => View(entry, namen))],
+            [.. bewertet.Where(entry => entry.Zustand == PruefhinweisZustand.Entschieden).Select(entry => View(entry, namen))],
             anfrage.Zeitraeume,
             vorherigerLauf,
             new PruefDurchsichtStand(
@@ -72,7 +72,8 @@ internal sealed class PruefungService(
                         durchsicht.Durchgesehen,
                         durchsicht.Gesamt,
                         durchsicht.Anzahl,
-                        durchsicht.DatenStand != PruefDurchsichtRegeln.DatenStand(grundlagen)))));
+                        durchsicht.DatenStand != PruefDurchsichtRegeln.DatenStand(grundlagen))),
+            [.. bewertet.Where(entry => entry.Zustand == PruefhinweisZustand.GeaendertSeitDurchsicht).Select(entry => View(entry, namen))]));
     }
 
     public async Task<PruefungResult<PruefStandView>> StandAsync(int? jahr, string? zeitraum, CancellationToken cancellationToken)

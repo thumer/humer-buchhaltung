@@ -144,6 +144,10 @@ public static class DependencyInjection
         services.AddScoped<Application.Pruefung.IPruefDurchsichtService, Pruefung.PruefDurchsichtService>();
         services.AddScoped<Application.Pruefung.IPruefhinweisgeber, Pruefung.DurchsichtHinweisgeber>();
         services.AddSingleton<Pruefung.PruefDurchsichtSperre>();
+        services.AddOptions<Pruefung.PruefDurchsichtOptions>()
+            .Bind(configuration.GetSection(Pruefung.PruefDurchsichtOptions.SectionName))
+            .Validate(eingestellt => eingestellt.Fehler().Count == 0, "The settings of section PruefDurchsicht are invalid; see PruefDurchsichtOptions.Fehler.")
+            .ValidateOnStart();
 
         // Files live in the storage account when one is configured (Azure), otherwise in a folder.
         var storageSection = configuration.GetSection(StorageOptions.SectionName);

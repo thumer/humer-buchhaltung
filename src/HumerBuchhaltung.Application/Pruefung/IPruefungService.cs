@@ -42,7 +42,8 @@ public sealed record PruefZeitraumWahl(string Kennung, string Bezeichnung);
 /// A Prüflauf of a year or of one Voranmeldungszeitraum (<see cref="Zeitraum"/>, its Kennung; null for the year): the open hints
 /// by severity (<see cref="Offen"/>, errors first), those decided (<see cref="Entschieden"/>), the figures, the periods of the
 /// year to choose from, and the run before this one (<see cref="VorherigerLauf"/>). <see cref="Regelwerk"/> is false for a year
-/// without rule set, where the rules of amounts and keys can say little.
+/// without rule set, where the rules of amounts and keys can say little. <see cref="Ueberholt"/>: conjectures of the language
+/// model whose Buchungen changed since its review; they wait for nobody and count nowhere.
 /// </summary>
 public sealed record PruefungView(
     int Jahr,
@@ -57,7 +58,8 @@ public sealed record PruefungView(
     IReadOnlyList<PruefhinweisView> Entschieden,
     IReadOnlyList<PruefZeitraumWahl> Zeitraeume,
     PruefLaufView? VorherigerLauf,
-    PruefDurchsichtStand Durchsicht);
+    PruefDurchsichtStand Durchsicht,
+    IReadOnlyList<PruefhinweisView> Ueberholt);
 
 /// <summary>
 /// The last review of the scope by the language model: when and by whom, how many Buchungen it saw of how many, how many

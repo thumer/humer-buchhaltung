@@ -59,7 +59,7 @@ export function KiDurchsicht({ mandantId, pruefung, children }: { mandantId: str
               <Notice kind="warning">Seit dieser Durchsicht haben sich Buchungen geändert. Die Vermutungen beziehen sich auf den Stand davor.</Notice>
             ) : null}
             {meldung ? <Notice kind={meldung.kind}>{meldung.text}</Notice> : null}
-            <div>
+            <div className="flex flex-wrap [&>button]:whitespace-nowrap">
               <Button onClick={starten} disabled={laeuft}>
                 <Sparkles aria-hidden="true" className="size-4" />
                 {laeuft ? 'Die KI sieht durch …' : letzte ? 'Erneut von der KI durchsehen lassen' : 'Zusätzlich von der KI durchsehen lassen'}

@@ -124,6 +124,12 @@ public sealed record Pruefhinweis
     /// <summary>A short fingerprint; equal exactly while nothing the hint depends on changed.</summary>
     public string Stand { get; }
 
+    /// <summary>
+    /// A conjecture of the review by the language model whose Buchungen changed since that review: it is about books that are no
+    /// more, so it is shown apart and never waits for a person (<see cref="PruefhinweisZustand.GeaendertSeitDurchsicht"/>).
+    /// </summary>
+    public bool Ueberholt { get; init; }
+
     private static string BuildSchluessel(string regel, IEnumerable<PruefVerweis> verweise, string? zusatz)
     {
         var teile = verweise.Select(verweis => verweis.Schluesselteil).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();

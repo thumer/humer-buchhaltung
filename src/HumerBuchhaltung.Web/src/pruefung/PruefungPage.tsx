@@ -1,8 +1,8 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getRouteApi, useLocation } from '@tanstack/react-router'
 import { CircleCheck, RefreshCw } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { pruefungQuery, useEntscheidungZuruecknehmen, type Pruefhinweis, type Pruefung } from '../api/pruefung.ts'
+import { durchsichtLaeuftQuery, pruefungKeys, pruefungQuery, useEntscheidungZuruecknehmen, type Pruefhinweis, type Pruefung } from '../api/pruefung.ts'
 import { errorText } from '../api/queries.ts'
 import { useJahr, useMandantId } from '../app/mandantContext.ts'
 import { Button, buttonLook, TextButton } from '../ui/Button.tsx'
@@ -24,12 +24,16 @@ const route = getRouteApi('/m/$mandantId/pruefung')
 /** How many hints of one rule show before „Alle anzeigen“. */
 const sichtbarJeRegel = 3
 
-/** Where the hints of the page belong: the Mandant, the scope of the run, and the hint to show again (back from the Assistent). */
+/**
+ * Where the hints of the page belong: the Mandant, the scope of the run, the hint to show again (back from the Assistent), and
+ * whether the Assistent can be asked at all (its language model is set up).
+ */
 interface Ort {
   mandantId: string
   jahr: number
   zeitraum: string | null
   ziel: string | undefined
+  assistent: boolean
 }
 
 /**
@@ -43,8 +47,8 @@ export function PruefungPage() {
   const jahr = useJahr()
   const navigate = route.useNavigate()
   const { zeitraum } = route.useSearch()
-  // While a review by the language model runs (started here or elsewhere), the page looks again now and then for its result.
-  const lauf = useQuery({ ...pruefungQuery(mandantId, jahr, zeitraum), refetchInterval: (query) => (query.state.data?.durchsicht.laeuft ? 5000 : false) })
+  const lauf = useQuery(pruefungQuery(mandantId, jahr, zeitraum))
+  useDurchsichtAbwarten(mandantId, lauf.data, lauf.dataUpdatedAt)
   // Back from a thread of the Assistent: the hint it was about is shown and marked (handed over in the history, not the address).
   const ziel = useLocation({ select: (location) => location.state.pruefhinweis })
   const [entscheiden, setEntscheiden] = useState<readonly Pruefhinweis[] | null>(null)
@@ -84,7 +88,7 @@ export function PruefungPage() {
         </Notice>
       ) : (
         <Inhalt
-          ort={{ mandantId, jahr: lauf.data.jahr, zeitraum: lauf.data.zeitraum, ziel }}
+          ort={{ mandantId, jahr: lauf.data.jahr, zeitraum: lauf.data.zeitraum, ziel, assistent: lauf.data.durchsicht.verfuegbar }}
           pruefung={lauf.data}
           onEntscheiden={setEntscheiden}
           onZurueckgenommen={() => toast({ text: 'Entscheidung zurückgenommen.' })}
@@ -106,6 +110,22 @@ export function PruefungPage() {
       ) : null}
     </>
   )
+}
+
+/**
+ * While a review by the language model runs (started here, in another tab or by another person), asks the slim question
+ * whether it still runs every few seconds – not the whole Prüfung, which would record a run each time – and once it ended,
+ * runs the Prüfung once more to show its conjectures.
+ */
+function useDurchsichtAbwarten(mandantId: string, pruefung: Pruefung | undefined, gelesenAm: number) {
+  const queryClient = useQueryClient()
+  const laeuft = pruefung?.durchsicht.laeuft === true
+  const frage = useQuery({ ...durchsichtLaeuftQuery(mandantId), enabled: laeuft, refetchInterval: (query) => (query.state.data?.laeuft === false ? false : 5000) })
+  // Only an answer newer than the Prüfung shown counts: an older „ended“ from the cache would run the Prüfung again and again.
+  const beendet = laeuft && frage.data?.laeuft === false && frage.dataUpdatedAt > gelesenAm
+  useEffect(() => {
+    if (beendet) void queryClient.invalidateQueries({ queryKey: pruefungKeys.laeufe(mandantId) })
+  }, [beendet, queryClient, mandantId])
 }
 
 /** „Q3“ for a quarter, the month's name for a month; the whole label on wider screens. */
@@ -133,7 +153,7 @@ function Inhalt({
   const sauber = pruefung.zahlen.offen === 0
   const regeln = pruefung.offen.filter((hinweis) => hinweis.quelle === 'Regel')
   const vermutet = pruefung.offen.filter((hinweis) => hinweis.quelle !== 'Regel')
-  const zielGefunden = ort.ziel === undefined || [...pruefung.offen, ...pruefung.entschieden].some((hinweis) => hinweis.schluessel === ort.ziel)
+  const zielGefunden = ort.ziel === undefined || [...pruefung.offen, ...pruefung.entschieden, ...pruefung.ueberholt].some((hinweis) => hinweis.schluessel === ort.ziel)
   return (
     <>
       <Card className="mt-8 p-5 sm:p-6">
@@ -170,6 +190,7 @@ function Inhalt({
 
       <KiDurchsicht mandantId={ort.mandantId} pruefung={pruefung}>
         {vermutet.length > 0 ? <Gruppen ort={ort} hinweise={vermutet} onEntscheiden={onEntscheiden} /> : null}
+        {pruefung.ueberholt.length > 0 ? <Ueberholt ort={ort} hinweise={pruefung.ueberholt} /> : null}
       </KiDurchsicht>
 
       {pruefung.entschieden.length > 0 ? <Entschieden ort={ort} hinweise={pruefung.entschieden} onZurueckgenommen={onZurueckgenommen} /> : null}
@@ -250,7 +271,8 @@ function HinweisKarte({ ort, hinweis, onEntscheiden }: { ort: Ort; hinweis: Prue
             ))}
           </p>
         ) : null}
-        <div className="flex flex-wrap gap-2 max-sm:[&>*]:flex-1">
+        {/* On a phone the buttons wrap to the next line as a whole; each stays on one line. */}
+        <div className="flex flex-wrap gap-2 [&>a]:whitespace-nowrap [&>button]:whitespace-nowrap">
           {hauptVerweis ? (
             <VerweisLink mandantId={mandantId} jahr={jahr} verweis={hauptVerweis} className={buttonLook({ size: 'sm' })}>
               Zum Vorgang
@@ -260,7 +282,7 @@ function HinweisKarte({ ort, hinweis, onEntscheiden }: { ort: Ort; hinweis: Prue
           <Button size="sm" variant="ghost" onClick={onEntscheiden}>
             Bewusst so …
           </Button>
-          <ImAssistentenKlaeren mandantId={mandantId} jahr={jahr} zeitraum={ort.zeitraum} hinweis={hinweis} />
+          {ort.assistent ? <ImAssistentenKlaeren mandantId={mandantId} jahr={jahr} zeitraum={ort.zeitraum} hinweis={hinweis} /> : null}
         </div>
       </Card>
     </div>
@@ -282,6 +304,32 @@ function useZiel(markiert: boolean) {
     return () => window.clearTimeout(zeit)
   }, [markiert])
   return ref
+}
+
+/**
+ * Conjectures of the language model whose Buchung changed since its review, folded away at the end: the correction answered
+ * them, they count nowhere and wait for nobody; the next review looks at the Buchung again.
+ */
+function Ueberholt({ ort, hinweise }: { ort: Ort; hinweise: readonly Pruefhinweis[] }) {
+  const [offen, setOffen] = useState(() => hinweise.some((hinweis) => hinweis.schluessel === ort.ziel))
+  return (
+    <Disclosure
+      label={`Buchung seit der Durchsicht geändert (${hinweise.length})`}
+      summary="Diese Vermutungen zählen nicht mehr: Ihre Buchung wurde nach der Durchsicht geändert. Eine neue Durchsicht sieht sie wieder an."
+      open={offen}
+      onOpenChange={setOffen}
+    >
+      <ul className="grid gap-3">
+        {hinweise.map((hinweis) => (
+          <li key={hinweis.schluessel}>
+            <EntschiedeneKarte ort={ort} hinweis={hinweis}>
+              <p className="text-sm text-ink-muted">Buchung seit der Durchsicht geändert.</p>
+            </EntschiedeneKarte>
+          </li>
+        ))}
+      </ul>
+    </Disclosure>
+  )
 }
 
 /** What was decided „bewusst so“, folded away; each decision can be taken back. */

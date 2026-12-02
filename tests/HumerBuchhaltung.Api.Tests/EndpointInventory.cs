@@ -49,6 +49,9 @@ internal static class EndpointInventory
         // Uploading and preparing Unterlagen per person and ten minutes; each sends text to the service for vectors.
         Filter<Steuerwissen.UnterlagenRateLimitFilter>("unterlagen-limit"),
 
+        // Reviews by the language model per person and ten minutes; after the access check, when the person is known.
+        Filter<Pruefung.PruefDurchsichtRateLimitFilter>("durchsicht-limit"),
+
         // Not a check of access: the action reads the uploaded file from the body itself, and the
         // form is not buffered by the framework first. Listed so that every filter is visible.
         Filter<StreamedUploadAttribute>("streamed-upload"),

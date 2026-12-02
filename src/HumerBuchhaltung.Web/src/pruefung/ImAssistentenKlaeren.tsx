@@ -50,13 +50,16 @@ export function ImAssistentenKlaeren({ mandantId, jahr, zeitraum, hinweis }: { m
   )
 }
 
-/** The draft of the question: the hint as the page shows it, with the IDs the Assistent reads the records by. */
+/**
+ * The draft of the question: the hint as the page shows it, with the IDs the Assistent reads the records by. Its text is marked
+ * as a quote – for a conjecture it is the words of a language model, not the person's.
+ */
 export function frage(hinweis: Pruefhinweis): string {
   const art = hinweis.quelle === 'Assistent' ? 'diese Vermutung der KI-Durchsicht' : `diesen Prüfhinweis (${schwereTitel[hinweis.schwere]})`
   const betrifft = hinweis.verweise.map(verweisText)
   return [
     `Bitte hilf mir, ${art} zu verstehen: „${hinweis.titel}“.`,
-    hinweis.text,
+    `Der Hinweis lautet: „${hinweis.text}“`,
     betrifft.length > 0 ? `Betrifft: ${betrifft.join('; ')}.` : null,
     'Was spricht dafür, dass es so stimmt, und was sollte ich mir ansehen? Bitte nenne die Vorgänge, auf die du dich stützt.',
   ]

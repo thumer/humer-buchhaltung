@@ -6,7 +6,8 @@ import { api } from './client.ts'
 
 export type PruefSchwere = 'Fehler' | 'BitteAnsehen' | 'Hinweis'
 
-export type PruefhinweisZustand = 'Offen' | 'Entschieden' | 'GeaendertSeitEntscheidung'
+/** `GeaendertSeitDurchsicht`: a conjecture of the language model whose Buchungen changed since its review; it waits for nobody. */
+export type PruefhinweisZustand = 'Offen' | 'Entschieden' | 'GeaendertSeitEntscheidung' | 'GeaendertSeitDurchsicht'
 
 export type PruefVerweisArt =
   | 'Buchung'
@@ -79,7 +80,10 @@ export interface PruefDurchsichtLetzte {
   geaendert: boolean
 }
 
-/** Whether a review can be asked for (a model is set up), whether one runs now, and the last one of the scope. */
+/**
+ * Whether a review can be asked for (`verfuegbar`: the language model is set up – the same one the Assistent asks, so it also
+ * says whether the Assistent can be asked), whether one runs now, and the last one of the scope.
+ */
 export interface PruefDurchsichtStand {
   verfuegbar: boolean
   laeuft: boolean
@@ -120,6 +124,8 @@ export interface Pruefung {
   zeitraeume: PruefZeitraumWahl[]
   vorherigerLauf: PruefLauf | null
   durchsicht: PruefDurchsichtStand
+  /** Conjectures of the language model whose Buchungen changed since its review: shown apart, counted nowhere. */
+  ueberholt: Pruefhinweis[]
 }
 
 /** Where the Prüfung of a scope stands now, and its last recorded run. */
@@ -136,9 +142,22 @@ const base = (mandantId: string) => `/mandanten/${mandantId}/pruefung`
 
 export const pruefungKeys = {
   all: (mandantId: string) => ['mandanten', mandantId, 'pruefung'] as const,
-  lauf: (mandantId: string, jahr: number, zeitraum: string | undefined) => [...pruefungKeys.all(mandantId), 'lauf', jahr, zeitraum ?? 'jahr'] as const,
+  laeufe: (mandantId: string) => [...pruefungKeys.all(mandantId), 'lauf'] as const,
+  lauf: (mandantId: string, jahr: number, zeitraum: string | undefined) => [...pruefungKeys.laeufe(mandantId), jahr, zeitraum ?? 'jahr'] as const,
   stand: (mandantId: string, jahr: number, zeitraum: string | undefined) => [...pruefungKeys.all(mandantId), 'stand', jahr, zeitraum ?? 'jahr'] as const,
+  durchsichtLaeuft: (mandantId: string) => [...pruefungKeys.all(mandantId), 'durchsicht-laeuft'] as const,
 }
+
+/**
+ * Whether a review by the language model runs for the Mandant: a slim question for the page to ask while one runs, instead of
+ * running the whole Prüfung again and again.
+ */
+export const durchsichtLaeuftQuery = (mandantId: string) =>
+  queryOptions({
+    queryKey: pruefungKeys.durchsichtLaeuft(mandantId),
+    queryFn: ({ signal }) => api<{ laeuft: boolean }>(`${base(mandantId)}/durchsichten/laeuft`, { signal }),
+    staleTime: 0,
+  })
 
 /**
  * A run of the scope. Each fetch is a run the server records (when, by whom, what it found), so it is a POST; the hints are
