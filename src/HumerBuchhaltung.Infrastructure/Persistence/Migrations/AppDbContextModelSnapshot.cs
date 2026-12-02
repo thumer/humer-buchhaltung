@@ -17,7 +17,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261202194657_AddUnterlagenTexterkennung";
+    public override string LastMigrationId => "20261202230621_AddLohnzettel";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2971,6 +2971,105 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("UebernahmeZeilen", "core");
             });
 
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Veranlagung.Lohnzettel", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<decimal>("AnrechenbareLohnsteuer")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<string>("Art")
+                    .IsRequired()
+                    .HasMaxLength(30)
+                    .HasColumnType("nvarchar(30)");
+
+                b.Property<Guid?>("BelegId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("BezugsauszahlendeStelle")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<DateOnly>("Bis")
+                    .HasColumnType("date");
+
+                b.Property<decimal>("Bruttobezuege")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<decimal>("HomeofficePauschaleArbeitgeber")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<int>("HomeofficeTage")
+                    .HasColumnType("int");
+
+                b.Property<int>("Jahr")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Notiz")
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.Property<decimal>("Pendlereuro")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<decimal>("Pendlerpauschale")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<decimal>("SonstigeBezuege")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<decimal>("SteuerfreieBezuege")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<decimal>("SteuerpflichtigeBezuege")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<decimal>("SvBeitraegeLaufendeBezuege")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<decimal>("SvBeitraegeSonstigeBezuege")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<decimal>("UebrigeAbzuege")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<int>("Version")
+                    .IsConcurrencyToken()
+                    .HasColumnType("int");
+
+                b.Property<DateOnly>("Von")
+                    .HasColumnType("date");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId", "BelegId")
+                    .IsUnique()
+                    .HasFilter("[BelegId] IS NOT NULL");
+
+                b.HasIndex("MandantId", "Jahr");
+
+                b.ToTable("Lohnzettel", "core");
+            });
+
         modelBuilder.Entity("HumerBuchhaltung.Domain.Vermittlung.Vermittlungsfall", b =>
             {
                 b.Property<Guid>("Id")
@@ -4022,6 +4121,21 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasPrincipalKey("MandantId", "Id")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Veranlagung.Lohnzettel", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("HumerBuchhaltung.Domain.Buchhaltung.Beleg", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId", "BelegId")
+                    .HasPrincipalKey("MandantId", "Id")
+                    .OnDelete(DeleteBehavior.Restrict);
             });
 
         modelBuilder.Entity("HumerBuchhaltung.Domain.Vermittlung.Vermittlungsfall", b =>

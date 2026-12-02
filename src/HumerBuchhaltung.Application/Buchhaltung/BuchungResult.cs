@@ -173,6 +173,9 @@ public enum BuchungRule
     /// <summary>A Beleg to take along proves another Buchung already.</summary>
     BelegSchonZugeordnet,
 
+    /// <summary>A Beleg to take along is the PDF of a Lohnzettel; it is taken out there first.</summary>
+    BelegBeimLohnzettel,
+
     /// <summary>Belege are taken along only when entering; a change lays them one by one.</summary>
     BelegeNurBeimErfassen,
 

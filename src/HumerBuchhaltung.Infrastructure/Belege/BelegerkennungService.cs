@@ -68,6 +68,12 @@ internal sealed partial class BelegerkennungService(
             return BelegErkennungResult.Failed(BelegErkennungFehler.Discarded);
         }
 
+        // Reading is charged: not for a Beleg that is zugeordnet to a Lohnzettel and will never be booked.
+        if (await BelegZuordnung.BeimLohnzettel(context).AnyAsync(id => id == belegId, cancellationToken))
+        {
+            return BelegErkennungResult.Failed(BelegErkennungFehler.BeimLohnzettel);
+        }
+
         VorschlagVersion? frueher = null;
         if (beleg.BuchungId is { } buchungId)
         {

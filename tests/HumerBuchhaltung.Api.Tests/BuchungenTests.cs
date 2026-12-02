@@ -714,6 +714,31 @@ public sealed class BuchungenTests
     }
 
     [TestMethod]
+    public async Task Beleg_OfALohnzettel_IsNeitherBookedNorLaidToABuchung_UntilItIsTakenOutOfTheLohnzettel()
+    {
+        using var books = await NewBooksAsync();
+        var beleg = await UploadBelegAsync(books, "Lohnzettel 2025");
+        var buchung = await PostOkAsync(books.Client, books.Buchungen, Ausgabe(books, belegnummer: "RE-2026-0100"));
+        var lohnzettel = await PostOkAsync(books.Client, $"{books.Path}/lohnzettel", LohnzettelTests.Arbeitgeber(belegId: beleg));
+
+        using var refused = await books.Client.PostAsJsonAsync(books.Buchungen, MitBelegen(Ausgabe(books), beleg));
+        var errors = await ErrorsAsync(refused);
+        using var link = await books.Client.PutAsJsonAsync($"{books.Path}/belege/{beleg}/buchung", new { buchungId = buchung.GetProperty("id").GetGuid() });
+        var linkProblem = await link.Content.ReadFromJsonAsync<ProblemDetails>();
+        using (var delete = await books.Client.DeleteAsync($"{books.Path}/lohnzettel/{lohnzettel.GetProperty("id").GetGuid()}"))
+        {
+            Assert.AreEqual(HttpStatusCode.OK, delete.StatusCode);
+        }
+
+        var created = await PostOkAsync(books.Client, books.Buchungen, MitBelegen(Ausgabe(books), beleg));
+
+        Assert.Contains("Lohnzettel", errors["belegIds"].Single());
+        Assert.AreEqual(HttpStatusCode.Conflict, link.StatusCode);
+        Assert.Contains("Lohnzettel", linkProblem!.Detail!);
+        Assert.AreEqual(created.GetProperty("id").GetGuid(), (await BelegAsync(books, beleg)).BuchungId, "Freed, it is booked like any waiting Beleg.");
+    }
+
+    [TestMethod]
     public async Task Create_WithABelegOfAnotherBuchung_OrAnUnknownOne_IsRefused_AndTheBelegStaysWhereItIs()
     {
         using var books = await NewBooksAsync();
