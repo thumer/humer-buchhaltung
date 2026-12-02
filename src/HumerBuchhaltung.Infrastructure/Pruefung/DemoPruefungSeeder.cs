@@ -52,7 +52,7 @@ internal static class DemoPruefungSeeder
             new GeschaeftspartnerData(ZweiterPartner, null, null, null, "Wels", "AT", false, true, null, [], [], null, null)));
         await context.SaveChangesAsync(cancellationToken);
 
-        // The grid bill of November as it came by e-mail: the fee per kWh 4,16 € typed as 415,80 €.
+        // The grid bill of November as a row of the takeover of the workbook: the fee per kWh 4,16 € typed as 415,80 €.
         var regelwerk = Regelwerke.ForJahr(2026);
         BuchungPositionData Position(string bezeichnung, decimal netto)
         {
@@ -72,7 +72,7 @@ internal static class DemoPruefungSeeder
             null,
             [Position("Messentgelt Einspeisung November 2026", 4.80m), Position("Netzverlustentgelt 1980 kWh", 415.80m)]);
         var result = await scope.ServiceProvider.GetRequiredService<IVorschlagService>()
-            .ProposeAsync(new VorschlaegeEinreichen(Herkunft.Email, "Rechnung per E-Mail", [new VorschlagEingabe(november)]), cancellationToken);
+            .ProposeAsync(new VorschlaegeEinreichen(Herkunft.Uebernahme, Buchhaltung.DemoVorschlaegeSeeder.Bezeichnung, [new VorschlagEingabe(november)]), cancellationToken);
         if (!result.Succeeded)
         {
             throw new InvalidOperationException("The demo Vorschlag of the Prüflauf could not be handed in; see the test of the demo data.");

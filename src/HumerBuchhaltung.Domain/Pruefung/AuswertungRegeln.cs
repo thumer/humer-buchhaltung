@@ -135,11 +135,39 @@ public sealed class GrenzeRegel() : Pruefregel("Grenze", "Grenze nahe oder über
             var (art, titel) = grenze.Art == PruefGrenzeArt.Kleinunternehmer
                 ? (PruefVerweisArt.Kleinunternehmer, $"Kleinunternehmergrenze {jahr}")
                 : (PruefVerweisArt.Sozialversicherung, $"Ausnahme von der Pflichtversicherung {jahr}");
+            var sofort = grenze.Toleranzgrenze is { } toleranz && grenze.Betrag > toleranz;
             yield return Hinweis(
                 grenze.Ueberschritten ? PruefSchwere.Fehler : PruefSchwere.Hinweis,
-                $"{titel}: {grenze.Text}",
+                $"{titel}: {Satz(grenze, jahr)}",
                 [new PruefVerweis(art, Inv($"{jahr}"), titel, Jahr: jahr)],
-                standZusatz: grenze.Ueberschritten ? "ueberschritten" : "naehert-sich");
+                grenze.Art.ToString(),
+                grenze.Ueberschritten ? (sofort ? "sofort" : "ueberschritten") : "naehert-sich");
         }
+    }
+
+    private static string Satz(PruefGrenze grenze, int jahr)
+    {
+        var betrag = PruefText.Euro(grenze.Betrag);
+        var limit = PruefText.Euro(grenze.Grenze);
+        return grenze.Art switch
+        {
+            PruefGrenzeArt.Kleinunternehmer when !grenze.Ueberschritten =>
+                $"Der Umsatz liegt bei {betrag} und nähert sich der Grenze von {limit}. Bitte im Blick behalten; wird sie überschritten, endet die Befreiung.",
+            PruefGrenzeArt.Kleinunternehmer when grenze.Toleranzgrenze is { } toleranz && grenze.Betrag > toleranz =>
+                $"Der Umsatz von {betrag} liegt über der Toleranzgrenze von {PruefText.Euro(toleranz)}: Die Befreiung endet sofort. Bitte mit der Steuerberatung klären, ab wann Umsatzsteuer zu verrechnen ist.",
+            PruefGrenzeArt.Kleinunternehmer =>
+                $"Der Umsatz von {betrag} liegt über der Grenze von {limit}, aber innerhalb der Toleranz: Die Befreiung endet mit Jahresende. Bitte das Steuerprofil für {jahr + 1} anpassen.",
+            _ =>
+                (grenze.Art, grenze.Ueberschritten) switch
+                {
+                    (PruefGrenzeArt.GsvgEinkuenfte, true) => $"Die Einkünfte (Ergebnis nach Grundfreibetrag) liegen mit {betrag} über der Grenze von {limit}. ",
+                    (PruefGrenzeArt.GsvgEinkuenfte, false) => $"Die Einkünfte (Ergebnis nach Grundfreibetrag) nähern sich mit {betrag} der Grenze von {limit}. ",
+                    (_, true) => $"Der Umsatz liegt mit {betrag} über der Grenze von {limit}. ",
+                    _ => $"Der Umsatz nähert sich mit {betrag} der Grenze von {limit}. ",
+                }
+                + (grenze.Ueberschritten
+                    ? "Damit fällt die Ausnahme für das ganze Jahr weg; bitte innerhalb eines Monats der SVS melden."
+                    : "Bitte im Blick behalten; wird sie überschritten, fällt die Ausnahme für das ganze Jahr weg."),
+        };
     }
 }

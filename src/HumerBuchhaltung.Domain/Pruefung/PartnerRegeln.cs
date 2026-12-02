@@ -99,11 +99,12 @@ public sealed class PartnerBelegRegel() : Pruefregel("PartnerBeleg", "Partner au
                 continue;
             }
 
-            var fast = PartnerNamen.FastGleich(gelesen, gebuchtName);
+            // Only another spelling, or the short name against the full one („Probe“ and „Elektro Probe GmbH“): a hint.
+            var fast = PartnerNamen.FastGleich(gelesen, gebuchtName) || PartnerNamen.EinerImAnderen(gelesen, gebuchtName);
             yield return Hinweis(
                 fast ? PruefSchwere.Hinweis : PruefSchwere.BitteAnsehen,
                 fast
-                    ? $"Auf dem Beleg „{beleg.Bezeichnung}“ steht „{gelesen}“, gebucht ist „{gebuchtName}“ – nur anders geschrieben. Heißt der Partner auf seinen Belegen so, kann der Name unter Stammdaten angepasst werden."
+                    ? $"Auf dem Beleg „{beleg.Bezeichnung}“ steht „{gelesen}“, gebucht ist „{gebuchtName}“ – wohl derselbe Partner, nur anders oder kürzer geschrieben. Heißt der Partner auf seinen Belegen so, kann der Name unter Stammdaten angepasst werden."
                     : $"Auf dem Beleg „{beleg.Bezeichnung}“ steht „{gelesen}“, gebucht ist {grundlagen.Bezeichnung(buchung)}. Gehört der Beleg zu einem anderen Partner, oder ist derselbe Partner unter einem zweiten Namen bekannt?",
                 gebucht is null ? [grundlagen.Verweis(buchung), grundlagen.Verweis(beleg)] : [grundlagen.Verweis(buchung), grundlagen.Verweis(beleg), grundlagen.Verweis(gebucht)],
                 standZusatz: gelesen);
