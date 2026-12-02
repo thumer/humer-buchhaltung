@@ -51,5 +51,13 @@ internal static class AssistentModel
             MandantReferences.Refers<AssistentKarte, AssistentNachricht>(entity, nameof(AssistentKarte.NachrichtId));
             entity.HasIndex(e => new { e.MandantId, e.ThreadId });
         });
+
+        // Every call of the model, whoever made it: the one source of the monthly use.
+        builder.Entity<AssistentVerbrauch>(entity =>
+        {
+            FahrtenModel.Table(entity, "AssistentVerbrauch");
+            entity.Property(e => e.Zweck).HasMaxLength(AssistentVerbrauch.ZweckMaxLength);
+            entity.HasIndex(e => new { e.MandantId, e.Am });
+        });
     }
 }

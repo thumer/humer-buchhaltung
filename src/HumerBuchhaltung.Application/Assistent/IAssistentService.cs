@@ -4,12 +4,6 @@ using HumerBuchhaltung.Domain.Stammdaten;
 
 namespace HumerBuchhaltung.Application.Assistent;
 
-/// <summary>
-/// The tokens of the open Mandant in the current month (in Austria), its monthly limit, and roughly what they cost.
-/// <see cref="Euro"/> is null while no prices are set; <see cref="PreisStand"/> names date and source of the prices.
-/// </summary>
-public sealed record AssistentVerbrauchView(string Monat, long Tokens, long Limit, bool LimitErreicht, decimal? Euro, string? PreisStand);
-
 /// <summary>Whether the Assistent is set up, who answers, and the use of this month.</summary>
 public sealed record AssistentStatus(bool Verfuegbar, string? Quelle, AssistentVerbrauchView Verbrauch);
 

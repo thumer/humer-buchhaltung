@@ -33,14 +33,13 @@ internal sealed partial class AssistentService(
     IEnumerable<IAssistentWerkzeug> werkzeuge,
     IVorschlagService vorschlaege,
     IBuchungService buchungen,
+    IAssistentVerbrauchService verbrauch,
     IOptions<AssistentOptions> options,
     TimeProvider time,
     ILogger<AssistentService> logger) : IAssistentService
 {
-    private static readonly TimeZoneInfo Wien =
-        TimeZoneInfo.TryFindSystemTimeZoneById("Europe/Vienna", out var vienna) ? vienna
-        : TimeZoneInfo.TryFindSystemTimeZoneById("W. Europe Standard Time", out var westEurope) ? westEurope
-        : TimeZoneInfo.Utc;
+    /// <summary>The calm sentence for an answer that ended with the process (a restart while it ran).</summary>
+    internal const string VerlorenSatz = "Die Antwort ging verloren, weil die Anwendung inzwischen neu gestartet wurde. Bitte die Frage noch einmal stellen.";
 
     private readonly AssistentOptions _options = options.Value;
 
@@ -52,12 +51,12 @@ internal sealed partial class AssistentService(
     /// <summary>A mark older than this is left over from a process that ended in the middle of an answer.</summary>
     private TimeSpan LaengsterLauf => _options.Gesamtzeit + TimeSpan.FromMinutes(1);
 
-    private DateOnly Heute => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), Wien).DateTime);
+    private DateOnly Heute => AssistentVerbrauchService.Heute(time);
 
     public async Task<AssistentStatus> StatusAsync(CancellationToken cancellationToken)
     {
         _ = MandantId;
-        return new AssistentStatus(modell.IsAvailable, modell.IsAvailable ? modell.Quelle : null, await VerbrauchAsync(cancellationToken));
+        return new AssistentStatus(modell.IsAvailable, modell.IsAvailable ? modell.Quelle : null, await verbrauch.MonatAsync(cancellationToken));
     }
 
     public async Task<IReadOnlyList<AssistentThreadKopf>> ListAsync(bool archiviert, CancellationToken cancellationToken)
@@ -91,11 +90,18 @@ internal sealed partial class AssistentService(
 
     public async Task<AssistentThreadView?> GetAsync(Guid id, CancellationToken cancellationToken)
     {
-        _ = MandantId;
+        var mandantId = MandantId;
         var thread = await context.Set<AssistentThread>().AsNoTracking().SingleOrDefaultAsync(entry => entry.Id == id, cancellationToken);
         if (thread is null)
         {
             return null;
+        }
+
+        // An answer that ended with the process (a restart while it ran) is closed now, with a sentence instead of the answer.
+        if (thread.LaeuftSeit is not null && !thread.Laeuft(time.GetUtcNow(), LaengsterLauf))
+        {
+            await VerloreneAntwortAbschliessenAsync(mandantId, id, cancellationToken);
+            thread = await context.Set<AssistentThread>().AsNoTracking().SingleAsync(entry => entry.Id == id, cancellationToken);
         }
 
         var nachrichten = await context.Set<AssistentNachricht>().AsNoTracking()
@@ -204,6 +210,13 @@ internal sealed partial class AssistentService(
             return AssistentResult<AssistentThreadView>.Invalid(new FieldError("text", FieldErrorCode.TooLong, AssistentRegeln.MaxFrageZeichen));
         }
 
+        // An answer that ended with the process is closed first, so that its sentence stands before the new question.
+        if (await context.Set<AssistentThread>().AsNoTracking().Where(entry => entry.Id == threadId).Select(entry => entry.LaeuftSeit).SingleOrDefaultAsync(cancellationToken) is { } seit
+            && time.GetUtcNow() - seit >= LaengsterLauf)
+        {
+            await VerloreneAntwortAbschliessenAsync(mandantId, threadId, cancellationToken);
+        }
+
         // Two tries: a rename by someone else at the same moment changes the version, too, and is no reason to refuse.
         AssistentThread? thread = null;
         AssistentNachricht? gestellt = null;
@@ -233,7 +246,7 @@ internal sealed partial class AssistentService(
                 return await LaeuftAsync(thread, cancellationToken);
             }
 
-            limitErreicht = (await VerbrauchAsync(cancellationToken)).LimitErreicht;
+            limitErreicht = (await verbrauch.MonatAsync(cancellationToken)).LimitErreicht;
             var nachricht = AssistentNachricht.Frage(Guid.CreateVersion7(), mandantId, thread.Id, person, jetzt, text);
             context.Add(nachricht);
             if (thread.Titel == AssistentRegeln.NeuerThread)
@@ -345,7 +358,7 @@ internal sealed partial class AssistentService(
             if (zeile.Art == AssistentKartenArt.BuchungAnlegen)
             {
                 var eingereicht = await vorschlaege.ProposeAsync(
-                    new VorschlaegeEinreichen(Herkunft.Assistent, Urheber(threadTitel), [new VorschlagEingabe(Daten(inhalt), inhalt.BelegId is { } belegId ? [belegId] : null)]),
+                    new VorschlaegeEinreichen(Herkunft.Assistent, Urheber, [new VorschlagEingabe(Daten(inhalt), inhalt.BelegId is { } belegId ? [belegId] : null)]),
                     cancellationToken);
                 id = eingereicht.Succeeded ? eingereicht.Ids[0] : null;
                 refused = eingereicht.Succeeded ? null
@@ -490,11 +503,11 @@ internal sealed partial class AssistentService(
         inhalt.Begruendung,
         [.. inhalt.Positionen.Select(position => new BuchungPositionData(position.Bezeichnung, position.KategorieId, position.Steuerschluessel, position.Netto, position.Umsatzsteuer, position.Brutto, null))]);
 
-    private static string Urheber(string threadTitel)
-    {
-        var text = $"Assistent: {threadTitel}";
-        return text.Length > Buchung.UrheberMaxLength ? text[..Buchung.UrheberMaxLength] : text;
-    }
+    /// <summary>
+    /// The Urheber of a Vorschlag from a card: the Assistent, nothing more. The title of a thread is the beginning of a
+    /// question and may name a person; it does not travel into the data of the books.
+    /// </summary>
+    private const string Urheber = "Assistent";
 
     /// <summary>Why a card is no longer possible, in one sentence; the answer to the request says the details.</summary>
     private static string Grund(BuchungResult result) => result.Failure switch
@@ -577,81 +590,107 @@ internal sealed partial class AssistentService(
         }
     }
 
-    /// <summary>Stores the answer with its cards and frees the thread, in one save; retried when someone renamed the thread meanwhile.</summary>
+    /// <summary>
+    /// Stores the answer with its cards and frees the thread, in one save; retried when someone renamed the thread meanwhile.
+    /// When that fails for good, the thread is freed with a calm sentence instead, as far as the database lets it; the tokens
+    /// are counted already (the metered model recorded them with each call).
+    /// </summary>
     private async Task AbschliessenAsync(Guid mandantId, Guid threadId, LaufErgebnis ergebnis, CancellationToken cancellationToken)
     {
         var antwortId = Guid.CreateVersion7();
-        for (var versuch = 1; ; versuch++)
+        for (var versuch = 1; versuch <= 3; versuch++)
         {
-            context.ChangeTracker.Clear();
-            var jetzt = time.GetUtcNow();
-            var thread = await context.Set<AssistentThread>().SingleAsync(entry => entry.Id == threadId, cancellationToken);
-            thread.Beenden(jetzt);
-            context.Add(AssistentNachricht.Antwort(
-                antwortId,
-                mandantId,
-                threadId,
-                ergebnis.Art,
-                jetzt,
-                ergebnis.Text,
-                JsonSerializer.Serialize(ergebnis.Verweise, AssistentLauf.Json),
-                JsonSerializer.Serialize(ergebnis.Schritte, AssistentLauf.Json),
-                modell.Quelle,
-                ergebnis.Verbrauch.Eingabe,
-                ergebnis.Verbrauch.GecachteEingabe,
-                ergebnis.Verbrauch.Ausgabe,
-                ergebnis.Aufrufe));
-            foreach (var entwurf in ergebnis.Karten)
-            {
-                context.Add(AssistentKarte.Create(
-                    Guid.CreateVersion7(),
-                    mandantId,
-                    threadId,
-                    antwortId,
-                    entwurf.Art,
-                    entwurf.Titel,
-                    JsonSerializer.Serialize(entwurf.Inhalt, AssistentLauf.Json),
-                    entwurf.BuchungId,
-                    entwurf.BuchungVersion));
-            }
-
             try
             {
+                context.ChangeTracker.Clear();
+                var jetzt = time.GetUtcNow();
+                var thread = await context.Set<AssistentThread>().SingleAsync(entry => entry.Id == threadId, cancellationToken);
+                thread.Beenden(jetzt);
+                context.Add(Antwort(antwortId, mandantId, threadId, ergebnis, jetzt));
+                foreach (var entwurf in ergebnis.Karten)
+                {
+                    context.Add(AssistentKarte.Create(
+                        Guid.CreateVersion7(),
+                        mandantId,
+                        threadId,
+                        antwortId,
+                        entwurf.Art,
+                        entwurf.Titel,
+                        JsonSerializer.Serialize(entwurf.Inhalt, AssistentLauf.Json),
+                        entwurf.BuchungId,
+                        entwurf.BuchungVersion));
+                }
+
                 await context.SaveChangesAsync(cancellationToken);
                 return;
             }
             catch (DbUpdateConcurrencyException) when (versuch < 3)
             {
             }
+            catch (Exception exception) when (exception is DbUpdateException or InvalidOperationException or JsonException)
+            {
+                LogSaveFailed(logger, threadId, exception.GetType().Name);
+                break;
+            }
+        }
+
+        await FreigebenAsync(mandantId, threadId, AssistentLauf.Satz(ModellProblem.NichtErreichbar), cancellationToken);
+    }
+
+    /// <summary>Closes an answer that ended with the process: the sentence instead of the answer, and the thread is free again.</summary>
+    private Task VerloreneAntwortAbschliessenAsync(Guid mandantId, Guid threadId, CancellationToken cancellationToken)
+    {
+        LogLostAnswer(logger, threadId);
+        return FreigebenAsync(mandantId, threadId, VerlorenSatz, cancellationToken);
+    }
+
+    /// <summary>Frees the thread with a sentence in it. Best effort: when even this fails, the mark expires and the next look tries again.</summary>
+    private async Task FreigebenAsync(Guid mandantId, Guid threadId, string satz, CancellationToken cancellationToken)
+    {
+        try
+        {
+            context.ChangeTracker.Clear();
+            var thread = await context.Set<AssistentThread>().SingleAsync(entry => entry.Id == threadId, cancellationToken);
+            if (thread.LaeuftSeit is null)
+            {
+                return;
+            }
+
+            var jetzt = time.GetUtcNow();
+            thread.Beenden(jetzt);
+            context.Add(Antwort(Guid.CreateVersion7(), mandantId, threadId, new LaufErgebnis(AssistentNachrichtArt.Fehler, satz, [], [], [], ModellVerbrauch.Keiner, 0), jetzt));
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (Exception exception) when (exception is DbUpdateException or InvalidOperationException)
+        {
+            LogSaveFailed(logger, threadId, exception.GetType().Name);
+        }
+        finally
+        {
+            context.ChangeTracker.Clear();
         }
     }
+
+    private AssistentNachricht Antwort(Guid id, Guid mandantId, Guid threadId, LaufErgebnis ergebnis, DateTimeOffset jetzt) =>
+        AssistentNachricht.Antwort(
+            id,
+            mandantId,
+            threadId,
+            ergebnis.Art,
+            jetzt,
+            ergebnis.Text,
+            JsonSerializer.Serialize(ergebnis.Verweise, AssistentLauf.Json),
+            JsonSerializer.Serialize(ergebnis.Schritte, AssistentLauf.Json),
+            modell.Quelle,
+            ergebnis.Verbrauch.Eingabe,
+            ergebnis.Verbrauch.GecachteEingabe,
+            ergebnis.Verbrauch.Ausgabe,
+            ergebnis.Aufrufe);
 
     private async Task<AssistentResult<AssistentThreadView>> LaeuftAsync(AssistentThread thread, CancellationToken cancellationToken)
     {
         var fuer = thread.LaeuftFuer is { } person ? (await NamenAsync([person], cancellationToken)).GetValueOrDefault(person) : null;
         return new AssistentResult<AssistentThreadView>(null, AssistentFailure.Laeuft, [], Fuer: fuer);
-    }
-
-    // --- Use ----------------------------------------------------------------------------------------
-
-    /// <summary>The tokens of the open Mandant in this month (in Austria), the limit, and the estimate in euro.</summary>
-    private async Task<AssistentVerbrauchView> VerbrauchAsync(CancellationToken cancellationToken)
-    {
-        var heute = Heute;
-        var beginn = new DateTime(heute.Year, heute.Month, 1, 0, 0, 0, DateTimeKind.Unspecified);
-        var ab = new DateTimeOffset(beginn, Wien.GetUtcOffset(beginn));
-        var monat = context.Set<AssistentNachricht>().AsNoTracking().Where(nachricht => nachricht.ErstelltAm >= ab && nachricht.Rolle == AssistentRolle.Assistent);
-        var eingabe = await monat.SumAsync(nachricht => (long)nachricht.EingabeTokens, cancellationToken);
-        var gecacht = await monat.SumAsync(nachricht => (long)nachricht.GecachteTokens, cancellationToken);
-        var ausgabe = await monat.SumAsync(nachricht => (long)nachricht.AusgabeTokens, cancellationToken);
-        var preise = _options.PreiseOderNichts;
-        return new AssistentVerbrauchView(
-            AssistentRegeln.Monat(heute),
-            eingabe + ausgabe,
-            _options.MonatslimitTokens,
-            eingabe + ausgabe >= _options.MonatslimitTokens,
-            AssistentRegeln.Euro(eingabe, gecacht, ausgabe, preise),
-            preise?.Stand);
     }
 
     private string LimitSatz() =>
@@ -678,6 +717,12 @@ internal sealed partial class AssistentService(
             ? new Dictionary<Guid, string>()
             : await context.Users.AsNoTracking().Where(user => gesucht.Contains(user.Id)).ToDictionaryAsync(user => user.Id, user => user.DisplayName, cancellationToken);
     }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The answer in thread {ThreadId} could not be stored ({ExceptionType}); the thread is freed with a sentence as far as possible.")]
+    private static partial void LogSaveFailed(ILogger logger, Guid threadId, string exceptionType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The answer in thread {ThreadId} ended with the process; closed with a sentence.")]
+    private static partial void LogLostAnswer(ILogger logger, Guid threadId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The monthly limit of the Assistent is reached; question in thread {ThreadId} answered with the limit sentence.")]
     private static partial void LogLimitReached(ILogger logger, Guid threadId);

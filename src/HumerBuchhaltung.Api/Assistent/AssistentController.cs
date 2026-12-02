@@ -2,7 +2,6 @@ using HumerBuchhaltung.Api.Mandanten;
 using HumerBuchhaltung.Application.Assistent;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.RateLimiting;
 
 namespace HumerBuchhaltung.Api.Assistent;
 
@@ -44,7 +43,7 @@ public sealed class AssistentController(IAssistentService assistent) : MandantSc
         AssistentAnswers.From(await assistent.UpdateAsync(id, aenderung, cancellationToken));
 
     [HttpPost("threads/{id:guid}/nachrichten", Name = "SendAssistentNachricht")]
-    [EnableRateLimiting(AssistentRateLimit.Policy)]
+    [TypeFilter<AssistentRateLimitFilter>]
     [EndpointSummary("Asks a question in a thread; the Assistent reads the data of the Mandant through its tools and answers. Never books or changes anything.")]
     public async Task<Results<Ok<AssistentThreadView>, ValidationProblem, ProblemHttpResult>> SendenAsync(Guid id, [FromBody] AssistentFrage frage, CancellationToken cancellationToken) =>
         AssistentAnswers.From(await assistent.SendenAsync(id, frage, cancellationToken));

@@ -6,7 +6,7 @@ import { Button, TextButton } from '../ui/Button.tsx'
 import { Badge, Notice } from '../ui/Feedback.tsx'
 import { formatDate, formatDateTime } from '../ui/format.ts'
 import { Amount } from '../ui/Layout.tsx'
-import { kartenStaende } from './texte.ts'
+import { kartenStaende, zahlungswege } from './texte.ts'
 
 /**
  * A change the Assistent proposes, as a card below its answer. Nothing has happened yet: a person lays a new Buchung into
@@ -32,10 +32,36 @@ export function KarteAnsicht({ mandantId, threadId, karte }: { mandantId: string
         <Badge tone={karte.stand === 'Offen' ? 'accent' : karte.stand === 'NichtMehrMoeglich' ? 'warning' : 'neutral'}>{kartenStaende[karte.stand]}</Badge>
       </header>
 
-      <p className="text-sm text-ink-muted">
-        {inhalt.partnerName} · {inhalt.belegnummer} · {formatDate(inhalt.belegdatum)}
-        {inhalt.zahlungsdatum ? ` · bezahlt am ${formatDate(inhalt.zahlungsdatum)}` : null}
-      </p>
+      {/* Everything taking the card over uses stands on it. */}
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
+        <dt className="text-ink-muted">Partner</dt>
+        <dd className="[overflow-wrap:anywhere]">{inhalt.partnerName}</dd>
+        <dt className="text-ink-muted">Beleg</dt>
+        <dd className="[overflow-wrap:anywhere]">
+          {inhalt.belegnummer} vom {formatDate(inhalt.belegdatum)}
+        </dd>
+        {inhalt.leistungsdatum ? (
+          <>
+            <dt className="text-ink-muted">Leistung</dt>
+            <dd>{formatDate(inhalt.leistungsdatum)}</dd>
+          </>
+        ) : null}
+        <dt className="text-ink-muted">Bezahlt</dt>
+        <dd>
+          {zahlungswege[inhalt.zahlungsweg]}
+          {inhalt.zahlungsdatum ? ` am ${formatDate(inhalt.zahlungsdatum)}` : ' – noch nicht'}
+        </dd>
+        {inhalt.belegId ? (
+          <>
+            <dt className="text-ink-muted">Datei</dt>
+            <dd className="[overflow-wrap:anywhere]">
+              <Link to="/m/$mandantId/belege" params={{ mandantId }} search={{ beleg: inhalt.belegId }}>
+                {inhalt.belegName ?? 'Beleg'}
+              </Link>
+            </dd>
+          </>
+        ) : null}
+      </dl>
 
       <ul className="grid gap-2">
         {inhalt.positionen.map((position, index) => (

@@ -80,8 +80,9 @@ public sealed record KartenPosition(
     decimal? Brutto);
 
 /// <summary>
-/// What a card shows and, for a new Buchung, what goes into the Eingang. Amounts are those of the Fachkern (from the gross
-/// amount and the Steuerschlüssel by the rule set of the year), never the model's own arithmetic.
+/// What a card shows and, for a new Buchung, what goes into the Eingang – every field taking the card over uses stands here,
+/// so the card shows all of it. Amounts are those of the Fachkern (from the gross amount and the Steuerschlüssel by the rule
+/// set of the year), never the model's own arithmetic. <see cref="BelegName"/> is the file name of the Beleg that goes along.
 /// </summary>
 public sealed record KartenInhalt(
     BuchungArt Art,
@@ -94,7 +95,8 @@ public sealed record KartenInhalt(
     Zahlungsweg Zahlungsweg,
     string? Begruendung,
     IReadOnlyList<KartenPosition> Positionen,
-    Guid? BelegId = null);
+    Guid? BelegId = null,
+    string? BelegName = null);
 
 /// <summary>A card a tool drafted during a run; stored with the answer.</summary>
 public sealed record KartenEntwurf(AssistentKartenArt Art, string Titel, KartenInhalt Inhalt, Guid? BuchungId, int? BuchungVersion);

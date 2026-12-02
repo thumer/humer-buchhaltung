@@ -57,8 +57,8 @@ public sealed class AssistentTests
         {
             ConfigureTestServices = services =>
             {
-                services.RemoveAll<IAssistentModell>();
-                services.AddSingleton<IAssistentModell>(s_modell);
+                services.RemoveAllKeyed<IAssistentModell>(AssistentModellAnbindung.Schluessel);
+                services.AddKeyedSingleton<IAssistentModell>(AssistentModellAnbindung.Schluessel, s_modell);
                 services.AddSingleton<ILoggerProvider>(s_log);
             },
         };
@@ -260,8 +260,87 @@ public sealed class AssistentTests
         Assert.AreEqual("Assistent", vorschlag.GetProperty("buchung").GetProperty("herkunft").GetString());
         Assert.AreEqual(vorher + 1, await BuchungenAsync(work.MandantId));
         Assert.AreEqual(HttpStatusCode.OK, geaendert.StatusCode, await geaendert.Content.ReadAsStringAsync());
+        var geaenderteKarte = (await geaendert.Content.ReadFromJsonAsync<KarteBody>())!;
+        Assert.AreEqual(("Uebernommen", work.Buchung), (geaenderteKarte.Stand, geaenderteKarte.ErgebnisId), "The card says it is done and leads to the Buchung.");
         Assert.AreEqual(work.Wartung, await KategorieDerBuchungAsync(work.Buchung));
         Assert.AreEqual(HttpStatusCode.Conflict, zweimal.StatusCode, "A card is taken over once.");
+    }
+
+    /// <summary>
+    /// The principle: everything taking the card over sends into the Eingang stands in the card the page gets – no field goes
+    /// along that a person did not see.
+    /// </summary>
+    [TestMethod]
+    public async Task Karte_BuchungAnlegen_ShowsEverythingTheVorschlagGets()
+    {
+        using var work = await NewWorkspaceAsync(s_factory);
+        using var upload = await BelegeTests.UploadAsync(work.Client, work.Path, TestFiles.Pdf($"Rechnung {Guid.NewGuid():N}"), "Rechnung Wartung.pdf");
+        var belegId = (await upload.Content.ReadFromJsonAsync<BelegeTests.UploadBody>())!.Beleg.Id;
+        var marke = Guid.NewGuid().ToString("N");
+        s_modell.Skripte[marke] = (_, ergebnisse) => ergebnisse.Count == 0
+            ? SkriptModell.Rufe(("buchung_vorschlagen", $$"""
+                { "art": "Ausgabe", "geschaeftspartnerId": "{{work.Partner}}", "belegnummer": "RE-2026-0311", "belegdatum": "2026-11-20",
+                  "leistungsdatum": "2026-11-18", "zahlungsdatum": "2026-11-21", "zahlungsweg": "Bar", "begruendung": "Wartung vor dem Winter",
+                  "belegId": "{{belegId}}",
+                  "positionen": [ { "bezeichnung": "Wartung Wechselrichter", "kategorieId": "{{work.Wartung}}", "steuerschluessel": "VSt20", "brutto": 120 } ] }
+                """))
+            : SkriptModell.Text("Karte vorbereitet.");
+        var thread = await NewThreadAsync(work);
+        using var frage = await SendAsync(work.Client, work.Assistent, thread.Kopf.Id, $"Buche die Wartung {marke}");
+        var karte = (await frage.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("nachrichten").EnumerateArray().Last().GetProperty("karten")[0];
+        var inhalt = karte.GetProperty("inhalt");
+
+        using var uebernommen = await work.Client.PostAsJsonAsync($"{work.Assistent}/karten/{karte.GetProperty("id").GetGuid()}/uebernahme", new { version = karte.GetProperty("version").GetInt32() });
+        var ergebnisId = (await uebernommen.Content.ReadFromJsonAsync<KarteBody>())!.ErgebnisId;
+        var buchung = (await work.Client.GetFromJsonAsync<JsonElement>($"{work.Path}/vorschlaege/{ergebnisId}")).GetProperty("buchung");
+
+        Assert.AreEqual("Rechnung Wartung.pdf", inhalt.GetProperty("belegName").GetString(), "The Beleg that goes along is named on the card.");
+        foreach (var feld in new[] { "art", "geschaeftspartnerId", "belegnummer", "belegdatum", "leistungsdatum", "zahlungsdatum", "zahlungsweg", "begruendung" })
+        {
+            Assert.AreEqual(buchung.GetProperty(feld).ToString(), inhalt.GetProperty(feld).ToString(), $"The card shows {feld} as it goes into the Eingang.");
+        }
+
+        Assert.AreEqual(belegId, buchung.GetProperty("belegIds")[0].GetGuid());
+        Assert.AreEqual(inhalt.GetProperty("belegId").GetGuid(), belegId);
+        var position = buchung.GetProperty("positionen")[0];
+        var kartenPosition = inhalt.GetProperty("positionen")[0];
+        foreach (var (feld, karteFeld) in new[] { ("bezeichnung", "bezeichnung"), ("kategorieId", "kategorieId"), ("steuerschluessel", "steuerschluessel"), ("netto", "netto"), ("umsatzsteuer", "umsatzsteuer"), ("brutto", "brutto") })
+        {
+            var vorschlagWert = position.GetProperty(feld);
+            var kartenWert = kartenPosition.GetProperty(karteFeld);
+            if (vorschlagWert.ValueKind == JsonValueKind.Number)
+            {
+                Assert.AreEqual(vorschlagWert.GetDecimal(), kartenWert.GetDecimal(), $"The card shows the position's {feld}.");
+            }
+            else
+            {
+                Assert.AreEqual(vorschlagWert.ToString(), kartenWert.ToString(), $"The card shows the position's {feld}.");
+            }
+        }
+
+        Assert.AreEqual("Assistent", (await work.Client.GetFromJsonAsync<JsonElement>($"{work.Path}/vorschlaege/{ergebnisId}")).GetProperty("bezeichnung").GetString(), "The Urheber is the Assistent, not the title of the thread.");
+    }
+
+    [TestMethod]
+    public async Task Senden_AnswerLostWithTheProcess_IsClosedWithASentence_WhenTheThreadIsReadAgain()
+    {
+        using var work = await NewWorkspaceAsync(s_factory);
+        var thread = await NewThreadAsync(work);
+        await AskAsync(work, thread.Kopf.Id, "Erste Frage");
+        await using (var books = StandaloneAppDbContext.Create(s_factory.ConnectionString))
+        {
+            // As if the application had stopped in the middle of an answer an hour ago.
+            await books.Database.ExecuteSqlAsync($"UPDATE [core].[AssistentThreads] SET [LaeuftSeit] = {DateTimeOffset.UtcNow.AddHours(-1)}, [LaeuftFuer] = {work.User.Id} WHERE [Id] = {thread.Kopf.Id}");
+        }
+
+        var gelesen = (await work.Client.GetFromJsonAsync<ThreadBody>($"{work.Assistent}/threads/{thread.Kopf.Id}"))!;
+        var danach = await AskAsync(work, thread.Kopf.Id, "Zweite Frage");
+
+        Assert.IsNull(gelesen.Lauf);
+        Assert.AreEqual("Fehler", gelesen.Nachrichten.Last().Art);
+        StringAssert.Contains(gelesen.Nachrichten.Last().Text, "ging verloren");
+        Assert.AreEqual("Antwort", danach.Nachrichten.Last().Art, "The thread takes questions again.");
+        Assert.AreEqual(1, danach.Nachrichten.Count(nachricht => nachricht.Text.Contains("ging verloren", StringComparison.Ordinal)), "Closed once.");
     }
 
     [TestMethod]
@@ -510,6 +589,9 @@ internal sealed class SkriptModell : IAssistentModell
         return Task.FromResult(antwort with { Verbrauch = antwort.Problem is null ? new ModellVerbrauch(TokensJeAufruf, 0, TokensJeAufruf / 4) : ModellVerbrauch.Keiner });
     }
 
-    public Task<StrukturierteAntwort> StrukturiertAsync(StrukturierteAnfrage anfrage, CancellationToken cancellationToken) =>
-        Task.FromResult(new StrukturierteAntwort("{}", ModellVerbrauch.Keiner));
+    public Task<StrukturierteAntwort> StrukturiertAsync(StrukturierteAnfrage anfrage, CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref _aufrufe);
+        return Task.FromResult(new StrukturierteAntwort("{}", new ModellVerbrauch(TokensJeAufruf, 0, TokensJeAufruf / 4)));
+    }
 }

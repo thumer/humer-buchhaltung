@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace HumerBuchhaltung.Infrastructure.Persistence.Migrations;
 
 /// <inheritdoc />
-public partial class _20261202072423_AddAssistent : Migration
+public partial class _20261202073921_AddAssistent : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -34,6 +34,31 @@ public partial class _20261202072423_AddAssistent : Migration
                 table.UniqueConstraint("AK_AssistentThreads_MandantId_Id", x => new { x.MandantId, x.Id });
                 table.ForeignKey(
                     name: "FK_AssistentThreads_Mandanten_MandantId",
+                    column: x => x.MandantId,
+                    principalSchema: "core",
+                    principalTable: "Mandanten",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Restrict);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "AssistentVerbrauch",
+            schema: "core",
+            columns: table => new
+            {
+                Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                MandantId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                Am = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: false),
+                Zweck = table.Column<string>(type: "nvarchar(64)", maxLength: 64, nullable: false),
+                EingabeTokens = table.Column<int>(type: "int", nullable: false),
+                GecachteTokens = table.Column<int>(type: "int", nullable: false),
+                AusgabeTokens = table.Column<int>(type: "int", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_AssistentVerbrauch", x => x.Id);
+                table.ForeignKey(
+                    name: "FK_AssistentVerbrauch_Mandanten_MandantId",
                     column: x => x.MandantId,
                     principalSchema: "core",
                     principalTable: "Mandanten",
@@ -158,6 +183,12 @@ public partial class _20261202072423_AddAssistent : Migration
             schema: "core",
             table: "AssistentThreads",
             columns: new[] { "MandantId", "ArchiviertAm", "ZuletztAktivAm" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_AssistentVerbrauch_MandantId_Am",
+            schema: "core",
+            table: "AssistentVerbrauch",
+            columns: new[] { "MandantId", "Am" });
     }
 
     /// <inheritdoc />
@@ -165,6 +196,10 @@ public partial class _20261202072423_AddAssistent : Migration
     {
         migrationBuilder.DropTable(
             name: "AssistentKarten",
+            schema: "core");
+
+        migrationBuilder.DropTable(
+            name: "AssistentVerbrauch",
             schema: "core");
 
         migrationBuilder.DropTable(

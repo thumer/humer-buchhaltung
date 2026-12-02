@@ -17,7 +17,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261202072423_AddAssistent";
+    public override string LastMigrationId => "20261202073921_AddAssistent";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -282,6 +282,38 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("MandantId", "ArchiviertAm", "ZuletztAktivAm");
 
                 b.ToTable("AssistentThreads", "core");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Assistent.AssistentVerbrauch", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("Am")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<int>("AusgabeTokens")
+                    .HasColumnType("int");
+
+                b.Property<int>("EingabeTokens")
+                    .HasColumnType("int");
+
+                b.Property<int>("GecachteTokens")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Zweck")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("nvarchar(64)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId", "Am");
+
+                b.ToTable("AssistentVerbrauch", "core");
             });
 
         modelBuilder.Entity("HumerBuchhaltung.Domain.Audit.AuditEntry", b =>
@@ -2638,6 +2670,15 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
             });
 
         modelBuilder.Entity("HumerBuchhaltung.Domain.Assistent.AssistentThread", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Assistent.AssistentVerbrauch", b =>
             {
                 b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
                     .WithMany()

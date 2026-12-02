@@ -109,12 +109,13 @@ public static partial class AssistentRegeln
     /// <summary>The month as „2026-12“.</summary>
     public static string Monat(DateOnly tag) => tag.ToString("yyyy-MM", CultureInfo.InvariantCulture);
 
-    [GeneratedRegex(@"\[(?<refs>V\d{1,4}(?:\s*[,;]?\s*V\d{1,4})*)\]")]
+    // Linear time whatever the model writes: the separators would otherwise let the engine try many ways back.
+    [GeneratedRegex(@"\[(?<refs>V\d{1,4}(?:\s*[,;]?\s*V\d{1,4})*)\]", RegexOptions.NonBacktracking)]
     private static partial Regex Zitat();
 
     [GeneratedRegex(@"\[K\d{1,2}\]")]
     private static partial Regex Kartenmarke();
 
-    [GeneratedRegex(@"[ \t]{2,}")]
+    [GeneratedRegex(@"[ \t]{2,}", RegexOptions.NonBacktracking)]
     private static partial Regex MehrfacheLeerzeichen();
 }

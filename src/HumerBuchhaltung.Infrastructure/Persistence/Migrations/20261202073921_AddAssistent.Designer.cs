@@ -13,8 +13,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace HumerBuchhaltung.Infrastructure.Persistence.Migrations;
 
 [DbContext(typeof(AppDbContext))]
-[Migration("20261202072423_AddAssistent")]
-partial class _20261202072423_AddAssistent
+[Migration("20261202073921_AddAssistent")]
+partial class _20261202073921_AddAssistent
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -280,6 +280,38 @@ partial class _20261202072423_AddAssistent
                 b.HasIndex("MandantId", "ArchiviertAm", "ZuletztAktivAm");
 
                 b.ToTable("AssistentThreads", "core");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Assistent.AssistentVerbrauch", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("Am")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<int>("AusgabeTokens")
+                    .HasColumnType("int");
+
+                b.Property<int>("EingabeTokens")
+                    .HasColumnType("int");
+
+                b.Property<int>("GecachteTokens")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Zweck")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("nvarchar(64)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId", "Am");
+
+                b.ToTable("AssistentVerbrauch", "core");
             });
 
         modelBuilder.Entity("HumerBuchhaltung.Domain.Audit.AuditEntry", b =>
@@ -2636,6 +2668,15 @@ partial class _20261202072423_AddAssistent
             });
 
         modelBuilder.Entity("HumerBuchhaltung.Domain.Assistent.AssistentThread", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Assistent.AssistentVerbrauch", b =>
             {
                 b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
                     .WithMany()

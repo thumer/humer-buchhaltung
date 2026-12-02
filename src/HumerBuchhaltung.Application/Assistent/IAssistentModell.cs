@@ -94,6 +94,20 @@ public enum ModellProblem
 
     /// <summary>The answer did not fit into the allowed length (its reasoning included).</summary>
     ZuLang,
+
+    /// <summary>The monthly limit of the Mandant is reached; nothing was sent.</summary>
+    LimitErreicht,
+}
+
+/// <summary>
+/// How the model is registered. <see cref="IAssistentModell"/> resolved from the container is always the metered one: it
+/// refuses a call without an open Mandant and once the monthly limit is reached, and records the tokens of every call. The
+/// connection to the service itself is registered under <see cref="Schluessel"/>; only the metered model asks for it, and
+/// a test checks that nothing else does.
+/// </summary>
+public static class AssistentModellAnbindung
+{
+    public const string Schluessel = "assistent-anbindung";
 }
 
 /// <summary>

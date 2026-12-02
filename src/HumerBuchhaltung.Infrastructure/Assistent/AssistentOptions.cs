@@ -67,6 +67,45 @@ public sealed class AssistentOptions
         && endpoint.Scheme == Uri.UriSchemeHttps
         && !string.IsNullOrWhiteSpace(Deployment);
 
+    /// <summary>What is wrong with these settings; empty when they are usable. Checked at the start of the application.</summary>
+    public IReadOnlyList<string> Fehler()
+    {
+        var fehler = new List<string>();
+        if (Enabled && !IsConfigured)
+        {
+            fehler.Add("Assistent:Enabled needs an https Endpoint and a Deployment.");
+        }
+
+        void Positiv(string name, double wert)
+        {
+            if (wert <= 0)
+            {
+                fehler.Add($"Assistent:{name} must be greater than zero.");
+            }
+        }
+
+        Positiv(nameof(MaxAusgabeTokens), MaxAusgabeTokens);
+        Positiv(nameof(Timeout), Timeout.TotalSeconds);
+        Positiv(nameof(Gesamtzeit), Gesamtzeit.TotalSeconds);
+        Positiv(nameof(MaxRunden), MaxRunden);
+        Positiv(nameof(MaxAufrufeJeRunde), MaxAufrufeJeRunde);
+        Positiv(nameof(MaxErgebnisZeichen), MaxErgebnisZeichen);
+        Positiv(nameof(MaxVerlaufNachrichten), MaxVerlaufNachrichten);
+        Positiv(nameof(MaxVerlaufZeichen), MaxVerlaufZeichen);
+        Positiv(nameof(MonatslimitTokens), MonatslimitTokens);
+        if (string.IsNullOrWhiteSpace(Scope) || string.IsNullOrWhiteSpace(ReasoningEffort))
+        {
+            fehler.Add("Assistent:Scope and Assistent:ReasoningEffort must not be empty.");
+        }
+
+        if (Preise is { } preise && (preise.EingabeJeMillion < 0 || preise.GecachteEingabeJeMillion < 0 || preise.AusgabeJeMillion < 0))
+        {
+            fehler.Add("Assistent:Preise must not be negative.");
+        }
+
+        return fehler;
+    }
+
     internal AssistentPreise? PreiseOderNichts =>
         Preise is { EingabeJeMillion: > 0m, AusgabeJeMillion: > 0m, Stand.Length: > 0 } preise
             ? new AssistentPreise(preise.EingabeJeMillion, preise.GecachteEingabeJeMillion, preise.AusgabeJeMillion, preise.Stand)

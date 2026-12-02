@@ -11,7 +11,9 @@ Anforderungen: I-01 (Threads mit Verlauf je Mandant), I-07 (gemeinsame Threads),
 | Teil | Ort | Aufgabe |
 |---|---|---|
 | `AssistentThread`, `AssistentNachricht`, `AssistentKarte` | `Domain/Assistent` | Thread (Titel, angelegt von/am, zuletzt aktiv, archiviert, Laufmarke), Nachricht (Rolle, Verfasser, Text, Verweise, Schritte, Tokens; nie geändert), Karte (Art, Inhalt, Stand, wer und wann, Grund) |
-| `IAssistentModell` | `Application/Assistent` | Zugang zum Sprachmodell, dienstunabhängig: Verlauf und Werkzeuge hinein, Text oder Werkzeugaufrufe und Tokens heraus; dazu eine strukturierte Ausgabe nach JSON-Schema für Prüflauf und Bank (zweite Welle) |
+| `IAssistentModell` | `Application/Assistent` | Zugang zum Sprachmodell, dienstunabhängig: Verlauf und Werkzeuge hinein, Text oder Werkzeugaufrufe und Tokens heraus; dazu eine strukturierte Ausgabe nach JSON-Schema für Prüflauf und Bank (zweite Welle). Wer es anfordert, bekommt immer das **gemessene** Modell (`GemessenesAssistentModell`): ohne geöffneten Mandanten kein Aufruf, mit erreichtem Monatslimit kein Aufruf, jeder Aufruf wird gezählt. Die Anbindung an den Dienst steht unter dem Schlüssel `AssistentModellAnbindung.Schluessel`; nur das gemessene Modell fordert sie an (Test) |
+| `AssistentVerbrauch`, `IAssistentVerbrauchService` | `Domain`, `Application`, `Infrastructure` | eine Zeile je Aufruf (Mandant, Zeitpunkt, Zweck: „Assistent“ oder der Name der strukturierten Antwort, Tokens), in eigenem Speichern geschrieben; die einzige Quelle für Monatsverbrauch und Limit |
+| `IDemoStrukturierteAntwort` | `Application/Assistent` | Demo-Modus: die Antwort des Stand-ins je Name einer strukturierten Antwort; die Pakete der zweiten Welle registrieren ihre |
 | `IAssistentWerkzeug` | `Application/Assistent` | ein Werkzeug: Name, Beschreibung, JSON-Schema, Schritt in Klartext, Ausführen |
 | `AssistentRegeln` | `Application/Assistent` | Zitate prüfen, Titel aus der ersten Frage, Kosten schätzen |
 | `AssistentService` | `Infrastructure/Assistent` | Threads, Frage stellen, Karten übernehmen oder verwerfen |
@@ -29,7 +31,8 @@ Ein neues Werkzeug ist eine Klasse mehr, registriert in `AssistentSetup`; der La
 3. Frage speichern, Laufmarke setzen. Ist das **Monatslimit** erreicht, steht statt einer Antwort ein Satz da; nichts geht an den Dienst.
 4. Ab hier läuft die Antwort **unabhängig von der Anfrage** zu Ende (eigene Zeitgrenze): Verlässt die Person die Seite, steht die Antwort beim nächsten Öffnen da. Wie bei der Belegerkennung: Was angenommen ist, geht nicht verloren.
 5. Runden: Modell mit Werkzeugen → Werkzeuge im Mandanten ausführen → Ergebnisse zurück; höchstens sechs Runden, in der letzten ohne Werkzeuge, damit das Modell antworten muss. Den Schritt in Klartext („sieht Buchungen an“) speichert der Thread, so sehen alle, die ihn offen haben, „denkt nach … sieht Buchungen an“.
-6. Antwort, Karten und Tokens in einem Schritt speichern, Laufmarke lösen. Ein Fehler des Dienstes (nicht erreichbar, ausgelastet, abgelehnt, Inhaltsfilter, zu lang) steht als ruhiger Satz im Thread; die Frage bleibt.
+6. Antwort, Karten und Tokens in einem Schritt speichern, Laufmarke lösen. Ein Fehler des Dienstes (nicht erreichbar, ausgelastet, abgelehnt, Inhaltsfilter, zu lang, Limit mitten in der Antwort) steht als ruhiger Satz im Thread; die Frage bleibt. Scheitert das Speichern der Antwort selbst (dreimal Versionskonflikt, Datenbankfehler), wird der Thread mit einem Satz freigegeben, so gut es geht, und das Protokoll nennt die Kennung des Threads; die Tokens sind schon gezählt.
+7. **Neustart während einer Antwort** (jeder Merge auf `main` startet die Anwendung neu): Die Laufmarke bleibt liegen und gilt nach der längsten Laufzeit plus einer Minute als verfallen. Beim nächsten Lesen oder Senden im Thread wird sie mit „Die Antwort ging verloren, … Bitte die Frage noch einmal stellen.“ abgeschlossen (Test).
 
 Ältere Nachrichten: Das Modell liest mit jeder Frage die letzten 20 Fragen und Antworten des Threads, höchstens 24.000 Zeichen; ältere fallen weg, und die Anweisungen sagen das. Werkzeugergebnisse früherer Fragen werden nicht wieder geschickt; das Modell ruft die Werkzeuge neu. Marken früherer Antworten werden durch die Namen der Vorgänge ersetzt.
 
@@ -39,7 +42,7 @@ Alle lesen nur, nur den geöffneten Mandanten und nur über die bestehenden Serv
 
 | Werkzeug | Service | liefert |
 |---|---|---|
-| `buchungen_suchen` | `IBuchungService.ListAsync` | Buchungen eines Jahres nach Zeitraum, Datum, Art, Partner, Kategorie, Text, Betrag, Stand, „ohne Beleg“; Anzahl und Summen aller Treffer, höchstens 50 gezeigt |
+| `buchungen_suchen` | `IBuchungService.ListAsync` | Buchungen eines Jahres nach Zeitraum, Datum, Art, Partner, Kategorie, Text, Betrag, Stand, „ohne Beleg“; Anzahl und **Bruttosummen getrennt nach Einnahmen und Ausgaben**, keine Summe der Umsatzsteuer (sie mischte Umsatzsteuer, Vorsteuer, Übergang der Steuerschuld und sähe aus wie eine Kennzahl); höchstens 50 gezeigt. Steuerbeträge nur aus `uva_lesen`, der Gewinn nur aus `einnahmen_ausgaben` – so sagen es Beschreibung, Ergebnis und Anweisungen |
 | `buchung_lesen` | `IBuchungService.GetAsync` | eine Buchung mit Positionen, Belegen, Storno |
 | `eingang_lesen` | `IVorschlagService.ListAsync` | wartende Vorschläge mit Herkunft |
 | `belege_suchen`, `beleg_lesen` | `IBelegService`, `IBelegerkennungService` | Belege nach Zustand; ein Beleg mit dem gespeicherten Ergebnis der Erkennung – nie der Inhalt der Datei |
@@ -61,10 +64,10 @@ Ein Ergebnis über 16.000 Zeichen wird gekürzt, mit dem Hinweis, enger zu suche
 
 | Karte | Das Modell gibt | Der Server prüft beim Vorbereiten | Übernehmen |
 |---|---|---|---|
-| Buchung anlegen | Art, Partner, Belegnummer, Belegdatum, optional Leistungs- und Zahlungsdatum, Zahlungsweg, Begründung, ein offener Beleg; je Position Kategorie, Steuerschlüssel, Bruttobetrag laut Beleg, optional Umsatzsteuer laut Beleg | Partner, Kategorien (aktiv, passende Art) und Beleg (offen) im Mandanten; Steuerschlüssel im Regelwerk des Jahres; **Netto und Umsatzsteuer rechnet der Fachkern** (`Betragsvorschlag`) | „In den Eingang legen“: `IVorschlagService.ProposeAsync` mit Herkunft `Assistent` und Urheber „Assistent: <Thread>“; bestätigt oder abgelehnt wird im Eingang wie jeder Vorschlag |
+| Buchung anlegen | Art, Partner, Belegnummer, Belegdatum, optional Leistungs- und Zahlungsdatum, Zahlungsweg, Begründung, ein offener Beleg; je Position Kategorie, Steuerschlüssel, Bruttobetrag laut Beleg, optional Umsatzsteuer laut Beleg | Partner, Kategorien (aktiv, passende Art) und Beleg (offen) im Mandanten; Steuerschlüssel im Regelwerk des Jahres; **Netto und Umsatzsteuer rechnet der Fachkern** (`Betragsvorschlag`) | „In den Eingang legen“: `IVorschlagService.ProposeAsync` mit Herkunft `Assistent` und Urheber „Assistent“ (nicht der Titel des Threads: er ist der Anfang einer Frage, kann Personen nennen und wanderte sonst in die Daten der Buchhaltung); bestätigt oder abgelehnt wird im Eingang wie jeder Vorschlag |
 | Kategorie ändern | Buchung, neue Kategorie, optional Position | Buchung im Mandanten, bestätigt, nicht gemeldet oder festgeschrieben, kein Storno, nicht aus Jahresübernahme oder Rechnung; Kategorie aktiv und von passender Art | „Übernehmen“: `IBuchungService.UpdateAsync` mit der **Version, die die Karte gelesen hat**, alles andere wie jetzt |
 
-Übernehmen und Stand der Karte sind ein Schritt (Transaktion, Version der Karte). Lehnen die Bücher ab (inzwischen geändert, gemeldet, Prüfung), schließt die Karte als „nicht mehr möglich“ mit Grund, und die Antwort nennt die Einzelheiten. Jede Karte zeigt ihren Stand: offen, übernommen (von wem, wann, mit Weg zum Vorschlag oder zur Buchung), verworfen, nicht mehr möglich. Eine Antwort trägt höchstens drei Karten.
+Übernehmen und Stand der Karte sind ein Schritt (Transaktion, Version der Karte). Lehnen die Bücher ab (inzwischen geändert, gemeldet, Prüfung), schließt die Karte als „nicht mehr möglich“ mit Grund, und die Antwort nennt die Einzelheiten. Jede Karte zeigt ihren Stand: offen, übernommen (von wem, wann, mit Weg zum Vorschlag oder zur Buchung), verworfen, nicht mehr möglich. Eine Antwort trägt höchstens drei Karten. **Was übernommen wird, steht auf der Karte:** Partner, Belegnummer und -datum, Leistungsdatum, Zahlungsweg und -datum, Begründung, der mitgehende Beleg mit Dateiname als Link (der Name wird beim Vorbereiten in den Karteninhalt geschrieben) und je Position Kategorie, Bezeichnung, Steuerschlüssel und Beträge; ein Test vergleicht jedes Feld des entstandenen Vorschlags mit dem Karteninhalt, den die Seite bekommt.
 
 ## 5. Schutz gegen eingeschleuste Anweisungen
 
@@ -82,18 +85,18 @@ An Azure gehen mit jeder Frage: die Anweisungen (ohne Namen des Mandanten), die 
 
 Protokoll und Telemetrie tragen nur Kennungen (Thread, Karte, Anfrage-ID des Dienstes), Werkzeugnamen, Anzahl, Zeichenzahl der Ergebnisse, Tokens, Dauer, Statuscodes und Fehlercodes – nie Frage, Antwort, Werkzeugergebnis, Anweisungen oder Schema (Test). Fehlermeldungen des Dienstes werden nicht gelesen, nur Code und Parameter, weil eine Meldung die Anfrage zitieren kann.
 
-**Änderungsprotokoll:** Thread mit Titel und Archiv; Nachricht mit Rolle, Verfasser, Art und Tokens, **ohne Text** – die Nachricht wird nie geändert und bleibt selbst stehen, wie das Ergebnis einer Belegerkennung in ihrer Zeile; Karte mit Art, Titel, Stand, Buchung, Ergebnis, wer und wann, Grund, ohne den JSON-Inhalt. Die Laufmarken des Threads sind keine Änderung einer Person und stehen nicht drin.
+**Änderungsprotokoll:** Thread mit Titel und Archiv (der Titel – anfangs die erste Zeile der ersten Frage – steht auch im Label der Einträge zu seinen Nachrichten); Nachricht mit Rolle, Verfasser, Art und Tokens, **ohne Text** – die Nachricht wird nie geändert und bleibt selbst stehen, wie das Ergebnis einer Belegerkennung in ihrer Zeile; Karte mit Art, Titel, Stand, Buchung, Ergebnis, wer und wann, Grund, ohne den JSON-Inhalt. Die Laufmarken des Threads sind keine Änderung einer Person und stehen nicht drin; ebenso wenig die Zeilen des Verbrauchs, die selbst ein Protokoll sind.
 
 ## 7. Kosten und Limit
 
-Jede Antwort speichert Eingabe-, gecachte und Ausgabetokens. Die Seite zeigt „Diesen Monat (MM/JJJJ) etwa … €, … von … Tokens“. Der Euro-Betrag ist eine Schätzung aus den eingestellten Preisen (`Assistent:Preise`, mit Stand und Quelle in `appsettings.json`), keine Abrechnung. Monatslimit je Mandant: `Assistent:MonatslimitTokens`, Vorgabe 2.000.000 Tokens (vorsichtig: etwa hundert Fragen mit einigen Werkzeugrunden; nach den Preisen unten grob 5–10 €). Ist es erreicht, antwortet der Assistent mit einem Satz und schickt nichts. Fragen je Person und Minute: `Assistent:FragenJeMinute`, Vorgabe 10 (eigene Rate-Limit-Regel je Zugang, nicht `AuthRateLimit`).
+Jeder Aufruf des Modells – Chat wie strukturierte Antwort eines anderen Teils der Anwendung – wird als Zeile `AssistentVerbrauch` gezählt (Mandant, Zeitpunkt, Zweck, Tokens), in eigenem Speichern, also auch, wenn danach etwas scheitert. Das Limit gilt an derselben Stelle: Das gemessene Modell lehnt jeden Aufruf ab, sobald es erreicht ist; ein Aufrufer kommt an ihm nicht vorbei (Test). Jede Antwort zeigt zusätzlich ihre eigenen Tokens. Die Seite zeigt „Diesen Monat (MM/JJJJ) etwa … €, … von … Tokens“. Der Euro-Betrag ist eine Schätzung aus den eingestellten Preisen (`Assistent:Preise`, mit Stand und Quelle in `appsettings.json`), keine Abrechnung. Monatslimit je Mandant: `Assistent:MonatslimitTokens`, Vorgabe 2.000.000 Tokens (vorsichtig: etwa hundert Fragen mit einigen Werkzeugrunden; nach den Preisen unten grob 5–10 €). Ist es erreicht, antwortet der Assistent mit einem Satz und schickt nichts. Fragen je Person und Minute: `Assistent:FragenJeMinute`, Vorgabe 10. Gezählt wird je Zugang in einem Filter an der Aktion (`AssistentRateLimitFilter`, nach der Zugriffsprüfung), nicht als Regel der Rate-Limit-Middleware: Die läuft vor der Anmeldung und zählte deshalb nur je Adresse – hinter dem App Service für alle gleich. Ihre Reihenfolge bleibt unverändert, weil `AuthRateLimit` die Schritte der Anmeldung absichtlich je Adresse zählt; so ist das Risiko für die Anmeldung null. Test: Person A ausgeschöpft, Person B von derselben Adresse kommt durch.
 
 ## 8. Einstellungen
 
 | Einstellung | Bedeutung |
 |---|---|
 | `Assistent__Enabled` | ohne `true` ist das Modell „nicht eingerichtet“ |
-| `Assistent__Endpoint` | `https://ai-humer-buchhaltung.openai.azure.com/` (in Azure aus dem Endpunkt der Belegerkennung abgeleitet) |
+| `Assistent__Endpoint` | `https://ai-humer-buchhaltung.openai.azure.com/` (in Azure aus der Subdomain der Ressource gebildet) |
 | `Assistent__Deployment` | Vorgabe `gpt-6.1-sol` (dieselbe Bereitstellung wie die Belegerkennung) |
 | `Assistent__Scope` | Vorgabe `https://cognitiveservices.azure.com/.default` |
 | `Assistent__ReasoningEffort` | Vorgabe `low` |
@@ -101,7 +104,9 @@ Jede Antwort speichert Eingabe-, gecachte und Ausgabetokens. Die Seite zeigt „
 | `Assistent__MonatslimitTokens`, `__FragenJeMinute` | 2.000.000, 10 |
 | `Assistent__Preise__…` | Preise je 1 Mio. Tokens und ihr Stand |
 
-Infrastruktur: In `infra/modules/app-service.bicep` kommen drei App-Einstellungen zu denen der Belegerkennung (nur wenn sie eingerichtet ist). Keine neue Ressource, keine neue Rolle: Die Identität der Anwendung hat auf der Ressource schon „Cognitive Services User“; Microsoft nennt diese Rolle für Inferenzaufrufe (Quelle unten). Weil `infra/` sich ändert, rollt das Zusammenführen auf `main` die Infrastruktur aus.
+Die Anwendung prüft die Einstellungen beim Start (`AssistentOptions.Fehler`): `Enabled` ohne https-Endpunkt und Bereitstellung, Grenzen und Zeiten ≤ 0, negative Preise halten den Start mit dem Grund an, statt bei der ersten Frage still zu scheitern.
+
+Infrastruktur: In `infra/modules/app-service.bicep` kommen drei App-Einstellungen zu denen der Belegerkennung (nur wenn sie eingerichtet ist). Den Endpunkt gibt `infra/modules/belegerkennung.bicep` als `openAiEndpoint` aus der Subdomain der Ressource aus (`https://<Subdomain>.openai.azure.com/`), nicht durch Ersetzen in der Adresse der Belegerkennung – eine andere Endung ergäbe sonst still einen falschen Host. Keine neue Ressource, keine neue Rolle: Die Identität der Anwendung hat auf der Ressource schon „Cognitive Services User“; Microsoft nennt diese Rolle für Inferenzaufrufe (Quelle unten). Weil `infra/` sich ändert, rollt das Zusammenführen auf `main` die Infrastruktur aus.
 
 ## 9. Quellen zur Dienstschnittstelle (gelesen am 01.12.2026)
 
@@ -127,7 +132,7 @@ Infrastruktur: In `infra/modules/app-service.bicep` kommen drei App-Einstellunge
 
 Alles ist nach der Dokumentation gebaut und nur gegen einen nachgespielten Dienst getestet. Bei der ersten Frage in Azure im Protokoll („Assistent model call (answer) …“ mit Status, Code, Parameter, Anfrage-ID) nachsehen:
 
-1. **Adresse:** Antwortet `https://ai-humer-buchhaltung.openai.azure.com/openai/v1/responses`? Die Adresse ist aus dem Endpunkt der Belegerkennung abgeleitet (`cognitiveservices` → `openai`); 404 hieße falscher Host oder Pfad.
+1. **Adresse:** Antwortet `https://ai-humer-buchhaltung.openai.azure.com/openai/v1/responses`? Der Host ist aus der Subdomain der Ressource gebildet; 404 hieße falscher Host oder Pfad.
 2. **Anmeldung:** 401 mit dem Bereich `cognitiveservices.azure.com` → `Assistent__Scope=https://ai.azure.com/.default` setzen. 403 → Rolle prüfen (dann „Cognitive Services OpenAI User“ über Bicep ergänzen; Entscheidung beim Benutzer).
 3. **Parameter:** 400 mit `param` im Protokoll: Nimmt die Bereitstellung `reasoning.effort: low`, `include`, `store: false`, `parallel_tool_calls` an?
 4. **Zurückgegebene Einträge:** Bei `store: false` werden Reasoning- und Aufruf-Einträge samt ihren `id` unverändert zurückgeschickt. Meldet der Dienst „Item … not found“, die `id` beim Zurückgeben weglassen.
@@ -137,7 +142,7 @@ Alles ist nach der Dokumentation gebaut und nur gegen einen nachgespielten Diens
 
 ## 11. Demo und Tests
 
-Im Demo-Modus antwortet ein **Stand-in ohne Verbindung nach außen** (`DemoAssistentModell`): Er erkennt einige Fragen („Wie viel Vorsteuer im 3. Quartal?“, „Welche Buchungen haben keinen Beleg?“, „Was ist zu tun?“, „Wie hoch ist der Gewinn?“, „Was liegt im Eingang?“, „Buche die Rechnung … von … über … € als …“, „Ändere die Kategorie von … auf …“), ruft dieselben Werkzeuge wie ein Modell und formuliert aus ihren Ergebnissen; auf allgemeine Steuerfragen sagt er, dass er keine Quelle hat. Der Seed legt zwei Threads von zwei Personen an, mit einer offenen Karte „Kategorie ändern“. Die strukturierte Ausgabe meldet im Demo-Modus „nicht eingerichtet“.
+Im Demo-Modus antwortet ein **Stand-in ohne Verbindung nach außen** (`DemoAssistentModell`): Er erkennt einige Fragen („Wie viel Vorsteuer im 3. Quartal?“, „Welche Buchungen haben keinen Beleg?“, „Was ist zu tun?“, „Wie hoch ist der Gewinn?“, „Was liegt im Eingang?“, „Buche die Rechnung … von … über … € als …“, „Ändere die Kategorie von … auf …“), ruft dieselben Werkzeuge wie ein Modell und formuliert aus ihren Ergebnissen; auf allgemeine Steuerfragen sagt er, dass er keine Quelle hat. Der Seed legt zwei Threads von zwei Personen an, mit einer offenen Karte „Kategorie ändern“. Für strukturierte Antworten gibt der Stand-in die Antwort zurück, die ein Paket für den Namen seiner Anfrage als `IDemoStrukturierteAntwort` registriert hat (deterministisch, ohne Netz); ohne eine solche meldet er „nicht eingerichtet“. Die Inhalte liefern Prüflauf und Bank in der zweiten Welle.
 
 Tests: API mit frei steuerbarem Modell (`AssistentTests`, `AssistentBetriebTests`: gemeinsame Threads, Zitate, kein Weg zur Buchung ohne Mensch, fremde und erfundene Kennungen, veraltete Karte, eine Antwort je Thread, Dienstfehler, Protokoll ohne Inhalte, fremder Zugang 404 auf jeder Route, Monatslimit, Rate-Limit, nicht eingerichtet, Demo), Azure-Anbindung gegen nachgespieltes HTTP, Regeln.
 

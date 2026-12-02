@@ -84,6 +84,8 @@ export interface KartenInhalt {
   begruendung: string | null
   positionen: KartenPosition[]
   belegId: string | null
+  /** The file name of the Beleg that goes along into the Eingang. */
+  belegName: string | null
 }
 
 export type KartenArt = 'BuchungAnlegen' | 'KategorieAendern'

@@ -125,9 +125,17 @@ internal sealed class BuchungVorschlagenWerkzeug(IStammdatenService stammdaten, 
         }
 
         var belegId = Argumente.Kennung(argumente, "belegId");
-        if (belegId is { } gewaehlt && await belege.GetAsync(gewaehlt, cancellationToken) is not { Zustand: BelegZustand.Offen })
+        string? belegName = null;
+        if (belegId is { } gewaehlt)
         {
-            fehlt.Add("belegId (nur ein offener Beleg aus belege_suchen)");
+            if (await belege.GetAsync(gewaehlt, cancellationToken) is { Zustand: BelegZustand.Offen } beleg)
+            {
+                belegName = beleg.FileName ?? $"Beleg vom {beleg.EingegangenAm:dd.MM.yyyy}";
+            }
+            else
+            {
+                fehlt.Add("belegId (nur ein offener Beleg aus belege_suchen)");
+            }
         }
 
         if (fehlt.Count > 0)
@@ -173,7 +181,8 @@ internal sealed class BuchungVorschlagenWerkzeug(IStammdatenService stammdaten, 
                     betraege.Positionen[index]!.Umsatzsteuer,
                     betraege.Positionen[index]!.Brutto)),
             ],
-            belegId);
+            belegId,
+            belegName);
         var titel = $"Buchung anlegen: {inhalt.PartnerName}, {inhalt.Belegnummer}, {betraege.Summe.Brutto.ToString("N2", CultureInfo.GetCultureInfo("de-DE"))} €";
         if (kontext.KarteVorschlagen(new KartenEntwurf(AssistentKartenArt.BuchungAnlegen, titel, inhalt, null, null)) is not { } karte)
         {

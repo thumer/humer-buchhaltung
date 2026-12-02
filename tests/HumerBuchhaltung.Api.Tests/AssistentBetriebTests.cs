@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using HumerBuchhaltung.Application.Assistent;
+using HumerBuchhaltung.Application.Mandanten;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using static HumerBuchhaltung.Api.Tests.AssistentTests;
@@ -32,8 +33,8 @@ public sealed class AssistentBetriebTests
         {
             ConfigureTestServices = services =>
             {
-                services.RemoveAll<IAssistentModell>();
-                services.AddSingleton<IAssistentModell>(modell);
+                services.RemoveAllKeyed<IAssistentModell>(AssistentModellAnbindung.Schluessel);
+                services.AddKeyedSingleton<IAssistentModell>(AssistentModellAnbindung.Schluessel, modell);
             },
         };
         await factory.InitializeAsync();
@@ -63,21 +64,80 @@ public sealed class AssistentBetriebTests
         {
             ConfigureTestServices = services =>
             {
-                services.RemoveAll<IAssistentModell>();
-                services.AddSingleton<IAssistentModell>(modell);
+                services.RemoveAllKeyed<IAssistentModell>(AssistentModellAnbindung.Schluessel);
+                services.AddKeyedSingleton<IAssistentModell>(AssistentModellAnbindung.Schluessel, modell);
             },
         };
         await factory.InitializeAsync();
-        using var work = await NewWorkspaceAsync(factory);
+        var (zweite, zweiteUser) = await factory.SignInNewUserAsync();
+        using var _ = zweite;
+        using var work = await NewWorkspaceAsync(factory, alsoFor: zweiteUser);
         var thread = await NewThreadAsync(work);
 
         await AskAsync(work, thread.Kopf.Id, "Eins");
         await AskAsync(work, thread.Kopf.Id, "Zwei");
         using var drei = await SendAsync(work.Client, work.Assistent, thread.Kopf.Id, "Drei");
+        using var andere = await SendAsync(zweite, work.Assistent, thread.Kopf.Id, "Frage der zweiten Person");
         using var lesen = await work.Client.GetAsync($"{work.Assistent}/threads/{thread.Kopf.Id}");
 
         Assert.AreEqual(HttpStatusCode.TooManyRequests, drei.StatusCode);
+        StringAssert.Contains((await drei.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString(), "Minute");
+        Assert.AreEqual(HttpStatusCode.OK, andere.StatusCode, "Another person from the same address still gets through: the limit counts per person.");
         Assert.AreEqual(HttpStatusCode.OK, lesen.StatusCode, "Reading is not limited.");
+    }
+
+    [TestMethod]
+    public async Task StructuredAnswers_CountAgainstTheSameLimit_AndCannotGoAroundIt()
+    {
+        var modell = new SkriptModell { TokensJeAufruf = 400 };
+        await using var factory = new ApiFactory(("Assistent:MonatslimitTokens", "300"))
+        {
+            ConfigureTestServices = services =>
+            {
+                services.RemoveAllKeyed<IAssistentModell>(AssistentModellAnbindung.Schluessel);
+                services.AddKeyedSingleton<IAssistentModell>(AssistentModellAnbindung.Schluessel, modell);
+            },
+        };
+        await factory.InitializeAsync();
+        using var work = await NewWorkspaceAsync(factory);
+        var anfrage = new StrukturierteAnfrage("Prüfe.", "Daten", "pruefung", """{ "type": "object" }""", 1000);
+
+        StrukturierteAntwort erste, zweite;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var ohneMandant = scope.ServiceProvider.GetRequiredService<IAssistentModell>();
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => ohneMandant.StrukturiertAsync(anfrage, CancellationToken.None), "No call without an open Mandant.");
+            scope.ServiceProvider.GetRequiredService<MandantScope>().Open(work.MandantId);
+            var gemessen = scope.ServiceProvider.GetRequiredService<IAssistentModell>();
+            Assert.AreNotSame(modell, gemessen, "Whoever asks for the model gets the metered one.");
+            erste = await gemessen.StrukturiertAsync(anfrage, CancellationToken.None);
+            zweite = await gemessen.StrukturiertAsync(anfrage, CancellationToken.None);
+        }
+
+        var thread = await NewThreadAsync(work);
+        var gelesen = await AskAsync(work, thread.Kopf.Id, "Und jetzt eine Frage?");
+        var status = (await work.Client.GetFromJsonAsync<StatusBody>(work.Assistent))!;
+
+        Assert.AreEqual("{}", erste.Json);
+        Assert.AreEqual(ModellProblem.LimitErreicht, zweite.Problem, "The structured answer of another part of the application is limited as well.");
+        Assert.AreEqual(1, modell.Aufrufe, "Nothing more went out.");
+        Assert.AreEqual(500, status.Verbrauch.Tokens, "One place counts every call.");
+        Assert.AreEqual("Limit", gelesen.Nachrichten.Last().Art);
+    }
+
+    /// <summary>The connection to the service is asked for by the metered model only; everything else gets the metered one.</summary>
+    [TestMethod]
+    public void TheConnectionToTheModel_IsUsedByTheMeteredModelOnly()
+    {
+        var nutzer = new[] { typeof(Program).Assembly, typeof(Infrastructure.DependencyInjection).Assembly, typeof(IAssistentModell).Assembly }
+            .SelectMany(assembly => assembly.GetTypes())
+            .Where(type => type.GetConstructors(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                .SelectMany(constructor => constructor.GetParameters())
+                .Any(parameter => parameter.GetCustomAttributes(typeof(FromKeyedServicesAttribute), false).Cast<FromKeyedServicesAttribute>().Any(key => Equals(key.Key, AssistentModellAnbindung.Schluessel))))
+            .Select(type => type.Name)
+            .ToList();
+
+        CollectionAssert.AreEqual(new[] { "GemessenesAssistentModell" }, nutzer);
     }
 
     [TestMethod]

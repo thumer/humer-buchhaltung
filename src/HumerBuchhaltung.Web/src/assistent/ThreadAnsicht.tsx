@@ -17,6 +17,12 @@ import { beispielFragen } from './texte.ts'
 const NachsehenAlle = 1500
 
 /**
+ * How often it looks otherwise, so that someone who only watches sees a question of another person. Only while the page is
+ * visible (TanStack Query pauses intervals of a hidden page).
+ */
+const NachsehenRuhig = 25_000
+
+/**
  * One thread: its messages, what the Assistent is doing while it answers („denkt nach … sieht Buchungen an“), and the
  * field for the next question (Strg+Enter sends). An empty thread offers a few questions to start with. A question that
  * cannot go now (another one is being answered) stays in the field with a calm sentence.
@@ -27,7 +33,8 @@ export function ThreadAnsicht({ threadId }: { threadId: string }) {
   const send = useSendNachricht(mandantId, threadId)
   const thread = useQuery({
     ...assistentThreadQuery(mandantId, threadId),
-    refetchInterval: (query) => (send.isPending || query.state.data?.lauf ? NachsehenAlle : false),
+    refetchInterval: (query) => (send.isPending || query.state.data?.lauf ? NachsehenAlle : NachsehenRuhig),
+    refetchIntervalInBackground: false,
   })
   const [text, setText] = useState('')
   const [fehler, setFehler] = useState<string | null>(null)

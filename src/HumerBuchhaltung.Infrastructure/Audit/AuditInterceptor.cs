@@ -51,6 +51,9 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
         // The last Prüflauf of a scope is a log line too (when, by whom, what it found), overwritten by every run; recording it
         // would add an entry each time someone opens the Prüfung. What a person decides there is recorded (Pruefentscheidung).
         typeof(Domain.Pruefung.Prueflauf),
+
+        // The tokens of one call of the language model are a log line as well; the answer they belong to is recorded.
+        typeof(AssistentVerbrauch),
     ];
 
     public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result) =>

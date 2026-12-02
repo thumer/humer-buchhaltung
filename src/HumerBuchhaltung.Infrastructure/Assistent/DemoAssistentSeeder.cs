@@ -39,7 +39,8 @@ internal static class DemoAssistentSeeder
         services.GetRequiredService<MandantScope>().Open(id);
         var jetzt = time.GetUtcNow();
         var heute = DateOnly.FromDateTime(jetzt.UtcDateTime);
-        var lauf = new AssistentLauf(new DemoAssistentModell(), services.GetServices<IAssistentWerkzeug>(), services.GetRequiredService<IOptions<AssistentOptions>>().Value, NullLogger.Instance);
+        // The metered model in front of the stand-in, so the demo shows a month's use as well.
+        var lauf = new AssistentLauf(services.GetRequiredService<IAssistentModell>(), services.GetServices<IAssistentWerkzeug>(), services.GetRequiredService<IOptions<AssistentOptions>>().Value, NullLogger.Instance);
 
         async Task<AssistentNachricht> FrageUndAntwort(AssistentThread thread, Guid person, DateTimeOffset am, string frage, List<object> neu)
         {

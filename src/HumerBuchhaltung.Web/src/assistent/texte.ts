@@ -1,4 +1,5 @@
 import type { KartenStand, NachrichtArt, VerweisArt } from '../api/assistent.ts'
+import type { Zahlungsweg } from '../api/buchungen.ts'
 
 // The words of the Assistent page: example questions for an empty thread, what a cited Vorgang is, and where a card
 // stands. Nothing here decides anything; the server says what is possible.
@@ -28,6 +29,13 @@ export const verweisArten: Record<VerweisArt, string> = {
   Eigenverbrauch: 'Eigenverbrauch',
   Geschaeftspartner: 'Geschäftspartner',
   Kategorie: 'Kategorie',
+}
+
+export const zahlungswege: Record<Zahlungsweg, string> = {
+  Bank: 'Bank',
+  Bar: 'Bar',
+  PrivatAusgelegt: 'Privat ausgelegt',
+  Entnahme: 'Entnahme',
 }
 
 export const kartenStaende: Record<KartenStand, string> = {

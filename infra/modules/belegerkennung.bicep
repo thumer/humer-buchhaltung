@@ -138,6 +138,9 @@ resource auditLogs 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = 
 }
 
 output endpoint string = account.properties.endpoint
+
+// The Azure OpenAI endpoint of the same resource, which the Assistent calls (v1 API); built from the subdomain of the resource.
+output openAiEndpoint string = 'https://${account.properties.customSubDomainName}.openai.azure.com/'
 output completionModel string = completionModel
 output completionDeployment string = completion.name
 output embeddingModel string = embeddingModel

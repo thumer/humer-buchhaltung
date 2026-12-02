@@ -16,7 +16,7 @@ namespace HumerBuchhaltung.Infrastructure.Assistent;
 /// and keeps only citations of what the tools returned. It counts tokens roughly (four characters a token), so that the
 /// use of the month shows something in the demo.
 /// </remarks>
-internal sealed partial class DemoAssistentModell : IAssistentModell
+internal sealed partial class DemoAssistentModell(IEnumerable<IDemoStrukturierteAntwort> strukturierte) : IAssistentModell
 {
     private static readonly CultureInfo Zahlen = CultureInfo.GetCultureInfo("de-DE");
 
@@ -41,8 +41,19 @@ internal sealed partial class DemoAssistentModell : IAssistentModell
         return Task.FromResult(new ModellAntwort(schritt.Text, [], [], new ModellVerbrauch(eingabe, 0, (schritt.Text?.Length ?? 0) / 4)));
     }
 
-    public Task<StrukturierteAntwort> StrukturiertAsync(StrukturierteAnfrage anfrage, CancellationToken cancellationToken) =>
-        Task.FromResult(new StrukturierteAntwort(null, ModellVerbrauch.Keiner, ModellProblem.NichtEingerichtet));
+    /// <summary>The answer a part of the application registered for this kind of structured answer; without one „not set up“.</summary>
+    public Task<StrukturierteAntwort> StrukturiertAsync(StrukturierteAnfrage anfrage, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(anfrage);
+        var antwort = strukturierte.FirstOrDefault(entry => entry.SchemaName == anfrage.SchemaName);
+        if (antwort is null)
+        {
+            return Task.FromResult(new StrukturierteAntwort(null, ModellVerbrauch.Keiner, ModellProblem.NichtEingerichtet));
+        }
+
+        var json = antwort.Antworten(anfrage);
+        return Task.FromResult(new StrukturierteAntwort(json, new ModellVerbrauch((anfrage.Anweisungen.Length + anfrage.Eingabe.Length) / 4, 0, json.Length / 4)));
+    }
 
     private sealed record Schritt(string? Text, IReadOnlyList<(string Name, string Argumente)> Aufrufe)
     {
@@ -166,8 +177,28 @@ internal sealed partial class DemoAssistentModell : IAssistentModell
         var gezeigt = Liste(treffer, "buchungen").Take(6).ToList();
         var buchungen = gezeigt.Select(buchung => $"[{Text(buchung, "verweis")}] {Euro(Betrag(buchung, "brutto") ?? 0m)}");
         var rest = anzahl - gezeigt.Count;
-        return $"{anzahl} Buchungen {jahr} haben keinen Beleg, zusammen {Euro(Betrag(treffer, "summeBrutto") ?? 0m)} brutto: " + string.Join("; ", buchungen)
+        return $"{anzahl} Buchungen {jahr} haben keinen Beleg{SummenText(treffer)}: " + string.Join("; ", buchungen)
             + (rest > 0 ? $"; und {rest} weitere." : ".") + " Belege lassen sich über „Beleg aufnehmen“ nachreichen.";
+    }
+
+    /// <summary>„ (Einnahmen 1,00 € brutto, Ausgaben 2,00 € brutto)“ – the two sides apart, never added together.</summary>
+    private static string SummenText(JsonElement treffer)
+    {
+        if (!treffer.TryGetProperty("summen", out var summen) || summen.ValueKind != JsonValueKind.Object)
+        {
+            return string.Empty;
+        }
+
+        var teile = new List<string>();
+        foreach (var (name, label) in new[] { ("einnahmen", "Einnahmen"), ("ausgaben", "Ausgaben") })
+        {
+            if (summen.TryGetProperty(name, out var seite) && Ganzzahl(seite, "anzahl") > 0)
+            {
+                teile.Add($"{label} {Euro(Betrag(seite, "brutto") ?? 0m)} brutto");
+            }
+        }
+
+        return teile.Count == 0 ? string.Empty : $" ({string.Join(", ", teile)})";
     }
 
     private static string ZuTun(JsonElement punkte)

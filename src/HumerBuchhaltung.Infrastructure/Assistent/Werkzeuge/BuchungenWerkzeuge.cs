@@ -14,8 +14,9 @@ internal sealed class BuchungenSuchenWerkzeug(IBuchungService buchungen) : IAssi
     public string Name => "buchungen_suchen";
 
     public string Beschreibung =>
-        "Sucht bestätigte Buchungen eines Jahres (nach Stichtag) des geöffneten Mandanten. Liefert Anzahl und Summen aller Treffer " +
-        "(vom Fachkern addiert) und die ersten Treffer mit Kennung und Verweis. Vorschläge im Eingang stehen hier nicht (dafür eingang_lesen).";
+        "Sucht bestätigte Buchungen eines Jahres (nach Stichtag) des geöffneten Mandanten. Liefert die Anzahl, die Bruttosummen der Treffer " +
+        "getrennt nach Einnahmen und Ausgaben und die ersten Treffer mit Kennung und Verweis. Für Steuerbeträge (Umsatzsteuer, Vorsteuer, Zahllast) " +
+        "uva_lesen verwenden, für den Gewinn einnahmen_ausgaben. Vorschläge im Eingang stehen hier nicht (dafür eingang_lesen).";
 
     public string ParameterSchema => """
         {
@@ -83,13 +84,19 @@ internal sealed class BuchungenSuchenWerkzeug(IBuchungService buchungen) : IAssi
             .Where(buchung => !ohneBeleg || buchung.BelegIds.Count == 0)
             .ToList();
 
+        // Einnahmen and Ausgaben apart and gross only: a sum of Umsatzsteuer across keys would read like a figure of the UVA, and is none.
+        object Seite(BuchungArt seite) => new
+        {
+            anzahl = treffer.Count(buchung => buchung.Art == seite),
+            brutto = treffer.Where(buchung => buchung.Art == seite).Sum(Brutto),
+        };
+
         return new WerkzeugErgebnis(new
         {
             jahr,
             anzahl = treffer.Count,
-            summeBrutto = treffer.Sum(Brutto),
-            summeNetto = treffer.Sum(buchung => buchung.Positionen.Sum(position => position.Netto)),
-            summeUmsatzsteuer = treffer.Sum(buchung => buchung.Positionen.Sum(position => position.Umsatzsteuer)),
+            summen = new { einnahmen = Seite(BuchungArt.Einnahme), ausgaben = Seite(BuchungArt.Ausgabe) },
+            hinweisSummen = "Bruttosummen der Treffer, nach Einnahmen und Ausgaben getrennt. Keine Steuerbeträge: Umsatzsteuer, Vorsteuer und Zahllast nur aus uva_lesen, Gewinn nur aus einnahmen_ausgaben.",
             gezeigt = Math.Min(max, treffer.Count),
             hinweis = treffer.Count > max ? $"Nur die ersten {max} von {treffer.Count} Treffern; für den Rest enger suchen." : null,
             buchungen = treffer.Take(max).Select(buchung => Kurz(buchung, kontext)).ToList(),
