@@ -20,6 +20,10 @@ export interface AssistentVerbrauch {
   steuerwissenTokens: number
   steuerwissenLimit: number
   steuerwissenLimitErreicht: boolean
+  /** Pages of scanned Unterlagen read this month, against a limit of their own; `euro` covers them too. */
+  texterkennungSeiten: number
+  texterkennungLimit: number
+  texterkennungLimitErreicht: boolean
 }
 
 export interface AssistentStatus {

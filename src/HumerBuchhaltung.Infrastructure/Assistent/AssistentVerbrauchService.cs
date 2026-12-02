@@ -20,6 +20,8 @@ internal sealed class AssistentVerbrauchService(
     IOptions<AssistentOptions> options,
     TimeProvider time) : IAssistentVerbrauchService
 {
+    /// <summary>What the text recognition of scans is recorded as: pages, no tokens.</summary>
+    internal const string TexterkennungZweck = "Texterkennung";
     private static readonly TimeZoneInfo Wien =
         TimeZoneInfo.TryFindSystemTimeZoneById("Europe/Vienna", out var vienna) ? vienna
         : TimeZoneInfo.TryFindSystemTimeZoneById("W. Europe Standard Time", out var westEurope) ? westEurope
@@ -43,28 +45,84 @@ internal sealed class AssistentVerbrauchService(
                 Eingabe = gruppe.Sum(verbrauch => (long)verbrauch.EingabeTokens),
                 Gecacht = gruppe.Sum(verbrauch => (long)verbrauch.GecachteTokens),
                 Ausgabe = gruppe.Sum(verbrauch => (long)verbrauch.AusgabeTokens),
+                Seiten = gruppe.Sum(verbrauch => (long)verbrauch.Seiten),
             })
             .ToListAsync(cancellationToken);
 
-        // The Steuerwissen apart: vectors only, at their own price and against their own limit.
-        var chat = zwecke.Where(zweck => zweck.Zweck != Steuerwissen.SteuerwissenService.Zweck).ToList();
+        // The Steuerwissen apart: vectors only, at their own price and against their own limit; the pages of scans as pages.
+        var chat = zwecke.Where(zweck => zweck.Zweck != Steuerwissen.SteuerwissenService.Zweck && zweck.Zweck != TexterkennungZweck).ToList();
         var eingabe = chat.Sum(zweck => zweck.Eingabe);
         var gecacht = chat.Sum(zweck => zweck.Gecacht);
         var ausgabe = chat.Sum(zweck => zweck.Ausgabe);
         var wissen = zwecke.Where(zweck => zweck.Zweck == Steuerwissen.SteuerwissenService.Zweck).Sum(zweck => zweck.Eingabe + zweck.Ausgabe);
         var limit = options.Value.MonatslimitTokens;
         var limitWissen = options.Value.MonatslimitTokensSteuerwissen;
+        var seiten = zwecke.Where(zweck => zweck.Zweck == TexterkennungZweck).Sum(zweck => zweck.Seiten);
+        var limitSeiten = options.Value.MonatslimitSeitenTexterkennung;
         var preise = options.Value.PreiseOderNichts;
         return new AssistentVerbrauchView(
             AssistentRegeln.Monat(heute),
             eingabe + ausgabe,
             limit,
             eingabe + ausgabe >= limit,
-            AssistentRegeln.Euro(eingabe, gecacht, ausgabe, preise, wissen),
+            AssistentRegeln.Euro(eingabe, gecacht, ausgabe, preise, wissen, seiten),
             preise?.Stand,
             wissen,
             limitWissen,
-            wissen >= limitWissen);
+            wissen >= limitWissen,
+            seiten,
+            limitSeiten,
+            seiten >= limitSeiten);
+    }
+
+    /// <summary>
+    /// The pages of scans read this month: of the open Mandant, or – with <paramref name="allgemein"/> – of the general
+    /// Unterlagen; with the limit that applies.
+    /// </summary>
+    internal async Task<(long Seiten, long Limit)> TexterkennungMonatAsync(bool allgemein, CancellationToken cancellationToken)
+    {
+        var heute = Heute(time);
+        var beginn = new DateTime(heute.Year, heute.Month, 1, 0, 0, 0, DateTimeKind.Unspecified);
+        var ab = new DateTimeOffset(beginn, Wien.GetUtcOffset(beginn));
+        if (allgemein)
+        {
+            var seiten = await context.Set<Domain.Steuerwissen.AllgemeinerVerbrauch>().AsNoTracking()
+                .Where(verbrauch => verbrauch.Am >= ab && verbrauch.Zweck == TexterkennungZweck)
+                .SumAsync(verbrauch => (long)verbrauch.Seiten, cancellationToken);
+            return (seiten, options.Value.MonatslimitSeitenTexterkennungAllgemein);
+        }
+
+        _ = scope.CurrentMandantId ?? throw new InvalidOperationException("No Mandant is open; the access check must run first.");
+        var eigene = await context.Set<AssistentVerbrauch>().AsNoTracking()
+            .Where(verbrauch => verbrauch.Am >= ab && verbrauch.Zweck == TexterkennungZweck)
+            .SumAsync(verbrauch => (long)verbrauch.Seiten, cancellationToken);
+        return (eigene, options.Value.MonatslimitSeitenTexterkennung);
+    }
+
+    /// <summary>
+    /// Records the pages one text recognition was charged, for <paramref name="mandantId"/> or – without – for the general
+    /// Unterlagen, in a scope and save of its own.
+    /// </summary>
+    internal async Task TexterkennungErfassenAsync(Guid? mandantId, int seiten)
+    {
+        if (seiten <= 0)
+        {
+            return;
+        }
+
+        await using var eigener = scopeFactory.CreateAsyncScope();
+        var zeilen = eigener.ServiceProvider.GetRequiredService<AppDbContext>();
+        if (mandantId is { } id)
+        {
+            eigener.ServiceProvider.GetRequiredService<MandantScope>().Open(id);
+            zeilen.Add(AssistentVerbrauch.Erfassen(Guid.CreateVersion7(), id, time.GetUtcNow(), TexterkennungZweck, 0, 0, 0, seiten));
+        }
+        else
+        {
+            zeilen.Add(Domain.Steuerwissen.AllgemeinerVerbrauch.Erfassen(Guid.CreateVersion7(), time.GetUtcNow(), TexterkennungZweck, 0, 0, seiten));
+        }
+
+        await zeilen.SaveChangesAsync(CancellationToken.None);
     }
 
     /// <summary>The use this month of what belongs to no Mandant (preparing general Unterlagen), and its limit.</summary>
@@ -76,7 +134,9 @@ internal sealed class AssistentVerbrauchService(
         var monat = context.Set<Domain.Steuerwissen.AllgemeinerVerbrauch>().AsNoTracking().Where(verbrauch => verbrauch.Am >= ab);
         var tokens = await monat.SumAsync(verbrauch => (long)verbrauch.EingabeTokens + verbrauch.AusgabeTokens, cancellationToken);
         var limit = options.Value.MonatslimitTokensAllgemein;
-        return new Application.Steuerwissen.AllgemeinerVerbrauchView(AssistentRegeln.Monat(heute), tokens, limit, tokens >= limit);
+        var seiten = await monat.Where(verbrauch => verbrauch.Zweck == TexterkennungZweck).SumAsync(verbrauch => (long)verbrauch.Seiten, cancellationToken);
+        var limitSeiten = options.Value.MonatslimitSeitenTexterkennungAllgemein;
+        return new Application.Steuerwissen.AllgemeinerVerbrauchView(AssistentRegeln.Monat(heute), tokens, limit, tokens >= limit, seiten, limitSeiten, seiten >= limitSeiten);
     }
 
     /// <summary>Records the tokens of one call that belongs to no Mandant, in a scope and save of its own.</summary>

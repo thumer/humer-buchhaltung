@@ -7,6 +7,7 @@ import {
   unterlagenQuery,
   useUnterlageAendern,
   useUnterlageVorbereiten,
+  wartetAuf,
   type UnterlagenOrt,
   type UnterlageView,
 } from '../api/unterlagen.ts'
@@ -18,7 +19,7 @@ import { Menu, MenuItem, MenuSeparator } from '../ui/Menu.tsx'
 import { useToast } from '../ui/Toast.tsx'
 import { UnterlageDialog, type UnterlageDialogModus } from './UnterlageDialog.tsx'
 import { geloeschtText, UnterlageLoeschenDialog } from './UnterlageLoeschen.tsx'
-import { hinweisDauertLaenger, jahreText, suchstand, unterlageArten } from './texte.ts'
+import { hinweisDauertLaenger, hinweisErkannt, hinweisErkennungDauertLaenger, jahreText, suchstand, unterlageArten } from './texte.ts'
 import { useNachfrageFrist } from './useNachfrageFrist.ts'
 
 /**
@@ -43,10 +44,8 @@ export function UnterlagenListe({
   const [alleJahre, setAlleJahre] = useState(false)
   const [fruehere, setFruehere] = useState(false)
   const liste = useQuery(unterlagenQuery(ort, alleJahre ? null : jahr))
-  const dauertLaenger = useNachfrageFrist(
-    unterlagenKeys.liste(ort, alleJahre ? null : jahr),
-    liste.data?.some((unterlage) => unterlage.vorbereitung === 'Wartet') ?? false,
-  )
+  const warten = wartetAuf(liste.data)
+  const dauertLaenger = useNachfrageFrist(unterlagenKeys.liste(ort, alleJahre ? null : jahr), warten)
   const [dialog, setDialog] = useState<UnterlageDialogModus | null>(null)
   const [loeschen, setLoeschen] = useState<UnterlageView | null>(null)
   const [fehler, setFehler] = useState<string | null>(null)
@@ -82,7 +81,7 @@ export function UnterlagenListe({
   return (
     <div className="grid gap-3">
       {fehler ? <Notice kind="error">{fehler}</Notice> : null}
-      {dauertLaenger ? <Notice kind="info">{hinweisDauertLaenger}</Notice> : null}
+      {dauertLaenger ? <Notice kind="info">{warten === 'texterkennung' ? hinweisErkennungDauertLaenger : hinweisDauertLaenger}</Notice> : null}
       {sichtbar.length === 0 ? (
         <p className="text-sm text-ink-muted">
           {liste.data.length === 0 ? leer : 'Keine wird durchsucht: Alle sind ausgeschaltet oder durch eine neuere Fassung ersetzt.'}
@@ -97,8 +96,11 @@ export function UnterlagenListe({
                   title={link(unterlage)}
                   sub={
                     <>
-                      {unterlageArten[unterlage.art]} · {jahreText(unterlage)} · {unterlage.herausgeber} · Stand {formatDate(unterlage.stand)} ·{' '}
-                      {formatCount(unterlage.abschnitte, 'Abschnitt', 'Abschnitte')}
+                      {unterlageArten[unterlage.art]} · {jahreText(unterlage)} · {unterlage.herausgeber} · Stand {formatDate(unterlage.stand)}
+                      {unterlage.texterkennung === 'Erkannt' || unterlage.texterkennung == null
+                        ? ` · ${formatCount(unterlage.abschnitte, 'Abschnitt', 'Abschnitte')}`
+                        : ' · gescannt'}
+                      {unterlage.texterkennung === 'Erkannt' ? <span title={hinweisErkannt}> · Text automatisch erkannt</span> : null}
                     </>
                   }
                 />

@@ -36,7 +36,8 @@ internal sealed partial class SteuerwissenService(
     UnterlagenWarteschlange warteschlange,
     IOptions<AssistentOptions> options,
     TimeProvider time,
-    ILogger<SteuerwissenService> logger) : ISteuerwissenService
+    ILogger<SteuerwissenService> logger,
+    ITexterkennung texterkennung) : ISteuerwissenService
 {
     private Guid MandantId =>
         scope.CurrentMandantId ?? throw new InvalidOperationException("No Mandant is open; the access check must run first.");
@@ -126,13 +127,34 @@ internal sealed partial class SteuerwissenService(
             return UnterlageResult<UnterlageView>.Failed(UnterlageFailure.Format);
         }
 
-        var abschnitte = UnterlagenText.AusPdf(inhalt, cancellationToken, out var zuUmfangreich);
+        var lesung = UnterlagenText.PdfLesen(inhalt, cancellationToken, out var zuUmfangreich);
         if (zuUmfangreich)
         {
             return UnterlageResult<UnterlageView>.Failed(UnterlageFailure.ZuUmfangreich);
         }
 
-        if (abschnitte is not { Count: > 0 })
+        if (lesung is null)
+        {
+            return UnterlageResult<UnterlageView>.Failed(UnterlageFailure.KeinText);
+        }
+
+        if (lesung.Scan)
+        {
+            // A scan is stored without sections and read in the background. Refused, a mixed PDF keeps its text layer.
+            var ablehnung = await ScanPruefenAsync(bereich, lesung.Seiten, cancellationToken);
+            if (ablehnung is null)
+            {
+                return await SpeichernAsync(bereich, geprueft, inhalt, "application/pdf", ".pdf", datei.Dateiname, [], ersetzt, cancellationToken, texterkennung: true);
+            }
+
+            if (lesung.Abschnitte.Count == 0)
+            {
+                return UnterlageResult<UnterlageView>.Failed(ablehnung.Value);
+            }
+        }
+
+        var abschnitte = lesung.Abschnitte;
+        if (abschnitte.Count == 0)
         {
             return UnterlageResult<UnterlageView>.Failed(UnterlageFailure.KeinText);
         }
@@ -143,6 +165,26 @@ internal sealed partial class SteuerwissenService(
         }
 
         return await SpeichernAsync(bereich, geprueft, inhalt, "application/pdf", ".pdf", datei.Dateiname, abschnitte, ersetzt, cancellationToken);
+    }
+
+    /// <summary>
+    /// Why a scan of <paramref name="seiten"/> pages cannot be read now, or null: no recognition set up, more pages than one
+    /// recognition reads, or not enough pages left in the month (of the Mandant, or of the general Unterlagen).
+    /// </summary>
+    private async Task<UnterlageFailure?> ScanPruefenAsync(UnterlagenBereich bereich, int seiten, CancellationToken cancellationToken)
+    {
+        if (!texterkennung.IsAvailable)
+        {
+            return UnterlageFailure.KeinText;
+        }
+
+        if (seiten > options.Value.TexterkennungMaxSeiten)
+        {
+            return UnterlageFailure.ZuVieleSeiten;
+        }
+
+        var (verbraucht, limit) = await verbrauch.TexterkennungMonatAsync(bereich == UnterlagenBereich.Allgemein, cancellationToken);
+        return verbraucht + seiten > limit ? UnterlageFailure.TexterkennungLimit : null;
     }
 
     public async Task<UnterlageResult<UnterlageView>> TextAsync(UnterlagenBereich bereich, UnterlageTextEingabe eingabe, Guid? ersetzt, CancellationToken cancellationToken)
@@ -568,7 +610,8 @@ internal sealed partial class SteuerwissenService(
         string? dateiname,
         IReadOnlyList<TextAbschnitt> abschnitte,
         Guid? ersetzt,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool texterkennung = false)
     {
         var id = Guid.CreateVersion7();
         var mandantId = bereich == UnterlagenBereich.Mandant ? MandantId : (Guid?)null;
@@ -583,12 +626,12 @@ internal sealed partial class SteuerwissenService(
         {
             if (mandantId is { } mandant)
             {
-                context.Add(MandantUnterlage.Create(id, mandant, daten, datei, mediaType, dateiname, jetzt));
+                context.Add(Scan(MandantUnterlage.Create(id, mandant, daten, datei, mediaType, dateiname, jetzt), texterkennung));
                 context.AddRange(abschnitte.Select((abschnitt, index) => MandantUnterlageAbschnitt.Create(Guid.CreateVersion7(), mandant, id, index + 1, abschnitt.Seite, abschnitt.Ueberschrift, abschnitt.Text)));
             }
             else
             {
-                context.Add(Unterlage.Create(id, daten, datei, mediaType, dateiname, jetzt));
+                context.Add(Scan(Unterlage.Create(id, daten, datei, mediaType, dateiname, jetzt), texterkennung));
                 context.AddRange(abschnitte.Select((abschnitt, index) => UnterlageAbschnitt.Create(Guid.CreateVersion7(), id, index + 1, abschnitt.Seite, abschnitt.Ueberschrift, abschnitt.Text)));
             }
 
@@ -624,6 +667,18 @@ internal sealed partial class SteuerwissenService(
         warteschlange.Einreihen(mandantId, id);
         var gespeichert = (await LadenAsync(bereich, id, tracked: false, cancellationToken))!;
         return UnterlageResult<UnterlageView>.Ok(View(bereich, gespeichert, abschnitte.Count));
+    }
+
+    /// <summary>A scan waits for its text, read in the background before it is prepared.</summary>
+    private static T Scan<T>(T unterlage, bool texterkennung)
+        where T : UnterlageFassung
+    {
+        if (texterkennung)
+        {
+            unterlage.TextErkennen();
+        }
+
+        return unterlage;
     }
 
     /// <summary>Forgets what this request was about to store, and its file: nothing refers to it.</summary>
@@ -709,7 +764,9 @@ internal sealed partial class SteuerwissenService(
         unterlage.Eingebettet,
         unterlage.AngelegtAm,
         abschnitte,
-        unterlage.Version);
+        unterlage.Version,
+        unterlage.Texterkennung,
+        unterlage.TexterkennungProblem);
 
     // --- Checks -------------------------------------------------------------------------------------
 

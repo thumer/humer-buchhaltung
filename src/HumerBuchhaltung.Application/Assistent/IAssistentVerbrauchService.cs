@@ -16,7 +16,10 @@ public sealed record AssistentVerbrauchView(
     string? PreisStand,
     long SteuerwissenTokens = 0,
     long SteuerwissenLimit = 0,
-    bool SteuerwissenLimitErreicht = false);
+    bool SteuerwissenLimitErreicht = false,
+    long TexterkennungSeiten = 0,
+    long TexterkennungLimit = 0,
+    bool TexterkennungLimitErreicht = false);
 
 /// <summary>
 /// The use of the language model by the open Mandant, from the one place every call is recorded in: the chat and every

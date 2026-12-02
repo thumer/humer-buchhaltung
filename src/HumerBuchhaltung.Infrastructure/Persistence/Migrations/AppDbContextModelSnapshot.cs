@@ -17,7 +17,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261202183231_AddSteuerwissen";
+    public override string LastMigrationId => "20261202194657_AddUnterlagenTexterkennung";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -314,6 +314,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<Guid>("MandantId")
                     .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Seiten")
+                    .HasColumnType("int");
 
                 b.Property<string>("Zweck")
                     .IsRequired()
@@ -2565,6 +2568,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("EingabeTokens")
                     .HasColumnType("int");
 
+                b.Property<int>("Seiten")
+                    .HasColumnType("int");
+
                 b.Property<string>("Zweck")
                     .IsRequired()
                     .HasMaxLength(64)
@@ -2633,6 +2639,14 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateOnly>("Stand")
                     .HasColumnType("date");
+
+                b.Property<string>("Texterkennung")
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)");
+
+                b.Property<string>("TexterkennungProblem")
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)");
 
                 b.Property<string>("Titel")
                     .IsRequired()
@@ -2748,6 +2762,14 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateOnly>("Stand")
                     .HasColumnType("date");
+
+                b.Property<string>("Texterkennung")
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)");
+
+                b.Property<string>("TexterkennungProblem")
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)");
 
                 b.Property<string>("Titel")
                     .IsRequired()

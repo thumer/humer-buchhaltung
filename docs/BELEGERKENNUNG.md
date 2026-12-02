@@ -99,6 +99,8 @@ Gelesen werden PDF, JPEG und PNG bis 15 MB (die Datei geht als Base64 mit, ein D
 - Antworten bei Störungen des Dienstes kommen mit 424 (nicht 5xx), damit der Satz für die Person ankommt; 5xx-Antworten sind bewusst neutral.
 - Audit-Protokoll und Metriken der Ressource gehen in den Log-Analytics-Arbeitsbereich; Anfrage- und Antwortprotokolle sind aus.
 
+**Zweiter Zweck derselben Ressource (seit 02.12.2026):** Gescannte Unterlagen des Steuerwissens liest die Anwendung mit `prebuilt-layout` derselben Ressource (Endpunkt, `ProcessingLocation` und API-Version von hier, eigene Grenzen unter `Assistent:Texterkennung…`). Kein eigener Analyzer, keine Modellbereitstellung, keine neue Rolle, keine Änderung unter `infra/`. Ist die Belegerkennung nicht eingerichtet, werden auch Scans nicht gelesen. Beschreibung, Grenzen und was beim ersten Aufruf zu beobachten ist: `docs/ASSISTENT.md`, Abschnitt 13.8.
+
 ## 5a. Beim ersten echten Aufruf beobachten
 
 Alles Folgende ist nach der Dokumentation gebaut und nur gegen einen nachgespielten Dienst getestet. Beim ersten Klick auf „Erkennen“ in Azure im Protokoll der Anwendung (Fehlercode und Vorgangskennung stehen dort) und in Application Insights nachsehen:
