@@ -33,5 +33,15 @@ internal static class PruefungModel
             entity.Ignore(e => e.Zahlen);
             entity.HasIndex(e => new { e.MandantId, e.Umfang }).IsUnique();
         });
+
+        // The last review by the language model of each scope; its conjectures as JSON, written and read by the application.
+        builder.Entity<PruefDurchsicht>(entity =>
+        {
+            FahrtenModel.Table(entity, "PruefDurchsichten");
+            entity.Property(e => e.Umfang).HasMaxLength(Prueflauf.UmfangMaxLength);
+            entity.Property(e => e.DatenStand).HasMaxLength(PruefDurchsicht.DatenStandLength);
+            entity.Property(e => e.Version).IsConcurrencyToken();
+            entity.HasIndex(e => new { e.MandantId, e.Umfang }).IsUnique();
+        });
     }
 }

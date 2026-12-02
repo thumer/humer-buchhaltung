@@ -133,7 +133,10 @@ public sealed class Prueflauf : IMandantOwned
 
     public int Entschieden { get; private set; }
 
-    public PruefZahlen Zahlen => new(Fehler, BitteAnsehen, Hinweise, Entschieden);
+    /// <summary>Open conjectures of the review by the language model, counted apart.</summary>
+    public int Vermutungen { get; private set; }
+
+    public PruefZahlen Zahlen => new(Fehler, BitteAnsehen, Hinweise, Entschieden, Vermutungen);
 
     public static Prueflauf Create(Guid id, Guid mandantId, string umfang)
     {
@@ -151,6 +154,6 @@ public sealed class Prueflauf : IMandantOwned
         ArgumentNullException.ThrowIfNull(zahlen);
         GelaufenAm = am;
         GelaufenVon = von;
-        (Fehler, BitteAnsehen, Hinweise, Entschieden) = (zahlen.Fehler, zahlen.BitteAnsehen, zahlen.Hinweise, zahlen.Entschieden);
+        (Fehler, BitteAnsehen, Hinweise, Entschieden, Vermutungen) = (zahlen.Fehler, zahlen.BitteAnsehen, zahlen.Hinweise, zahlen.Entschieden, zahlen.Vermutungen);
     }
 }

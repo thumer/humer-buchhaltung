@@ -20,6 +20,8 @@ internal static class AssistentModel
             FahrtenModel.Table(entity, "AssistentThreads");
             entity.Property(e => e.Titel).HasMaxLength(AssistentThread.TitelMaxLength);
             entity.Property(e => e.LaufSchritt).HasMaxLength(AssistentThread.SchrittMaxLength);
+            entity.Property(e => e.PruefhinweisSchluessel).HasMaxLength(Domain.Pruefung.Pruefhinweis.SchluesselMaxLength);
+            entity.Property(e => e.PruefhinweisZeitraum).HasMaxLength(Domain.Pruefung.Prueflauf.UmfangMaxLength);
             entity.Property(e => e.Version).IsConcurrencyToken();
 
             // The list of threads, the most recently active first.

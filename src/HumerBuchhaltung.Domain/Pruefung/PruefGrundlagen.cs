@@ -92,6 +92,9 @@ public sealed record PruefBuchung
 
     public int Belege { get; init; }
 
+    /// <summary>The reason a person wrote with it; read by the review of the language model only, not part of <see cref="Stand"/>.</summary>
+    public string? Begruendung { get; init; }
+
     /// <summary>When a person confirmed it; null for a Vorschlag.</summary>
     public DateTimeOffset? BestaetigtAm { get; init; }
 

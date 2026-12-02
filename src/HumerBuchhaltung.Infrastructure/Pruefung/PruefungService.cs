@@ -1,3 +1,4 @@
+using HumerBuchhaltung.Application.Assistent;
 using HumerBuchhaltung.Application.Audit;
 using HumerBuchhaltung.Application.Mandanten;
 using HumerBuchhaltung.Application.Pruefung;
@@ -22,7 +23,9 @@ internal sealed class PruefungService(
     IActorProvider actors,
     TimeProvider time,
     PruefGrundlagenLader lader,
-    IEnumerable<IPruefhinweisgeber> hinweisgeber) : IPruefungService
+    IEnumerable<IPruefhinweisgeber> hinweisgeber,
+    IAssistentModell modell,
+    PruefDurchsichtSperre durchsichten) : IPruefungService
 {
     private Guid MandantId =>
         scope.CurrentMandantId ?? throw new InvalidOperationException("No Mandant is open; the access check must run first.");
@@ -39,7 +42,8 @@ internal sealed class PruefungService(
         var (grundlagen, bewertet) = await BewertenAsync(anfrage.Umfang, cancellationToken);
         var zahlen = PruefBewertung.Zaehlen(bewertet);
         var vorher = await LaufLesenAsync(anfrage.Umfang, cancellationToken);
-        var namen = await NamenAsync([.. bewertet.Select(entry => entry.Entscheidung?.EntschiedenVon), vorher?.GelaufenVon], cancellationToken);
+        var durchsicht = await context.Set<PruefDurchsicht>().AsNoTracking().SingleOrDefaultAsync(entry => entry.Umfang == anfrage.Umfang.Kennung, cancellationToken);
+        var namen = await NamenAsync([.. bewertet.Select(entry => entry.Entscheidung?.EntschiedenVon), vorher?.GelaufenVon, durchsicht?.DurchgesehenVon], cancellationToken);
         var vorherigerLauf = vorher is null ? null : new PruefLaufView(vorher.GelaufenAm, Name(namen, vorher.GelaufenVon), vorher.Zahlen);
         await LaufErfassenAsync(anfrage.Umfang, zahlen, cancellationToken);
 
@@ -56,7 +60,19 @@ internal sealed class PruefungService(
             [.. bewertet.Where(entry => entry.IstOffen).Select(entry => View(entry, namen))],
             [.. bewertet.Where(entry => !entry.IstOffen).Select(entry => View(entry, namen))],
             anfrage.Zeitraeume,
-            vorherigerLauf));
+            vorherigerLauf,
+            new PruefDurchsichtStand(
+                modell.IsAvailable,
+                durchsichten.Laeuft(MandantId),
+                durchsicht is null
+                    ? null
+                    : new PruefDurchsichtLetzte(
+                        durchsicht.DurchgesehenAm,
+                        Name(namen, durchsicht.DurchgesehenVon),
+                        durchsicht.Durchgesehen,
+                        durchsicht.Gesamt,
+                        durchsicht.Anzahl,
+                        durchsicht.DatenStand != PruefDurchsichtRegeln.DatenStand(grundlagen)))));
     }
 
     public async Task<PruefungResult<PruefStandView>> StandAsync(int? jahr, string? zeitraum, CancellationToken cancellationToken)
