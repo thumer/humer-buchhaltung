@@ -136,6 +136,8 @@ export interface OffenePunkte {
   naechsterSchritt: NaechsterSchritt
   /** The year before today's when nothing hinders closing it any more; a quiet hint, never the next step. */
   abschliessbaresJahr: number | null
+  /** Imported bank lines nobody cleared yet, whatever their year; null while the Mandant has imported none. */
+  bankzeilen: Wartend | null
 }
 
 export const offenePunkteKeys = {

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, Outlet, useLocation, useNavigate, useParams, useRouteContext, useSearch, type ErrorComponentProps } from '@tanstack/react-router'
 import {
+  Banknote,
   Building2,
   Calculator,
   CalendarDays,
@@ -22,6 +23,7 @@ import {
   ListChecks,
   Lock,
   Menu as MenuIcon,
+  MessagesSquare,
   ReceiptText,
   ScrollText,
   SolarPanel,
@@ -211,6 +213,13 @@ function MandantNavItems({ mandantId, onNavigate }: { mandantId: string; onNavig
             Belege
           </Link>
         </NavItem>
+        {bereiche.betrieb ? (
+          <NavItem icon={<Banknote />} onNavigate={onNavigate}>
+            <Link to="/m/$mandantId/bank" params={{ mandantId }}>
+              Bank
+            </Link>
+          </NavItem>
+        ) : null}
         {bereiche.vermittlung ? (
           <NavItem icon={<Handshake />} onNavigate={onNavigate}>
             <Link to="/m/$mandantId/vermittlungsfaelle" params={{ mandantId }}>
@@ -218,6 +227,11 @@ function MandantNavItems({ mandantId, onNavigate }: { mandantId: string; onNavig
             </Link>
           </NavItem>
         ) : null}
+        <NavItem icon={<MessagesSquare />} onNavigate={onNavigate}>
+          <Link to="/m/$mandantId/assistent" params={{ mandantId }}>
+            Assistent
+          </Link>
+        </NavItem>
       </ul>
 
       {auswertungen ? (

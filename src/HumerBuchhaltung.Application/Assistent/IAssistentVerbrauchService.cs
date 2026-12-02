@@ -1,0 +1,17 @@
+namespace HumerBuchhaltung.Application.Assistent;
+
+/// <summary>
+/// The tokens of the open Mandant in the current month (in Austria), its monthly limit, and roughly what they cost.
+/// <see cref="Euro"/> is null while no prices are set; <see cref="PreisStand"/> names date and source of the prices.
+/// </summary>
+public sealed record AssistentVerbrauchView(string Monat, long Tokens, long Limit, bool LimitErreicht, decimal? Euro, string? PreisStand);
+
+/// <summary>
+/// The use of the language model by the open Mandant, from the one place every call is recorded in: the chat and every
+/// structured answer alike. The metered <see cref="IAssistentModell"/> records each call and refuses calls once the limit
+/// of the month is reached.
+/// </summary>
+public interface IAssistentVerbrauchService
+{
+    Task<AssistentVerbrauchView> MonatAsync(CancellationToken cancellationToken);
+}

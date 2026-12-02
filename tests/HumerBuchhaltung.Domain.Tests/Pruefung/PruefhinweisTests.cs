@@ -68,8 +68,43 @@ public sealed class PruefhinweisTests
         var buchung = Ausgabe(Elektro, "RE-1", Tag(3, 2), 100m);
 
         Assert.AreEqual(buchung.Stand, (buchung with { Status = BuchungStatus.Gemeldet, Belege = 3 }).Stand);
-        Assert.AreNotEqual(buchung.Stand, (buchung with { Zahlungsdatum = Tag(3, 9) }).Stand);
         Assert.AreNotEqual(buchung.Stand, (buchung with { Positionen = [Position(100.01m)] }).Stand);
+        Assert.AreNotEqual(buchung.Stand, (buchung with { Belegnummer = "RE-2" }).Stand);
+    }
+
+    [TestMethod]
+    public void Entscheidung_OnBelegFehltOrGleicherBetrag_StaysWhenThePaymentIsEntered_AndLapsesWithAnotherAmount()
+    {
+        // „Beleg liegt auf Papier vor“ and „zwei Rechnungen“ decided while unpaid; then the bank statement brings the payments.
+        var offen = Ausgabe(Elektro, "RE-1", Tag(3, 2), 100m) with { Belege = 0, Zahlungsdatum = null };
+        var zweite = Ausgabe(Elektro, "RE-2", Tag(3, 4), 100m) with { Zahlungsdatum = null };
+        var vorher = Pruefregeln.Pruefe(Grundlagen([offen, zweite])).Where(hinweis => hinweis.Regel is "BelegFehlt" or "DubletteBetrag").ToList();
+        var entscheidungen = vorher.Select(hinweis => Pruefentscheidung.Create(Guid.NewGuid(), Guid.NewGuid(), hinweis, "Bewusst so.", Anna)).ToList();
+
+        var bezahlt = PruefBewertung.Bewerten(
+            Pruefregeln.Pruefe(Grundlagen([offen with { Zahlungsdatum = Tag(3, 20) }, zweite with { Zahlungsdatum = Tag(3, 21) }])).Where(hinweis => hinweis.Regel is "BelegFehlt" or "DubletteBetrag"),
+            entscheidungen);
+        var andererBetrag = PruefBewertung.Bewerten(
+            Pruefregeln.Pruefe(Grundlagen([offen with { Positionen = [Position(110m)] }, zweite with { Positionen = [Position(110m)] }])).Where(hinweis => hinweis.Regel is "BelegFehlt" or "DubletteBetrag"),
+            entscheidungen);
+
+        Assert.HasCount(2, vorher);
+        Assert.IsTrue(bezahlt.All(entry => entry.Zustand == PruefhinweisZustand.Entschieden), "Entering the payment changes nothing these hints are about.");
+        Assert.IsTrue(andererBetrag.All(entry => entry.Zustand == PruefhinweisZustand.GeaendertSeitEntscheidung), "Another amount: the decisions no longer hold.");
+    }
+
+    [TestMethod]
+    public void Entscheidung_OnADuplicateVorschlag_LapsesOnceTheVorschlagIsConfirmed()
+    {
+        var gebucht = Ausgabe(Elektro, "RE-1", Tag(10, 14), 280m);
+        var vorschlag = Ausgabe(Elektro, "RE-1", Tag(10, 14), 280m) with { Status = BuchungStatus.Vorschlag };
+        var hinweis = Finde(new DubletteBelegnummerRegel(), Grundlagen([gebucht, vorschlag])).Single();
+        var entscheidung = Pruefentscheidung.Create(Guid.NewGuid(), Guid.NewGuid(), hinweis, "Wird im Eingang abgelehnt.", Anna);
+
+        var bestaetigt = Finde(new DubletteBelegnummerRegel(), Grundlagen([gebucht, vorschlag with { Status = BuchungStatus.Geprueft }])).Single();
+
+        Assert.AreEqual((hinweis.Schluessel, PruefSchwere.Fehler), (bestaetigt.Schluessel, bestaetigt.Schwere));
+        Assert.IsFalse(entscheidung.Gilt(bestaetigt), "Booked twice now: the decision on the Vorschlag does not cover it.");
     }
 
     [TestMethod]

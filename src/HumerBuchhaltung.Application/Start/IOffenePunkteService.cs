@@ -97,7 +97,8 @@ public enum NaechsterSchritt
 /// with rule set. <see cref="Gsvg"/> is the counter of the exemption from the GSVG pension and health insurance for
 /// <see cref="Jahr"/>, set only when a period of that exemption touches the year. <see cref="AbschliessbaresJahr"/> is the
 /// year before today's when nothing hinders closing it any more (<see cref="Jahresabschluss.IJahresabschlussService"/>): a
-/// quiet hint, never the next step before a deadline.
+/// quiet hint, never the next step before a deadline. <see cref="Bankzeilen"/> are the imported bank lines nobody has cleared
+/// yet, whatever their year (null for a Mandant without imported lines).
 /// </summary>
 public sealed record OffenePunkteView(
     int Jahr,
@@ -114,6 +115,7 @@ public sealed record OffenePunkteView(
     KleinunternehmerView? Kleinunternehmer,
     Sozialversicherung.GsvgAusnahmeView? Gsvg,
     NaechsterSchritt NaechsterSchritt,
+    Wartend? Bankzeilen = null,
     int? AbschliessbaresJahr = null);
 
 /// <summary>What is open in the Mandant of the current request, for the start page. Reads only.</summary>

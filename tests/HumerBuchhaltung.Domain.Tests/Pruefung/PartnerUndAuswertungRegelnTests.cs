@@ -99,6 +99,20 @@ public sealed class PartnerUndAuswertungRegelnTests
     }
 
     [TestMethod]
+    public void PartnerBeleg_TheShortNameAgainstTheFullName_IsOnlyAHint()
+    {
+        var buchung = Ausgabe(Elektro, "RE-1", Tag(5, 2), 120m);
+        var beleg = new PruefBeleg(Guid.NewGuid(), "a.pdf", DateTimeOffset.UnixEpoch, buchung.Id);
+        var grundlagen = Grundlagen([buchung]) with
+        {
+            Belege = [beleg],
+            Erkennungen = [new PruefErkennung(beleg.Id, null, "Elektro Probe Haustechnik GmbH, UID ATU99999905", "RE-1")],
+        };
+
+        Assert.AreEqual(PruefSchwere.Hinweis, Finde(new PartnerBelegRegel(), grundlagen).Single().Schwere);
+    }
+
+    [TestMethod]
     public void PartnerBeleg_IsQuietForTheBookedPartner_OrItsNameWithAnotherLegalForm()
     {
         var buchung = Ausgabe(Elektro, "RE-1", Tag(5, 2), 120m);
@@ -196,15 +210,24 @@ public sealed class PartnerUndAuswertungRegelnTests
     [TestMethod]
     public void Grenze_IsAnErrorOnceExceeded_AHintWhileNear_AndADecisionLapsesWhenItIsExceeded()
     {
-        var nahe = new PruefGrenze(PruefGrenzeArt.Kleinunternehmer, false, 46_000m, 55_000m, "Der Umsatz nähert sich der Grenze.");
-        var ueber = nahe with { Ueberschritten = true, Betrag = 56_000m, Text = "Die Grenze ist überschritten." };
+        var nahe = new PruefGrenze(PruefGrenzeArt.Kleinunternehmer, false, 46_000m, 55_000m, 60_500m);
+        var ueber = nahe with { Ueberschritten = true, Betrag = 56_000m };
+        var sofort = nahe with { Ueberschritten = true, Betrag = 61_000m };
+        var gsvg = new PruefGrenze(PruefGrenzeArt.GsvgEinkuenfte, true, 7_100m, 6_613.20m);
 
         var hinweisNahe = Finde(new GrenzeRegel(), Grundlagen([]) with { Grenzen = [nahe] }).Single();
         var hinweisUeber = Finde(new GrenzeRegel(), Grundlagen([]) with { Grenzen = [ueber] }).Single();
+        var hinweisSofort = Finde(new GrenzeRegel(), Grundlagen([]) with { Grenzen = [sofort] }).Single();
+        var hinweisGsvg = Finde(new GrenzeRegel(), Grundlagen([]) with { Grenzen = [gsvg] }).Single();
 
         Assert.AreEqual((PruefSchwere.Hinweis, PruefSchwere.Fehler), (hinweisNahe.Schwere, hinweisUeber.Schwere));
         Assert.AreEqual(hinweisNahe.Schluessel, hinweisUeber.Schluessel);
         Assert.AreNotEqual(hinweisNahe.Stand, hinweisUeber.Stand);
+        Assert.AreNotEqual(hinweisUeber.Stand, hinweisSofort.Stand);
+        StringAssert.Contains(hinweisUeber.Text, "endet mit Jahresende");
+        StringAssert.Contains(hinweisSofort.Text, "über der Toleranzgrenze von 60.500,00 €");
+        StringAssert.Contains(hinweisGsvg.Text, "Die Einkünfte (Ergebnis nach Grundfreibetrag) liegen mit 7.100,00 € über der Grenze von 6.613,20 €");
+        Assert.AreNotEqual(hinweisGsvg.Schluessel, hinweisUeber.Schluessel);
         Assert.IsEmpty(Finde(new GrenzeRegel(), Grundlagen([])));
     }
 }

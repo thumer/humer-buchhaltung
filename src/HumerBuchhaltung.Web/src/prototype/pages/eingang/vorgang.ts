@@ -1,4 +1,4 @@
-import { Camera, FileSpreadsheet, Landmark, Mail, PenLine, ScanText, Upload, type LucideIcon } from 'lucide-react'
+import { Camera, FileSpreadsheet, Landmark, Mail, MessagesSquare, PenLine, ScanText, Upload, type LucideIcon } from 'lucide-react'
 import { z } from 'zod'
 import type { DuplicateHint } from '../../../api/belege.ts'
 import type { BuchungEingabe, BuchungView, Herkunft } from '../../../api/buchungen.ts'
@@ -17,6 +17,7 @@ import { toCents } from '../../calc.ts'
 export const herkuenfte: Record<Herkunft, { label: string; kurz: string; icon: LucideIcon }> = {
   Uebernahme: { label: 'aus der Übernahme', kurz: 'Übernahme', icon: FileSpreadsheet },
   Erkennung: { label: 'vom Beleg erkannt', kurz: 'Belegerkennung', icon: ScanText },
+  Assistent: { label: 'vom Assistenten vorgeschlagen', kurz: 'Assistent', icon: MessagesSquare },
   Email: { label: 'aus einer E-Mail', kurz: 'E-Mail', icon: Mail },
   Bank: { label: 'vom Bankkonto', kurz: 'Bankkonto', icon: Landmark },
   Upload: { label: 'hochgeladen', kurz: 'Hochgeladen', icon: Upload },

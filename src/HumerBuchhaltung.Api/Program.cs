@@ -1,3 +1,4 @@
+using HumerBuchhaltung.Api.Assistent;
 using HumerBuchhaltung.Api.Auth;
 using HumerBuchhaltung.Api.Backup;
 using HumerBuchhaltung.Api.Jahresabschluss;
@@ -93,6 +94,7 @@ builder.Services.AddAuthentication()
 
 // Slows down guessing of passwords and codes and flooding of the mailbox with password links.
 builder.Services.AddAuthRateLimit(appOptions.AuthRequestsPerMinute);
+builder.Services.AddAssistentRateLimit(builder.Configuration.GetValue("Assistent:FragenJeMinute", 10));
 
 var app = builder.Build();
 

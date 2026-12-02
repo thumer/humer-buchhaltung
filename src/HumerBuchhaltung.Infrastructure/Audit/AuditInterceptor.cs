@@ -2,8 +2,10 @@ using System.Buffers.Text;
 using System.Globalization;
 using HumerBuchhaltung.Application.Audit;
 using HumerBuchhaltung.Domain.Anlagenverzeichnis;
+using HumerBuchhaltung.Domain.Assistent;
 using HumerBuchhaltung.Domain.Audit;
 using HumerBuchhaltung.Domain.Backup;
+using HumerBuchhaltung.Domain.Bank;
 using HumerBuchhaltung.Domain.Buchhaltung;
 using HumerBuchhaltung.Domain.Eigenverbrauch;
 using HumerBuchhaltung.Domain.Fahrten;
@@ -50,6 +52,9 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
         // The last Prüflauf of a scope is a log line too (when, by whom, what it found), overwritten by every run; recording it
         // would add an entry each time someone opens the Prüfung. What a person decides there is recorded (Pruefentscheidung).
         typeof(Domain.Pruefung.Prueflauf),
+
+        // The tokens of one call of the language model are a log line as well; the answer they belong to is recorded.
+        typeof(AssistentVerbrauch),
     ];
 
     public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result) =>
@@ -281,6 +286,36 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
 
             // The closing of a year: who, when, the note and how many Buchungen were festgeschrieben with it.
             Domain.Jahresabschluss.AbgeschlossenesJahr abschluss => Of(abschluss, abschluss.Id.ToString(), abschluss.DisplayLabel, await AllFieldChangesAsync(context, entry, keys, cancellationToken)),
+
+            // The Assistent: title and archive of a thread (its run marks change with every question and are no change by a
+            // person); who asked or answered when and with how many tokens – the text stays in the message, which is never
+            // changed, as the result of a recognition stays in its row; what a card proposes and who took it over or discarded it.
+            AssistentThread thread => Of(
+                thread,
+                thread.Id.ToString(),
+                thread.DisplayLabel,
+                await AllFieldChangesAsync(context, entry, [.. keys, nameof(AssistentThread.Version), nameof(AssistentThread.ZuletztAktivAm), nameof(AssistentThread.LaeuftSeit), nameof(AssistentThread.LaeuftFuer), nameof(AssistentThread.LaufSchritt)], cancellationToken)),
+            AssistentNachricht nachricht => Of(
+                nachricht,
+                nachricht.Id.ToString(),
+                $"{nachricht.DisplayLabel}, {(await TrackedOrFindAsync<AssistentThread>(context, nachricht.ThreadId, cancellationToken))?.DisplayLabel ?? nachricht.ThreadId.ToString()}",
+                await AllFieldChangesAsync(context, entry, [.. keys, nameof(AssistentNachricht.ThreadId), nameof(AssistentNachricht.Text), nameof(AssistentNachricht.Verweise), nameof(AssistentNachricht.Schritte)], cancellationToken)),
+            AssistentKarte karte => Of(
+                karte,
+                karte.Id.ToString(),
+                karte.DisplayLabel,
+                await AllFieldChangesAsync(context, entry, [.. keys, nameof(AssistentKarte.Version), nameof(AssistentKarte.ThreadId), nameof(AssistentKarte.NachrichtId), nameof(AssistentKarte.Daten)], cancellationToken)),
+            // Bank statements like the books: every field of a line, its text and amount included, and of each step on it;
+            // the fingerprint is a technical key.
+            Bankimport import => Of(import, import.Id.ToString(), import.DisplayLabel, await AllFieldChangesAsync(context, entry, keys, cancellationToken)),
+            Bankbewegung bewegung => Of(bewegung, bewegung.Id.ToString(), bewegung.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version, nameof(Bankbewegung.Fingerabdruck)], cancellationToken)),
+            Bankzuordnung zuordnung => Of(
+                zuordnung,
+                zuordnung.Id.ToString(),
+                $"{(await TrackedOrFindAsync<Bankbewegung>(context, zuordnung.BankbewegungId, cancellationToken))?.DisplayLabel ?? zuordnung.BankbewegungId.ToString()}, {(await TrackedOrFindAsync<Buchung>(context, zuordnung.BuchungId, cancellationToken))?.DisplayLabel ?? zuordnung.BuchungId.ToString()}",
+                await AllFieldChangesAsync(context, entry, keys, cancellationToken)),
+            Bankregel regel => Of(regel, regel.Id.ToString(), regel.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version], cancellationToken)),
+
             // A decision „bewusst so“ on a Prüfhinweis: its key, rule, reason, who and when; taking it back deletes it.
             Domain.Pruefung.Pruefentscheidung entscheidung => Of(entscheidung, entscheidung.Id.ToString(), entscheidung.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version], cancellationToken)),
             _ => null,

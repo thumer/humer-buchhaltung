@@ -108,16 +108,27 @@ public sealed record PruefBuchung
     public decimal Brutto => Positionen.Sum(position => position.Brutto);
 
     /// <summary>
-    /// What the Buchung says, as far as a hint can depend on it: partner, number, dates, Anlage, assigned year and every
-    /// amount, Kategorie and key. The status is left out: reporting or festschreiben changes nothing a decision was about.
+    /// The day the Buchung came into these books (a Vorschlag handed in, or a Buchung entered); null when unknown. A date far
+    /// from it is likely a typo.
+    /// </summary>
+    public DateTimeOffset? ErfasstAm { get; init; }
+
+    /// <summary>
+    /// What every hint about the Buchung depends on: Art, partner, number, Belegdatum and every Position (Kategorie, key,
+    /// amounts, private share). Left out are the status (reporting or festschreiben changes nothing a decision was about) and
+    /// the days of service and payment and the assigned year: entering a payment, as a bank statement does for many at once,
+    /// must not undo „Beleg liegt auf Papier vor“. The rules that read those add <see cref="Termine"/> to their stand.
     /// </summary>
     public string Stand => string.Join(
         '|',
-        new object?[] { Art, GeschaeftspartnerId, Belegnummer, Belegdatum, Leistungsdatum, Zahlungsdatum, TechnischeAnlageId, EaJahr }
+        new object?[] { Art, GeschaeftspartnerId, Belegnummer, Belegdatum }
             .Select(Text)
             .Concat(Positionen.OrderBy(position => position.Nr).Select(position => string.Join(
                 ';',
                 new object?[] { position.Nr, position.KategorieId, position.Steuerschluessel, position.Netto, position.Umsatzsteuer, position.Brutto, position.PrivatanteilProzent }.Select(Text)))));
+
+    /// <summary>Leistungsdatum, Zahlungsdatum and assigned year: the part of the stand of the rules of days and periods.</summary>
+    public string Termine => string.Join('|', new object?[] { Leistungsdatum, Zahlungsdatum, EaJahr }.Select(Text));
 
     private static string Text(object? value) => value switch
     {
@@ -184,21 +195,25 @@ public enum PruefGrenzeArt
     /// <summary>The turnover limit of the Kleinunternehmerregelung (§ 6 Abs. 1 Z 27 UStG).</summary>
     Kleinunternehmer,
 
-    /// <summary>A limit of the exemption from the GSVG pension and health insurance (§ 4 Abs. 1 Z 7 GSVG).</summary>
-    Gsvg,
+    /// <summary>The limit of the income for the exemption from the GSVG pension and health insurance (§ 4 Abs. 1 Z 7 GSVG).</summary>
+    GsvgEinkuenfte,
+
+    /// <summary>The limit of the turnover for the same exemption.</summary>
+    GsvgUmsatz,
 }
 
 /// <summary>
-/// A limit of the year that is near or exceeded, as its own counter says (<see cref="Text"/>, the counter's sentence).
-/// The rules only pass it on; the counting belongs to the counter.
+/// A limit of the year that is near or exceeded, as its own counter found (the counting belongs to the counter): the figure, the
+/// limit, and for the Kleinunternehmer the tolerance above which the exemption ends at once (<see cref="Toleranzgrenze"/>).
 /// </summary>
-public sealed record PruefGrenze(PruefGrenzeArt Art, bool Ueberschritten, decimal Betrag, decimal Grenze, string Text);
+public sealed record PruefGrenze(PruefGrenzeArt Art, bool Ueberschritten, decimal Betrag, decimal Grenze, decimal? Toleranzgrenze = null);
 
 /// <summary>
 /// The electricity of a Standort in the year: the value per kWh the Eigenverbrauch is valued with (euro, net; null while
-/// none), the kWh fed in and sold (null while unknown) and the net income of the feed-in credit notes of its Anlagen.
+/// none), the kWh fed in and sold (null while unknown) and the technische Anlagen at the Standort, whose feed-in credit notes
+/// pay for that electricity.
 /// </summary>
-public sealed record PruefStrom(Guid StandortId, string StandortName, decimal? WertJeKwh, decimal? VerkaufKwh, decimal Einspeiseerloese);
+public sealed record PruefStrom(Guid StandortId, string StandortName, decimal? WertJeKwh, decimal? VerkaufKwh, IReadOnlyList<Guid> Anlagen);
 
 /// <summary>
 /// Everything a Prüflauf reads, prepared by the service in one round of queries: the Buchungen of the scope
@@ -220,6 +235,12 @@ public sealed record PruefGrundlagen
     public IReadOnlyList<PruefBuchung> Buchungen { get; init; } = [];
 
     public IReadOnlyList<PruefBuchung> Vergleich { get; init; } = [];
+
+    /// <summary>
+    /// For a year: Buchungen that came into the books in it (entered, handed in, or a row of its takeover) but count in another
+    /// year by their dates. Only the rule of the year typo reads them: „2023“ typed for „2026“ moves a Buchung out of the year.
+    /// </summary>
+    public IReadOnlyList<PruefBuchung> ImJahrErfasst { get; init; } = [];
 
     public IReadOnlyList<PruefPartner> Partner { get; init; } = [];
 

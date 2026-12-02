@@ -40,6 +40,7 @@ internal sealed class OffenePunkteService(
     IRechnungService rechnungen,
     IVermittlungsfallService faelle,
     IGsvgAusnahmeService gsvgAusnahme,
+    Application.Bank.IBankService bank,
     Application.Jahresabschluss.IJahresabschlussService jahresabschluss) : IOffenePunkteService
 {
     public async Task<OffenePunkteView?> GetAsync(int jahr, CancellationToken cancellationToken)
@@ -91,6 +92,9 @@ internal sealed class OffenePunkteService(
         // The GSVG exemption only for a Mandant with a period of it in the year; its figures only then.
         var gsvg = await gsvgAusnahme.GetAsync(jahr, cancellationToken) is { Ausgenommen: true } ausnahme ? ausnahme : null;
 
+        // Bank lines to clear, from the service of the bank statements; only for a Mandant that imports statements.
+        var bankzeilen = await bank.WartendAsync(cancellationToken);
+
         return new OffenePunkteView(
             jahr,
             heute,
@@ -116,6 +120,7 @@ internal sealed class OffenePunkteService(
                 entwuerfe.Anzahl,
                 kleinunternehmer?.Stufe == KleinunternehmerStufe.Ueberschritten,
                 gsvg?.Stufe),
+            bankzeilen,
             await jahresabschluss.AbschliessbaresVorjahrAsync(cancellationToken));
     }
 

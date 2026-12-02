@@ -116,6 +116,12 @@ internal sealed class PruefungService(
             return PruefungResult<IReadOnlyList<PruefEntscheidungView>>.Failed(PruefungFailure.NichtMehrAktuell);
         }
 
+        // Several at once only for plain hints: an error or a finding to look at is decided on its own, with its own reason.
+        if (schluessel.Count > 1 && schluessel.Any(key => hinweise[key].Schwere != PruefSchwere.Hinweis))
+        {
+            return PruefungResult<IReadOnlyList<PruefEntscheidungView>>.Invalid(new FieldError("schluessel", FieldErrorCode.Inconsistent));
+        }
+
         var confirmation = BuchungChecks.Confirm(actors, time);
         var bestehend = await context.Set<Pruefentscheidung>().Where(entscheidung => schluessel.Contains(entscheidung.Schluessel)).ToDictionaryAsync(entscheidung => entscheidung.Schluessel, StringComparer.Ordinal, cancellationToken);
         var entschieden = new List<Pruefentscheidung>();
