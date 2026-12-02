@@ -148,7 +148,8 @@ public sealed class KleinunternehmerMitUmsatzsteuerRegel() : Pruefregel("Kleinun
             yield return Hinweis(
                 PruefSchwere.Fehler,
                 $"{grundlagen.Bezeichnung(buchung)}: Am {PruefText.Datum(tag)} ist laut Steuerprofil die Kleinunternehmerregelung anzuwenden, die Einnahme weist aber {PruefText.Euro(umsatzsteuer)} Umsatzsteuer aus. Wer Umsatzsteuer auf der Rechnung ausweist, schuldet sie (§ 11 Abs. 12 UStG). Bitte die Rechnung berichtigen oder das Steuerprofil prüfen.",
-                [grundlagen.Verweis(buchung)]);
+                [grundlagen.Verweis(buchung)],
+                standZusatz: buchung.Termine);
         }
     }
 }

@@ -75,6 +75,12 @@ public enum Herkunft
     /// until a person confirms it.
     /// </summary>
     Erkennung,
+
+    /// <summary>
+    /// Proposed by the Assistent in a chat and laid into the Eingang by the person who took over its card; <c>Urheber</c>
+    /// names the Assistent. Always a Vorschlag until a person confirms it. Stored as text: a new member, no change of the schema.
+    /// </summary>
+    Assistent,
 }
 
 /// <summary>Who confirmed something and when: the person behind "no Buchung without human confirmation".</summary>

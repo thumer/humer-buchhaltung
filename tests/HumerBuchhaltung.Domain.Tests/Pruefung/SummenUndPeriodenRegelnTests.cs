@@ -103,6 +103,82 @@ public sealed class SummenUndPeriodenRegelnTests
     }
 
     [TestMethod]
+    public void DatumJahr_IsQuietForAPaymentMonthsAfterTheDayOfEntry()
+    {
+        // Entered on 3 March when it arrived, paid on 20 May.
+        var buchung = Ausgabe(Elektro, "RE-1", Tag(3, 2), 184m, zahlung: Tag(5, 20)) with { BestaetigtAm = new DateTimeOffset(2026, 3, 3, 9, 0, 0, TimeSpan.Zero) };
+
+        Assert.IsEmpty(Finde(new DatumJahrRegel(), Grundlagen([buchung])));
+    }
+
+    [TestMethod]
+    public void DatumJahr_IsQuietForAServiceOfLastDecember_EnteredTowardsTheEndOfTheYear()
+    {
+        // The credit for December, dated in January, entered in late November: the service lies a year back, the document not.
+        var buchung = Einnahme(Stromabnehmer, "GS-2025-12", Tag(1, 5), 48.96m, zahlung: Tag(1, 12)) with
+        {
+            Leistungsdatum = Tag(12, 31, 2025),
+            BestaetigtAm = new DateTimeOffset(2026, 12, 2, 9, 0, 0, TimeSpan.Zero),
+        };
+
+        Assert.IsEmpty(Finde(new DatumJahrRegel(), Grundlagen([buchung])));
+    }
+
+    [TestMethod]
+    public void DatumJahr_IsQuietForAnAnnualBillInAdvance_WhichTheRuleOfTheLeistungsdatumMentions()
+    {
+        // Billed on 10 March for the year up to 9 March of the next year, paid at once.
+        var buchung = Ausgabe(Elektro, "VS-2026", Tag(3, 10), 486.20m, "VSt0", zahlung: Tag(3, 15)) with { Leistungsdatum = Tag(3, 9, 2027) };
+
+        Assert.IsEmpty(Finde(new DatumJahrRegel(), Grundlagen([buchung])));
+        Assert.AreEqual(PruefSchwere.Hinweis, Finde(new LeistungsdatumRegel(), Grundlagen([buchung])).Single().Schwere);
+    }
+
+    [TestMethod]
+    public void T4a_DatumJahr_FindsARowOfTheTakeoverDatedThreeYearsBeforeItsQuarter()
+    {
+        var zeile = Ausgabe(Elektro, "Übernahme 1/2026 Z7", Tag(3, 14, 2023), 184m) with
+        {
+            Herkunft = Herkunft.Uebernahme,
+            ErwarteterZeitraum = new PruefZeitraum("1. Quartal 2026", Tag(1, 1), Tag(3, 31)),
+        };
+
+        var hinweis = Finde(new DatumJahrRegel(), Grundlagen([]) with { ImJahrErfasst = [zeile] }).Single();
+
+        StringAssert.Contains(hinweis.Text, "Das Belegdatum 14.03.2023 liegt 3 Jahre vor dem 1. Quartal 2026");
+        Assert.IsEmpty(Finde(new ZeitraumFalschRegel(), Grundlagen([zeile])), "Said once, as a typo.");
+    }
+
+    [TestMethod]
+    public void T4a_DatumJahr_FindsAVorschlagWithTheYearReadWrong_AndOneTypedExactlyAYearBack()
+    {
+        var erkannt = Ausgabe(Elektro, "RE-5", Tag(10, 8, 2023), 184m) with { Status = BuchungStatus.Vorschlag, Zahlungsdatum = null, BestaetigtAm = null, ErfasstAm = new DateTimeOffset(2026, 10, 9, 8, 0, 0, TimeSpan.Zero) };
+        var getippt = Ausgabe(Elektro, "RE-6", Tag(11, 18, 2025), 184m) with { Zahlungsdatum = null, BestaetigtAm = new DateTimeOffset(2026, 11, 20, 8, 0, 0, TimeSpan.Zero) };
+        var spaet = Ausgabe(Elektro, "RE-7", Tag(12, 20, 2025), 184m) with { Zahlungsdatum = null, BestaetigtAm = new DateTimeOffset(2026, 1, 10, 8, 0, 0, TimeSpan.Zero) };
+
+        var hinweise = Finde(new DatumJahrRegel(), Grundlagen([]) with { ImJahrErfasst = [erkannt, getippt, spaet] });
+
+        CollectionAssert.AreEquivalent(new[] { erkannt.Id.ToString(), getippt.Id.ToString() }, hinweise.Select(hinweis => hinweis.Verweise[0].Kennung).ToArray());
+        StringAssert.Contains(hinweise.Single(hinweis => hinweis.Verweise[0].Kennung == getippt.Id.ToString()).Text, "fast genau ein Jahr vor dem Tag");
+    }
+
+    [TestMethod]
+    public void T4b_ZeitraumFalsch_AlsoForAnUnpaidRowDatedOutsideItsQuarter()
+    {
+        var zeile = Ausgabe(Elektro, "Übernahme 1/2026 Z9", Tag(4, 3), 30m) with
+        {
+            Herkunft = Herkunft.Uebernahme,
+            Zahlungsdatum = null,
+            Stichtag = Tag(4, 3),
+            StichtagVorlaeufig = true,
+            Zeitraum = null,
+            ErwarteterZeitraum = new PruefZeitraum("1. Quartal 2026", Tag(1, 1), Tag(3, 31)),
+        };
+
+        StringAssert.Contains(Finde(new ZeitraumFalschRegel(), Grundlagen([zeile])).Single().Text, "bezahlt ist sie noch nicht");
+    }
+
+    [TestMethod]
     public void DatumAbstand_FindsAPaymentHalfAYearAfterTheBeleg()
     {
         var buchung = Ausgabe(Elektro, "RE-1", Tag(1, 5), 184m, zahlung: Tag(8, 20));

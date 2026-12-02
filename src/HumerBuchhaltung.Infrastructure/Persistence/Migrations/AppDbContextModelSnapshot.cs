@@ -17,7 +17,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261202072729_AddBankimport";
+    public override string LastMigrationId => "20261202074554_AddAssistent";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -107,6 +107,213 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("MandantId", "TechnischeAnlageId");
 
                 b.ToTable("Wirtschaftsgueter", "core");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Assistent.AssistentKarte", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Art")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)");
+
+                b.Property<Guid?>("BuchungId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int?>("BuchungVersion")
+                    .HasColumnType("int");
+
+                b.Property<string>("Daten")
+                    .IsRequired()
+                    .HasColumnType("nvarchar(max)");
+
+                b.Property<Guid?>("ErgebnisId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset?>("ErledigtAm")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid?>("ErledigtVon")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Grund")
+                    .HasMaxLength(300)
+                    .HasColumnType("nvarchar(300)");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("NachrichtId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Stand")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)");
+
+                b.Property<Guid>("ThreadId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Titel")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<int>("Version")
+                    .IsConcurrencyToken()
+                    .HasColumnType("int");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId", "NachrichtId");
+
+                b.HasIndex("MandantId", "ThreadId");
+
+                b.ToTable("AssistentKarten", "core");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Assistent.AssistentNachricht", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Art")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)");
+
+                b.Property<int>("Aufrufe")
+                    .HasColumnType("int");
+
+                b.Property<int>("AusgabeTokens")
+                    .HasColumnType("int");
+
+                b.Property<int>("EingabeTokens")
+                    .HasColumnType("int");
+
+                b.Property<DateTimeOffset>("ErstelltAm")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<int>("GecachteTokens")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Quelle")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<string>("Rolle")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)");
+
+                b.Property<string>("Schritte")
+                    .IsRequired()
+                    .HasColumnType("nvarchar(max)");
+
+                b.Property<string>("Text")
+                    .IsRequired()
+                    .HasColumnType("nvarchar(max)");
+
+                b.Property<Guid>("ThreadId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid?>("VerfasserId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Verweise")
+                    .IsRequired()
+                    .HasColumnType("nvarchar(max)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId", "ErstelltAm");
+
+                b.HasIndex("MandantId", "ThreadId", "ErstelltAm");
+
+                b.ToTable("AssistentNachrichten", "core");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Assistent.AssistentThread", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("AngelegtAm")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("AngelegtVon")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset?>("ArchiviertAm")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid?>("LaeuftFuer")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset?>("LaeuftSeit")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("LaufSchritt")
+                    .HasMaxLength(120)
+                    .HasColumnType("nvarchar(120)");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Titel")
+                    .IsRequired()
+                    .HasMaxLength(120)
+                    .HasColumnType("nvarchar(120)");
+
+                b.Property<int>("Version")
+                    .IsConcurrencyToken()
+                    .HasColumnType("int");
+
+                b.Property<DateTimeOffset>("ZuletztAktivAm")
+                    .HasColumnType("datetimeoffset");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId", "ArchiviertAm", "ZuletztAktivAm");
+
+                b.ToTable("AssistentThreads", "core");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Assistent.AssistentVerbrauch", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("Am")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<int>("AusgabeTokens")
+                    .HasColumnType("int");
+
+                b.Property<int>("EingabeTokens")
+                    .HasColumnType("int");
+
+                b.Property<int>("GecachteTokens")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Zweck")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("nvarchar(64)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId", "Am");
+
+                b.ToTable("AssistentVerbrauch", "core");
             });
 
         modelBuilder.Entity("HumerBuchhaltung.Domain.Audit.AuditEntry", b =>
@@ -2704,6 +2911,63 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("MandantId", "TechnischeAnlageId")
                     .HasPrincipalKey("MandantId", "Id")
                     .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Assistent.AssistentKarte", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("HumerBuchhaltung.Domain.Assistent.AssistentNachricht", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId", "NachrichtId")
+                    .HasPrincipalKey("MandantId", "Id")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("HumerBuchhaltung.Domain.Assistent.AssistentThread", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId", "ThreadId")
+                    .HasPrincipalKey("MandantId", "Id")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Assistent.AssistentNachricht", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("HumerBuchhaltung.Domain.Assistent.AssistentThread", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId", "ThreadId")
+                    .HasPrincipalKey("MandantId", "Id")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Assistent.AssistentThread", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Assistent.AssistentVerbrauch", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("HumerBuchhaltung.Domain.Audit.AuditEntry", b =>

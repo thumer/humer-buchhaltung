@@ -22,6 +22,7 @@ import {
   Landmark,
   ListChecks,
   Menu as MenuIcon,
+  MessagesSquare,
   ReceiptText,
   ScrollText,
   SolarPanel,
@@ -225,6 +226,11 @@ function MandantNavItems({ mandantId, onNavigate }: { mandantId: string; onNavig
             </Link>
           </NavItem>
         ) : null}
+        <NavItem icon={<MessagesSquare />} onNavigate={onNavigate}>
+          <Link to="/m/$mandantId/assistent" params={{ mandantId }}>
+            Assistent
+          </Link>
+        </NavItem>
       </ul>
 
       {auswertungen ? (

@@ -90,6 +90,9 @@ internal sealed partial class DemoDataSeeder(
 
         // After the Buchungen it fits: a statement of the fourth quarter, the open one.
         await Bank.DemoBankSeeder.SeedAsync(scopeFactory, timeProvider.GetUtcNow(), cancellationToken);
+
+        // Last: its answers read everything above.
+        await Assistent.DemoAssistentSeeder.SeedAsync(scopeFactory, timeProvider, cancellationToken);
     }
 
     /// <summary>
@@ -236,6 +239,7 @@ public static class DemoDataExtensions
     {
         services.RemoveAll<Application.Belege.IBelegErkennung>();
         services.AddSingleton<Application.Belege.IBelegErkennung, Belege.Erkennung.DemoBelegErkennung>();
+        Assistent.AssistentSetup.AddDemoAssistent(services);
         return services.AddHostedService<DemoDataSeeder>();
     }
 }

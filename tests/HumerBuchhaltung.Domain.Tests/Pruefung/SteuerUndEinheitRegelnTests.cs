@@ -171,13 +171,18 @@ public sealed class SteuerUndEinheitRegelnTests
         Assert.IsEmpty(Finde(new BetragFaktorRegel(), Grundlagen([sommer, jahresrechnung, wenige], [.. gutschriften, .. Netzrechnungen(11), .. bisherElektro])));
     }
 
+    /// <summary>The feed-in credit notes of a year at the plant „PV Dach“: twelve months, together <paramref name="summe"/> net.</summary>
+    private static List<PruefBuchung> Gutschriften(Guid anlage, decimal summe) =>
+        [.. Enumerable.Range(1, 12).Select(monat => Einnahme(Stromabnehmer, $"GS-{monat}", Tag(monat, 5), summe / 12m) with { TechnischeAnlageId = anlage })];
+
     [TestMethod]
     public void T4c_PreisJeKwh_FindsAnOwnValueInEuroInsteadOfCent_AndFeedInCreditsAHundredTimesTooHigh()
     {
         var standort = Guid.NewGuid();
-        var grundlagen = Grundlagen([]) with
+        var dach = Guid.NewGuid();
+        var grundlagen = Grundlagen(Gutschriften(dach, 35_000m)) with
         {
-            Strom = [new PruefStrom(standort, "Wohnhaus", WertJeKwh: 7.12m, VerkaufKwh: 5_000m, Einspeiseerloese: 35_000m)],
+            Strom = [new PruefStrom(standort, "Wohnhaus", WertJeKwh: 7.12m, VerkaufKwh: 5_000m, Anlagen: [dach])],
         };
 
         var hinweise = Finde(new PreisJeKwhRegel(), grundlagen);
@@ -189,17 +194,32 @@ public sealed class SteuerUndEinheitRegelnTests
     }
 
     [TestMethod]
-    public void PreisJeKwh_IsQuietForUsualPrices_AndWithoutQuantities()
+    public void PreisJeKwh_IsQuietForUsualPrices_WithoutQuantities_AndForCreditsOfAnotherStandort()
     {
-        var grundlagen = Grundlagen([]) with
+        var dach = Guid.NewGuid();
+        var wiese = Guid.NewGuid();
+        var grundlagen = Grundlagen([.. Gutschriften(dach, 352.44m), .. Gutschriften(wiese, 35_000m)]) with
         {
             Strom =
             [
-                new PruefStrom(Guid.NewGuid(), "Wohnhaus", WertJeKwh: 0.071m, VerkaufKwh: 5_000m, Einspeiseerloese: 352.40m),
-                new PruefStrom(Guid.NewGuid(), "Musterwiese", WertJeKwh: null, VerkaufKwh: null, Einspeiseerloese: 1_800m),
+                new PruefStrom(Guid.NewGuid(), "Wohnhaus", WertJeKwh: 0.071m, VerkaufKwh: 5_000m, Anlagen: [dach]),
+                new PruefStrom(Guid.NewGuid(), "Musterwiese", WertJeKwh: null, VerkaufKwh: null, Anlagen: [wiese]),
             ],
         };
 
         Assert.IsEmpty(Finde(new PreisJeKwhRegel(), grundlagen));
+    }
+
+    [TestMethod]
+    public void BetragFaktor_AHundredfoldAmount_IsOnlyAHint_WhereThePartnerBuysMixedThings()
+    {
+        // Small parts, then a device: a hundred times the usual, yet plausible.
+        decimal[] teile = [12.40m, 48.00m, 3.90m, 25.00m];
+        var bisher = teile.Select((netto, index) => Ausgabe(Elektro, $"RE-{index}", Tag(index + 1, 3), netto, kategorie: Kleinmaterial)).ToList();
+        var geraet = Ausgabe(Elektro, "RE-9", Tag(9, 3), 1_890m, kategorie: Kleinmaterial);
+
+        var hinweis = Finde(new BetragFaktorRegel(), Grundlagen([geraet], bisher)).Single();
+
+        Assert.AreEqual(PruefSchwere.Hinweis, hinweis.Schwere);
     }
 }

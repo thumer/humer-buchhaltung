@@ -198,7 +198,8 @@ function Regelgruppe({
           <Badge tone={schwereTon[erster.schwere]}>{erster.titel}</Badge>
           {hinweise.length > 1 ? <span className="text-base font-normal text-ink-muted">{hinweise.length}</span> : null}
         </h3>
-        {hinweise.length > 1 ? (
+        {/* Several at once only for plain hints; the server refuses it for the rest. */}
+        {hinweise.length > 1 && erster.schwere === 'Hinweis' ? (
           <TextButton onClick={() => onEntscheiden(hinweise)}>Alle {hinweise.length} bewusst so …</TextButton>
         ) : null}
       </div>

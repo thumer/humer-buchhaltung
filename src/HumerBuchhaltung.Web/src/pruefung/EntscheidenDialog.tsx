@@ -60,8 +60,9 @@ export function EntscheidenDialog({
       onDone(entschieden.length)
     } catch (error) {
       const feld = error instanceof ApiError ? error.fieldErrors['begruendung'] : undefined
+      const auswahl = error instanceof ApiError ? error.fieldErrors['schluessel'] : undefined
       if (feld) setError('begruendung', { message: feld.join(' ') })
-      else setFehler(errorText(error, 'Das hat nicht geklappt.'))
+      else setFehler(auswahl ? auswahl.join(' ') : errorText(error, 'Das hat nicht geklappt.'))
     }
   })
 

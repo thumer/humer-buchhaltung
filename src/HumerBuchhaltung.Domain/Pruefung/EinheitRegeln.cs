@@ -1,4 +1,6 @@
+using HumerBuchhaltung.Domain.Buchhaltung;
 using HumerBuchhaltung.Domain.Eigenverbrauch;
+using HumerBuchhaltung.Domain.Regelwerk;
 
 namespace HumerBuchhaltung.Domain.Pruefung;
 
@@ -13,7 +15,8 @@ namespace HumerBuchhaltung.Domain.Pruefung;
 /// </para>
 /// <para>
 /// Factor 100: at least <see cref="Faktor100"/> times the median (or at most its fiftieth) and ten times beyond the largest
-/// (smallest) amount compared, so that the seasons of feed-in credits – a summer month ten times a winter one – are no finding.
+/// (smallest) amount compared, so that the seasons of feed-in credits – a summer month ten times a winter one – are no finding;
+/// „bitte ansehen“ only where the amounts are halfway fixed (<see cref="HalbwegsFest"/>), otherwise only a hint.
 /// Factor 10: between <see cref="Faktor10Von"/> and <see cref="Faktor10Bis"/> times the median, three times beyond the range,
 /// and only where the partner's amounts are fixed (largest at most <see cref="Stetig"/> times the smallest, a fee or an
 /// instalment); an annual bill is twelve monthly ones and stays out.
@@ -30,6 +33,9 @@ public sealed class BetragFaktorRegel() : Pruefregel("BetragFaktor", "Betrag ung
     public const decimal Faktor10Bis = 11.5m;
 
     public const decimal Stetig = 1.5m;
+
+    /// <summary>Factor 100 is „bitte ansehen“ only where the partner's amounts are halfway fixed (largest at most three times the smallest), else a hint.</summary>
+    public const decimal HalbwegsFest = 3m;
 
     protected override IEnumerable<Pruefhinweis> Finde(PruefGrundlagen grundlagen)
     {
@@ -69,14 +75,17 @@ public sealed class BetragFaktorRegel() : Pruefregel("BetragFaktor", "Betrag ung
         var groesster = betraege[^1];
         var kleinster = betraege[0];
         var faktor = betrag / median;
+
+        // Where the partner's amounts vary widely (small parts, then a device), even a hundredfold amount may be right.
+        var schwere = groesster <= kleinster * HalbwegsFest ? PruefSchwere.BitteAnsehen : PruefSchwere.Hinweis;
         if (faktor >= Faktor100 && betrag >= groesster * 10m)
         {
-            return (PruefSchwere.BitteAnsehen, $"rund das {PruefText.Zahl(Math.Round(faktor))}-Fache. Wurde ein Betrag in Cent als Euro eingetragen, oder fehlt ein Komma? Bitte mit dem Beleg vergleichen.");
+            return (schwere, $"rund das {PruefText.Zahl(Math.Round(faktor))}-Fache. Wurde ein Betrag in Cent als Euro eingetragen, oder fehlt ein Komma? Bitte mit dem Beleg vergleichen.");
         }
 
         if (faktor <= 1m / Faktor100 && betrag * 10m <= kleinster)
         {
-            return (PruefSchwere.BitteAnsehen, $"nur rund 1/{PruefText.Zahl(Math.Round(1m / faktor))} davon. Wurde ein Betrag in Euro als Cent eingetragen? Bitte mit dem Beleg vergleichen.");
+            return (schwere, $"nur rund 1/{PruefText.Zahl(Math.Round(1m / faktor))} davon. Wurde ein Betrag in Euro als Cent eingetragen? Bitte mit dem Beleg vergleichen.");
         }
 
         var stetig = groesster <= kleinster * Stetig;
@@ -128,14 +137,19 @@ public sealed class PreisJeKwhRegel() : Pruefregel("PreisJeKwh", "Preis je kWh u
                     Inv($"{wert}"));
             }
 
-            if (strom.VerkaufKwh is { } kwh && kwh > 0m && strom.Einspeiseerloese > 0m)
+            // The feed-in credit notes of the Anlagen at the Standort, net: electricity sold to a reseller.
+            var erloese = grundlagen.Buchungen
+                .Where(buchung => !buchung.IstVorschlag && buchung.Art == BuchungArt.Einnahme && buchung.TechnischeAnlageId is { } anlage && strom.Anlagen.Contains(anlage))
+                .SelectMany(buchung => buchung.Positionen.Where(position => position.Steuerschluessel == RegelwerkBausteine.StromAnWiederverkaeufer))
+                .Sum(position => position.Netto);
+            if (strom.VerkaufKwh is { } kwh && kwh > 0m && erloese > 0m)
             {
-                var preis = strom.Einspeiseerloese / kwh;
+                var preis = erloese / kwh;
                 if (preis < EinspeisungMin || preis > EigenverbrauchRechner.PreisMax)
                 {
                     yield return Hinweis(
                         PruefSchwere.BitteAnsehen,
-                        $"Die Einspeisegutschriften {jahr} der Anlagen am Standort {strom.StandortName} ergeben {PruefText.Cent(preis)} je kWh ({PruefText.Euro(strom.Einspeiseerloese)} netto für {PruefText.Zahl(kwh)} kWh verkauft laut Eigenverbrauch). Üblich sind einige Cent. Stimmt eine Gutschrift um den Faktor 100 nicht, oder die verkaufte Menge?",
+                        $"Die Einspeisegutschriften {jahr} der Anlagen am Standort {strom.StandortName} ergeben {PruefText.Cent(preis)} je kWh ({PruefText.Euro(erloese)} netto für {PruefText.Zahl(kwh)} kWh verkauft laut Eigenverbrauch). Üblich sind einige Cent. Stimmt eine Gutschrift um den Faktor 100 nicht, oder die verkaufte Menge?",
                         [verweis],
                         "Einspeisung",
                         Inv($"{Math.Round(preis, 4)}"));

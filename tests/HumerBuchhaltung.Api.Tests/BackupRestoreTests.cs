@@ -180,6 +180,9 @@ public sealed class BackupRestoreTests
                          // The invoices and cases of the demo mode: taken over, issued, paid, a draft, every state of a case.
                          "Rechnungen", "RechnungPositionen", "Vermittlungsfaelle", "Rechnungseinstellungen",
 
+                         // The invented threads of the Assistent with their answers and a card.
+                         "AssistentThreads", "AssistentNachrichten", "AssistentKarten",
+
                          // The demo statement of the bank: its import, lines, two assignments and a learned rule.
                          "Bankimporte", "Bankbewegungen", "Bankzuordnungen", "Bankregeln",
 

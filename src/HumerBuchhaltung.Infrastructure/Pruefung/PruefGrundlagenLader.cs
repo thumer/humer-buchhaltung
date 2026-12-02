@@ -44,9 +44,6 @@ internal sealed class PruefGrundlagenLader(
     IGsvgAusnahmeService gsvgAusnahme,
     IEigenverbrauchService eigenverbrauch)
 {
-    /// <summary>The feed-in credit notes of these books: electricity sold to a reseller (Übergang der Steuerschuld).</summary>
-    private const string EinspeisungSchluessel = "RC";
-
     /// <summary>The scope of <paramref name="jahr"/> and <paramref name="zeitraum"/>, or the field that is wrong.</summary>
     public async Task<(PruefAnfrage? Anfrage, FieldError? Fehler)> AnfrageAsync(int? jahr, string? zeitraum, CancellationToken cancellationToken)
     {
@@ -77,11 +74,16 @@ internal sealed class PruefGrundlagenLader(
         var kandidaten = await BuchungenQuery.Kandidaten(context.Set<Buchung>().AsNoTracking(), new DateOnly(jahr - 1, 1, 1), umfang.Bis).ToListAsync(cancellationToken);
         var views = await BuchungViews.ToViewsAsync(context, kandidaten, perioden, cancellationToken);
         var imUmfang = views.Where(view => ImUmfang(view, umfang)).ToList();
-        var ids = imUmfang.Select(view => view.Id).ToList();
+
+        // For a year also what came into the books in it but counts elsewhere by its dates: a typo in the year moves it out.
+        var erfasst = umfang.GanzesJahr ? await ImJahrErfasstAsync(jahr, [.. imUmfang.Select(view => view.Id)], perioden, cancellationToken) : [];
+        var ids = imUmfang.Concat(erfasst).Select(view => view.Id).ToList();
         var erwartet = await ErwarteteZeitraeumeAsync(ids, cancellationToken);
-        PruefBuchung Buchung(BuchungView view) => Map(view, erwartet.GetValueOrDefault(view.Id));
+        var erfasstAm = await ErfasstAmAsync(ids, cancellationToken);
+        PruefBuchung Buchung(BuchungView view) => Map(view, erwartet.GetValueOrDefault(view.Id), erfasstAm.GetValueOrDefault(view.Id));
         var buchungen = imUmfang.Select(Buchung).ToList();
         var vergleich = views.Where(view => view.Stichtag.Year >= jahr - 1).Select(Buchung).ToList();
+        ids = [.. imUmfang.Select(view => view.Id)];
 
         var partner = await context.Set<Geschaeftspartner>().AsNoTracking().ToListAsync(cancellationToken);
         var kategorien = await context.Set<Kategorie>().AsNoTracking().ToListAsync(cancellationToken);
@@ -96,6 +98,7 @@ internal sealed class PruefGrundlagenLader(
             Regelwerk = regelwerk,
             Buchungen = buchungen,
             Vergleich = vergleich,
+            ImJahrErfasst = [.. erfasst.Select(Buchung)],
             Partner = [.. partner.Select(entry => new PruefPartner(entry.Id, entry.Name, entry.Uid, entry.Country, entry.Ibans, entry.DefaultSteuerschluessel))],
             Kategorien = [.. kategorien.Select(entry => new PruefKategorie(entry.Id, entry.Name, entry.Kind, entry.AuswertungszeileFor(jahr), entry.NichtAnsetzbar))],
             Steuerprofile = await context.Set<Steuerprofil>().AsNoTracking().ToListAsync(cancellationToken),
@@ -122,9 +125,38 @@ internal sealed class PruefGrundlagenLader(
             ? view.Stichtag.Year == umfang.Jahr
             : view.PeriodenTag is { } tag ? umfang.Enthaelt(tag) : view.StichtagVorlaeufig && umfang.Enthaelt(view.Stichtag);
 
-    private static PruefBuchung Map(BuchungView view, PruefZeitraum? erwartet) =>
+    /// <summary>
+    /// The Buchungen that came into the books in <paramref name="jahr"/> – confirmed in it, handed in as a Vorschlag in it, or a
+    /// current row of the takeover of its workbooks – and are no Buchung of the year by their dates. In the shape of the list.
+    /// </summary>
+    private async Task<List<BuchungView>> ImJahrErfasstAsync(int jahr, List<Guid> schonDa, BuchungPerioden perioden, CancellationToken cancellationToken)
+    {
+        var von = new DateTimeOffset(jahr, 1, 1, 0, 0, 0, TimeSpan.FromHours(1));
+        var bis = von.AddYears(1);
+        var buchungen = context.Set<Buchung>().AsNoTracking();
+        var uebernommen = context.Set<UebernahmeZeile>().Where(zeile => zeile.Jahr == jahr && zeile.ErsetztDurchUebernahmeId == null).Select(zeile => zeile.BuchungId);
+        var gefunden = await buchungen
+            .Where(buchung => !schonDa.Contains(buchung.Id))
+            .Where(buchung => (buchung.ConfirmedAt >= von && buchung.ConfirmedAt < bis)
+                || (buchung.Status == BuchungStatus.Vorschlag && buchung.CreatedAt >= von && buchung.CreatedAt < bis)
+                || uebernommen.Contains(buchung.Id))
+            .ToListAsync(cancellationToken);
+        var ausserhalb = gefunden.Where(buchung => perioden.Stichtag(buchung).Tag.Year != jahr).ToList();
+        return ausserhalb.Count == 0 ? [] : await BuchungViews.ToViewsAsync(context, ausserhalb, perioden, cancellationToken);
+    }
+
+    /// <summary>The moment each Buchung came into the books, in Austria.</summary>
+    private async Task<Dictionary<Guid, DateTimeOffset>> ErfasstAmAsync(List<Guid> ids, CancellationToken cancellationToken) =>
+        (await context.Set<Buchung>().IgnoreAutoIncludes().AsNoTracking()
+            .Where(buchung => ids.Contains(buchung.Id))
+            .Select(buchung => new { buchung.Id, buchung.CreatedAt })
+            .ToListAsync(cancellationToken))
+        .ToDictionary(entry => entry.Id, entry => BuchungenQuery.InAustria(entry.CreatedAt));
+
+    private static PruefBuchung Map(BuchungView view, PruefZeitraum? erwartet, DateTimeOffset? erfasstAm) =>
         new()
         {
+            ErfasstAm = erfasstAm,
             Id = view.Id,
             Art = view.Art,
             Status = view.Status,
@@ -273,43 +305,35 @@ internal sealed class PruefGrundlagenLader(
                     .Select(anlage => new PruefAnlagenergebnis(anlage.TechnischeAnlageId!.Value, anlage.Anlage ?? "Anlage", anlage.Einnahmen, anlage.Abschreibung)),
             ],
             Grenzen = await GrenzenAsync(jahr, cancellationToken),
-            Strom = await StromAsync(jahr, grundlagen, cancellationToken),
+            Strom = await StromAsync(jahr, cancellationToken),
         };
     }
 
+    /// <summary>The limits of the year that are near or exceeded, as their counters found them; the rule words them.</summary>
     private async Task<List<PruefGrenze>> GrenzenAsync(int jahr, CancellationToken cancellationToken)
     {
         var grenzen = new List<PruefGrenze>();
         if (await rechnungen.KleinunternehmerAsync(jahr, nurFuerKleinunternehmer: true, cancellationToken) is { } zaehler && zaehler.Stufe != KleinunternehmerStufe.ImRahmen)
         {
-            var ueber = zaehler.Stufe == KleinunternehmerStufe.Ueberschritten;
-            var text = !ueber
-                ? $"Der Umsatz liegt bei {Euro(zaehler.Umsatz)} und nähert sich der Grenze von {Euro(zaehler.Umsatzgrenze)}. Bitte im Blick behalten; wird sie überschritten, endet die Befreiung."
-                : zaehler.Folge == KleinunternehmerFolge.EndetSofort
-                    ? $"Der Umsatz von {Euro(zaehler.Umsatz)} liegt über der Toleranzgrenze von {Euro(zaehler.Toleranzgrenze)}: Die Befreiung endet sofort. Bitte mit der Steuerberatung klären, ab wann Umsatzsteuer zu verrechnen ist."
-                    : $"Der Umsatz von {Euro(zaehler.Umsatz)} liegt über der Grenze von {Euro(zaehler.Umsatzgrenze)}, aber innerhalb der Toleranz: Die Befreiung endet mit Jahresende. Bitte das Steuerprofil für das nächste Jahr anpassen.";
-            grenzen.Add(new PruefGrenze(PruefGrenzeArt.Kleinunternehmer, ueber, zaehler.Umsatz, zaehler.Umsatzgrenze, text));
+            grenzen.Add(new PruefGrenze(PruefGrenzeArt.Kleinunternehmer, zaehler.Stufe == KleinunternehmerStufe.Ueberschritten, zaehler.Umsatz, zaehler.Umsatzgrenze, zaehler.Toleranzgrenze));
         }
 
-        if (await gsvgAusnahme.GetAsync(jahr, cancellationToken) is { Ausgenommen: true, Stufe: GsvgStufe.NaehertSich or GsvgStufe.Ueberschritten } gsvg)
+        if (await gsvgAusnahme.GetAsync(jahr, cancellationToken) is { Ausgenommen: true } gsvg)
         {
-            var grenze = new[] { gsvg.Einkuenfte, gsvg.Umsatz }.FirstOrDefault(entry => entry?.Stufe == gsvg.Stufe);
-            grenzen.Add(new PruefGrenze(
-                PruefGrenzeArt.Gsvg,
-                gsvg.Stufe == GsvgStufe.Ueberschritten,
-                grenze?.Betrag ?? 0m,
-                grenze?.Grenze ?? 0m,
-                gsvg.Hinweis ?? "Eine Grenze der Ausnahme ist nahe oder überschritten; bitte auf der Startseite ansehen."));
+            foreach (var (art, stand) in new[] { (PruefGrenzeArt.GsvgEinkuenfte, gsvg.Einkuenfte), (PruefGrenzeArt.GsvgUmsatz, gsvg.Umsatz) })
+            {
+                if (stand is { Stufe: GsvgStufe.NaehertSich or GsvgStufe.Ueberschritten })
+                {
+                    grenzen.Add(new PruefGrenze(art, stand.Stufe == GsvgStufe.Ueberschritten, stand.Betrag, stand.Grenze));
+                }
+            }
         }
 
         return grenzen;
     }
 
-    /// <summary>
-    /// The value per kWh of the Eigenverbrauch of each Standort that has one in the year, the kWh sold there, and the net income
-    /// of the feed-in credit notes of the Anlagen at that Standort (Positionen with the key of electricity sold to a reseller).
-    /// </summary>
-    private async Task<List<PruefStrom>> StromAsync(int jahr, PruefGrundlagen grundlagen, CancellationToken cancellationToken)
+    /// <summary>The value per kWh of the Eigenverbrauch of each Standort that has one in the year, the kWh sold there and its Anlagen.</summary>
+    private async Task<List<PruefStrom>> StromAsync(int jahr, CancellationToken cancellationToken)
     {
         var standorte = await context.Set<EigenverbrauchJahr>().AsNoTracking().Where(entry => entry.Jahr == jahr).Select(entry => entry.StandortId).Distinct().ToListAsync(cancellationToken);
         if (standorte.Count == 0)
@@ -328,16 +352,14 @@ internal sealed class PruefGrundlagenLader(
 
             var berechnung = view.Berechnung;
             var wert = berechnung.Methode == Bewertungsmethode.EigenerWert ? berechnung.EigenerWert?.Cent / 100m : berechnung.Preis.Gerundet;
-            var anlagenHier = anlagen.Where(anlage => anlage.StandortId == standortId).Select(anlage => anlage.Id).ToHashSet();
-            var erloese = grundlagen.Buchungen
-                .Where(buchung => !buchung.IstVorschlag && buchung.Art == BuchungArt.Einnahme && buchung.TechnischeAnlageId is { } anlage && anlagenHier.Contains(anlage))
-                .SelectMany(buchung => buchung.Positionen.Where(position => position.Steuerschluessel == EinspeisungSchluessel))
-                .Sum(position => position.Netto);
-            strom.Add(new PruefStrom(standortId, view.StandortName, wert, berechnung.Menge(EigenverbrauchMenge.Verkauf).Kwh, erloese));
+            strom.Add(new PruefStrom(
+                standortId,
+                view.StandortName,
+                wert,
+                berechnung.Menge(EigenverbrauchMenge.Verkauf).Kwh,
+                [.. anlagen.Where(anlage => anlage.StandortId == standortId).Select(anlage => anlage.Id)]));
         }
 
         return strom;
     }
-
-    private static string Euro(decimal betrag) => PruefText.Euro(betrag);
 }

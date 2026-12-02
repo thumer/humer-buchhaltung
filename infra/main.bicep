@@ -138,6 +138,7 @@ module app'modules/app-service.bicep' = {
     belegerkennungCompletionDeployment: deployBelegerkennung ? belegerkennung!.outputs.completionDeployment : ''
     belegerkennungEmbeddingModel: deployBelegerkennung ? belegerkennung!.outputs.embeddingModel : ''
     belegerkennungEmbeddingDeployment: deployBelegerkennung ? belegerkennung!.outputs.embeddingDeployment : ''
+    assistentEndpoint: deployBelegerkennung ? belegerkennung!.outputs.openAiEndpoint : ''
   }
 }
 

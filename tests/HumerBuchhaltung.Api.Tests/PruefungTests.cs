@@ -1,7 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using HumerBuchhaltung.Domain.Buchhaltung;
+using HumerBuchhaltung.Domain.Uebernahmen;
 using HumerBuchhaltung.Infrastructure.Identity;
+using HumerBuchhaltung.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Mvc;
 
 namespace HumerBuchhaltung.Api.Tests;
@@ -185,6 +188,133 @@ public sealed class PruefungTests
         Assert.AreEqual(HttpStatusCode.BadRequest, ohneJahrLauf.StatusCode);
         Assert.AreEqual(0, (await LaufAsync(books)).GetProperty("zahlen").GetProperty("entschieden").GetInt32(), "Nothing was decided.");
     }
+
+    [TestMethod]
+    public async Task Entscheiden_SeveralAtOnce_OnlyForPlainHints()
+    {
+        using var books = await NewBooksAsync();
+        await PostOkAsync(books.Client, $"{books.Path}/buchungen", Rechnung(books));
+        await PostOkAsync(books.Client, $"{books.Path}/buchungen", Rechnung(books));
+        var lauf = await LaufAsync(books);
+        var fehler = Hinweis(lauf, "offen", "DubletteBelegnummer")!.Value.GetProperty("schluessel").GetString();
+        var hinweise = lauf.GetProperty("offen").EnumerateArray().Where(hinweis => hinweis.GetProperty("schwere").GetString() == "Hinweis").Select(hinweis => hinweis.GetProperty("schluessel").GetString()).ToList();
+
+        // An error together with plain hints: refused, nothing decided.
+        using var gemischt = await books.Client.PostAsJsonAsync($"{books.Pruefung}/entscheidungen", new { jahr = 2026, schluessel = hinweise.Append(fehler).ToArray(), begruendung = "Alles bewusst so." });
+        var nachher = await LaufAsync(books);
+        using var nurHinweise = await books.Client.PostAsJsonAsync($"{books.Pruefung}/entscheidungen", new { jahr = 2026, schluessel = hinweise.ToArray(), begruendung = "Belege liegen im Ordner." });
+        using var einzeln = await books.Client.PostAsJsonAsync($"{books.Pruefung}/entscheidungen", new { jahr = 2026, schluessel = new[] { fehler }, begruendung = "Zwei Teilrechnungen." });
+
+        Assert.IsGreaterThanOrEqualTo(2, hinweise.Count, "Both Buchungen lack their Beleg.");
+        Assert.AreEqual(HttpStatusCode.BadRequest, gemischt.StatusCode);
+        StringAssert.Contains(await gemischt.Content.ReadAsStringAsync(), "einzeln");
+        Assert.AreEqual(0, nachher.GetProperty("zahlen").GetProperty("entschieden").GetInt32());
+        Assert.AreEqual(HttpStatusCode.OK, nurHinweise.StatusCode, await nurHinweise.Content.ReadAsStringAsync());
+        Assert.AreEqual(HttpStatusCode.OK, einzeln.StatusCode, await einzeln.Content.ReadAsStringAsync());
+    }
+
+    [TestMethod]
+    public async Task T4a_AllDatesInTheWrongYear_AreFoundInTheRunOfTheYearTheyCameIn()
+    {
+        using var books = await NewBooksAsync();
+        var jetzt = DateTimeOffset.UtcNow;
+        var zeile = Guid.CreateVersion7();
+        var erkannt = Guid.CreateVersion7();
+        await using (var context = StandaloneAppDbContext.Create(s_factory.ConnectionString))
+        {
+            BuchungData Daten(string nummer, DateOnly belegdatum, DateOnly? zahlung) => new(
+                BuchungArt.Ausgabe,
+                books.Partner,
+                nummer,
+                belegdatum,
+                null,
+                zahlung,
+                Zahlungsweg.Bank,
+                null,
+                null,
+                [new BuchungPositionData("Kabel", books.Kategorie, "VSt20", 100m, 20m, 120m, null)]);
+
+            // A row of the workbook of the first quarter 2026, dated 2023 by a typo – its only date.
+            var durch = new Confirmation(books.User.Id, jetzt);
+            var uebernahme = Uebernahme.Create(Guid.CreateVersion7(), books.MandantId, 2026, new string('e', 64), "hb-uebernahme 0.1.0", durch, 1, 0);
+            context.AddRange(
+                uebernahme,
+                Buchung.Record(zeile, books.MandantId, Daten("Übernahme 1/2026 Z7", new DateOnly(2023, 3, 14), new DateOnly(2023, 3, 14)), Herkunft.Uebernahme, durch),
+                UebernahmeZeile.Create(Guid.CreateVersion7(), books.MandantId, 2026, "2026-Q1/Tabelle1/7", 1, "Tabelle1!7", zeile, uebernahme.Id, BuchungArt.Ausgabe, 100m, 20m, new string('f', 64), []),
+
+                // A Vorschlag of the recognition that read the year wrong, handed in now.
+                Buchung.Propose(erkannt, books.MandantId, Daten("RE-8812", new DateOnly(2023, 10, 8), null), Herkunft.Erkennung, "Test-Erkennung", jetzt));
+            await context.SaveChangesAsync();
+        }
+
+        // Typed by hand a year back: the date of today, the year before.
+        var heute = DateOnly.FromDateTime(DateTime.Today);
+        var getippt = Rechnung(books, belegdatum: heute.AddYears(-1).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+        getippt["belegnummer"] = "RE-2026-0999";
+        getippt["zahlungsdatum"] = null;
+        var vonHand = await PostOkAsync(books.Client, $"{books.Path}/buchungen", getippt);
+
+        var lauf2026 = await LaufAsync(books, 2026);
+        var laufHeute = await LaufAsync(books, heute.Year);
+        string?[] Gefunden(JsonElement lauf) => [.. lauf.GetProperty("offen").EnumerateArray().Where(hinweis => hinweis.GetProperty("regel").GetString() == "DatumJahr").Select(hinweis => hinweis.GetProperty("verweise")[0].GetProperty("kennung").GetString())];
+
+        CollectionAssert.Contains(Gefunden(lauf2026), zeile.ToString(), "The row of the takeover belongs to 2026 by its workbook.");
+        if (heute.Year == 2026)
+        {
+            CollectionAssert.Contains(Gefunden(lauf2026), erkannt.ToString(), "The Vorschlag came in in 2026.");
+        }
+
+        CollectionAssert.Contains(Gefunden(laufHeute), vonHand.GetProperty("id").GetGuid().ToString(), "Entered this year, dated the year before.");
+    }
+
+    [TestMethod]
+    public async Task Lauf_OfSeveralHundredBuchungen_TakesAFixedNumberOfQueries()
+    {
+        using var books = await NewBooksAsync();
+        await StammdatenAsync(books);
+        await using (var context = StandaloneAppDbContext.Create(s_factory.ConnectionString))
+        {
+            var durch = new Confirmation(books.User.Id, DateTimeOffset.UtcNow);
+            for (var nummer = 0; nummer < 700; nummer++)
+            {
+                var jahr = nummer < 300 ? 2025 : 2026;
+                var tag = new DateOnly(jahr, (nummer % 12) + 1, (nummer % 27) + 1);
+                var netto = 20m + (nummer % 37);
+                context.Add(Buchung.Record(
+                    Guid.CreateVersion7(),
+                    books.MandantId,
+                    new BuchungData(BuchungArt.Ausgabe, books.Partner, $"RE-{nummer:D4}", tag, null, tag, Zahlungsweg.Bank, null, null, [new BuchungPositionData("Material", books.Kategorie, "VSt20", netto, netto / 5m, netto * 1.2m, null)]),
+                    Herkunft.Manuell,
+                    durch));
+            }
+
+            await context.SaveChangesAsync();
+        }
+
+        await LaufAsync(books);
+        var uhr = System.Diagnostics.Stopwatch.StartNew();
+        var lauf = await LaufAsync(books);
+        var jahr2026 = uhr.ElapsedMilliseconds;
+        uhr.Restart();
+        using var stand = await books.Client.GetAsync($"{books.Pruefung}/stand?jahr=2026&zeitraum=2026-Q4");
+        var quartal = uhr.ElapsedMilliseconds;
+        Console.WriteLine($"Prüflauf 2026 mit 400 Buchungen (und 300 des Vorjahres): {jahr2026} ms; Stand 4. Quartal: {quartal} ms.");
+
+        Assert.AreEqual(HttpStatusCode.OK, stand.StatusCode, await stand.Content.ReadAsStringAsync());
+        Assert.IsGreaterThanOrEqualTo(400, lauf.GetProperty("zahlen").GetProperty("hinweise").GetInt32(), "Every Buchung lacks its Beleg.");
+        Assert.IsLessThan(20_000, jahr2026, "A year of a small business in one round of queries, not one per Buchung.");
+    }
+
+    /// <summary>A quarterly UVA under Regelbesteuerung, so that the year has periods.</summary>
+    private static async Task StammdatenAsync(Books books) =>
+        await CreateAsync(books.Client, $"{books.Path}/steuerprofile", new
+        {
+            validFrom = "2025-01-01",
+            gewinnermittlung = "EinnahmenAusgabenRechnung",
+            umsatzsteuer = "Regelbesteuerung",
+            uvaZeitraum = "Quartal",
+            versteuerungsart = "Istbesteuerung",
+        });
 
     [TestMethod]
     public async Task Pruefung_OfAnotherMandant_CanNeitherBeRunNorDecidedNorTakenBack()

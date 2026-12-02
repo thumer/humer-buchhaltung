@@ -70,6 +70,23 @@ public static class PartnerNamen
         return Math.Abs(a.Length - b.Length) <= erlaubt && Abstand(a, b, erlaubt) <= erlaubt;
     }
 
+    /// <summary>
+    /// Whether one name, normalised, is contained in the other in whole words: a short name against the full name of the firm
+    /// („Elektro Probe“ in „Elektro Probe Haustechnik GmbH“). Names of fewer than four letters say too little.
+    /// </summary>
+    public static bool EinerImAnderen(string? links, string? rechts)
+    {
+        var a = Normalisiert(links);
+        var b = Normalisiert(rechts);
+        if (a is null || b is null)
+        {
+            return false;
+        }
+
+        var (kurz, lang) = a.Length <= b.Length ? (a, b) : (b, a);
+        return kurz.Replace(" ", string.Empty, StringComparison.Ordinal).Length >= 4 && $" {lang} ".Contains($" {kurz} ", StringComparison.Ordinal);
+    }
+
     /// <summary>The Levenshtein distance, stopped once it exceeds <paramref name="grenze"/>.</summary>
     internal static int Abstand(string a, string b, int grenze)
     {
