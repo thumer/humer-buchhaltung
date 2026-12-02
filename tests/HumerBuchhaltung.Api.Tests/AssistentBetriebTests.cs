@@ -173,9 +173,13 @@ public sealed class AssistentBetriebTests
         using var vorsteuer = await SendAsync(demo, assistent, thread.Kopf.Id, "Wie viel Vorsteuer im 3. Quartal 2026?");
         using var buchen = await SendAsync(demo, assistent, thread.Kopf.Id, "Buche die Rechnung RE-2026-0301 von Elektro Probe über 240 € als Wartung und Reinigung");
 
-        Assert.HasCount(2, geseedet, "The demo seeds two invented threads.");
+        Assert.HasCount(3, geseedet, "The demo seeds three invented threads.");
         var gesaet = (await demo.GetFromJsonAsync<ThreadBody>($"{assistent}/threads/{geseedet.Single(kopf => kopf.Titel == "Kategorie der Elektro-Rechnung").Id}"))!;
         Assert.AreEqual("KategorieAendern", gesaet.Nachrichten.Last().Karten.SingleOrDefault()?.Art, string.Join(" | ", gesaet.Nachrichten.Select(nachricht => nachricht.Text)));
+        var wissen = (await demo.GetFromJsonAsync<ThreadBody>($"{assistent}/threads/{geseedet.Single(kopf => kopf.Titel == "Musterpauschale").Id}"))!;
+        var antworten = wissen.Nachrichten.Where(nachricht => nachricht.Rolle != "Person").ToArray();
+        Assert.IsTrue(antworten[0].Verweise.Any(verweis => verweis.Art == "Unterlage"), "The question covered by the invented instruction is answered with its citation: " + antworten[0].Text);
+        StringAssert.Contains(antworten[1].Text, "Nicht belegt", "The question that the Unterlagen do not cover is marked as not supported.");
         Assert.AreEqual(HttpStatusCode.OK, vorsteuer.StatusCode, await vorsteuer.Content.ReadAsStringAsync());
         var antwort = (await vorsteuer.Content.ReadFromJsonAsync<ThreadBody>())!.Nachrichten.Last();
         StringAssert.Contains(antwort.Text, "Kennzahl 060");

@@ -19,6 +19,9 @@ internal sealed class UnterlagenWarteschlange
     public void Einreihen(Guid? mandantId, Guid unterlageId) => _kanal.Writer.TryWrite((mandantId, unterlageId));
 
     public IAsyncEnumerable<(Guid? MandantId, Guid UnterlageId)> LesenAsync(CancellationToken cancellationToken) => _kanal.Reader.ReadAllAsync(cancellationToken);
+
+    /// <summary>One preparation at a time in this process, so that a Unterlage prepared directly (demo) and from the queue is embedded once.</summary>
+    public SemaphoreSlim Sperre { get; } = new(1, 1);
 }
 
 /// <summary>
@@ -63,12 +66,25 @@ internal sealed partial class UnterlagenVorbereitung(UnterlagenWarteschlange war
 /// Makes the missing vectors of one Unterlage through the metered model, in batches, saving after each, and records how far
 /// it got: ready by meaning, ready by words (no model set up), or failed (limit, service) – then it can be repeated.
 /// </summary>
-internal sealed partial class UnterlagenEinbettung(AppDbContext context, IAssistentModell modell, TimeProvider time, ILogger<UnterlagenEinbettung> logger)
+internal sealed partial class UnterlagenEinbettung(AppDbContext context, IAssistentModell modell, UnterlagenWarteschlange warteschlange, TimeProvider time, ILogger<UnterlagenEinbettung> logger)
 {
     /// <summary>Sections per request; far below the limits of the service (2,048 inputs, 300,000 tokens).</summary>
     private const int JeAufruf = 64;
 
     public async Task VorbereitenAsync(bool mandant, Guid unterlageId, CancellationToken cancellationToken)
+    {
+        await warteschlange.Sperre.WaitAsync(cancellationToken);
+        try
+        {
+            await VorbereitenGesperrtAsync(mandant, unterlageId, cancellationToken);
+        }
+        finally
+        {
+            warteschlange.Sperre.Release();
+        }
+    }
+
+    private async Task VorbereitenGesperrtAsync(bool mandant, Guid unterlageId, CancellationToken cancellationToken)
     {
         var watch = Stopwatch.StartNew();
         UnterlageFassung? unterlage = mandant

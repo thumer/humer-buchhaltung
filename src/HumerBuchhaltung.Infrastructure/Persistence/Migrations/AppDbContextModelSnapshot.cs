@@ -17,7 +17,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261202074554_AddAssistent";
+    public override string LastMigrationId => "20261202175140_AddSteuerwissen";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2456,6 +2456,262 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Zaehlpunkte", "core");
             });
 
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Steuerwissen.AllgemeinerVerbrauch", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("Am")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<int>("AusgabeTokens")
+                    .HasColumnType("int");
+
+                b.Property<int>("EingabeTokens")
+                    .HasColumnType("int");
+
+                b.Property<string>("Zweck")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("nvarchar(64)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Am");
+
+                b.ToTable("AllgemeinerVerbrauch", "core");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Steuerwissen.MandantUnterlage", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<bool>("Aktiv")
+                    .HasColumnType("bit");
+
+                b.Property<DateTimeOffset>("AngelegtAm")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("Art")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)");
+
+                b.Property<string>("Datei")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<string>("Dateiname")
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<bool>("Eingebettet")
+                    .HasColumnType("bit");
+
+                b.Property<Guid?>("ErsetztDurchId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Herausgeber")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<int>("JahrBis")
+                    .HasColumnType("int");
+
+                b.Property<int>("JahrVon")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("MediaType")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<string>("QuelleAdresse")
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
+
+                b.Property<DateOnly>("Stand")
+                    .HasColumnType("date");
+
+                b.Property<string>("Titel")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<int>("Version")
+                    .IsConcurrencyToken()
+                    .HasColumnType("int");
+
+                b.Property<DateTimeOffset?>("VorbereitetAm")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("Vorbereitung")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId", "JahrVon", "JahrBis");
+
+                b.ToTable("MandantUnterlagen", "core");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Steuerwissen.MandantUnterlageAbschnitt", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<byte[]>("Einbettung")
+                    .HasColumnType("varbinary(max)");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Nr")
+                    .HasColumnType("int");
+
+                b.Property<int?>("Seite")
+                    .HasColumnType("int");
+
+                b.Property<string>("Text")
+                    .IsRequired()
+                    .HasMaxLength(1600)
+                    .HasColumnType("nvarchar(1600)");
+
+                b.Property<string>("Ueberschrift")
+                    .HasMaxLength(300)
+                    .HasColumnType("nvarchar(300)");
+
+                b.Property<Guid>("UnterlageId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId", "UnterlageId", "Nr")
+                    .IsUnique();
+
+                b.ToTable("MandantUnterlageAbschnitte", "core");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Steuerwissen.Unterlage", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<bool>("Aktiv")
+                    .HasColumnType("bit");
+
+                b.Property<DateTimeOffset>("AngelegtAm")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("Art")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)");
+
+                b.Property<string>("Datei")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<string>("Dateiname")
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<bool>("Eingebettet")
+                    .HasColumnType("bit");
+
+                b.Property<Guid?>("ErsetztDurchId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Herausgeber")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<int>("JahrBis")
+                    .HasColumnType("int");
+
+                b.Property<int>("JahrVon")
+                    .HasColumnType("int");
+
+                b.Property<string>("MediaType")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<string>("QuelleAdresse")
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
+
+                b.Property<DateOnly>("Stand")
+                    .HasColumnType("date");
+
+                b.Property<string>("Titel")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<int>("Version")
+                    .IsConcurrencyToken()
+                    .HasColumnType("int");
+
+                b.Property<DateTimeOffset?>("VorbereitetAm")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("Vorbereitung")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("JahrVon", "JahrBis");
+
+                b.ToTable("Unterlagen", "core");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Steuerwissen.UnterlageAbschnitt", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<byte[]>("Einbettung")
+                    .HasColumnType("varbinary(max)");
+
+                b.Property<int>("Nr")
+                    .HasColumnType("int");
+
+                b.Property<int?>("Seite")
+                    .HasColumnType("int");
+
+                b.Property<string>("Text")
+                    .IsRequired()
+                    .HasMaxLength(1600)
+                    .HasColumnType("nvarchar(1600)");
+
+                b.Property<string>("Ueberschrift")
+                    .HasMaxLength(300)
+                    .HasColumnType("nvarchar(300)");
+
+                b.Property<Guid>("UnterlageId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("UnterlageId", "Nr")
+                    .IsUnique();
+
+                b.ToTable("UnterlageAbschnitte", "core");
+            });
+
         modelBuilder.Entity("HumerBuchhaltung.Domain.Uebernahmen.Uebernahme", b =>
             {
                 b.Property<Guid>("Id")
@@ -3556,6 +3812,40 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("TechnischeAnlageId")
                     .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Steuerwissen.MandantUnterlage", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Steuerwissen.MandantUnterlageAbschnitt", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("HumerBuchhaltung.Domain.Steuerwissen.MandantUnterlage", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId", "UnterlageId")
+                    .HasPrincipalKey("MandantId", "Id")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Steuerwissen.UnterlageAbschnitt", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Steuerwissen.Unterlage", null)
+                    .WithMany()
+                    .HasForeignKey("UnterlageId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("HumerBuchhaltung.Domain.Uebernahmen.Uebernahme", b =>

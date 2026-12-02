@@ -68,7 +68,10 @@ internal static partial class SuchRegeln
     private static IEnumerable<string> Woerter(string text) =>
         WortMuster().Matches(Ohne(text.ToLowerInvariant())).Select(treffer => treffer.Value);
 
-    /// <summary>„ä“ to „a“ and so on, so that a question typed without umlauts finds the text with them.</summary>
+    /// <summary>
+    /// „ä“ and „ae“ to „a“ and so on, on both sides alike, so that a question typed without umlauts – either way – finds the
+    /// text with them. Lossy („Steuer“ becomes „steur“), but the same for question and text.
+    /// </summary>
     private static string Ohne(string text)
     {
         var zerlegt = text.Replace("ß", "ss", StringComparison.Ordinal).Normalize(NormalizationForm.FormD);
@@ -78,7 +81,7 @@ internal static partial class SuchRegeln
             ohne.Append(zeichen);
         }
 
-        return ohne.ToString();
+        return ohne.Replace("ae", "a").Replace("oe", "o").Replace("ue", "u").ToString();
     }
 
     private static string Stamm(string wort)

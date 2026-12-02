@@ -12,9 +12,10 @@ using Microsoft.Extensions.Options;
 namespace HumerBuchhaltung.Infrastructure.Assistent;
 
 /// <summary>
-/// Demo mode only: two invented threads of „Sonnenstrom Muster GesbR“, asked by two people, answered by the demo stand-in
-/// with the real tools on the demo data – the Vorsteuer of a quarter, the Buchungen without Beleg, and a card that proposes
-/// another Kategorie and waits to be taken over. Runs once per demo database: once the change log names a thread of the
+/// Demo mode only: three invented threads of „Sonnenstrom Muster GesbR“, asked by two people, answered by the demo stand-in
+/// with the real tools on the demo data – the Vorsteuer of a quarter, the Buchungen without Beleg, a card that proposes
+/// another Kategorie and waits to be taken over, and a general question answered from an invented Unterlage with its
+/// citation next to one that the Unterlagen do not cover. Runs once per demo database: once the change log names a thread of the
 /// Mandant, it is left alone.
 /// </summary>
 internal static class DemoAssistentSeeder

@@ -188,6 +188,9 @@ public sealed class BackupRestoreTests
 
                          // The Prüflauf: a decision „bewusst so“ and the last run of a year.
                          "Pruefentscheidungen", "Prueflaeufe",
+
+                         // The invented Unterlagen with their sections and embeddings, and the use of the general ones.
+                         "Unterlagen", "UnterlageAbschnitte", "MandantUnterlagen", "MandantUnterlageAbschnitte", "AllgemeinerVerbrauch",
                      })
             {
                 Assert.IsNotEmpty(before[$"[core].[{table}]"], $"The rehearsal must cover the table {table}.");
