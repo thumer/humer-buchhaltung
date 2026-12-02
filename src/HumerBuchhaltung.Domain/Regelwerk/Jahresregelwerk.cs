@@ -106,6 +106,13 @@ public sealed class Jahresregelwerk
     public Sozialversicherung.GsvgAusnahmegrenzen? GsvgAusnahme { get; init; }
 
     /// <summary>
+    /// The rules of the Arbeitnehmerveranlagung of the year (form L 1): lines and Kennzahlen, Telearbeit, ergonomic furniture,
+    /// the Veranlagungsfreibetrag, the Pflichtveranlagung and the deadlines. Every year carries them (a test checks that);
+    /// <c>VeranlagungRechner</c> refuses a year without them.
+    /// </summary>
+    public Veranlagungsregeln? Veranlagung { get; init; }
+
+    /// <summary>
     /// The values of this rule set that are carried forward unverified, because what applies to the year was not yet
     /// published when it was built; empty when every value is enacted and checked. The application says them where they
     /// matter (<see cref="VorlaeufigFuer"/>).
