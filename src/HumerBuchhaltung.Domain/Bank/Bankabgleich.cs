@@ -256,7 +256,9 @@ public static class Bankabgleich
             return false;
         }
 
-        if (gegenpartei == name || (name.Length >= 6 && gegenpartei.Contains(name, StringComparison.Ordinal)) || (gegenpartei.Length >= 6 && name.Contains(gegenpartei, StringComparison.Ordinal)))
+        // One contains the other, the shorter with at least two words: „netzbetreiber beispiel“ in „netzbetreiber beispiel gmbh“,
+        // never a single common word such as „muster“.
+        if (gegenpartei == name || (name.Contains(' ', StringComparison.Ordinal) && gegenpartei.Contains(name, StringComparison.Ordinal)) || (gegenpartei.Contains(' ', StringComparison.Ordinal) && name.Contains(gegenpartei, StringComparison.Ordinal)))
         {
             return true;
         }
