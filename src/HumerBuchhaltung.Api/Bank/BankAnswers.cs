@@ -99,7 +99,7 @@ internal static class BankAnswers
             LesefehlerGrund.PdfAufbau => $"Seite {seite} des PDF hat nicht den Aufbau der Umsatzliste von Mein ELBA (Spalten Datum, Buchungstext, Valuta, Betrag). {CsvStatt}",
             LesefehlerGrund.PdfZeile => $"Seite {seite}, Zeile {zeile} des PDF passt weder zu einer neuen Buchung noch zum Text der vorigen; verlässlich lesbar ist das nicht. {CsvStatt}",
             LesefehlerGrund.PdfZuGross => $"Dieses PDF ist für eine Umsatzliste viel zu umfangreich (Seiten, Wörter oder Lesezeit). {CsvStatt}",
-            LesefehlerGrund.PdfSummen =>$"Die Summen und Kontostände im PDF stimmen nicht mit den gelesenen Zeilen überein; verlässlich lesbar ist das nicht. {CsvStatt}",
+            LesefehlerGrund.PdfSummen => $"Die Summen und Kontostände im PDF stimmen nicht mit den gelesenen Zeilen überein; verlässlich lesbar ist das nicht. {CsvStatt}",
             _ => CsvStatt,
         };
     }
