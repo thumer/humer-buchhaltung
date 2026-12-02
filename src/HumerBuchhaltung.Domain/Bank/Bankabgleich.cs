@@ -235,17 +235,22 @@ public static class Bankabgleich
     {
         ArgumentNullException.ThrowIfNull(zeile);
         ArgumentNullException.ThrowIfNull(frueher);
+        // A line that itself reverses an earlier one is that one's partner, not this line's: after a debit, its return and a
+        // second debit, only the return pairs with the first debit; the second debit is a payment of its own.
         return
         [
-            .. frueher
-                .Where(andere => andere.Id != zeile.Id
-                    && andere.Betrag == -zeile.Betrag
-                    && andere.Buchungsdatum <= zeile.Buchungsdatum
-                    && andere.Buchungsdatum.DayNumber >= zeile.Buchungsdatum.DayNumber - 60
-                    && GleicheGegenseite(zeile.Teile, andere.Teile))
+            .. Gegenueber(zeile, frueher)
+                .Where(andere => !Gegenueber(andere, frueher).Any(davor => davor.Id != zeile.Id))
                 .OrderByDescending(andere => andere.Buchungsdatum),
         ];
     }
+
+    private static IEnumerable<AbgleichZeile> Gegenueber(AbgleichZeile zeile, IReadOnlyList<AbgleichZeile> frueher) =>
+        frueher.Where(andere => andere.Id != zeile.Id
+            && andere.Betrag == -zeile.Betrag
+            && andere.Buchungsdatum <= zeile.Buchungsdatum
+            && andere.Buchungsdatum.DayNumber >= zeile.Buchungsdatum.DayNumber - 60
+            && GleicheGegenseite(zeile.Teile, andere.Teile));
 
     /// <summary>Whether the partner's name matches the name of the other side of a line, both in comparison form.</summary>
     public static bool NamePasst(string gegenpartei, string partnerName)
