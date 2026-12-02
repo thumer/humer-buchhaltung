@@ -636,7 +636,10 @@ internal sealed class SkriptModell : IAssistentModell
     /// <summary>When set, vectors fail with this problem (a service that is down).</summary>
     public ModellProblem? EinbettenProblem { get; set; }
 
-    /// <summary>Vectors by words: each word counted into one of 64 buckets by a fixed hash, unit length.</summary>
+    /// <summary>The length of the vectors, the one the application expects by default.</summary>
+    public const int Dimensionen = 1024;
+
+    /// <summary>Vectors by words: each word counted into one of 1,024 buckets by a fixed hash, unit length.</summary>
     public Task<EinbettungsAntwort> EinbettenAsync(EinbettungsAnfrage anfrage, CancellationToken cancellationToken)
     {
         if (EinbettenProblem is { } problem)
@@ -646,7 +649,7 @@ internal sealed class SkriptModell : IAssistentModell
 
         var vektoren = anfrage.Texte.Select(text =>
         {
-            var vektor = new float[64];
+            var vektor = new float[Dimensionen];
             foreach (var wort in text.ToLowerInvariant().Split([' ', '\n', '.', ',', '?', ':', '(', ')'], StringSplitOptions.RemoveEmptyEntries).Where(wort => wort.Length >= 4))
             {
                 var hash = 2166136261u;
@@ -655,7 +658,7 @@ internal sealed class SkriptModell : IAssistentModell
                     hash = (hash ^ zeichen) * 16777619u;
                 }
 
-                vektor[hash % 64] += 1f;
+                vektor[hash % Dimensionen] += 1f;
             }
 
             var laenge = (float)Math.Sqrt(vektor.Sum(wert => wert * wert));

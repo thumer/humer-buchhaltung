@@ -34,19 +34,37 @@ internal sealed class AssistentVerbrauchService(
         var heute = Heute(time);
         var beginn = new DateTime(heute.Year, heute.Month, 1, 0, 0, 0, DateTimeKind.Unspecified);
         var ab = new DateTimeOffset(beginn, Wien.GetUtcOffset(beginn));
-        var monat = context.Set<AssistentVerbrauch>().AsNoTracking().Where(verbrauch => verbrauch.Am >= ab);
-        var eingabe = await monat.SumAsync(verbrauch => (long)verbrauch.EingabeTokens, cancellationToken);
-        var gecacht = await monat.SumAsync(verbrauch => (long)verbrauch.GecachteTokens, cancellationToken);
-        var ausgabe = await monat.SumAsync(verbrauch => (long)verbrauch.AusgabeTokens, cancellationToken);
+        var zwecke = await context.Set<AssistentVerbrauch>().AsNoTracking()
+            .Where(verbrauch => verbrauch.Am >= ab)
+            .GroupBy(verbrauch => verbrauch.Zweck)
+            .Select(gruppe => new
+            {
+                Zweck = gruppe.Key,
+                Eingabe = gruppe.Sum(verbrauch => (long)verbrauch.EingabeTokens),
+                Gecacht = gruppe.Sum(verbrauch => (long)verbrauch.GecachteTokens),
+                Ausgabe = gruppe.Sum(verbrauch => (long)verbrauch.AusgabeTokens),
+            })
+            .ToListAsync(cancellationToken);
+
+        // The Steuerwissen apart: vectors only, at their own price and against their own limit.
+        var chat = zwecke.Where(zweck => zweck.Zweck != Steuerwissen.SteuerwissenService.Zweck).ToList();
+        var eingabe = chat.Sum(zweck => zweck.Eingabe);
+        var gecacht = chat.Sum(zweck => zweck.Gecacht);
+        var ausgabe = chat.Sum(zweck => zweck.Ausgabe);
+        var wissen = zwecke.Where(zweck => zweck.Zweck == Steuerwissen.SteuerwissenService.Zweck).Sum(zweck => zweck.Eingabe + zweck.Ausgabe);
         var limit = options.Value.MonatslimitTokens;
+        var limitWissen = options.Value.MonatslimitTokensSteuerwissen;
         var preise = options.Value.PreiseOderNichts;
         return new AssistentVerbrauchView(
             AssistentRegeln.Monat(heute),
             eingabe + ausgabe,
             limit,
             eingabe + ausgabe >= limit,
-            AssistentRegeln.Euro(eingabe, gecacht, ausgabe, preise),
-            preise?.Stand);
+            AssistentRegeln.Euro(eingabe, gecacht, ausgabe, preise, wissen),
+            preise?.Stand,
+            wissen,
+            limitWissen,
+            wissen >= limitWissen);
     }
 
     /// <summary>The use this month of what belongs to no Mandant (preparing general Unterlagen), and its limit.</summary>

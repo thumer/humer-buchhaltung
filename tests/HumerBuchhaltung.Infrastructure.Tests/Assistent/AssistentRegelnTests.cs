@@ -51,6 +51,14 @@ public sealed class AssistentRegelnTests
     }
 
     [TestMethod]
+    public void Euro_VectorsAtTheirOwnPrice()
+    {
+        var preise = new AssistentPreise(2.1877m, 0.1094m, 10.9384m, "Testpreise", EinbettungJeMillion: 0.12m);
+
+        Assert.AreEqual(2.55m, AssistentRegeln.Euro(1_000_000, 0, 0, preise, einbettung: 3_000_000), "1 Mio. × 2,1877 + 3 Mio. Tokens für Vektoren × 0,12.");
+    }
+
+    [TestMethod]
     public void Kuerzen_ALongToolResult_SaysSoAndStaysJson()
     {
         var lang = "{\"liste\":\"" + new string('x', 500) + "\"}";

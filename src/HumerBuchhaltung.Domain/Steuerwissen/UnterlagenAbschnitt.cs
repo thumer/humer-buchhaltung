@@ -42,12 +42,19 @@ public abstract class UnterlagenAbschnitt
         }
 
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
+
+        // Never cut silently: what is cited must be the text as it stands. The cutter keeps sections within these lengths.
+        if (text.Length > MaxZeichen || ueberschrift is { Length: > UeberschriftMaxLength })
+        {
+            throw new ArgumentException($"A section has at most {MaxZeichen} characters and a heading at most {UeberschriftMaxLength}.");
+        }
+
         Id = id;
         UnterlageId = unterlageId;
         Nr = nr;
         Seite = seite;
-        Ueberschrift = ueberschrift is { Length: > UeberschriftMaxLength } ? ueberschrift[..UeberschriftMaxLength] : ueberschrift;
-        Text = text.Length > MaxZeichen ? text[..MaxZeichen] : text;
+        Ueberschrift = ueberschrift;
+        Text = text;
     }
 
     public void Einbetten(byte[] vektor)

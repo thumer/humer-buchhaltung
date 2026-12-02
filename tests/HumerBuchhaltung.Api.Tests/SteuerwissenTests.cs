@@ -4,8 +4,14 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using HumerBuchhaltung.Application.Assistent;
+using HumerBuchhaltung.Application.Mandanten;
+using HumerBuchhaltung.Domain.Steuerwissen;
+using HumerBuchhaltung.Infrastructure.Persistence;
+using HumerBuchhaltung.Infrastructure.Steuerwissen;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using static HumerBuchhaltung.Api.Tests.AssistentTests;
 
@@ -35,7 +41,7 @@ public sealed class SteuerwissenTests
     [ClassInitialize]
     public static async Task StartAsync(TestContext context)
     {
-        s_factory = new ApiFactory(("Assistent:FragenJeMinute", "1000"))
+        s_factory = new ApiFactory(("Assistent:FragenJeMinute", "1000"), ("Assistent:UnterlagenJeZehnMinuten", "1000"))
         {
             ConfigureTestServices = services =>
             {
@@ -310,5 +316,175 @@ public sealed class SteuerwissenTests
         Assert.AreEqual("Bereit", bereit.Unterlage.Vorbereitung);
         Assert.AreEqual(HttpStatusCode.OK, nochmal.StatusCode);
         Assert.AreEqual("Bereit", wieder.Unterlage.Vorbereitung);
+    }
+
+    [TestMethod]
+    public async Task Search_FindsWordsWrittenWithoutUmlautsOrSharpS_ThroughThePatternOfTheDatabase()
+    {
+        using var work = await NewWorkspaceAsync(s_factory);
+        var kennung = $"Kennung{Guid.NewGuid():N}"[..16];
+        await BereitAsync(work.Client, $"{work.Path}/unterlagen/{(await OkAsync(await work.Client.PostAsJsonAsync($"{work.Path}/unterlagen/text", Text("Testnotiz zur Fläche", $"Die Größe der Grundstücksfläche in der Teststraße ist maßgeblich ({kennung}).", art: "Notiz")))).Id}");
+        var marke = Guid.NewGuid().ToString("N");
+        string? ergebnis = null;
+        s_modell.Skripte[marke] = (_, ergebnisse) =>
+        {
+            if (ergebnisse.Count == 0)
+            {
+                return SkriptModell.Rufe(("steuerwissen_suchen", """{ "frage": "Groesse der Grundstuecksflaeche in der Teststrasse", "jahr": 2026 }"""));
+            }
+
+            ergebnis = ergebnisse.Single().Ergebnis;
+            return SkriptModell.Text("Gelesen.");
+        };
+
+        await AskAsync(work, (await NewThreadAsync(work)).Kopf.Id, $"Wie groß? {marke}");
+
+        StringAssert.Contains(ergebnis, kennung, "„oe“, „ue“, „ae“ and „ss“ find „ö“, „ü“, „ä“ and „ß“ also when the database picks the sections.");
+    }
+
+    [TestMethod]
+    public async Task Replace_SameVersionTwiceAtOnce_OneStands_TheOthersAreAnsweredAsReplaced()
+    {
+        using var work = await NewWorkspaceAsync(s_factory);
+        var alt = await OkAsync(await work.Client.PostAsJsonAsync($"{work.Path}/unterlagen/text", Text("Erste Fassung", "Der Testwert der ersten Fassung.")));
+
+        var antworten = await Task.WhenAll(Enumerable.Range(1, 4).Select(nummer =>
+            work.Client.PostAsJsonAsync($"{work.Path}/unterlagen/{alt.Id}/ersetzen/text", Text($"Fassung {nummer}", $"Der Testwert der Fassung {nummer}."))));
+        var codes = antworten.Select(antwort => antwort.StatusCode).ToList();
+        foreach (var antwort in antworten)
+        {
+            antwort.Dispose();
+        }
+
+        var liste = (await work.Client.GetFromJsonAsync<UnterlageBody[]>($"{work.Path}/unterlagen"))!;
+        Assert.AreEqual(1, codes.Count(code => code == HttpStatusCode.OK), string.Join(", ", codes));
+        Assert.AreEqual(3, codes.Count(code => code == HttpStatusCode.Conflict), string.Join(", ", codes));
+        Assert.HasCount(2, liste, "The old version and the one new version that stood; nothing of the others is left.");
+    }
+
+    [TestMethod]
+    public async Task Upload_IsBoundedPerPerson_TheNextOneIsAnsweredWith429_AnotherPersonGoesOn()
+    {
+        await using var factory = new ApiFactory(("Assistent:UnterlagenJeZehnMinuten", "2"))
+        {
+            ConfigureTestServices = services =>
+            {
+                services.RemoveAllKeyed<IAssistentModell>(AssistentModellAnbindung.Schluessel);
+                services.AddKeyedSingleton<IAssistentModell>(AssistentModellAnbindung.Schluessel, new SkriptModell());
+            },
+        };
+        await factory.InitializeAsync();
+        using var work = await NewWorkspaceAsync(factory);
+        using var andere = await NewWorkspaceAsync(factory);
+        var erste = await OkAsync(await work.Client.PostAsJsonAsync($"{work.Path}/unterlagen/text", Text("Erste", "Der erste Testtext.")));
+
+        using var vorbereiten = await work.Client.PostAsync($"{work.Path}/unterlagen/{erste.Id}/vorbereitung", null);
+        using var dritte = await work.Client.PostAsJsonAsync($"{work.Path}/unterlagen/text", Text("Dritte", "Der dritte Testtext."));
+        using var fremd = await andere.Client.PostAsJsonAsync($"{andere.Path}/unterlagen/text", Text("Andere", "Ein Testtext einer anderen Person."));
+        using var lesen = await work.Client.GetAsync($"{work.Path}/unterlagen");
+
+        Assert.AreEqual(HttpStatusCode.OK, vorbereiten.StatusCode);
+        Assert.AreEqual(HttpStatusCode.TooManyRequests, dritte.StatusCode);
+        StringAssert.Contains((await dritte.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString(), "zehn Minuten");
+        Assert.AreEqual(HttpStatusCode.OK, fremd.StatusCode, "Counted per person.");
+        Assert.AreEqual(HttpStatusCode.OK, lesen.StatusCode, "Reading is not bounded.");
+    }
+
+    [TestMethod]
+    public async Task Steuerwissen_CountsApartFromTheChat_ItsLimitNeverBlocksTheChat()
+    {
+        var modell = new SkriptModell();
+        await using var factory = new ApiFactory(("Assistent:MonatslimitTokensSteuerwissen", "1"), ("Assistent:FragenJeMinute", "1000"))
+        {
+            ConfigureTestServices = services =>
+            {
+                services.RemoveAllKeyed<IAssistentModell>(AssistentModellAnbindung.Schluessel);
+                services.AddKeyedSingleton<IAssistentModell>(AssistentModellAnbindung.Schluessel, modell);
+            },
+        };
+        await factory.InitializeAsync();
+        using var work = await NewWorkspaceAsync(factory);
+        var erste = await BereitAsync(work.Client, $"{work.Path}/unterlagen/{(await OkAsync(await work.Client.PostAsJsonAsync($"{work.Path}/unterlagen/text", Text("Erstes Buch", "Ein langer erfundener Testtext über die Musterpauschale.")))).Id}");
+        var zweite = await BereitAsync(work.Client, $"{work.Path}/unterlagen/{(await OkAsync(await work.Client.PostAsJsonAsync($"{work.Path}/unterlagen/text", Text("Zweites Buch", "Noch ein erfundener Testtext über die Mustergrenze.")))).Id}");
+        var vorher = (await work.Client.GetFromJsonAsync<JsonElement>(work.Assistent)).GetProperty("verbrauch");
+        var marke = Guid.NewGuid().ToString("N");
+        modell.Skripte[marke] = (_, _) => SkriptModell.Text("Der Chat antwortet.");
+
+        var antwort = (await AskAsync(work, (await NewThreadAsync(work)).Kopf.Id, $"Geht der Chat? {marke}")).Nachrichten.Last();
+
+        Assert.AreEqual(("Bereit", true), (erste.Unterlage.Vorbereitung, erste.Unterlage.Eingebettet));
+        Assert.AreEqual("Fehlgeschlagen", zweite.Unterlage.Vorbereitung, "The limit of the Steuerwissen is reached: no more vectors this month.");
+        Assert.IsGreaterThan(0L, vorher.GetProperty("steuerwissenTokens").GetInt64());
+        Assert.IsTrue(vorher.GetProperty("steuerwissenLimitErreicht").GetBoolean());
+        Assert.AreEqual((0L, false), (vorher.GetProperty("tokens").GetInt64(), vorher.GetProperty("limitErreicht").GetBoolean()), "The vectors do not count against the chat.");
+        Assert.AreEqual("Der Chat antwortet.", antwort.Text);
+    }
+
+    [TestMethod]
+    public async Task Start_PreparesWhatWaited_AndMakesVectorsOfAnotherLengthAgain()
+    {
+        await using var factory = new ApiFactory
+        {
+            ConfigureTestServices = services =>
+            {
+                services.RemoveAllKeyed<IAssistentModell>(AssistentModellAnbindung.Schluessel);
+                services.AddKeyedSingleton<IAssistentModell>(AssistentModellAnbindung.Schluessel, new SkriptModell());
+            },
+        };
+        await factory.InitializeAsync();
+        using var work = await NewWorkspaceAsync(factory);
+        var wartet = await OkAsync(await work.Client.PostAsJsonAsync($"{work.Path}/unterlagen/text", Text("Wartet", "Ein Testtext, der nach dem Neustart vorbereitet wird.")));
+        var kurz = await OkAsync(await work.Client.PostAsJsonAsync($"{work.Path}/unterlagen/text", Text("Kurze Vektoren", "Ein Testtext mit Vektoren einer anderen Länge.")));
+        await BereitAsync(work.Client, $"{work.Path}/unterlagen/{wartet.Id}");
+        await BereitAsync(work.Client, $"{work.Path}/unterlagen/{kurz.Id}");
+
+        // Stopped, as before a restart; meanwhile one version waits and one has vectors of another length.
+        var dienst = factory.Services.GetServices<IHostedService>().OfType<UnterlagenVorbereitung>().Single();
+        await dienst.StopAsync(CancellationToken.None);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<MandantScope>().Open(work.MandantId);
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            (await context.Set<MandantUnterlage>().SingleAsync(unterlage => unterlage.Id == wartet.Id)).NeuVorbereiten();
+            foreach (var abschnitt in await context.Set<MandantUnterlageAbschnitt>().Where(abschnitt => abschnitt.UnterlageId == kurz.Id).ToListAsync())
+            {
+                abschnitt.Einbetten(new byte[8]);
+            }
+
+            await context.SaveChangesAsync();
+        }
+
+        var vorStart = (await work.Client.GetFromJsonAsync<DetailBody>($"{work.Path}/unterlagen/{wartet.Id}"))!;
+        await dienst.StartAsync(CancellationToken.None);
+        var nachStart = await BereitAsync(work.Client, $"{work.Path}/unterlagen/{wartet.Id}");
+        var laengen = await VektorlaengenAsync(factory, work.MandantId, kurz.Id, SkriptModell.Dimensionen * sizeof(float));
+
+        Assert.AreEqual("Wartet", vorStart.Unterlage.Vorbereitung);
+        Assert.AreEqual("Bereit", nachStart.Unterlage.Vorbereitung, "What waited at the start is prepared without anyone starting it again.");
+        Assert.IsTrue(laengen.All(laenge => laenge == SkriptModell.Dimensionen * sizeof(float)), string.Join(", ", laengen));
+    }
+
+    /// <summary>The lengths of the vectors of a Unterlage, once they all have the one expected (a few moments at most).</summary>
+    private static async Task<List<int?>> VektorlaengenAsync(ApiFactory factory, Guid mandantId, Guid unterlageId, int erwartet)
+    {
+        var bis = DateTime.UtcNow.AddSeconds(30);
+        List<int?> laengen;
+        do
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            scope.ServiceProvider.GetRequiredService<MandantScope>().Open(mandantId);
+            laengen = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Set<MandantUnterlageAbschnitt>()
+                .Where(abschnitt => abschnitt.UnterlageId == unterlageId)
+                .Select(abschnitt => abschnitt.Einbettung == null ? (int?)null : abschnitt.Einbettung.Length)
+                .ToListAsync();
+            if (laengen.All(laenge => laenge == erwartet))
+            {
+                return laengen;
+            }
+
+            await Task.Delay(100);
+        }
+        while (DateTime.UtcNow < bis);
+        return laengen;
     }
 }

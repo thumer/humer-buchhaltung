@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using HumerBuchhaltung.Application.Assistent;
+using Microsoft.Extensions.Options;
 
 namespace HumerBuchhaltung.Infrastructure.Assistent;
 
@@ -16,7 +17,7 @@ namespace HumerBuchhaltung.Infrastructure.Assistent;
 /// and keeps only citations of what the tools returned. It counts tokens roughly (four characters a token), so that the
 /// use of the month shows something in the demo.
 /// </remarks>
-internal sealed partial class DemoAssistentModell(IEnumerable<IDemoStrukturierteAntwort> strukturierte) : IAssistentModell
+internal sealed partial class DemoAssistentModell(IEnumerable<IDemoStrukturierteAntwort> strukturierte, IOptions<AssistentOptions>? options = null) : IAssistentModell
 {
     private static readonly CultureInfo Zahlen = CultureInfo.GetCultureInfo("de-DE");
 
@@ -56,23 +57,22 @@ internal sealed partial class DemoAssistentModell(IEnumerable<IDemoStrukturierte
     }
 
     /// <summary>
-    /// Demo mode: vectors without a network – the words of a text counted into 256 buckets by a fixed hash and made unit
-    /// length. A search by words in the shape of the real one, so that storing, searching and restoring vectors run as in
-    /// operation; deterministic for the same text.
+    /// Demo mode: vectors without a network – the words of a text counted into as many buckets as a vector is long (the length
+    /// set) by a fixed hash and made unit length. A search by words in the shape of the real one, so that storing, searching
+    /// and restoring vectors run as in operation; deterministic for the same text.
     /// </summary>
     public Task<EinbettungsAntwort> EinbettenAsync(EinbettungsAnfrage anfrage, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(anfrage);
-        var vektoren = anfrage.Texte.Select(DemoVektor).ToList();
+        var dimensionen = (options?.Value ?? new AssistentOptions()).EmbeddingDimensionen;
+        var vektoren = anfrage.Texte.Select(text => DemoVektor(text, dimensionen)).ToList();
         var tokens = anfrage.Texte.Sum(text => text.Length) / 4;
         return Task.FromResult(new EinbettungsAntwort(vektoren, new ModellVerbrauch(tokens, 0, 0)));
     }
 
-    internal const int DemoDimensionen = 256;
-
-    internal static float[] DemoVektor(string text)
+    internal static float[] DemoVektor(string text, int dimensionen)
     {
-        var vektor = new float[DemoDimensionen];
+        var vektor = new float[dimensionen];
         foreach (var wort in Woerter().Matches(text.ToLowerInvariant()).Select(match => Stamm(match.Value)).Where(wort => wort.Length >= 3))
         {
             // FNV-1a: the same bucket in every process, unlike string.GetHashCode.
@@ -82,7 +82,7 @@ internal sealed partial class DemoAssistentModell(IEnumerable<IDemoStrukturierte
                 hash = (hash ^ zeichen) * 16777619u;
             }
 
-            vektor[hash % DemoDimensionen] += 1f;
+            vektor[hash % (uint)dimensionen] += 1f;
         }
 
         var laenge = Math.Sqrt(vektor.Sum(wert => (double)wert * wert));

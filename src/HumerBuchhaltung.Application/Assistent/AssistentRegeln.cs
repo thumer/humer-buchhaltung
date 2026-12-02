@@ -3,8 +3,8 @@ using System.Text.RegularExpressions;
 
 namespace HumerBuchhaltung.Application.Assistent;
 
-/// <summary>Prices of the model per million tokens, with the day and the source they were read from.</summary>
-public sealed record AssistentPreise(decimal EingabeJeMillion, decimal GecachteEingabeJeMillion, decimal AusgabeJeMillion, string Stand);
+/// <summary>Prices of the model per million tokens, with the day and the source they were read from; vectors have their own.</summary>
+public sealed record AssistentPreise(decimal EingabeJeMillion, decimal GecachteEingabeJeMillion, decimal AusgabeJeMillion, string Stand, decimal EinbettungJeMillion = 0m);
 
 /// <summary>
 /// The rules of the Assistent that need neither database nor service: how long a question may be, which citations of an
@@ -110,17 +110,18 @@ public static partial class AssistentRegeln
     }
 
     /// <summary>
-    /// What the tokens of a month roughly cost: input without the cached part, the cached part and the output, each at its
-    /// price, rounded to cents. Null without prices.
+    /// What the tokens of a month roughly cost: input without the cached part, the cached part, the output and the tokens of
+    /// vectors (<paramref name="einbettung"/>), each at its price, rounded to cents. Null without prices.
     /// </summary>
-    public static decimal? Euro(long eingabe, long gecacht, long ausgabe, AssistentPreise? preise)
+    public static decimal? Euro(long eingabe, long gecacht, long ausgabe, AssistentPreise? preise, long einbettung = 0)
     {
         if (preise is null)
         {
             return null;
         }
 
-        var betrag = ((eingabe - gecacht) * preise.EingabeJeMillion + gecacht * preise.GecachteEingabeJeMillion + ausgabe * preise.AusgabeJeMillion) / 1_000_000m;
+        var betrag = ((eingabe - gecacht) * preise.EingabeJeMillion + gecacht * preise.GecachteEingabeJeMillion + ausgabe * preise.AusgabeJeMillion
+            + einbettung * preise.EinbettungJeMillion) / 1_000_000m;
         return Math.Round(betrag, 2, MidpointRounding.AwayFromZero);
     }
 

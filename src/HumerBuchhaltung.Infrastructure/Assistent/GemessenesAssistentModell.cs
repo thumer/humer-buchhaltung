@@ -57,15 +57,17 @@ internal sealed partial class GemessenesAssistentModell(
     }
 
     /// <summary>
-    /// Vectors count like every call: for the open Mandant against its limit, and – only here, for preparing what belongs to no
-    /// Mandant (the general Unterlagen) – without an open Mandant against the general limit of the application.
+    /// Vectors count like every call: for the open Mandant – those of the Steuerwissen against its own limit of the Steuerwissen,
+    /// so that a long Unterlage never blocks the chat –, and – only here, for preparing what belongs to no Mandant (the
+    /// general Unterlagen) – without an open Mandant against the general limit of the application.
     /// </summary>
     public async Task<EinbettungsAntwort> EinbettenAsync(EinbettungsAnfrage anfrage, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(anfrage);
         if (scope.CurrentMandantId is { } mandantId)
         {
-            if ((await verbrauch.MonatAsync(cancellationToken)).LimitErreicht)
+            var monat = await verbrauch.MonatAsync(cancellationToken);
+            if (anfrage.Zweck == Steuerwissen.SteuerwissenService.Zweck ? monat.SteuerwissenLimitErreicht : monat.LimitErreicht)
             {
                 LogLimit(logger, anfrage.Zweck);
                 return EinbettungsAntwort.Failed(ModellProblem.LimitErreicht);

@@ -65,6 +65,66 @@ internal static partial class SuchRegeln
         return suchwoerter.Count(wort => vorhanden.Contains(wort) || vorhanden.Any(anderes => anderes.Length > wort.Length + 2 && anderes.Contains(wort, StringComparison.Ordinal))) / (double)suchwoerter.Count;
     }
 
+    /// <summary>
+    /// A pattern for SQL <c>LIKE</c> that matches every text in which <see cref="Wortanteil"/> could find this search word – and
+    /// some more, never less: each letter stands for every letter that becomes it without accents and in lower case („[uUüÜúù…]“),
+    /// a run of „s“ also for „ß“, and after „a“, „o“, „u“ anything may follow, for the „e“ of „ae“, „oe“, „ue“. So the database
+    /// hands over only sections that hold a word of the question, and the share of the words stays what it was.
+    /// </summary>
+    public static string LikeMuster(string suchwort)
+    {
+        ArgumentNullException.ThrowIfNull(suchwort);
+        var muster = new StringBuilder("%");
+        for (var index = 0; index < suchwort.Length; index++)
+        {
+            var zeichen = suchwort[index];
+            if (zeichen == 's')
+            {
+                while (index + 1 < suchwort.Length && suchwort[index + 1] == 's')
+                {
+                    index++;
+                }
+
+                muster.Append('[').Append(Varianten['s']).Append("]%");
+                continue;
+            }
+
+            muster.Append(Varianten.TryGetValue(zeichen, out var varianten) ? $"[{varianten}]" : zeichen.ToString());
+            if (zeichen is 'a' or 'o' or 'u')
+            {
+                muster.Append('%');
+            }
+        }
+
+        return muster.Append('%').ToString();
+    }
+
+    /// <summary>Per letter of a search word every Latin letter that becomes it („a“: a, A, ä, Ä, á, …); „s“ also has „ß“.</summary>
+    private static readonly Dictionary<char, string> Varianten = BuchstabenVarianten();
+
+    private static Dictionary<char, string> BuchstabenVarianten()
+    {
+        var gruppen = new SortedDictionary<char, SortedSet<char>>();
+        foreach (var code in Enumerable.Range(0x41, 0x24F - 0x41 + 1).Concat(Enumerable.Range(0x1E00, 0x1EFF - 0x1E00 + 1)))
+        {
+            var zeichen = (char)code;
+            if (!char.IsLetter(zeichen) || Ohne(char.ToLowerInvariant(zeichen).ToString()) is not { Length: 1 } basis)
+            {
+                continue;
+            }
+
+            if (!gruppen.TryGetValue(basis[0], out var gruppe))
+            {
+                gruppen[basis[0]] = gruppe = [];
+            }
+
+            gruppe.Add(zeichen);
+        }
+
+        gruppen['s'].UnionWith(['ß', 'ẞ']);
+        return gruppen.Where(gruppe => gruppe.Value.Count > 1).ToDictionary(gruppe => gruppe.Key, gruppe => string.Concat(gruppe.Value));
+    }
+
     private static IEnumerable<string> Woerter(string text) =>
         WortMuster().Matches(Ohne(text.ToLowerInvariant())).Select(treffer => treffer.Value);
 

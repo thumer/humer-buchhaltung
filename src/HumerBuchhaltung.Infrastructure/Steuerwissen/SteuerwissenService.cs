@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using System.Text;
 using HumerBuchhaltung.Application.Assistent;
 using HumerBuchhaltung.Application.Backup;
@@ -10,6 +11,7 @@ using HumerBuchhaltung.Infrastructure.Assistent;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace HumerBuchhaltung.Infrastructure.Steuerwissen;
 
@@ -32,6 +34,7 @@ internal sealed partial class SteuerwissenService(
     IAssistentModell modell,
     AssistentVerbrauchService verbrauch,
     UnterlagenWarteschlange warteschlange,
+    IOptions<AssistentOptions> options,
     TimeProvider time,
     ILogger<SteuerwissenService> logger) : ISteuerwissenService
 {
@@ -134,7 +137,12 @@ internal sealed partial class SteuerwissenService(
             return UnterlageResult<UnterlageView>.Failed(UnterlageFailure.KeinText);
         }
 
-        return UnterlageResult<UnterlageView>.Ok(await SpeichernAsync(bereich, geprueft, inhalt, "application/pdf", ".pdf", datei.Dateiname, abschnitte, ersetzt, cancellationToken));
+        if (abschnitte.Count > UnterlagenText.MaxAbschnitte)
+        {
+            return UnterlageResult<UnterlageView>.Failed(UnterlageFailure.ZuUmfangreich);
+        }
+
+        return await SpeichernAsync(bereich, geprueft, inhalt, "application/pdf", ".pdf", datei.Dateiname, abschnitte, ersetzt, cancellationToken);
     }
 
     public async Task<UnterlageResult<UnterlageView>> TextAsync(UnterlagenBereich bereich, UnterlageTextEingabe eingabe, Guid? ersetzt, CancellationToken cancellationToken)
@@ -167,7 +175,12 @@ internal sealed partial class SteuerwissenService(
             return UnterlageResult<UnterlageView>.Invalid([new FieldError("text", FieldErrorCode.Required)]);
         }
 
-        return UnterlageResult<UnterlageView>.Ok(await SpeichernAsync(bereich, geprueft, Encoding.UTF8.GetBytes(text!), "text/markdown", ".md", null, abschnitte, ersetzt, cancellationToken));
+        if (abschnitte.Count > UnterlagenText.MaxAbschnitte)
+        {
+            return UnterlageResult<UnterlageView>.Failed(UnterlageFailure.ZuUmfangreich);
+        }
+
+        return await SpeichernAsync(bereich, geprueft, Encoding.UTF8.GetBytes(text!), "text/markdown", ".md", null, abschnitte, ersetzt, cancellationToken);
     }
 
     public async Task<UnterlageResult<UnterlageView>> AendernAsync(UnterlagenBereich bereich, Guid id, UnterlageAenderung aenderung, CancellationToken cancellationToken)
@@ -248,60 +261,174 @@ internal sealed partial class SteuerwissenService(
         var passend = allgemein.Where(unterlage => unterlage.GiltFuer(jahr)).ToDictionary(unterlage => unterlage.Id);
         var passendEigene = eigene.Where(unterlage => unterlage.GiltFuer(jahr)).ToDictionary(unterlage => unterlage.Id);
 
-        var abschnitte = new List<(UnterlagenBereich Bereich, UnterlageFassung Unterlage, UnterlagenAbschnitt Abschnitt)>();
+        // First of every section only what the search by meaning needs: its place and its vector, no text.
+        var abschnitte = new List<SuchAbschnitt>();
         if (passend.Count > 0)
         {
             var ids = passend.Keys.ToList();
-            abschnitte.AddRange((await context.Set<UnterlageAbschnitt>().AsNoTracking().Where(abschnitt => ids.Contains(abschnitt.UnterlageId)).ToListAsync(cancellationToken))
-                .Select(abschnitt => (UnterlagenBereich.Allgemein, (UnterlageFassung)passend[abschnitt.UnterlageId], (UnterlagenAbschnitt)abschnitt)));
+            abschnitte.AddRange((await context.Set<UnterlageAbschnitt>().AsNoTracking()
+                    .Where(abschnitt => ids.Contains(abschnitt.UnterlageId))
+                    .Select(abschnitt => new { abschnitt.Id, abschnitt.UnterlageId, abschnitt.Nr, abschnitt.Seite, abschnitt.Einbettung })
+                    .ToListAsync(cancellationToken))
+                .Select(abschnitt => new SuchAbschnitt(UnterlagenBereich.Allgemein, passend[abschnitt.UnterlageId], abschnitt.Id, abschnitt.Nr, abschnitt.Seite, abschnitt.Einbettung)));
         }
 
         if (passendEigene.Count > 0)
         {
             var ids = passendEigene.Keys.ToList();
-            abschnitte.AddRange((await context.Set<MandantUnterlageAbschnitt>().AsNoTracking().Where(abschnitt => ids.Contains(abschnitt.UnterlageId)).ToListAsync(cancellationToken))
-                .Select(abschnitt => (UnterlagenBereich.Mandant, (UnterlageFassung)passendEigene[abschnitt.UnterlageId], (UnterlagenAbschnitt)abschnitt)));
+            abschnitte.AddRange((await context.Set<MandantUnterlageAbschnitt>().AsNoTracking()
+                    .Where(abschnitt => ids.Contains(abschnitt.UnterlageId))
+                    .Select(abschnitt => new { abschnitt.Id, abschnitt.UnterlageId, abschnitt.Nr, abschnitt.Seite, abschnitt.Einbettung })
+                    .ToListAsync(cancellationToken))
+                .Select(abschnitt => new SuchAbschnitt(UnterlagenBereich.Mandant, passendEigene[abschnitt.UnterlageId], abschnitt.Id, abschnitt.Nr, abschnitt.Seite, abschnitt.Einbettung)));
         }
 
-        // By meaning where the sections have vectors and the question gets one; by words always, as a fallback and a help.
+        // By meaning where sections have a vector of the length set and the question gets one; by words always, as a fallback and a help.
+        var laenge = options.Value.EmbeddingDimensionen * sizeof(float);
         float[]? frageVektor = null;
-        if (abschnitte.Any(entry => entry.Abschnitt.Einbettung is not null))
+        if (abschnitte.Any(abschnitt => abschnitt.Einbettung?.Length == laenge))
         {
             var antwort = await modell.EinbettenAsync(new EinbettungsAnfrage(Zweck, [frage]), cancellationToken);
             frageVektor = antwort.Vektoren is [var vektor] ? vektor : null;
         }
 
+        // Then the text only of sections that hold a word of the question (see SuchRegeln.LikeMuster); for every other one the
+        // share of the words is what its title has, as before when the text was read too.
         var suchwoerter = SuchRegeln.Suchwoerter(frage);
-        var treffer = abschnitte
-            .Select(entry =>
+        var texte = await WortTexteAsync(suchwoerter, [.. passend.Keys], [.. passendEigene.Keys], cancellationToken);
+        var bewertet = abschnitte
+            .Select(abschnitt =>
             {
-                var bedeutung = frageVektor is null ? null : SuchRegeln.Aehnlichkeit(frageVektor, entry.Abschnitt.Einbettung);
-                var woerter = SuchRegeln.Wortanteil(suchwoerter, $"{entry.Unterlage.Titel} {entry.Abschnitt.Ueberschrift} {entry.Abschnitt.Text}");
+                var bedeutung = frageVektor is null ? null : SuchRegeln.Aehnlichkeit(frageVektor, abschnitt.Einbettung);
+                var woerter = texte.TryGetValue(abschnitt.Id, out var text)
+                    ? SuchRegeln.Wortanteil(suchwoerter, $"{abschnitt.Unterlage.Titel} {text.Ueberschrift} {text.Text}")
+                    : SuchRegeln.Wortanteil(suchwoerter, abschnitt.Unterlage.Titel);
                 var passung = bedeutung is { } wert ? (0.8 * wert) + (0.2 * woerter) : woerter;
                 var gefunden = bedeutung is { } aehnlich ? aehnlich >= SuchRegeln.MindestAehnlichkeit || woerter >= 0.5 : woerter >= SuchRegeln.MindestWortanteil;
-                return (entry, passung, gefunden, nachBedeutung: bedeutung is not null);
+                return (abschnitt, passung, gefunden, nachBedeutung: bedeutung is not null);
             })
             .Where(kandidat => kandidat.gefunden)
             .OrderByDescending(kandidat => kandidat.passung)
             .Take(Math.Clamp(hoechstens, 1, 10))
+            .ToList();
+
+        // Last the text of the hits found by meaning or by their title alone.
+        await TexteDerTrefferAsync(texte, [.. bewertet.Select(kandidat => kandidat.abschnitt)], cancellationToken);
+        var treffer = bewertet
             .Select(kandidat => new SteuerwissenTreffer(
-                kandidat.entry.Bereich,
-                kandidat.entry.Unterlage.Id,
-                kandidat.entry.Unterlage.Titel,
-                kandidat.entry.Unterlage.Art,
-                kandidat.entry.Unterlage.Herausgeber,
-                kandidat.entry.Unterlage.Stand,
-                kandidat.entry.Unterlage.JahrVon,
-                kandidat.entry.Unterlage.JahrBis,
-                kandidat.entry.Abschnitt.Nr,
-                kandidat.entry.Abschnitt.Seite,
-                kandidat.entry.Abschnitt.Ueberschrift,
-                kandidat.entry.Abschnitt.Text,
+                kandidat.abschnitt.Bereich,
+                kandidat.abschnitt.Unterlage.Id,
+                kandidat.abschnitt.Unterlage.Titel,
+                kandidat.abschnitt.Unterlage.Art,
+                kandidat.abschnitt.Unterlage.Herausgeber,
+                kandidat.abschnitt.Unterlage.Stand,
+                kandidat.abschnitt.Unterlage.JahrVon,
+                kandidat.abschnitt.Unterlage.JahrBis,
+                kandidat.abschnitt.Nr,
+                kandidat.abschnitt.Seite,
+                texte[kandidat.abschnitt.Id].Ueberschrift,
+                texte[kandidat.abschnitt.Id].Text,
                 Math.Round(Math.Clamp(kandidat.passung, 0, 1), 3),
                 kandidat.nachBedeutung))
             .ToList();
-        LogSearched(logger, jahr, abschnitte.Count, treffer.Count, frageVektor is not null);
+        LogSearched(logger, jahr, abschnitte.Count, texte.Count, treffer.Count, frageVektor is not null);
         return new SteuerwissenSuche(jahr, treffer, vorhandeneJahre);
+    }
+
+    /// <summary>A section as the first step of the search reads it: where it stands and its vector, without its text.</summary>
+    private sealed record SuchAbschnitt(UnterlagenBereich Bereich, UnterlageFassung Unterlage, Guid Id, int Nr, int? Seite, byte[]? Einbettung);
+
+    /// <summary>
+    /// Heading and text of the sections of these versions that may hold a word of the question – found by the database with a
+    /// pattern per word that takes every way of writing it (umlauts, „ss“, accents), so that what is read stays small.
+    /// </summary>
+    private async Task<Dictionary<Guid, (string? Ueberschrift, string Text)>> WortTexteAsync(
+        IReadOnlyList<string> suchwoerter, List<Guid> allgemeine, List<Guid> eigene, CancellationToken cancellationToken)
+    {
+        var texte = new Dictionary<Guid, (string? Ueberschrift, string Text)>();
+        if (suchwoerter.Count == 0)
+        {
+            return texte;
+        }
+
+        var muster = suchwoerter.Select(SuchRegeln.LikeMuster).ToList();
+        if (allgemeine.Count > 0)
+        {
+            foreach (var abschnitt in await context.Set<UnterlageAbschnitt>().AsNoTracking()
+                .Where(abschnitt => allgemeine.Contains(abschnitt.UnterlageId))
+                .Where(EinesDerMuster<UnterlageAbschnitt>(muster))
+                .Select(abschnitt => new { abschnitt.Id, abschnitt.Ueberschrift, abschnitt.Text })
+                .ToListAsync(cancellationToken))
+            {
+                texte[abschnitt.Id] = (abschnitt.Ueberschrift, abschnitt.Text);
+            }
+        }
+
+        if (eigene.Count > 0)
+        {
+            foreach (var abschnitt in await context.Set<MandantUnterlageAbschnitt>().AsNoTracking()
+                .Where(abschnitt => eigene.Contains(abschnitt.UnterlageId))
+                .Where(EinesDerMuster<MandantUnterlageAbschnitt>(muster))
+                .Select(abschnitt => new { abschnitt.Id, abschnitt.Ueberschrift, abschnitt.Text })
+                .ToListAsync(cancellationToken))
+            {
+                texte[abschnitt.Id] = (abschnitt.Ueberschrift, abschnitt.Text);
+            }
+        }
+
+        return texte;
+    }
+
+    /// <summary>
+    /// „Text or heading like one of the patterns“, as one condition the database evaluates: <c>Text LIKE @p0 OR Ueberschrift
+    /// LIKE @p0 OR …</c>. The patterns are parameters; they hold letters, „%“ and „[…]“ only.
+    /// </summary>
+    private static Expression<Func<TAbschnitt, bool>> EinesDerMuster<TAbschnitt>(IReadOnlyList<string> muster)
+        where TAbschnitt : UnterlagenAbschnitt
+    {
+        var abschnitt = Expression.Parameter(typeof(TAbschnitt), "abschnitt");
+        var like = typeof(DbFunctionsExtensions).GetMethod(nameof(DbFunctionsExtensions.Like), [typeof(DbFunctions), typeof(string), typeof(string)])!;
+        var functions = Expression.Constant(EF.Functions);
+        Expression? bedingung = null;
+        foreach (var wort in muster)
+        {
+            // A captured value, so that the database gets a parameter, not a literal.
+            Expression<Func<string>> parameter = () => wort;
+            foreach (var feld in new[] { nameof(UnterlagenAbschnitt.Text), nameof(UnterlagenAbschnitt.Ueberschrift) })
+            {
+                var teil = Expression.Call(like, functions, Expression.Property(abschnitt, feld), parameter.Body);
+                bedingung = bedingung is null ? teil : Expression.OrElse(bedingung, teil);
+            }
+        }
+
+        return Expression.Lambda<Func<TAbschnitt, bool>>(bedingung ?? Expression.Constant(false), abschnitt);
+    }
+    /// <summary>Adds heading and text of the hits not read yet – a handful at most.</summary>
+    private async Task TexteDerTrefferAsync(Dictionary<Guid, (string? Ueberschrift, string Text)> texte, List<SuchAbschnitt> treffer, CancellationToken cancellationToken)
+    {
+        var allgemeine = treffer.Where(abschnitt => abschnitt.Bereich == UnterlagenBereich.Allgemein && !texte.ContainsKey(abschnitt.Id)).Select(abschnitt => abschnitt.Id).ToList();
+        var eigene = treffer.Where(abschnitt => abschnitt.Bereich == UnterlagenBereich.Mandant && !texte.ContainsKey(abschnitt.Id)).Select(abschnitt => abschnitt.Id).ToList();
+        if (allgemeine.Count > 0)
+        {
+            foreach (var abschnitt in await context.Set<UnterlageAbschnitt>().AsNoTracking()
+                .Where(abschnitt => allgemeine.Contains(abschnitt.Id))
+                .Select(abschnitt => new { abschnitt.Id, abschnitt.Ueberschrift, abschnitt.Text })
+                .ToListAsync(cancellationToken))
+            {
+                texte[abschnitt.Id] = (abschnitt.Ueberschrift, abschnitt.Text);
+            }
+        }
+
+        if (eigene.Count > 0)
+        {
+            foreach (var abschnitt in await context.Set<MandantUnterlageAbschnitt>().AsNoTracking()
+                .Where(abschnitt => eigene.Contains(abschnitt.Id))
+                .Select(abschnitt => new { abschnitt.Id, abschnitt.Ueberschrift, abschnitt.Text })
+                .ToListAsync(cancellationToken))
+            {
+                texte[abschnitt.Id] = (abschnitt.Ueberschrift, abschnitt.Text);
+            }
+        }
     }
 
     public Task<AllgemeinerVerbrauchView> AllgemeinerVerbrauchAsync(CancellationToken cancellationToken) => verbrauch.AllgemeinMonatAsync(cancellationToken);
@@ -311,7 +438,7 @@ internal sealed partial class SteuerwissenService(
 
     // --- Storing ------------------------------------------------------------------------------------
 
-    private async Task<UnterlageView> SpeichernAsync(
+    private async Task<UnterlageResult<UnterlageView>> SpeichernAsync(
         UnterlagenBereich bereich,
         UnterlageDaten daten,
         byte[] inhalt,
@@ -344,12 +471,26 @@ internal sealed partial class SteuerwissenService(
                 context.AddRange(abschnitte.Select((abschnitt, index) => UnterlageAbschnitt.Create(Guid.CreateVersion7(), id, index + 1, abschnitt.Seite, abschnitt.Ueberschrift, abschnitt.Text)));
             }
 
-            if (ersetzt is { } alt && await LadenAsync(bereich, alt, tracked: true, cancellationToken) is { } alte)
+            if (ersetzt is { } alt)
             {
+                // Checked before, but another request may have replaced it meanwhile: then this one does not stand.
+                var alte = await LadenAsync(bereich, alt, tracked: true, cancellationToken);
+                if (alte is not { ErsetztDurchId: null })
+                {
+                    await VerwerfenAsync(datei);
+                    return UnterlageResult<UnterlageView>.Failed(alte is null ? UnterlageFailure.NotFound : UnterlageFailure.Ersetzt);
+                }
+
                 alte.ErsetzenDurch(id);
             }
 
             await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Two new versions of the same one at once: the first stands, the second is answered as replaced.
+            await VerwerfenAsync(datei);
+            return UnterlageResult<UnterlageView>.Failed(UnterlageFailure.Ersetzt);
         }
         catch
         {
@@ -361,7 +502,14 @@ internal sealed partial class SteuerwissenService(
         LogStored(logger, id, bereich.ToString(), abschnitte.Count, inhalt.Length);
         warteschlange.Einreihen(mandantId, id);
         var gespeichert = (await LadenAsync(bereich, id, tracked: false, cancellationToken))!;
-        return View(bereich, gespeichert, abschnitte.Count);
+        return UnterlageResult<UnterlageView>.Ok(View(bereich, gespeichert, abschnitte.Count));
+    }
+
+    /// <summary>Forgets what this request was about to store, and its file: nothing refers to it.</summary>
+    private async Task VerwerfenAsync(string datei)
+    {
+        context.ChangeTracker.Clear();
+        await documents.DeleteAsync(datei, CancellationToken.None);
     }
 
     private async Task<UnterlageResult<UnterlageView>?> ErsetzbarAsync(UnterlagenBereich bereich, Guid? ersetzt, CancellationToken cancellationToken)
@@ -495,6 +643,6 @@ internal sealed partial class SteuerwissenService(
     [LoggerMessage(Level = LogLevel.Information, Message = "Unterlage {UnterlageId} ({Area}) stored with {Sections} sections, {Bytes} bytes.")]
     private static partial void LogStored(ILogger logger, Guid unterlageId, string area, int sections, int bytes);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Steuerwissen searched for {Year}: {Sections} sections, {Hits} hits, by meaning {ByMeaning}.")]
-    private static partial void LogSearched(ILogger logger, int year, int sections, int hits, bool byMeaning);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Steuerwissen searched for {Year}: {Sections} sections, {TextsRead} texts read, {Hits} hits, by meaning {ByMeaning}.")]
+    private static partial void LogSearched(ILogger logger, int year, int sections, int textsRead, int hits, bool byMeaning);
 }

@@ -88,21 +88,42 @@ export const unterlagenKeys = {
 /** The address of the original file, shown by the browser. */
 export const unterlageDateiAdresse = (ort: UnterlagenOrt, id: string) => `/api${lesePfad(ort)}/${id}/datei`
 
-/** While a version is being prepared, the list asks again now and then, so that its state changes on its own. */
-const solangeVorbereitet = (liste: UnterlageView[] | undefined) => (liste?.some((entry) => entry.vorbereitung === 'Wartet') ? 3000 : false)
+/** How long a page asks again while a version is being prepared; then it stops and says to look later. */
+export const maxNachfragenMs = 2 * 60 * 1000
+
+/** Since when each list or detail (by its query key) has seen a version waiting; reset when nothing waits or the page opens anew. */
+const wartetSeit = new Map<string, number>()
+
+/** While a version is being prepared, a page asks again every three seconds, so that its state changes on its own – for a while. */
+function nachfragen(queryHash: string, wartet: boolean): number | false {
+  if (!wartet) {
+    wartetSeit.delete(queryHash)
+    return false
+  }
+  const seit = wartetSeit.get(queryHash) ?? Date.now()
+  wartetSeit.set(queryHash, seit)
+  return Date.now() - seit < maxNachfragenMs ? 3000 : false
+}
+
+/** A page opened anew asks again from the start; `schluessel` is its query key as JSON. */
+export function nachfragenNeuBeginnen(schluessel: string) {
+  wartetSeit.delete(schluessel)
+}
+
+const wartetEine = (liste: UnterlageView[] | undefined) => liste?.some((entry) => entry.vorbereitung === 'Wartet') ?? false
 
 export const unterlagenQuery = (ort: UnterlagenOrt, jahr: number | null) =>
   queryOptions({
     queryKey: unterlagenKeys.liste(ort, jahr),
     queryFn: ({ signal }) => api<UnterlageView[]>(`${lesePfad(ort)}${jahr ? `?jahr=${jahr}` : ''}`, { signal }),
-    refetchInterval: (query) => solangeVorbereitet(query.state.data),
+    refetchInterval: (query) => nachfragen(JSON.stringify(query.queryKey), wartetEine(query.state.data)),
   })
 
 export const unterlageQuery = (ort: UnterlagenOrt, id: string) =>
   queryOptions({
     queryKey: unterlagenKeys.detail(ort, id),
     queryFn: ({ signal }) => api<UnterlageDetail>(`${lesePfad(ort)}/${id}`, { signal }),
-    refetchInterval: (query) => (query.state.data?.unterlage.vorbereitung === 'Wartet' ? 3000 : false),
+    refetchInterval: (query) => nachfragen(JSON.stringify(query.queryKey), query.state.data?.unterlage.vorbereitung === 'Wartet'),
   })
 
 export const allgemeinerVerbrauchQuery = queryOptions({

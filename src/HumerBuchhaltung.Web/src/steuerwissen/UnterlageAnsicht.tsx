@@ -3,12 +3,13 @@ import { useLocation } from '@tanstack/react-router'
 import { ExternalLink, FileText } from 'lucide-react'
 import { useEffect, type ReactNode } from 'react'
 import { errorText } from '../api/queries.ts'
-import { unterlageDateiAdresse, unterlageQuery, type UnterlagenOrt, type UnterlageView } from '../api/unterlagen.ts'
+import { unterlageDateiAdresse, unterlagenKeys, unterlageQuery, type UnterlagenOrt, type UnterlageView } from '../api/unterlagen.ts'
 import { cx } from '../ui/cx.ts'
 import { Badge, Loading, Notice } from '../ui/Feedback.tsx'
 import { formatDate } from '../ui/format.ts'
 import { PageHeader } from '../ui/Layout.tsx'
-import { jahreText, suchstand, unterlageArten } from './texte.ts'
+import { hinweisDauertLaenger, jahreText, suchstand, unterlageArten } from './texte.ts'
+import { useNachfrageFrist } from './useNachfrageFrist.ts'
 
 /**
  * One version of a Unterlage with all its sections word for word – where a citation of the Assistent leads. The cited
@@ -27,6 +28,7 @@ export function UnterlageAnsicht({
   neuere: (unterlage: UnterlageView) => ReactNode
 }) {
   const detail = useQuery(unterlageQuery(ort, id))
+  const dauertLaenger = useNachfrageFrist(unterlagenKeys.detail(ort, id), detail.data?.unterlage.vorbereitung === 'Wartet')
   const hash = useLocation({ select: (location) => location.hash })
   const markiert = /^abschnitt-(\d+)$/.exec(hash)?.[1]
 
@@ -73,6 +75,7 @@ export function UnterlageAnsicht({
         ) : null}
       </div>
       <p className="text-sm text-ink-muted">{stand.erklaerung}</p>
+      {dauertLaenger ? <Notice kind="info">{hinweisDauertLaenger}</Notice> : null}
       {ersetztDurch ? <Notice kind="info">Diese Fassung ist ersetzt: {neuere(ersetztDurch)}</Notice> : null}
 
       <ol className="grid gap-3" aria-label="Abschnitte">

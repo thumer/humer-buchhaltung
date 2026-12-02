@@ -80,20 +80,30 @@ function Rahmen({ children }: { children: ReactNode }) {
       {status.data?.verbrauch.limitErreicht ? (
         <Notice kind="warning">Das Monatslimit ist erreicht. Fragen werden gespeichert, aber erst im nächsten Monat wieder beantwortet.</Notice>
       ) : null}
+      {status.data?.verbrauch.steuerwissenLimitErreicht ? (
+        <Notice kind="info">
+          Das Monatslimit für Unterlagen ist erreicht. Bis zum nächsten Monat sucht der Assistent in den Unterlagen nur nach Wörtern und bereitet
+          keine neuen vor; Fragen beantwortet er weiter.
+        </Notice>
+      ) : null}
       {children}
       {status.data ? <Verbrauch status={status.data} /> : null}
     </div>
   )
 }
 
-/** The use of this month, in small print: roughly in euro where prices are set, always in tokens. */
+/**
+ * The use of this month, in small print: roughly in euro where prices are set, always in tokens – the chat and, apart with a
+ * limit of its own, the preparing and searching of the Unterlagen.
+ */
 function Verbrauch({ status }: { status: AssistentStatus }) {
   const { verbrauch } = status
   const [monat, jahr] = [verbrauch.monat.slice(5), verbrauch.monat.slice(0, 4)]
   return (
     <p className="text-xs text-ink-muted">
       Diesen Monat ({monat}/{jahr}){verbrauch.euro !== null ? ` etwa ${formatEuro(verbrauch.euro)}, ` : ' '}
-      {formatNumber(verbrauch.tokens)} von {formatNumber(verbrauch.limit)} Tokens
+      {formatNumber(verbrauch.tokens)} von {formatNumber(verbrauch.limit)} Tokens · Unterlagen {formatNumber(verbrauch.steuerwissenTokens)} von{' '}
+      {formatNumber(verbrauch.steuerwissenLimit)} Tokens
       {verbrauch.preisStand ? ` · Preise: ${verbrauch.preisStand}` : null}
       {status.quelle ? ` · ${status.quelle}` : null}
     </p>

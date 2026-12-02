@@ -43,6 +43,13 @@ export function suchstand(unterlage: UnterlageView): { text: string; tone: 'neut
   }
 }
 
+/** When the preparation takes longer than a page asks again. */
+export const hinweisDauertLaenger =
+  'Die Vorbereitung dauert länger. Bis dahin wird nach Wörtern gesucht; bitte die Seite später wieder ansehen. Hängt sie fest, startet „Neu vorbereiten“ sie noch einmal.'
+
+/** The note in the upload dialog: the name of the file stays visible. */
+export const hinweisDateiname = 'Der Dateiname wird mit der Unterlage gespeichert und ist für alle sichtbar, die sie lesen dürfen.'
+
 /** The note for whoever deposits Unterlagen: what belongs here, and whose texts they are. */
 export const hinweisAblage =
   'Der Assistent beantwortet allgemeine Steuerfragen nur aus diesen Unterlagen und nennt dabei Quelle und Jahr; was sie nicht abdecken, kann er nicht belegen. Bitte nur Unterlagen hinterlegen, die frei verfügbar sind oder für die eine Nutzung erlaubt ist, und immer angeben, von wem sie stammen.'

@@ -34,6 +34,12 @@ public sealed class AssistentOptions
     /// </summary>
     public long MonatslimitTokensAllgemein { get; set; } = 5_000_000;
 
+    /// <summary>
+    /// The most tokens a Mandant may use in a month for its Steuerwissen (the vectors of its Unterlagen and of the questions
+    /// searched). Its own limit beside <see cref="MonatslimitTokens"/>, so that an uploaded book never blocks the chat.
+    /// </summary>
+    public long MonatslimitTokensSteuerwissen { get; set; } = 3_000_000;
+
     /// <summary>The scope of the Entra token. The REST reference of the v1 API names this one; the Foundry pages name <c>https://ai.azure.com/.default</c>.</summary>
     public string Scope { get; set; } = "https://cognitiveservices.azure.com/.default";
 
@@ -106,6 +112,7 @@ public sealed class AssistentOptions
         Positiv(nameof(MaxVerlaufZeichen), MaxVerlaufZeichen);
         Positiv(nameof(MonatslimitTokens), MonatslimitTokens);
         Positiv(nameof(MonatslimitTokensAllgemein), MonatslimitTokensAllgemein);
+        Positiv(nameof(MonatslimitTokensSteuerwissen), MonatslimitTokensSteuerwissen);
         Positiv(nameof(EmbeddingDimensionen), EmbeddingDimensionen);
         if (string.IsNullOrWhiteSpace(EmbeddingDeployment))
         {
@@ -116,7 +123,7 @@ public sealed class AssistentOptions
             fehler.Add("Assistent:Scope and Assistent:ReasoningEffort must not be empty.");
         }
 
-        if (Preise is { } preise && (preise.EingabeJeMillion < 0 || preise.GecachteEingabeJeMillion < 0 || preise.AusgabeJeMillion < 0))
+        if (Preise is { } preise && (preise.EingabeJeMillion < 0 || preise.GecachteEingabeJeMillion < 0 || preise.AusgabeJeMillion < 0 || preise.EinbettungJeMillion < 0))
         {
             fehler.Add("Assistent:Preise must not be negative.");
         }
@@ -126,7 +133,7 @@ public sealed class AssistentOptions
 
     internal AssistentPreise? PreiseOderNichts =>
         Preise is { EingabeJeMillion: > 0m, AusgabeJeMillion: > 0m, Stand.Length: > 0 } preise
-            ? new AssistentPreise(preise.EingabeJeMillion, preise.GecachteEingabeJeMillion, preise.AusgabeJeMillion, preise.Stand)
+            ? new AssistentPreise(preise.EingabeJeMillion, preise.GecachteEingabeJeMillion, preise.AusgabeJeMillion, preise.Stand, preise.EinbettungJeMillion)
             : null;
 }
 
@@ -138,6 +145,12 @@ public sealed class AssistentPreisOptions
     public decimal GecachteEingabeJeMillion { get; set; }
 
     public decimal AusgabeJeMillion { get; set; }
+
+    /// <summary>
+    /// The price of the vectors (text-embedding-3-large) per million tokens. By default the Azure list price of
+    /// 0.13 US dollars, about 0.12 euro – to be checked against the price list like the others.
+    /// </summary>
+    public decimal EinbettungJeMillion { get; set; } = 0.12m;
 
     /// <summary>„Azure-Preise vom 01.12.2026 (Sweden Central, Data Zone Standard)“.</summary>
     public string Stand { get; set; } = string.Empty;

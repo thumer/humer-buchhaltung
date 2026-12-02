@@ -46,6 +46,9 @@ internal static class EndpointInventory
         // Questions to the Assistent per person and minute; after the access check, when the person is known.
         Filter<Assistent.AssistentRateLimitFilter>("assistent-limit"),
 
+        // Uploading and preparing Unterlagen per person and ten minutes; each sends text to the service for vectors.
+        Filter<Steuerwissen.UnterlagenRateLimitFilter>("unterlagen-limit"),
+
         // Not a check of access: the action reads the uploaded file from the body itself, and the
         // form is not buffered by the framework first. Listed so that every filter is visible.
         Filter<StreamedUploadAttribute>("streamed-upload"),

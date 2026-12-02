@@ -20,7 +20,7 @@ import { Notice } from '../ui/Feedback.tsx'
 import { DateField, SelectField, TextAreaField, TextField } from '../ui/Field.tsx'
 import { FilePicker } from '../ui/FilePicker.tsx'
 import { Segmented } from '../ui/Segmented.tsx'
-import { artenAllgemein, artenMandant, unterlageArten } from './texte.ts'
+import { artenAllgemein, artenMandant, hinweisDateiname, unterlageArten } from './texte.ts'
 
 /**
  * What the dialog does: a new Unterlage, a new version of one (its data taken over, the content new), or a change of the
@@ -210,7 +210,7 @@ export function UnterlageDialog({
                 label="PDF-Datei"
                 accept="application/pdf,.pdf"
                 acceptText="PDF"
-                hint={`Ein PDF mit Text (kein Scan), höchstens ${maxUnterlageBytes / (1024 * 1024)} MB.`}
+                hint={`Ein PDF mit Text (kein Scan), höchstens ${maxUnterlageBytes / (1024 * 1024)} MB. ${hinweisDateiname}`}
                 error={dateiFehler}
                 onFiles={(files) => {
                   setDatei(files[0] ?? null)

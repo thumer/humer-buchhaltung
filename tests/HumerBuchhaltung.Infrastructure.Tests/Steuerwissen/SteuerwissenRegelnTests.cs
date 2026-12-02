@@ -64,11 +64,12 @@ public sealed class SteuerwissenRegelnTests
     [TestMethod]
     public async Task DemoStandIn_MakesTheSameVectorForTheSameText_UnitLength()
     {
-        var modell = new DemoAssistentModell([]);
+        var modell = new DemoAssistentModell([], Microsoft.Extensions.Options.Options.Create(new AssistentOptions()));
 
         var antwort = await modell.EinbettenAsync(new EinbettungsAnfrage("Test", ["Die Musterpauschale beträgt", "Die Musterpauschale beträgt"]), CancellationToken.None);
 
         CollectionAssert.AreEqual(antwort.Vektoren![0], antwort.Vektoren[1]);
+        Assert.HasCount(new AssistentOptions().EmbeddingDimensionen, antwort.Vektoren[0], "As long as the vectors of the service, so that none counts as of another length.");
         Assert.AreEqual(1.0, Math.Sqrt(antwort.Vektoren[0].Sum(wert => (double)wert * wert)), 0.0001);
     }
 }

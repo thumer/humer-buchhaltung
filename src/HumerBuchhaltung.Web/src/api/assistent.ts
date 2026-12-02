@@ -16,6 +16,10 @@ export interface AssistentVerbrauch {
   euro: number | null
   /** Date and source of the prices. */
   preisStand: string | null
+  /** The Steuerwissen (vectors of the Unterlagen and of the questions searched) apart, against a limit of its own; `euro` covers both. */
+  steuerwissenTokens: number
+  steuerwissenLimit: number
+  steuerwissenLimitErreicht: boolean
 }
 
 export interface AssistentStatus {

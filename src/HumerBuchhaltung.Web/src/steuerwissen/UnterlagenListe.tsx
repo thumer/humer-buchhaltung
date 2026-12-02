@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react'
 import { errorText } from '../api/queries.ts'
 import {
   datenAus,
+  unterlagenKeys,
   unterlagenQuery,
   useUnterlageAendern,
   useUnterlageVorbereiten,
@@ -16,7 +17,8 @@ import { Row, RowList, RowTitle } from '../ui/Layout.tsx'
 import { Menu, MenuItem } from '../ui/Menu.tsx'
 import { useToast } from '../ui/Toast.tsx'
 import { UnterlageDialog, type UnterlageDialogModus } from './UnterlageDialog.tsx'
-import { jahreText, suchstand, unterlageArten } from './texte.ts'
+import { hinweisDauertLaenger, jahreText, suchstand, unterlageArten } from './texte.ts'
+import { useNachfrageFrist } from './useNachfrageFrist.ts'
 
 /**
  * The Unterlagen of a place for a year, the newest first. Earlier versions and switched-off ones are hidden until asked
@@ -39,6 +41,10 @@ export function UnterlagenListe({
   const [alleJahre, setAlleJahre] = useState(false)
   const [fruehere, setFruehere] = useState(false)
   const liste = useQuery(unterlagenQuery(ort, alleJahre ? null : jahr))
+  const dauertLaenger = useNachfrageFrist(
+    unterlagenKeys.liste(ort, alleJahre ? null : jahr),
+    liste.data?.some((unterlage) => unterlage.vorbereitung === 'Wartet') ?? false,
+  )
   const [dialog, setDialog] = useState<UnterlageDialogModus | null>(null)
   const [fehler, setFehler] = useState<string | null>(null)
   const aendern = useUnterlageAendern(ort)
@@ -73,6 +79,7 @@ export function UnterlagenListe({
   return (
     <div className="grid gap-3">
       {fehler ? <Notice kind="error">{fehler}</Notice> : null}
+      {dauertLaenger ? <Notice kind="info">{hinweisDauertLaenger}</Notice> : null}
       {sichtbar.length === 0 ? (
         <p className="text-sm text-ink-muted">
           {liste.data.length === 0 ? leer : 'Keine wird durchsucht: Alle sind ausgeschaltet oder durch eine neuere Fassung ersetzt.'}
@@ -106,7 +113,7 @@ export function UnterlagenListe({
                       <MenuItem onSelect={() => setDialog({ modus: 'ersetzen', alte: unterlage })}>Neue Fassung …</MenuItem>
                       <MenuItem onSelect={() => setDialog({ modus: 'aendern', unterlage })}>Angaben ändern …</MenuItem>
                       <MenuItem onSelect={() => schalten(unterlage)}>{unterlage.aktiv ? 'Ausschalten' : 'Einschalten'}</MenuItem>
-                      {unterlage.aktiv && unterlage.vorbereitung !== 'Bereit' ? (
+                      {unterlage.aktiv && !(unterlage.vorbereitung === 'Bereit' && unterlage.eingebettet) ? (
                         <MenuItem onSelect={() => neuVorbereiten(unterlage)}>Neu vorbereiten</MenuItem>
                       ) : null}
                     </Menu>

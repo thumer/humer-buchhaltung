@@ -20,6 +20,7 @@ public sealed class UnterlagenAdministrationController(ISteuerwissenService steu
         TypedResults.Ok(await steuerwissen.AllgemeinerVerbrauchAsync(cancellationToken));
 
     [HttpPost(Name = "UploadUnterlage")]
+    [TypeFilter<UnterlagenRateLimitFilter>]
     [StreamedUpload]
     [RequestSizeLimit(UnterlagenAnswers.BodyBytes)]
     [EndpointSummary("Stores a PDF with text layer as a general Unterlage (data as form fields before the file); its vectors are made in the background.")]
@@ -27,6 +28,7 @@ public sealed class UnterlagenAdministrationController(ISteuerwissenService steu
         await HochladenAsync(null, cancellationToken);
 
     [HttpPost("text", Name = "CreateUnterlageText")]
+    [TypeFilter<UnterlagenRateLimitFilter>]
     [EndpointSummary("Stores a pasted text (Markdown) as a general Unterlage.")]
     public async Task<Results<Ok<UnterlageView>, ValidationProblem, ProblemHttpResult>> TextAsync([FromBody] UnterlageTextEingabe eingabe, CancellationToken cancellationToken) =>
         UnterlagenAnswers.From(await steuerwissen.TextAsync(UnterlagenBereich.Allgemein, eingabe, null, cancellationToken));
@@ -37,6 +39,7 @@ public sealed class UnterlagenAdministrationController(ISteuerwissenService steu
         UnterlagenAnswers.From(await steuerwissen.AendernAsync(UnterlagenBereich.Allgemein, id, aenderung, cancellationToken));
 
     [HttpPost("{id:guid}/ersetzen", Name = "ReplaceUnterlage")]
+    [TypeFilter<UnterlagenRateLimitFilter>]
     [StreamedUpload]
     [RequestSizeLimit(UnterlagenAnswers.BodyBytes)]
     [EndpointSummary("Replaces a general Unterlage by a new version from a PDF; the old one stays readable and is no longer searched.")]
@@ -44,11 +47,13 @@ public sealed class UnterlagenAdministrationController(ISteuerwissenService steu
         await HochladenAsync(id, cancellationToken);
 
     [HttpPost("{id:guid}/ersetzen/text", Name = "ReplaceUnterlageText")]
+    [TypeFilter<UnterlagenRateLimitFilter>]
     [EndpointSummary("Replaces a general Unterlage by a new version from a pasted text.")]
     public async Task<Results<Ok<UnterlageView>, ValidationProblem, ProblemHttpResult>> ErsetzenTextAsync(Guid id, [FromBody] UnterlageTextEingabe eingabe, CancellationToken cancellationToken) =>
         UnterlagenAnswers.From(await steuerwissen.TextAsync(UnterlagenBereich.Allgemein, eingabe, id, cancellationToken));
 
     [HttpPost("{id:guid}/vorbereitung", Name = "PrepareUnterlage")]
+    [TypeFilter<UnterlagenRateLimitFilter>]
     [EndpointSummary("Makes the vectors of a general Unterlage anew in the background, after a failure or a wait too long.")]
     public async Task<Results<Ok<UnterlageView>, ValidationProblem, ProblemHttpResult>> VorbereitenAsync(Guid id, CancellationToken cancellationToken) =>
         UnterlagenAnswers.From(await steuerwissen.VorbereitenAsync(UnterlagenBereich.Allgemein, id, cancellationToken));
