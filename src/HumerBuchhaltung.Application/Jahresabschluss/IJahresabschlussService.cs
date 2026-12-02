@@ -39,6 +39,9 @@ public enum PruefpunktArt
 
     /// <summary>The Jahresmappe (Export) as the record of what was declared: a recommendation, not checked.</summary>
     Jahresmappe,
+
+    /// <summary>The Prüflauf of the year: errors and hints to look at that are still open. A hint – the person decides.</summary>
+    Pruefung,
 }
 
 /// <summary>

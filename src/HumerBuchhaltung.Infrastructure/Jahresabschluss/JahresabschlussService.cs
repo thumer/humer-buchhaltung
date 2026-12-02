@@ -1,4 +1,3 @@
-using System.Data;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -31,10 +30,8 @@ namespace HumerBuchhaltung.Infrastructure.Jahresabschluss;
 /// (<see cref="IAnlagenverzeichnisService"/>); Vorschläge, trips and Eigenverbrauch are counted here by their rules.
 /// </para>
 /// <para>
-/// Closing runs in one serializable transaction, as the other steps that must not race (taking the Fahrtenliste over,
-/// issuing an invoice): the state is read again inside it, compared with the one the person saw, the Buchungen of the year
-/// are festgeschrieben (<see cref="AbgeschlossenesJahr.FestgeschriebenMit"/>) and the closing is recorded, in one save. A
-/// second closing at the same moment is refused by the unique index; a Buchung changed meanwhile by its version.
+/// Closing reads the state again, compares it with the one the person saw, festschreibt the Buchungen of the year
+/// (<see cref="AbgeschlossenesJahr.FestgeschriebenMit"/>) and records the closing, in one save. A second closing at the same moment is refused by the unique index; a Buchung changed meanwhile by its version.
 /// </para>
 /// </remarks>
 internal sealed class JahresabschlussService(
@@ -45,7 +42,8 @@ internal sealed class JahresabschlussService(
     IBuchungService buchungen,
     IUvaService uva,
     IBelegService belege,
-    IAnlagenverzeichnisService anlagen) : IJahresabschlussService
+    IAnlagenverzeichnisService anlagen,
+    Application.Pruefung.IPruefungService pruefung) : IJahresabschlussService
 {
     private const int UniqueIndexViolation = 2601;
     private const int UniqueConstraintViolation = 2627;
@@ -103,11 +101,15 @@ internal sealed class JahresabschlussService(
         return refused ?? JahresabschlussResult.Ok((await GetAsync(jahr, cancellationToken))!);
     }
 
-    /// <summary>Reads the state again, checks it, festschreibt and records the closing; returns the refusal, or null when it is stored.</summary>
+    /// <summary>
+    /// Reads the state again, checks it, festschreibt and records the closing in one save (one transaction); returns the
+    /// refusal, or null when it is stored. The Buchungen are read tracked with their version: one changed since makes the
+    /// save fail as stale, a second closing fails on the unique index. No long locking transaction around the checklist,
+    /// which reads half the books and would deadlock with other work.
+    /// </summary>
     private async Task<JahresabschlussResult?> AbschliessenInTransaktionAsync(Guid mandantId, int jahr, JahresabschlussEingabe eingabe, Confirmation confirmation, CancellationToken cancellationToken)
     {
         context.ChangeTracker.Clear();
-        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
         var lage = await LageAsync(jahr, tracked: true, cancellationToken);
         var stand = lage.Stand;
         if (stand.Abschluss is not null)
@@ -142,17 +144,14 @@ internal sealed class JahresabschlussService(
         }
         catch (DbUpdateConcurrencyException)
         {
-            await transaction.RollbackAsync(cancellationToken);
             return JahresabschlussResult.Failed(JahresabschlussFailure.Stale);
         }
         catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: UniqueIndexViolation or UniqueConstraintViolation })
         {
             // Closed at the same moment elsewhere.
-            await transaction.RollbackAsync(cancellationToken);
             return JahresabschlussResult.Failed(JahresabschlussFailure.Abgeschlossen);
         }
 
-        await transaction.CommitAsync(cancellationToken);
         return null;
     }
 
@@ -190,6 +189,7 @@ internal sealed class JahresabschlussService(
             .. await EigenverbrauchAsync(jahr, cancellationToken),
             await FahrtenAsync(jahr, cancellationToken),
             .. await VorjahrAsync(jahr, cancellationToken),
+            .. await PruefungAsync(jahr, cancellationToken),
             JahresabschlussTexte.Jahresmappe(jahr),
         ];
 
@@ -313,6 +313,15 @@ internal sealed class JahresabschlussService(
         var uebernommen = await context.Set<FahrtenJahresuebernahme>().AsNoTracking().AnyAsync(entry => entry.Jahr == jahr, cancellationToken);
         return JahresabschlussTexte.Fahrten(jahr, fahrten, uebernommen);
     }
+
+    /// <summary>
+    /// The Prüflauf of the year (<see cref="Application.Pruefung.IPruefungService.StandAsync"/>), counted now: open errors and
+    /// hints to look at are a hint, never a hindrance – the person decides whether they matter. Plain hints are left out.
+    /// </summary>
+    private async Task<List<Pruefpunkt>> PruefungAsync(int jahr, CancellationToken cancellationToken) =>
+        (await pruefung.StandAsync(jahr, null, cancellationToken)).Value is { } stand
+            ? [JahresabschlussTexte.Pruefung(jahr, stand.Zahlen.Fehler, stand.Zahlen.BitteAnsehen)]
+            : [];
 
     /// <summary>The year before, when it has Buchungen and is not closed: a hint, never a hindrance (see docs/JAHRESABSCHLUSS.md).</summary>
     private async Task<List<Pruefpunkt>> VorjahrAsync(int jahr, CancellationToken cancellationToken) =>

@@ -38,6 +38,8 @@ import {
   validateEingangSuche,
   validateUvaSuche,
 } from '../prototype/search.ts'
+import { PruefungPage } from '../pruefung/PruefungPage.tsx'
+import { validatePruefungSuche } from '../pruefung/suche.ts'
 import { NeueRechnungPage, RechnungPage, validateEntwurfSuche, validateRechnungSuche } from '../rechnungen/RechnungPage.tsx'
 import { RechnungenPage } from '../rechnungen/RechnungenPage.tsx'
 import { validateRechnungenSuche } from '../rechnungen/texte.ts'
@@ -104,6 +106,7 @@ const workPages = [
   createRoute({ getParentRoute: () => mandantRoute, path: 'anlagen', validateSearch: validateAnlagenSuche, component: AnlagenPage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'fahrten', component: FahrtenPage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'eigenverbrauch', component: EigenverbrauchPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'pruefung', validateSearch: validatePruefungSuche, component: PruefungPage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'export', component: ExportPage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'abschluss', component: JahresabschlussPage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'uebernahme', component: UebernahmePage }),

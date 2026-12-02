@@ -145,6 +145,7 @@ public sealed class JahresabschlussTests
         Assert.AreEqual("Hinweis", Punkt(stand, "OhneBeleg").GetProperty("stand").GetString(), "A1 and U1 have no Beleg.");
         Assert.AreEqual("Hinweis", Punkt(stand, "Jahresmappe").GetProperty("stand").GetString());
         Assert.AreEqual("2033-12-31", stand.GetProperty("aufbewahrenBis").GetString());
+        Assert.AreNotEqual("Hindert", Punkt(stand, "Pruefung").GetProperty("stand").GetString(), "The Prüfung is a hint; the person decides.");
     }
 
     [TestMethod]

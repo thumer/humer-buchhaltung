@@ -125,6 +125,16 @@ public static class JahresabschlussTexte
     public static Pruefpunkt VorjahrOffen(int vorjahr) =>
         new(PruefpunktArt.Vorjahr, PruefpunktStand.Hinweis, "Vorjahr offen", F($"Das Jahr {vorjahr} hat Buchungen und ist nicht abgeschlossen. Üblich ist, die Jahre der Reihe nach abzuschließen."));
 
+    public static Pruefpunkt Pruefung(int jahr, int fehler, int ansehen) =>
+        fehler + ansehen == 0
+            ? new(PruefpunktArt.Pruefung, PruefpunktStand.Erledigt, "Prüfung", F($"Die Prüfung findet in {jahr} keinen offenen Fehler und nichts, was angesehen werden sollte."))
+            : new(
+                PruefpunktArt.Pruefung,
+                PruefpunktStand.Hinweis,
+                "Prüfung",
+                F($"Die Prüfung findet in {jahr} {Zahl(fehler, "einen Fehler", "Fehler")} und {Zahl(ansehen, "einen Punkt", "Punkte")} zum Ansehen. Vor dem Abschluss berichtigen oder bewusst so entscheiden; danach lässt sich im Jahr nichts mehr ändern."),
+                fehler + ansehen);
+
     public static Pruefpunkt Jahresmappe(int jahr) =>
         new(PruefpunktArt.Jahresmappe, PruefpunktStand.Hinweis, "Jahresmappe herunterladen", F($"Vor dem Abschluss die Jahresmappe {jahr} herunterladen und mit den Erklärungen ablegen: Sie hält fest, wie das Jahr abgeschlossen wurde."));
 

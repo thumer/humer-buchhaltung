@@ -17,6 +17,7 @@ export type PruefpunktArt =
   | 'Fahrten'
   | 'Vorjahr'
   | 'Jahresmappe'
+  | 'Pruefung'
 
 /** Erledigt: nothing to do. Hinweis: worth a look, closing is possible. Hindert: closing is refused until it is done. */
 export type PruefpunktStand = 'Erledigt' | 'Hinweis' | 'Hindert'

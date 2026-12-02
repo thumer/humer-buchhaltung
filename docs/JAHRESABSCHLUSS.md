@@ -46,13 +46,14 @@ Der Server rechnet sie (`IJahresabschlussService.GetAsync`), die Seite zeigt sie
 - Eigenverbrauch des Jahres je Standort nicht übernommen (nur Mandanten mit Standort).
 - Fahrten des Jahres nicht übernommen.
 - Das Vorjahr hat Buchungen und ist nicht abgeschlossen.
+- Prüfung (Prüflauf, `IPruefungService.StandAsync` für das Jahr): offene Fehler und Punkte zum Ansehen. Auch Fehler hindern nicht – der Mensch entscheidet, ob sie zählen; berichtigt oder „bewusst so“ entschieden wird auf der Seite „Prüfung“.
 - Jahresmappe herunterladen: eine Empfehlung, ob sie geladen wurde, lässt sich nicht feststellen (der Export speichert nichts).
 
 Der Abschluss ist nur für Mandanten mit Gewinnermittlung im Jahr möglich (dieselbe Regel wie das Menü, `src/app/bereiche.ts`).
 
 ## Abschließen
 
-`POST /api/mandanten/{mandantId}/jahresabschluss/{jahr}` mit `bestaetigt: true`, dem `stand` der gelesenen Checkliste und einer freiwilligen Notiz. In einer serialisierbaren Transaktion wird der Stand neu gerechnet und verglichen (ein Fingerabdruck über Checkliste und die festzuschreibenden Buchungen samt Version), dann werden die Buchungen festgeschrieben und der Abschluss gespeichert. Zweimal gleichzeitig: einer gelingt, der andere bekommt 409 (eindeutiger Index). Die Startseite nennt das Vorjahr ruhig unter „Jahresabschluss“, sobald nichts mehr hindert – nie als nächsten Schritt vor einer Frist.
+`POST /api/mandanten/{mandantId}/jahresabschluss/{jahr}` mit `bestaetigt: true`, dem `stand` der gelesenen Checkliste und einer freiwilligen Notiz. Der Stand wird neu gerechnet und verglichen (ein Fingerabdruck über Checkliste und die festzuschreibenden Buchungen samt Version), dann werden die Buchungen festgeschrieben und der Abschluss gespeichert – in einem Speichern, also einer Transaktion. Eine inzwischen geänderte Buchung lässt das Speichern an ihrer Version scheitern (409 „Inzwischen geändert“); zweimal gleichzeitig: einer gelingt, der andere bekommt 409 (eindeutiger Index). Eine serialisierbare Transaktion um die ganze Checkliste wäre sicherer gegen neue Buchungen im selben Augenblick, liest aber halb die Bücher und verklemmte sich unter Last mit anderer Arbeit; das Restfenster deckt die Regel beim Speichern. Die Startseite nennt das Vorjahr ruhig unter „Jahresabschluss“, sobald nichts mehr hindert – nie als nächsten Schritt vor einer Frist.
 
 ## Was danach abgelehnt wird
 
@@ -89,7 +90,6 @@ Auswertungen (Einnahmen-Ausgaben-Rechnung, UVA, Anlagen, Export) zeigen das Jahr
 ## Grenzen und Offenes
 
 - Restfenster: Die Regel beim Speichern liest den Abschluss, bevor sie schreibt. Speichert jemand genau in den Millisekunden zwischen dieser Prüfung und dem Schreiben, während der Abschluss läuft, kann der Schritt noch durchgehen. Bei einer Familie mit wenigen Benutzern hingenommen.
-- „Prüflauf sauber“ (J-03) fehlt noch: kommt nach dem Zusammenführen mit dem Prüflauf (Stufe 3, zweite Welle).
 - Ob ein Vorjahr vor dem Abschluss abgeschlossen sein muss, ist fachlich nicht geklärt; die Anwendung weist nur darauf hin.
 - Ob vor dem Abschluss wirklich alle UVA gemeldet sein müssen, ist eine Annahme (vorsichtig: ja). Nach der Jahreserklärung (U 1) wären Berichtigungen einzelner Voranmeldungen ohnehin nicht mehr üblich.
 - Ein Mandant ohne UVA (Kleinunternehmer) hat keinen UVA-Punkt; sonst gilt dasselbe.

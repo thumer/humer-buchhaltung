@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Camera, ChevronRight } from 'lucide-react'
 import { useState } from 'react'
 import { useOffenePunkte, type Frist, type LaufenderZeitraum, type OffenePunkte } from '../../api/offenePunkte.ts'
+import { PruefungFehler } from '../../pruefung/PruefungStand.tsx'
 import { errorText, mandantQuery } from '../../api/queries.ts'
 import { useJahr, useMandantId } from '../../app/mandantContext.ts'
 import { AbschlussMoeglich } from '../../jahresabschluss/AbschlussMoeglich.tsx'
@@ -55,6 +56,7 @@ function Inhalt({ punkte, schritt }: { punkte: OffenePunkte; schritt: Schritt })
     <>
       <NaechsterSchrittCard schritt={schritt} />
       <AusserdemOffen punkte={punkte} schritt={schritt} />
+      {punkte.laufend?.uva ? <PruefungFehler jahr={punkte.jahr} kennung={punkte.laufend.uva.kennung} /> : null}
       <Grenzen punkte={punkte} schritt={schritt} />
       {punkte.laufend ? (
         <LaufenderZeitraumSection zeitraum={punkte.laufend} frist={naechsteFrist} />

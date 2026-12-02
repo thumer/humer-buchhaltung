@@ -130,6 +130,10 @@ public static class DependencyInjection
         services.AddSingleton<JahresmappeSperre>();
         services.TryAddSingleton(JahresmappeGrenzen.Standard);
 
+        // The Prüflauf: the fixed rules over what the loader prepares; further sources of hints register an IPruefhinweisgeber.
+        services.AddScoped<Pruefung.PruefGrundlagenLader>();
+        services.AddScoped<Application.Pruefung.IPruefungService, Pruefung.PruefungService>();
+
         // Files live in the storage account when one is configured (Azure), otherwise in a folder.
         var storageSection = configuration.GetSection(StorageOptions.SectionName);
         services.Configure<StorageOptions>(storageSection);
