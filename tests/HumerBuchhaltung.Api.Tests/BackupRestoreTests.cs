@@ -82,6 +82,9 @@ public sealed class BackupRestoreTests
             // A closed year with its note (S1-14); a year long past, so that nothing else of the rehearsal falls into it.
             books.Add(Domain.Jahresabschluss.AbgeschlossenesJahr.Create(Guid.CreateVersion7(), mandantId, 2020, "Erklärungen 2020 abgegeben", 0, BuchhaltungSamples.ByTester, new DateOnly(2021, 3, 1)));
             await books.SaveChangesAsync();
+
+            // The Arbeitnehmerveranlagung: a Lohnzettel with its PDF (a Beleg it points to) and one without.
+            await VeranlagungSamples.AddAsync(books, mandantId);
         }
 
         var documents = s_factory.Services.GetRequiredService<IDocumentStore>();
@@ -201,6 +204,9 @@ public sealed class BackupRestoreTests
 
                          // The invented Unterlagen with their sections and embeddings, and the use of the general ones.
                          "Unterlagen", "UnterlageAbschnitte", "MandantUnterlagen", "MandantUnterlageAbschnitte", "AllgemeinerVerbrauch",
+
+                         // The Lohnzettel of the Arbeitnehmerveranlagung, one with its PDF.
+                         "Lohnzettel",
                      })
             {
                 Assert.IsNotEmpty(before[$"[core].[{table}]"], $"The rehearsal must cover the table {table}.");
