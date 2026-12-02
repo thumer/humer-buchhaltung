@@ -66,6 +66,12 @@ internal static class DemoAssistentSeeder
         neu.Add(kategorie);
         await FrageUndAntwort(kategorie, Anna, jetzt.AddDays(-1), "Ändere die Kategorie von RE-2026-0262 auf Wartung und Reinigung", neu);
 
+        // A general question, answered from the invented instruction with its citation, and one that the Unterlagen do not cover.
+        var wissen = AssistentThread.Create(Guid.CreateVersion7(), id, "Musterpauschale", DemoUser.Id, jetzt.AddHours(-5));
+        neu.Add(wissen);
+        await FrageUndAntwort(wissen, DemoUser.Id, jetzt.AddHours(-5), "Wie hoch ist die Musterpauschale 2026?", neu);
+        await FrageUndAntwort(wissen, DemoUser.Id, jetzt.AddHours(-5).AddMinutes(3), "Und wie hoch ist die Kleinunternehmergrenze 2026?", neu);
+
         context.ChangeTracker.Clear();
         foreach (var eintrag in neu)
         {
@@ -75,6 +81,7 @@ internal static class DemoAssistentSeeder
         // The run marks: the time of the last message.
         vorsteuer.Beenden(jetzt.AddDays(-3).AddMinutes(12).AddSeconds(4));
         kategorie.Beenden(jetzt.AddDays(-1).AddSeconds(4));
+        wissen.Beenden(jetzt.AddHours(-5).AddMinutes(3).AddSeconds(4));
         await context.SaveChangesAsync(cancellationToken);
     }
 }

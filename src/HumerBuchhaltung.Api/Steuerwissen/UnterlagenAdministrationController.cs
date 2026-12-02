@@ -1,0 +1,66 @@
+using HumerBuchhaltung.Api.Bank;
+using HumerBuchhaltung.Api.Operations;
+using HumerBuchhaltung.Application.Steuerwissen;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Mvc;
+
+namespace HumerBuchhaltung.Api.Steuerwissen;
+
+/// <summary>
+/// Keeping the general Unterlagen: upload a PDF with text layer or paste a text, change the data of a version, switch it off,
+/// replace it by a new version (the old one stays readable, no longer searched), prepare it again. Only administrators.
+/// The general Unterlagen give no access to data of a Mandant.
+/// </summary>
+[Route("api/admin/unterlagen")]
+public sealed class UnterlagenAdministrationController(ISteuerwissenService steuerwissen) : AdminApiController
+{
+    [HttpGet("verbrauch", Name = "GetAllgemeinerVerbrauch")]
+    [EndpointSummary("Returns the use of the language model this month for preparing general Unterlagen, and its limit.")]
+    public async Task<Ok<AllgemeinerVerbrauchView>> VerbrauchAsync(CancellationToken cancellationToken) =>
+        TypedResults.Ok(await steuerwissen.AllgemeinerVerbrauchAsync(cancellationToken));
+
+    [HttpPost(Name = "UploadUnterlage")]
+    [StreamedUpload]
+    [RequestSizeLimit(UnterlagenAnswers.BodyBytes)]
+    [EndpointSummary("Stores a PDF with text layer as a general Unterlage (data as form fields before the file); its vectors are made in the background.")]
+    public async Task<Results<Ok<UnterlageView>, ValidationProblem, ProblemHttpResult>> HochladenAsync(CancellationToken cancellationToken) =>
+        await HochladenAsync(null, cancellationToken);
+
+    [HttpPost("text", Name = "CreateUnterlageText")]
+    [EndpointSummary("Stores a pasted text (Markdown) as a general Unterlage.")]
+    public async Task<Results<Ok<UnterlageView>, ValidationProblem, ProblemHttpResult>> TextAsync([FromBody] UnterlageTextEingabe eingabe, CancellationToken cancellationToken) =>
+        UnterlagenAnswers.From(await steuerwissen.TextAsync(UnterlagenBereich.Allgemein, eingabe, null, cancellationToken));
+
+    [HttpPut("{id:guid}", Name = "UpdateUnterlage")]
+    [EndpointSummary("Changes the data of a general Unterlage (never its text) or switches it off and on, based on the version read.")]
+    public async Task<Results<Ok<UnterlageView>, ValidationProblem, ProblemHttpResult>> AendernAsync(Guid id, [FromBody] UnterlageAenderung aenderung, CancellationToken cancellationToken) =>
+        UnterlagenAnswers.From(await steuerwissen.AendernAsync(UnterlagenBereich.Allgemein, id, aenderung, cancellationToken));
+
+    [HttpPost("{id:guid}/ersetzen", Name = "ReplaceUnterlage")]
+    [StreamedUpload]
+    [RequestSizeLimit(UnterlagenAnswers.BodyBytes)]
+    [EndpointSummary("Replaces a general Unterlage by a new version from a PDF; the old one stays readable and is no longer searched.")]
+    public async Task<Results<Ok<UnterlageView>, ValidationProblem, ProblemHttpResult>> ErsetzenAsync(Guid id, CancellationToken cancellationToken) =>
+        await HochladenAsync(id, cancellationToken);
+
+    [HttpPost("{id:guid}/ersetzen/text", Name = "ReplaceUnterlageText")]
+    [EndpointSummary("Replaces a general Unterlage by a new version from a pasted text.")]
+    public async Task<Results<Ok<UnterlageView>, ValidationProblem, ProblemHttpResult>> ErsetzenTextAsync(Guid id, [FromBody] UnterlageTextEingabe eingabe, CancellationToken cancellationToken) =>
+        UnterlagenAnswers.From(await steuerwissen.TextAsync(UnterlagenBereich.Allgemein, eingabe, id, cancellationToken));
+
+    [HttpPost("{id:guid}/vorbereitung", Name = "PrepareUnterlage")]
+    [EndpointSummary("Makes the vectors of a general Unterlage anew in the background, after a failure or a wait too long.")]
+    public async Task<Results<Ok<UnterlageView>, ValidationProblem, ProblemHttpResult>> VorbereitenAsync(Guid id, CancellationToken cancellationToken) =>
+        UnterlagenAnswers.From(await steuerwissen.VorbereitenAsync(UnterlagenBereich.Allgemein, id, cancellationToken));
+
+    private async Task<Results<Ok<UnterlageView>, ValidationProblem, ProblemHttpResult>> HochladenAsync(Guid? ersetzt, CancellationToken cancellationToken)
+    {
+        if (await BankUpload.ReadAsync(Request, cancellationToken) is not { } upload)
+        {
+            return UnterlagenAnswers.KeineDatei();
+        }
+
+        return UnterlagenAnswers.From(await steuerwissen.HochladenAsync(
+            UnterlagenBereich.Allgemein, UnterlagenAnswers.Eingabe(upload), new UnterlageUpload(upload.Inhalt, upload.Dateiname), ersetzt, cancellationToken));
+    }
+}

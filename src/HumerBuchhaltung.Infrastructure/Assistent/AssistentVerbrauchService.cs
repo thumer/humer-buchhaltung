@@ -49,6 +49,32 @@ internal sealed class AssistentVerbrauchService(
             preise?.Stand);
     }
 
+    /// <summary>The use this month of what belongs to no Mandant (preparing general Unterlagen), and its limit.</summary>
+    internal async Task<Application.Steuerwissen.AllgemeinerVerbrauchView> AllgemeinMonatAsync(CancellationToken cancellationToken)
+    {
+        var heute = Heute(time);
+        var beginn = new DateTime(heute.Year, heute.Month, 1, 0, 0, 0, DateTimeKind.Unspecified);
+        var ab = new DateTimeOffset(beginn, Wien.GetUtcOffset(beginn));
+        var monat = context.Set<Domain.Steuerwissen.AllgemeinerVerbrauch>().AsNoTracking().Where(verbrauch => verbrauch.Am >= ab);
+        var tokens = await monat.SumAsync(verbrauch => (long)verbrauch.EingabeTokens + verbrauch.AusgabeTokens, cancellationToken);
+        var limit = options.Value.MonatslimitTokensAllgemein;
+        return new Application.Steuerwissen.AllgemeinerVerbrauchView(AssistentRegeln.Monat(heute), tokens, limit, tokens >= limit);
+    }
+
+    /// <summary>Records the tokens of one call that belongs to no Mandant, in a scope and save of its own.</summary>
+    internal async Task AllgemeinErfassenAsync(string zweck, ModellVerbrauch verbrauch)
+    {
+        if (verbrauch.Eingabe == 0 && verbrauch.Ausgabe == 0)
+        {
+            return;
+        }
+
+        await using var eigener = scopeFactory.CreateAsyncScope();
+        var zeilen = eigener.ServiceProvider.GetRequiredService<AppDbContext>();
+        zeilen.Add(Domain.Steuerwissen.AllgemeinerVerbrauch.Erfassen(Guid.CreateVersion7(), time.GetUtcNow(), zweck, verbrauch.Eingabe, verbrauch.Ausgabe));
+        await zeilen.SaveChangesAsync(CancellationToken.None);
+    }
+
     /// <summary>Records the tokens of one call for <paramref name="mandantId"/>, in a scope and save of its own.</summary>
     internal async Task ErfassenAsync(Guid mandantId, string zweck, ModellVerbrauch verbrauch)
     {

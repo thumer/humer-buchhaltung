@@ -55,6 +55,57 @@ internal sealed partial class DemoAssistentModell(IEnumerable<IDemoStrukturierte
         return Task.FromResult(new StrukturierteAntwort(json, new ModellVerbrauch((anfrage.Anweisungen.Length + anfrage.Eingabe.Length) / 4, 0, json.Length / 4)));
     }
 
+    /// <summary>
+    /// Demo mode: vectors without a network – the words of a text counted into 256 buckets by a fixed hash and made unit
+    /// length. A search by words in the shape of the real one, so that storing, searching and restoring vectors run as in
+    /// operation; deterministic for the same text.
+    /// </summary>
+    public Task<EinbettungsAntwort> EinbettenAsync(EinbettungsAnfrage anfrage, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(anfrage);
+        var vektoren = anfrage.Texte.Select(DemoVektor).ToList();
+        var tokens = anfrage.Texte.Sum(text => text.Length) / 4;
+        return Task.FromResult(new EinbettungsAntwort(vektoren, new ModellVerbrauch(tokens, 0, 0)));
+    }
+
+    internal const int DemoDimensionen = 256;
+
+    internal static float[] DemoVektor(string text)
+    {
+        var vektor = new float[DemoDimensionen];
+        foreach (var wort in Woerter().Matches(text.ToLowerInvariant()).Select(match => Stamm(match.Value)).Where(wort => wort.Length >= 3))
+        {
+            // FNV-1a: the same bucket in every process, unlike string.GetHashCode.
+            var hash = 2166136261u;
+            foreach (var zeichen in Encoding.UTF8.GetBytes(wort))
+            {
+                hash = (hash ^ zeichen) * 16777619u;
+            }
+
+            vektor[hash % DemoDimensionen] += 1f;
+        }
+
+        var laenge = Math.Sqrt(vektor.Sum(wert => (double)wert * wert));
+        return laenge == 0 ? vektor : [.. vektor.Select(wert => (float)(wert / laenge))];
+    }
+
+    /// <summary>A crude German stem, enough that „Pauschale“ and „Pauschalen“ meet.</summary>
+    private static string Stamm(string wort)
+    {
+        foreach (var endung in new[] { "en", "er", "es", "em", "e", "n", "s" })
+        {
+            if (wort.Length > endung.Length + 3 && wort.EndsWith(endung, StringComparison.Ordinal))
+            {
+                return wort[..^endung.Length];
+            }
+        }
+
+        return wort;
+    }
+
+    [GeneratedRegex(@"[\p{L}\p{N}]+")]
+    private static partial Regex Woerter();
+
     private sealed record Schritt(string? Text, IReadOnlyList<(string Name, string Argumente)> Aufrufe)
     {
         public static Schritt Antwort(string text) => new(text, []);
@@ -119,18 +170,39 @@ internal sealed partial class DemoAssistentModell(IEnumerable<IDemoStrukturierte
                 : Schritt.Rufe(("eingang_lesen", new { }));
         }
 
-        return AllgemeineSteuerfrage().IsMatch(klein) ? Schritt.Antwort(KeineQuelle) : Schritt.Antwort(Hilfe);
+        if (AllgemeineSteuerfrage().IsMatch(klein))
+        {
+            return ergebnisse.TryGetValue("steuerwissen_suchen", out var wissen)
+                ? Schritt.Antwort(AusUnterlagen(wissen, jahr))
+                : Schritt.Rufe(("steuerwissen_suchen", new { frage, jahr }));
+        }
+
+        return Schritt.Antwort(Hilfe);
     }
+
+    /// <summary>The first sentences of the best section, with its citation; or the plain statement that it is not supported.</summary>
+    private static string AusUnterlagen(JsonElement wissen, int jahr)
+    {
+        var treffer = Liste(wissen, "treffer").FirstOrDefault();
+        if (treffer.ValueKind != JsonValueKind.Object)
+        {
+            return $"Dazu steht in den hinterlegten Unterlagen für {jahr} nichts. Ich kann es deshalb nicht belegen und beantworte es nicht aus eigenem Wissen; bitte die Steuerberatung fragen.";
+        }
+
+        var text = Text(treffer, "text") ?? string.Empty;
+        var saetze = Saetze().Matches(text).Select(satz => satz.Value.Trim()).Take(2);
+        return $"Laut [{Text(treffer, "verweis")}]: {string.Join(" ", saetze)} Das steht so in der hinterlegten Unterlage; es ist keine Steuerberatung.";
+    }
+
+    [GeneratedRegex(@"[^.!?]+[.!?]")]
+    private static partial Regex Saetze();
 
     private const string Hilfe =
         "Im Demo-Modus antwortet ein Stand-in ohne Sprachmodell auf einige Beispielfragen: „Wie viel Vorsteuer im 3. Quartal?“, " +
         "„Welche Buchungen haben keinen Beleg?“, „Was ist zu tun?“, „Wie hoch ist der Gewinn?“, „Was liegt im Eingang?“, " +
         "„Buche die Rechnung RE-2026-0301 von Elektro Probe über 240 € als Wartung und Reinigung“ oder " +
-        "„Ändere die Kategorie von RE-2026-0262 auf Wartung und Reinigung“.";
-
-    private const string KeineQuelle =
-        "Zu allgemeinen Steuerfragen habe ich keine hinterlegte Quelle und kann eine Antwort deshalb nicht belegen. " +
-        "Bitte das mit der Steuerberatung klären. Zu den Daten dieses Mandanten – Buchungen, Belege, UVA, Anlagen – frag mich gern.";
+        "„Ändere die Kategorie von RE-2026-0262 auf Wartung und Reinigung“, und aus den hinterlegten Beispiel-Unterlagen " +
+        "„Wie hoch ist die Musterpauschale 2026?“.";
 
     // --- Answers from tool results -------------------------------------------------------------------
 

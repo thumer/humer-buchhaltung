@@ -22,6 +22,18 @@ public sealed class AssistentOptions
     /// <summary>The name of the model deployment (the <c>model</c> of every request).</summary>
     public string Deployment { get; set; } = "gpt-6.1-sol";
 
+    /// <summary>The deployment that makes the vectors of the Steuerwissen (<c>text-embedding-3-large</c> of the same resource).</summary>
+    public string EmbeddingDeployment { get; set; } = "text-embedding-3-large";
+
+    /// <summary>The length of a vector; text-embedding-3-large gives 3,072 and shortens on request. 1,024 keeps the rows small.</summary>
+    public int EmbeddingDimensionen { get; set; } = 1024;
+
+    /// <summary>
+    /// The most tokens a month for what belongs to no Mandant: preparing the general Unterlagen. Its own limit, so that
+    /// uploading a long instruction never uses up the limit of a Mandant.
+    /// </summary>
+    public long MonatslimitTokensAllgemein { get; set; } = 5_000_000;
+
     /// <summary>The scope of the Entra token. The REST reference of the v1 API names this one; the Foundry pages name <c>https://ai.azure.com/.default</c>.</summary>
     public string Scope { get; set; } = "https://cognitiveservices.azure.com/.default";
 
@@ -93,6 +105,12 @@ public sealed class AssistentOptions
         Positiv(nameof(MaxVerlaufNachrichten), MaxVerlaufNachrichten);
         Positiv(nameof(MaxVerlaufZeichen), MaxVerlaufZeichen);
         Positiv(nameof(MonatslimitTokens), MonatslimitTokens);
+        Positiv(nameof(MonatslimitTokensAllgemein), MonatslimitTokensAllgemein);
+        Positiv(nameof(EmbeddingDimensionen), EmbeddingDimensionen);
+        if (string.IsNullOrWhiteSpace(EmbeddingDeployment))
+        {
+            fehler.Add("Assistent:EmbeddingDeployment must not be empty.");
+        }
         if (string.IsNullOrWhiteSpace(Scope) || string.IsNullOrWhiteSpace(ReasoningEffort))
         {
             fehler.Add("Assistent:Scope and Assistent:ReasoningEffort must not be empty.");

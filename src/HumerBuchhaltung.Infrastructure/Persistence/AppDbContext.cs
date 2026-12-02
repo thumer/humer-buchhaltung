@@ -129,6 +129,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, Mandant
         UebernahmeModel.Configure(builder);
         RechnungenModel.Configure(builder);
         AssistentModel.Configure(builder);
+        SteuerwissenModel.Configure(builder);
         BankModel.Configure(builder);
         PruefungModel.Configure(builder);
 

@@ -63,6 +63,24 @@ public static partial class AssistentRegeln
         return (bereinigt, zitiert);
     }
 
+    /// <summary>The sentence the server adds to an answer on general tax questions that cites no Unterlage.</summary>
+    public const string NichtBelegt =
+        "Nicht belegt: Diese Antwort stützt sich auf keine Stelle der hinterlegten Unterlagen. Bitte nicht als Auskunft verwenden; im Zweifel die Steuerberatung fragen.";
+
+    /// <summary>
+    /// The answer as kept when a tool for general tax questions was used (<paramref name="belegpflicht"/>): unless it cites a
+    /// section of a Unterlage, the server adds <see cref="NichtBelegt"/>. So an answer from the model's own knowledge never
+    /// stands as if it were supported, whatever the model wrote.
+    /// </summary>
+    public static string MitBelegpflicht(string text, IReadOnlyList<AssistentVerweis> zitiert, bool belegpflicht)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(zitiert);
+        return belegpflicht && !zitiert.Any(verweis => verweis.Art is VerweisArt.Unterlage or VerweisArt.EigeneUnterlage)
+            ? $"{text}\n\n{NichtBelegt}"
+            : text;
+    }
+
     /// <summary>An earlier answer as the model reads it again: its marks replaced by the names of the Vorgänge.</summary>
     public static string OhneMarken(string text, IReadOnlyList<AssistentVerweis> verweise)
     {

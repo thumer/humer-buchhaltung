@@ -56,6 +56,37 @@ internal sealed partial class GemessenesAssistentModell(
         return antwort;
     }
 
+    /// <summary>
+    /// Vectors count like every call: for the open Mandant against its limit, and – only here, for preparing what belongs to no
+    /// Mandant (the general Unterlagen) – without an open Mandant against the general limit of the application.
+    /// </summary>
+    public async Task<EinbettungsAntwort> EinbettenAsync(EinbettungsAnfrage anfrage, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(anfrage);
+        if (scope.CurrentMandantId is { } mandantId)
+        {
+            if ((await verbrauch.MonatAsync(cancellationToken)).LimitErreicht)
+            {
+                LogLimit(logger, anfrage.Zweck);
+                return EinbettungsAntwort.Failed(ModellProblem.LimitErreicht);
+            }
+
+            var antwort = await anbindung.EinbettenAsync(anfrage, cancellationToken);
+            await verbrauch.ErfassenAsync(mandantId, anfrage.Zweck, antwort.Verbrauch);
+            return antwort;
+        }
+
+        if ((await verbrauch.AllgemeinMonatAsync(cancellationToken)).LimitErreicht)
+        {
+            LogLimit(logger, anfrage.Zweck);
+            return EinbettungsAntwort.Failed(ModellProblem.LimitErreicht);
+        }
+
+        var allgemein = await anbindung.EinbettenAsync(anfrage, cancellationToken);
+        await verbrauch.AllgemeinErfassenAsync(anfrage.Zweck, allgemein.Verbrauch);
+        return allgemein;
+    }
+
     [LoggerMessage(Level = LogLevel.Information, Message = "The monthly limit of the language model is reached; a call for {Purpose} was not sent.")]
     private static partial void LogLimit(ILogger logger, string purpose);
 }

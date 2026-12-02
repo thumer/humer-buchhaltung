@@ -72,6 +72,13 @@ internal static class AssistentSetup
         services.AddScoped<IAssistentWerkzeug, KategorieAendernWerkzeug>();
 
         services.AddScoped<IAssistentService, AssistentService>();
+
+        // Steuerwissen: Unterlagen, their preparation in the background, and the tool that searches them.
+        services.AddScoped<Application.Steuerwissen.ISteuerwissenService, Steuerwissen.SteuerwissenService>();
+        services.AddSingleton<Steuerwissen.UnterlagenWarteschlange>();
+        services.AddScoped<Steuerwissen.UnterlagenEinbettung>();
+        services.AddHostedService<Steuerwissen.UnterlagenVorbereitung>();
+        services.AddScoped<IAssistentWerkzeug, SteuerwissenWerkzeug>();
         return services;
     }
 
