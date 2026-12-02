@@ -146,9 +146,13 @@ Im Demo-Modus antwortet ein **Stand-in ohne Verbindung nach außen** (`DemoAssis
 
 Tests: API mit frei steuerbarem Modell (`AssistentTests`, `AssistentBetriebTests`: gemeinsame Threads, Zitate, kein Weg zur Buchung ohne Mensch, fremde und erfundene Kennungen, veraltete Karte, eine Antwort je Thread, Dienstfehler, Protokoll ohne Inhalte, fremder Zugang 404 auf jeder Route, Monatslimit, Rate-Limit, nicht eingerichtet, Demo), Azure-Anbindung gegen nachgespieltes HTTP, Regeln.
 
-## 12. Offen
+## 12. Thread zu einem Prüfhinweis
+
+„Im Assistenten klären“ auf der Seite Prüfung legt einen Thread mit `pruefhinweis: { jahr, zeitraum, schluessel }` an (`POST …/assistent/threads`; der Kopf des Threads gibt den Bezug zurück) und öffnet ihn mit einer vorbereiteten Frage im Eingabefeld. Nichts geht an das Modell, bevor die Person sendet. Der Thread zeigt „Zum Prüfhinweis“; entschieden wird auf der Seite Prüfung.
+
+## 13. Offen
 
 - Erster echter Aufruf (Abschnitt 10); danach Qualität der Antworten mit echten Fragen ansehen.
-- Steuerwissen aus hinterlegten Unterlagen als Werkzeug (I-06, I-09); Prüflauf und Bank über `IAssistentModell` (zweite Welle).
+- Steuerwissen aus hinterlegten Unterlagen als Werkzeug (I-06, I-09); Bank über `IAssistentModell` (zweite Welle). Der Prüflauf nutzt das Modell bereits für seine KI-Durchsicht (`StrukturiertAsync`, Schema `pruefung_durchsicht`, `docs/PRUEFLAUF.md`).
 - Vorschlag eines Belegs mit mehreren Belegen, Anlage oder Privatanteil auf der Karte (heute: ein Beleg, keine Anlage, kein Privatanteil – im Eingang ergänzbar).
 - Die Preise sind ein Stand vom 01.12.2026; bei Änderung `Assistent:Preise` anpassen.
