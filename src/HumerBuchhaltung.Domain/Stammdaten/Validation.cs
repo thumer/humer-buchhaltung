@@ -49,6 +49,9 @@ public enum FieldErrorCode
 
     /// <summary>The rule set of the year has no such entry, or none that fits (an Ausgabe line for an Einnahme).</summary>
     NotInRegelwerk,
+
+    /// <summary>The change would alter what was calculated for a closed year; <see cref="FieldError.Limit"/> names the year (S1-14).</summary>
+    JahrAbgeschlossen,
 }
 
 /// <summary>Something an input refers to; it must exist within the same Mandant.</summary>

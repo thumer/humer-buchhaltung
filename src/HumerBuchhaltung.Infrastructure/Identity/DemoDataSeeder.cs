@@ -78,6 +78,7 @@ internal sealed partial class DemoDataSeeder(
 
         // After the Belege it takes along, before the quarters are reported (it seeds a fresh database only).
         await Buchhaltung.DemoVorschlaegeSeeder.SeedAsync(scopeFactory, cancellationToken);
+        await Pruefung.DemoPruefungSeeder.SeedAsync(scopeFactory, cancellationToken);
 
         // Last: reporting locks the quarters, so every other step that adds Buchungen comes first.
         await Uva.DemoUvaSeeder.SeedAsync(scopeFactory, cancellationToken);
@@ -86,6 +87,15 @@ internal sealed partial class DemoDataSeeder(
 
         // After the reported quarters: its invoices lie in the fourth quarter, the open one.
         await Rechnungen.DemoRechnungenSeeder.SeedAsync(scopeFactory, cancellationToken);
+
+        // After the Buchungen it fits: a statement of the fourth quarter, the open one.
+        await Bank.DemoBankSeeder.SeedAsync(scopeFactory, timeProvider.GetUtcNow(), cancellationToken);
+
+        // Invented Unterlagen for the Steuerwissen, before the Assistent reads.
+        await Steuerwissen.DemoSteuerwissenSeeder.SeedAsync(scopeFactory, cancellationToken);
+
+        // Last: its answers read everything above.
+        await Assistent.DemoAssistentSeeder.SeedAsync(scopeFactory, timeProvider, cancellationToken);
     }
 
     /// <summary>
@@ -232,6 +242,8 @@ public static class DemoDataExtensions
     {
         services.RemoveAll<Application.Belege.IBelegErkennung>();
         services.AddSingleton<Application.Belege.IBelegErkennung, Belege.Erkennung.DemoBelegErkennung>();
+        Assistent.AssistentSetup.AddDemoAssistent(services);
+        services.AddSingleton<Application.Assistent.IDemoStrukturierteAntwort, Pruefung.PruefDurchsichtDemoAntwort>();
         return services.AddHostedService<DemoDataSeeder>();
     }
 }

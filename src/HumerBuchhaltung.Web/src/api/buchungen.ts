@@ -25,9 +25,10 @@ export type Ruecknahme = 'Zuruecknehmen' | 'Freigeben' | 'Gemeldet' | 'Festgesch
 
 /**
  * Where a Buchung came from; Uebernahme: taken over from the records kept before; Erkennung: read off
- * a stored Beleg by the Belegerkennung. Both are Vorschläge until a person confirms them.
+ * a stored Beleg by the Belegerkennung; Assistent: a card of the Assistent a person laid into the Eingang. All three
+ * are Vorschläge until a person confirms them.
  */
-export type Herkunft = 'Manuell' | 'Email' | 'Bank' | 'Upload' | 'Foto' | 'Uebernahme' | 'Erkennung'
+export type Herkunft = 'Manuell' | 'Email' | 'Bank' | 'Upload' | 'Foto' | 'Uebernahme' | 'Erkennung' | 'Assistent'
 
 export interface BuchungPositionView {
   nr: number

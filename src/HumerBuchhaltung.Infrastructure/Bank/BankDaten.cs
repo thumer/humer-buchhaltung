@@ -1,0 +1,353 @@
+using HumerBuchhaltung.Application.Bank;
+using HumerBuchhaltung.Domain.Bank;
+using HumerBuchhaltung.Domain.Buchhaltung;
+using HumerBuchhaltung.Domain.Rechnungen;
+using HumerBuchhaltung.Domain.Stammdaten;
+using HumerBuchhaltung.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace HumerBuchhaltung.Infrastructure.Bank;
+
+/// <summary>What the bank pages read of a Buchung: enough to propose, show and check it, without its positions' details.</summary>
+internal sealed record BuchungKurz(
+    Guid Id,
+    BuchungArt Art,
+    BuchungStatus Status,
+    Guid PartnerId,
+    string Belegnummer,
+    DateOnly Belegdatum,
+    DateOnly? Zahlungsdatum,
+    Zahlungsweg Zahlungsweg,
+    decimal Brutto,
+    bool IstStorno,
+    bool Storniert,
+    int Version,
+    Herkunft Herkunft = Herkunft.Manuell);
+
+/// <summary>The invoice of a Buchung, for its due day and for confirming its payment there.</summary>
+internal sealed record RechnungKurz(Guid Id, Guid BuchungId, string? Nummer, RechnungStatus Status, DateOnly? FaelligAm, DateOnly? BezahltAm, int Version);
+
+/// <summary>
+/// One read of what the bank pages need of the open Mandant: lines (all of an account, or those asked for with the lines of
+/// the 60 days before them, among which a returned payment finds its partner), their assignments and those of the Buchungen
+/// read, the Buchungen the lines point to or could pay, the invoices of those, the partners and the learned rules. Read
+/// without tracking; a step on several lines writes its changes into it (<see cref="Fortschreiben"/>) instead of reading again.
+/// </summary>
+internal sealed class BankDaten
+{
+    /// <summary>How far back a Buchung can still be paid by a line: a year and a bit.</summary>
+    private const int TageZurueck = 430;
+
+    /// <summary>How far back a returned payment finds the line it reverses (<see cref="Bankabgleich.Rueckbuchungen"/>).</summary>
+    private const int TageUmfeld = 60;
+
+    private readonly Dictionary<Guid, DateOnly> _zeilenTage;
+
+    private BankDaten(
+        List<Bankbewegung> zeilen,
+        List<Bankzuordnung> zuordnungen,
+        Dictionary<Guid, BuchungKurz> buchungen,
+        Dictionary<Guid, RechnungKurz> rechnungen,
+        List<Geschaeftspartner> partner,
+        List<Bankregel> regeln,
+        Dictionary<Guid, DateOnly> zeilenTage)
+    {
+        Zeilen = zeilen;
+        Zuordnungen = zuordnungen;
+        Buchungen = buchungen;
+        Rechnungen = rechnungen;
+        Partner = partner;
+        Regeln = regeln;
+        _zeilenTage = zeilenTage;
+        ZuordnungenJeZeile = [];
+        ZuordnungenJeBuchung = [];
+        Ordnen();
+    }
+
+    public List<Bankbewegung> Zeilen { get; }
+
+    public List<Bankzuordnung> Zuordnungen { get; }
+
+    public Dictionary<Guid, BuchungKurz> Buchungen { get; }
+
+    /// <summary>By the Buchung of the invoice.</summary>
+    public Dictionary<Guid, RechnungKurz> Rechnungen { get; }
+
+    public List<Geschaeftspartner> Partner { get; }
+
+    public List<Bankregel> Regeln { get; }
+
+    public Dictionary<Guid, List<Bankzuordnung>> ZuordnungenJeZeile { get; private set; }
+
+    public Dictionary<Guid, List<Bankzuordnung>> ZuordnungenJeBuchung { get; private set; }
+
+    /// <summary>
+    /// Reads what the lines of <paramref name="bankkontoId"/> need (every account without it): all of its lines, or only
+    /// <paramref name="nurZeilen"/> and the lines of the 60 days before them. The Buchungen are those the lines point to and
+    /// every confirmed one from about a year before the oldest line still to be cleared on.
+    /// </summary>
+    public static async Task<BankDaten> LesenAsync(AppDbContext context, Guid? bankkontoId, IReadOnlyCollection<Guid>? nurZeilen, CancellationToken cancellationToken)
+    {
+        var abfrage = context.Set<Bankbewegung>().AsNoTracking();
+        if (bankkontoId is { } konto)
+        {
+            abfrage = abfrage.Where(zeile => zeile.BankkontoId == konto);
+        }
+
+        List<Bankbewegung> zeilen;
+        if (nurZeilen is null)
+        {
+            zeilen = await abfrage.ToListAsync(cancellationToken);
+        }
+        else
+        {
+            var ids = nurZeilen.Distinct().ToList();
+            var gewaehlt = await abfrage.Where(zeile => ids.Contains(zeile.Id)).ToListAsync(cancellationToken);
+            zeilen = gewaehlt;
+            if (gewaehlt.Count > 0)
+            {
+                var konten = gewaehlt.Select(zeile => zeile.BankkontoId).Distinct().ToList();
+                var von = gewaehlt.Min(zeile => zeile.Buchungsdatum).AddDays(-TageUmfeld);
+                var bis = gewaehlt.Max(zeile => zeile.Buchungsdatum);
+                var umfeld = await context.Set<Bankbewegung>().AsNoTracking()
+                    .Where(zeile => konten.Contains(zeile.BankkontoId) && zeile.Buchungsdatum >= von && zeile.Buchungsdatum <= bis && !ids.Contains(zeile.Id))
+                    .ToListAsync(cancellationToken);
+                zeilen = [.. gewaehlt, .. umfeld];
+            }
+        }
+
+        zeilen = [.. zeilen.OrderByDescending(zeile => zeile.Buchungsdatum).ThenByDescending(zeile => zeile.Id)];
+        var zeilenIds = zeilen.Select(zeile => zeile.Id).ToList();
+        var eigene = await context.Set<Bankzuordnung>().AsNoTracking().Where(zuordnung => zeilenIds.Contains(zuordnung.BankbewegungId)).ToListAsync(cancellationToken);
+
+        // Candidates from a year before the oldest line that may still be open (a line cleared long ago needs none).
+        var offen = zeilen.Where(zeile => zeile.Stand is BankbewegungStand.Offen or BankbewegungStand.ImEingang).ToList();
+        var ab = offen.Count == 0 ? DateOnly.MaxValue : offen.Min(zeile => zeile.Buchungsdatum).AddDays(-TageZurueck);
+        var genannt = eigene.Select(zuordnung => zuordnung.BuchungId)
+            .Concat(zeilen.Where(zeile => zeile.VorschlagBuchungId is not null).Select(zeile => zeile.VorschlagBuchungId!.Value))
+            .Distinct()
+            .ToList();
+        var buchungen = await BuchungenAsync(context, ab, genannt, cancellationToken);
+
+        // What lines of any account brought to these Buchungen: a Buchung paid by lines of two accounts counts as paid by both.
+        var buchungIds = buchungen.Keys.ToList();
+        var bekannt = eigene.Select(zuordnung => zuordnung.Id).ToHashSet();
+        var weitere = await context.Set<Bankzuordnung>().AsNoTracking().Where(zuordnung => buchungIds.Contains(zuordnung.BuchungId)).ToListAsync(cancellationToken);
+        var zuordnungen = eigene.Concat(weitere.Where(zuordnung => !bekannt.Contains(zuordnung.Id))).ToList();
+
+        // The days of the lines those assignments come from, also of other accounts (a part paid from another account).
+        var fehlend = zuordnungen.Select(zuordnung => zuordnung.BankbewegungId).Distinct().Where(id => !zeilenIds.Contains(id)).ToList();
+        var zeilenTage = zeilen.ToDictionary(zeile => zeile.Id, zeile => zeile.Buchungsdatum);
+        foreach (var tag in await context.Set<Bankbewegung>().AsNoTracking().Where(zeile => fehlend.Contains(zeile.Id)).Select(zeile => new { zeile.Id, zeile.Buchungsdatum }).ToListAsync(cancellationToken))
+        {
+            zeilenTage[tag.Id] = tag.Buchungsdatum;
+        }
+
+        var rechnungen = await context.Set<Rechnung>().IgnoreAutoIncludes().AsNoTracking()
+            .Where(rechnung => rechnung.BuchungId != null && buchungIds.Contains(rechnung.BuchungId.Value))
+            .Select(rechnung => new RechnungKurz(rechnung.Id, rechnung.BuchungId!.Value, rechnung.Nummer, rechnung.Status, rechnung.FaelligAm, rechnung.BezahltAm, rechnung.Version))
+            .ToListAsync(cancellationToken);
+        var partner = await context.Set<Geschaeftspartner>().AsNoTracking().ToListAsync(cancellationToken);
+        var regeln = await context.Set<Bankregel>().AsNoTracking().ToListAsync(cancellationToken);
+        return new BankDaten(
+            zeilen,
+            zuordnungen,
+            buchungen,
+            rechnungen.GroupBy(rechnung => rechnung.BuchungId).ToDictionary(gruppe => gruppe.Key, gruppe => gruppe.First()),
+            partner,
+            regeln,
+            zeilenTage);
+    }
+
+    /// <summary>Confirmed Buchungen from <paramref name="ab"/> on (by Belegdatum or payment, or unpaid), and those named, with their gross amount.</summary>
+    public static async Task<Dictionary<Guid, BuchungKurz>> BuchungenAsync(AppDbContext context, DateOnly ab, IReadOnlyCollection<Guid> genannt, CancellationToken cancellationToken)
+    {
+        var mitKandidaten = ab != DateOnly.MaxValue;
+        var liste = await context.Set<Buchung>().IgnoreAutoIncludes().AsNoTracking()
+            .Where(buchung => genannt.Contains(buchung.Id)
+                || (mitKandidaten && buchung.Status != BuchungStatus.Vorschlag && (buchung.Belegdatum >= ab || buchung.Zahlungsdatum >= ab || buchung.Zahlungsdatum == null)))
+            .Select(buchung => new
+            {
+                buchung.Id,
+                buchung.Art,
+                buchung.Status,
+                buchung.GeschaeftspartnerId,
+                buchung.Belegnummer,
+                buchung.Belegdatum,
+                buchung.Zahlungsdatum,
+                buchung.Zahlungsweg,
+                Brutto = buchung.Positionen.Sum(position => position.Brutto),
+                buchung.StornoVonId,
+                buchung.Version,
+                buchung.Herkunft,
+            })
+            .ToListAsync(cancellationToken);
+        var ids = liste.Select(buchung => buchung.Id).ToList();
+        var storniert = (await context.Set<Buchung>().IgnoreAutoIncludes().AsNoTracking()
+                .Where(storno => storno.StornoVonId != null && ids.Contains(storno.StornoVonId.Value))
+                .Select(storno => storno.StornoVonId!.Value)
+                .ToListAsync(cancellationToken))
+            .ToHashSet();
+        return liste.ToDictionary(
+            buchung => buchung.Id,
+            buchung => new BuchungKurz(
+                buchung.Id,
+                buchung.Art,
+                buchung.Status,
+                buchung.GeschaeftspartnerId,
+                buchung.Belegnummer,
+                buchung.Belegdatum,
+                buchung.Zahlungsdatum,
+                buchung.Zahlungsweg,
+                buchung.Brutto,
+                buchung.StornoVonId is not null,
+                storniert.Contains(buchung.Id),
+                buchung.Version,
+                buchung.Herkunft));
+    }
+
+    /// <summary>
+    /// Where a line stands now (<see cref="BankStaende.Stand"/>): a Vorschlag confirmed in the Eingang makes it assigned;
+    /// one rejected there, or Buchungen that are all gone, make it open again.
+    /// </summary>
+    public BankbewegungStand Stand(Bankbewegung zeile) =>
+        BankStaende.Stand(
+            zeile.Stand,
+            zeile.VorschlagBuchungId,
+            (ZuordnungenJeZeile.GetValueOrDefault(zeile.Id) ?? []).Select(zuordnung => zuordnung.BuchungId),
+            id => Buchungen.TryGetValue(id, out var buchung) ? buchung.Status : null);
+
+    /// <summary>A line stored as cleared that counts as open again, because what cleared it is gone.</summary>
+    public bool Verwaist(Bankbewegung zeile) => zeile.Stand != BankbewegungStand.Offen && Stand(zeile) == BankbewegungStand.Offen;
+
+    /// <summary>
+    /// Why a line that counts as assigned should be looked at: its Vorschlag was confirmed in the Eingang with another amount,
+    /// day or way of payment than the line has. Null when it fits.
+    /// </summary>
+    public string? Abweichung(Bankbewegung zeile)
+    {
+        if (zeile.Stand != BankbewegungStand.ImEingang || zeile.VorschlagBuchungId is not { } id || !Buchungen.TryGetValue(id, out var buchung) || buchung.Status == BuchungStatus.Vorschlag)
+        {
+            return null;
+        }
+
+        var teile = new List<string>();
+        if (Erwartet(buchung) != zeile.Betrag)
+        {
+            teile.Add($"Betrag {BankTexte.Betrag(Math.Abs(buchung.Brutto))} statt {BankTexte.Betrag(Math.Abs(zeile.Betrag))}");
+        }
+
+        if (buchung.Zahlungsweg != Zahlungsweg.Bank)
+        {
+            teile.Add("Zahlungsweg nicht Bank");
+        }
+        else if (buchung.Zahlungsdatum != zeile.Buchungsdatum)
+        {
+            teile.Add(buchung.Zahlungsdatum is { } tag ? $"bezahlt am {BankTexte.Datum(tag)}" : "nicht bezahlt");
+        }
+
+        return teile.Count == 0 ? null : $"Bitte ansehen: Der Vorschlag wurde im Eingang verändert bestätigt ({string.Join(", ", teile)}). Die Bankzeile passt so nicht zur Buchung.";
+    }
+
+    /// <summary>What lines brought to a Buchung so far, with the sign of the account.</summary>
+    public decimal Zugeordnet(Guid buchungId) =>
+        (ZuordnungenJeBuchung.GetValueOrDefault(buchungId) ?? []).Sum(zuordnung => zuordnung.Betrag);
+
+    /// <summary>The day of a line an assignment comes from, of whatever account.</summary>
+    public DateOnly? Tag(Guid bewegungId) => _zeilenTage.TryGetValue(bewegungId, out var tag) ? tag : null;
+
+    /// <summary>The full amount of a Buchung as it shows on the account.</summary>
+    public static decimal Erwartet(BuchungKurz buchung) => buchung.Art == BuchungArt.Einnahme ? buchung.Brutto : -buchung.Brutto;
+
+    /// <summary>
+    /// Whether a line could pay the Buchung: confirmed; paid through the bank already (whatever else happened to it since), or
+    /// unpaid with a way of payment that can become the bank – then neither a Storno nor cancelled nor reported, and an
+    /// invoice still open. A Buchung paid in cash, from private money or by withdrawal is never one (C-15).
+    /// </summary>
+    public bool KannBezahltWerden(BuchungKurz buchung)
+    {
+        if (buchung.Status == BuchungStatus.Vorschlag || buchung.Brutto == 0m)
+        {
+            return false;
+        }
+
+        if (buchung.Zahlungsdatum is not null)
+        {
+            return buchung.Zahlungsweg == Zahlungsweg.Bank;
+        }
+
+        if (buchung.Zahlungsweg == Zahlungsweg.Entnahme || buchung.IstStorno || buchung.Storniert || buchung.Status != BuchungStatus.Geprueft)
+        {
+            return false;
+        }
+
+        return !Rechnungen.TryGetValue(buchung.Id, out var rechnung) || rechnung.Status == RechnungStatus.Ausgestellt;
+    }
+
+    /// <summary>The Buchungen a line could pay, for the rules, with what is assigned to them so far.</summary>
+    public List<AbgleichBuchung> Abgleichbuchungen() =>
+        [
+            .. Buchungen.Values
+                .Where(KannBezahltWerden)
+                .Select(buchung => new AbgleichBuchung(
+                    buchung.Id,
+                    buchung.Art,
+                    buchung.PartnerId,
+                    buchung.Belegnummer,
+                    buchung.Belegdatum,
+                    Rechnungen.GetValueOrDefault(buchung.Id)?.FaelligAm,
+                    buchung.Zahlungsdatum,
+                    buchung.Zahlungsweg,
+                    buchung.Brutto,
+                    Zugeordnet(buchung.Id)))
+                .Where(buchung => buchung.Offen != 0m && Math.Sign(buchung.Offen) == Math.Sign(buchung.Erwartet)),
+        ];
+
+    public List<AbgleichPartner> Abgleichpartner() => [.. Partner.Select(partner => new AbgleichPartner(partner.Id, partner.Name, partner.Ibans))];
+
+    public static AbgleichZeile Abgleichzeile(Bankbewegung zeile) => new(zeile.Id, zeile.Buchungsdatum, zeile.Betrag, zeile.Text, zeile.Teile);
+
+    public BankVorschlagGrundlagen Grundlagen() =>
+        new(
+            Abgleichbuchungen(),
+            Abgleichpartner(),
+            Regeln,
+            [.. Zeilen.Select(Abgleichzeile)],
+            Zeilen.Where(zeile => zeile.Stand == BankbewegungStand.KeinGeschaeftsfall && zeile.RueckbuchungZuId is not null).Select(zeile => zeile.Id).ToHashSet());
+
+    /// <summary>
+    /// Writes a step on one line into what was read, so that the next line of the same step sees it: the line as now stored,
+    /// its new assignments, and the payments recorded (day through the bank) on Buchungen and invoices.
+    /// </summary>
+    public void Fortschreiben(Bankbewegung zeile, IEnumerable<Bankzuordnung> neu, IEnumerable<(Guid BuchungId, DateOnly Tag)> bezahlt)
+    {
+        var index = Zeilen.FindIndex(entry => entry.Id == zeile.Id);
+        if (index >= 0)
+        {
+            Zeilen[index] = zeile;
+        }
+
+        Zuordnungen.RemoveAll(zuordnung => zuordnung.BankbewegungId == zeile.Id);
+        Zuordnungen.AddRange(neu);
+        foreach (var (buchungId, tag) in bezahlt)
+        {
+            if (Buchungen.TryGetValue(buchungId, out var buchung))
+            {
+                Buchungen[buchungId] = buchung with { Zahlungsdatum = tag, Zahlungsweg = Zahlungsweg.Bank, Version = buchung.Version + 1 };
+            }
+
+            if (Rechnungen.TryGetValue(buchungId, out var rechnung))
+            {
+                Rechnungen[buchungId] = rechnung with { Status = RechnungStatus.Bezahlt, BezahltAm = tag, Version = rechnung.Version + 1 };
+            }
+        }
+
+        Ordnen();
+    }
+
+    private void Ordnen()
+    {
+        ZuordnungenJeZeile = Zuordnungen.GroupBy(zuordnung => zuordnung.BankbewegungId).ToDictionary(gruppe => gruppe.Key, gruppe => gruppe.ToList());
+        ZuordnungenJeBuchung = Zuordnungen.GroupBy(zuordnung => zuordnung.BuchungId).ToDictionary(gruppe => gruppe.Key, gruppe => gruppe.ToList());
+    }
+}

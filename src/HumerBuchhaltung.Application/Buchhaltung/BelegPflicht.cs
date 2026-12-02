@@ -11,6 +11,6 @@ public static class BelegPflicht
     public static bool FehltBeleg(BuchungView buchung)
     {
         ArgumentNullException.ThrowIfNull(buchung);
-        return buchung.BelegIds.Count == 0 && buchung.StornoVonId is null;
+        return Domain.Buchhaltung.BelegPflichtRegel.FehltBeleg(buchung.BelegIds.Count, buchung.StornoVonId is not null);
     }
 }

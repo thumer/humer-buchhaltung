@@ -636,7 +636,8 @@ public sealed class VorschlaegeTests
         var eingang = (await demo.GetFromJsonAsync<JsonElement[]>($"/api/mandanten/{sonnenstrom.Id}/vorschlaege"))!;
         JsonElement Mit(string belegnummer) => eingang.Single(entry => entry.GetProperty("buchung").GetProperty("belegnummer").GetString() == belegnummer);
 
-        Assert.HasCount(6, eingang);
+        // Six of the prototype, and the grid bill of November that shows the Prüflauf an amount in cent typed as euro.
+        Assert.HasCount(7, eingang);
         Assert.IsTrue(eingang.All(entry => entry.GetProperty("buchung").GetProperty("herkunft").GetString() == "Uebernahme"));
         Assert.HasCount(1, Mit("GS-2026-10-0077").GetProperty("buchung").GetProperty("belegIds").EnumerateArray().ToList(), "The credit note with its document.");
         Assert.IsEmpty(Mit("GS-2026-10-0078").GetProperty("dubletten").EnumerateArray().ToList());

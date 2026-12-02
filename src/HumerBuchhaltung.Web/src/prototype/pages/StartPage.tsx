@@ -2,8 +2,10 @@ import { useQuery } from '@tanstack/react-query'
 import { Camera, ChevronRight } from 'lucide-react'
 import { useState } from 'react'
 import { useOffenePunkte, type Frist, type LaufenderZeitraum, type OffenePunkte } from '../../api/offenePunkte.ts'
+import { PruefungFehler } from '../../pruefung/PruefungStand.tsx'
 import { errorText, mandantQuery } from '../../api/queries.ts'
 import { useJahr, useMandantId } from '../../app/mandantContext.ts'
+import { AbschlussMoeglich } from '../../jahresabschluss/AbschlussMoeglich.tsx'
 import { Button, TextButton } from '../../ui/Button.tsx'
 import { Loading, Notice } from '../../ui/Feedback.tsx'
 import { Progress, Stat } from '../../ui/Figures.tsx'
@@ -54,6 +56,7 @@ function Inhalt({ punkte, schritt }: { punkte: OffenePunkte; schritt: Schritt })
     <>
       <NaechsterSchrittCard schritt={schritt} />
       <AusserdemOffen punkte={punkte} schritt={schritt} />
+      {punkte.laufend?.uva ? <PruefungFehler jahr={punkte.jahr} kennung={punkte.laufend.uva.kennung} /> : null}
       <Grenzen punkte={punkte} schritt={schritt} />
       {punkte.laufend ? (
         <LaufenderZeitraumSection zeitraum={punkte.laufend} frist={naechsteFrist} />
@@ -64,6 +67,7 @@ function Inhalt({ punkte, schritt }: { punkte: OffenePunkte; schritt: Schritt })
           </div>
         </Section>
       ) : null}
+      {punkte.abschliessbaresJahr ? <AbschlussMoeglich jahr={punkte.abschliessbaresJahr} /> : null}
     </>
   )
 }
@@ -87,7 +91,8 @@ function AusserdemOffen({ punkte, schritt }: { punkte: OffenePunkte; schritt: Sc
   const zeigeAbrechnen = abrechnen.anzahl > 0 && schritt.art !== 'Abrechnen'
   const zeigeRechnungen = rechnungen.anzahl > 0 && schritt.art !== 'Ueberfaellig'
   const zeigeEntwuerfe = entwuerfe.anzahl > 0 && schritt.art !== 'Entwurf'
-  if (!zeigeEingang && !zeigeBelege && !zeigeOhneBeleg && fehlend.length === 0 && !zeigeAbrechnen && !zeigeRechnungen && !zeigeEntwuerfe) {
+  const bankzeilen = punkte.bankzeilen && punkte.bankzeilen.anzahl > 0 ? punkte.bankzeilen : null
+  if (!zeigeEingang && !zeigeBelege && !bankzeilen && !zeigeOhneBeleg && fehlend.length === 0 && !zeigeAbrechnen && !zeigeRechnungen && !zeigeEntwuerfe) {
     return null
   }
 
@@ -104,6 +109,12 @@ function AusserdemOffen({ punkte, schritt }: { punkte: OffenePunkte; schritt: Sc
           <RowButton onClick={() => gehe({ seite: 'belege' })}>
             <RowTitle title="Belege zu prüfen" sub="Hochgeladen, aber noch keiner Buchung zugeordnet" />
             <Anzahl n={punkte.belege.anzahl} />
+          </RowButton>
+        ) : null}
+        {bankzeilen ? (
+          <RowButton onClick={() => gehe({ seite: 'bank' })}>
+            <RowTitle title="Bankzeilen zu klären" sub="Importiert, aber noch keiner Buchung zugeordnet" />
+            <Anzahl n={bankzeilen.anzahl} />
           </RowButton>
         ) : null}
         {zeigeRechnungen ? (

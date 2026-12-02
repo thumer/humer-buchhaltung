@@ -2,8 +2,10 @@ using System.Buffers.Text;
 using System.Globalization;
 using HumerBuchhaltung.Application.Audit;
 using HumerBuchhaltung.Domain.Anlagenverzeichnis;
+using HumerBuchhaltung.Domain.Assistent;
 using HumerBuchhaltung.Domain.Audit;
 using HumerBuchhaltung.Domain.Backup;
+using HumerBuchhaltung.Domain.Bank;
 using HumerBuchhaltung.Domain.Buchhaltung;
 using HumerBuchhaltung.Domain.Eigenverbrauch;
 using HumerBuchhaltung.Domain.Fahrten;
@@ -46,6 +48,19 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
 
         // A completed backup is itself a line of a log.
         typeof(BackupRun),
+
+        // The last Prüflauf of a scope is a log line too (when, by whom, what it found), overwritten by every run; recording it
+        // would add an entry each time someone opens the Prüfung. What a person decides there is recorded (Pruefentscheidung).
+        typeof(Domain.Pruefung.Prueflauf),
+
+        // The tokens of one call of the language model are a log line as well; the answer they belong to is recorded.
+        typeof(AssistentVerbrauch),
+
+        // The sections of a Unterlage are derived from its stored file and never changed but for their vector; the Unterlage
+        // is recorded. The use of the model for what belongs to no Mandant is a log line like the one above.
+        typeof(Domain.Steuerwissen.UnterlageAbschnitt),
+        typeof(Domain.Steuerwissen.MandantUnterlageAbschnitt),
+        typeof(Domain.Steuerwissen.AllgemeinerVerbrauch),
     ];
 
     public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result) =>
@@ -78,6 +93,7 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
         await EnsureReportedStaysAsync(context, changed, cancellationToken);
         await UebernommenBleibtStehen.EnsureAsync(context, changed, cancellationToken);
         await AusgestelltBleibtStehen.EnsureAsync(context, changed, cancellationToken);
+        await AbgeschlossenBleibtStehen.EnsureAsync(context, changed, cancellationToken);
         var names = await NameLookup.LoadAsync(context, changed, cancellationToken);
         var actor = actors.Current;
         var now = time.GetUtcNow();
@@ -187,6 +203,27 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
             FieldChanges(entry, nameof(BackupKey.KeyId), nameof(BackupKey.RetiredAt))),
 
         // Never the token or its hash; "last used" changes with every backup and is not a change by a person.
+        // A general Unterlage of the Steuerwissen: what it is, for which years, from whom, and whether it is searched. Its
+        // preparation for the search is no change by a person.
+        Domain.Steuerwissen.Unterlage unterlage => new Description(
+            "Unterlage",
+            unterlage.Id.ToString(),
+            unterlage.Titel,
+            MandantId: null,
+            IsAdministrative: true,
+            FieldChanges(
+                entry,
+                nameof(Domain.Steuerwissen.Unterlage.Titel),
+                nameof(Domain.Steuerwissen.Unterlage.Art),
+                nameof(Domain.Steuerwissen.Unterlage.JahrVon),
+                nameof(Domain.Steuerwissen.Unterlage.JahrBis),
+                nameof(Domain.Steuerwissen.Unterlage.Herausgeber),
+                nameof(Domain.Steuerwissen.Unterlage.QuelleAdresse),
+                nameof(Domain.Steuerwissen.Unterlage.Stand),
+                nameof(Domain.Steuerwissen.Unterlage.Aktiv),
+                nameof(Domain.Steuerwissen.Unterlage.ErsetztDurchId),
+                nameof(Domain.Steuerwissen.Unterlage.Dateiname))),
+
         BackupToken token => new Description(
             "BackupToken",
             token.Id.ToString(),
@@ -273,6 +310,51 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
 
             // The end customer is recorded like every field of the books: the change log is the history of the case.
             Vermittlungsfall fall => Of(fall, fall.Id.ToString(), fall.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version], cancellationToken)),
+
+            // The closing of a year: who, when, the note and how many Buchungen were festgeschrieben with it.
+            Domain.Jahresabschluss.AbgeschlossenesJahr abschluss => Of(abschluss, abschluss.Id.ToString(), abschluss.DisplayLabel, await AllFieldChangesAsync(context, entry, keys, cancellationToken)),
+
+            // The Assistent: title and archive of a thread (its run marks change with every question and are no change by a
+            // person); who asked or answered when and with how many tokens – the text stays in the message, which is never
+            // changed, as the result of a recognition stays in its row; what a card proposes and who took it over or discarded it.
+            AssistentThread thread => Of(
+                thread,
+                thread.Id.ToString(),
+                thread.DisplayLabel,
+                await AllFieldChangesAsync(context, entry, [.. keys, nameof(AssistentThread.Version), nameof(AssistentThread.ZuletztAktivAm), nameof(AssistentThread.LaeuftSeit), nameof(AssistentThread.LaeuftFuer), nameof(AssistentThread.LaufSchritt)], cancellationToken)),
+            AssistentNachricht nachricht => Of(
+                nachricht,
+                nachricht.Id.ToString(),
+                $"{nachricht.DisplayLabel}, {(await TrackedOrFindAsync<AssistentThread>(context, nachricht.ThreadId, cancellationToken))?.DisplayLabel ?? nachricht.ThreadId.ToString()}",
+                await AllFieldChangesAsync(context, entry, [.. keys, nameof(AssistentNachricht.ThreadId), nameof(AssistentNachricht.Text), nameof(AssistentNachricht.Verweise), nameof(AssistentNachricht.Schritte)], cancellationToken)),
+            // A Unterlage or note of the Mandant like a general one: its data, not its preparation for the search.
+            Domain.Steuerwissen.MandantUnterlage unterlage => Of(
+                unterlage,
+                unterlage.Id.ToString(),
+                unterlage.DisplayLabel,
+                await AllFieldChangesAsync(context, entry, [.. keys, Version, nameof(Domain.Steuerwissen.MandantUnterlage.Vorbereitung), nameof(Domain.Steuerwissen.MandantUnterlage.Eingebettet), nameof(Domain.Steuerwissen.MandantUnterlage.VorbereitetAm), nameof(Domain.Steuerwissen.MandantUnterlage.Datei)], cancellationToken)),
+            AssistentKarte karte => Of(
+                karte,
+                karte.Id.ToString(),
+                karte.DisplayLabel,
+                await AllFieldChangesAsync(context, entry, [.. keys, nameof(AssistentKarte.Version), nameof(AssistentKarte.ThreadId), nameof(AssistentKarte.NachrichtId), nameof(AssistentKarte.Daten)], cancellationToken)),
+            // Bank statements like the books: every field of a line, its text and amount included, and of each step on it;
+            // the fingerprint is a technical key.
+            Bankimport import => Of(import, import.Id.ToString(), import.DisplayLabel, await AllFieldChangesAsync(context, entry, keys, cancellationToken)),
+            Bankbewegung bewegung => Of(bewegung, bewegung.Id.ToString(), bewegung.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version, nameof(Bankbewegung.Fingerabdruck)], cancellationToken)),
+            Bankzuordnung zuordnung => Of(
+                zuordnung,
+                zuordnung.Id.ToString(),
+                $"{(await TrackedOrFindAsync<Bankbewegung>(context, zuordnung.BankbewegungId, cancellationToken))?.DisplayLabel ?? zuordnung.BankbewegungId.ToString()}, {(await TrackedOrFindAsync<Buchung>(context, zuordnung.BuchungId, cancellationToken))?.DisplayLabel ?? zuordnung.BuchungId.ToString()}",
+                await AllFieldChangesAsync(context, entry, keys, cancellationToken)),
+            Bankregel regel => Of(regel, regel.Id.ToString(), regel.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version], cancellationToken)),
+
+            // A decision „bewusst so“ on a Prüfhinweis: its key, rule, reason, who and when; taking it back deletes it.
+            Domain.Pruefung.Pruefentscheidung entscheidung => Of(entscheidung, entscheidung.Id.ToString(), entscheidung.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version], cancellationToken)),
+
+            // A review by the language model a person asked for: scope, when, who, how many Buchungen and conjectures. The
+            // conjectures themselves (the model's words) stay in the row, as the text of an answer stays in its message.
+            Domain.Pruefung.PruefDurchsicht durchsicht => Of(durchsicht, durchsicht.Id.ToString(), durchsicht.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version, nameof(Domain.Pruefung.PruefDurchsicht.Ergebnis), nameof(Domain.Pruefung.PruefDurchsicht.DatenStand)], cancellationToken)),
             _ => null,
         };
 

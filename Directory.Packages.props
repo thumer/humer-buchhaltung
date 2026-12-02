@@ -18,7 +18,7 @@
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.0" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="11.0.0" />
     <PackageVersion Include="MSTest" Version="4.2.3" />
-    <!-- Tests only: reads the text of exported PDFs. -->
+    <!-- Reads the text layer of the PDF list of a bank statement; the tests read exported PDFs with it. -->
     <PackageVersion Include="PdfPig" Version="0.1.14" />
     <PackageVersion Include="QuestPDF" Version="2026.9.2" />
     <!-- Only named to lift the vulnerable version Microsoft.Data.SqlClient would bring into the backup tool. -->

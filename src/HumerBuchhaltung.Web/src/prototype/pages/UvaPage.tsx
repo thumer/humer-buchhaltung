@@ -4,6 +4,7 @@ import { Check } from 'lucide-react'
 import { useRef, useState, type RefObject } from 'react'
 import { uvaJahrQuery, uvaQuery, type UvaAuswertung, type UvaErgebnis, type UvaKennzahl, type UvaMeldung, type UvaPosten, type UvaZeitraum } from '../../api/uva.ts'
 import { useJahr, useMandantId } from '../../app/mandantContext.ts'
+import { JahrAbgeschlossenHinweis } from '../../jahresabschluss/JahrAbgeschlossenHinweis.tsx'
 import { Button } from '../../ui/Button.tsx'
 import { EmptyState, Loading, Notice } from '../../ui/Feedback.tsx'
 import { Stat } from '../../ui/Figures.tsx'
@@ -19,6 +20,7 @@ import { KennzahlListe, type Abhaken, type KennzahlTeil } from './uva/KennzahlLi
 import { Melden } from './uva/Melden.tsx'
 import { Nachtrag } from './uva/Nachtrag.tsx'
 import { NochOffen } from './uva/NochOffen.tsx'
+import { usePruefungZeile } from '../../pruefung/PruefungStand.tsx'
 import { alsEinzelposten, ergebnisText, faelligkeit, kurzLabel, langLabel, standardZeitraum, zeitraumWort } from './uva/uva.ts'
 
 /**
@@ -46,6 +48,7 @@ export function UvaPage() {
         title="UVA"
         lead={`Umsatzsteuervoranmeldung (Formular U 30) je ${monatlich ? 'Monat' : 'Quartal'}. Hier stehen die Werte zum Abtippen in FinanzOnline, in der Reihenfolge des Formulars; abgeschickt wird dort.`}
       />
+      <JahrAbgeschlossenHinweis mandantId={mandantId} jahr={jahr} className="mt-6" />
 
       {jahrDaten.isPending ? (
         <Loading className="mt-8">Meldezeiträume werden geladen …</Loading>
@@ -243,11 +246,13 @@ function Buchungsliste({ zeitraum }: { zeitraum: UvaZeitraum }) {
 
 function NochOffenFuer({ auswertung, gemeldet, onPosten }: { auswertung: UvaAuswertung; gemeldet: boolean; onPosten: (ansicht: PostenAnsicht) => void }) {
   const { zeitraum, nochOffen } = auswertung
+  const pruefung = usePruefungZeile(Number(zeitraum.kennung.slice(0, 4)), zeitraum.kennung, !gemeldet)
   return (
     <NochOffen
       gemeldet={gemeldet}
       wort={zeitraumWort(zeitraum)}
       offen={nochOffen}
+      pruefung={pruefung}
       onOhneBeleg={() =>
         onPosten({
           title: `Buchungen ohne Beleg, ${zeitraum.bezeichnung}`,

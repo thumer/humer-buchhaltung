@@ -6,6 +6,7 @@ import { einnahmenAusgabenQuery, type AnlagenErgebnis, type EaPosten, type EaZei
 import { errorText } from '../api/queries.ts'
 import { useBereiche } from '../app/bereiche.ts'
 import { useJahr, useMandantId } from '../app/mandantContext.ts'
+import { JahrAbgeschlossenHinweis } from '../jahresabschluss/JahrAbgeschlossenHinweis.tsx'
 import { Button, TextButton } from '../ui/Button.tsx'
 import { Disclosure } from '../ui/Disclosure.tsx'
 import { EmptyState, Loading, Notice } from '../ui/Feedback.tsx'
@@ -67,6 +68,7 @@ export function EinnahmenAusgabenPage() {
   return (
     <>
       {kopf}
+      <JahrAbgeschlossenHinweis mandantId={mandantId} jahr={jahr} className="mt-6" />
       <Rechnung rechnung={rechnung.data} />
     </>
   )

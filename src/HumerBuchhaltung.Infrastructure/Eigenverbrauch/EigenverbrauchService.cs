@@ -536,9 +536,15 @@ internal sealed class EigenverbrauchService(
             return EigenverbrauchResult.Failed(EigenverbrauchFailure.KeinRegelwerk, jahr);
         }
 
-        return await context.Set<Standort>().AnyAsync(standort => standort.Id == standortId, cancellationToken)
-            ? null
-            : EigenverbrauchResult.Failed(EigenverbrauchFailure.NotFound, jahr);
+        if (!await context.Set<Standort>().AnyAsync(standort => standort.Id == standortId, cancellationToken))
+        {
+            return EigenverbrauchResult.Failed(EigenverbrauchFailure.NotFound, jahr);
+        }
+
+        // A closed year (S1-14): its Eigenverbrauch, transferred or not, stays as it is.
+        return await Jahresabschluss.Jahresabschluesse.IstAbgeschlossenAsync(context, jahr, cancellationToken)
+            ? EigenverbrauchResult.Failed(EigenverbrauchFailure.JahrAbgeschlossen, jahr)
+            : null;
     }
 
     private async Task<IReadOnlyList<FieldError>> CheckRechnungAsync(EigenverbrauchRechnungszeileData data, int jahr, CancellationToken cancellationToken)

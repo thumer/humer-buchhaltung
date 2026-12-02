@@ -1,6 +1,10 @@
+using HumerBuchhaltung.Api.Assistent;
 using HumerBuchhaltung.Api.Auth;
 using HumerBuchhaltung.Api.Backup;
+using HumerBuchhaltung.Api.Jahresabschluss;
 using HumerBuchhaltung.Api.Operations;
+using HumerBuchhaltung.Api.Pruefung;
+using HumerBuchhaltung.Api.Steuerwissen;
 using HumerBuchhaltung.Application;
 using HumerBuchhaltung.Application.Audit;
 using HumerBuchhaltung.Application.Identity;
@@ -92,6 +96,9 @@ builder.Services.AddAuthentication()
 
 // Slows down guessing of passwords and codes and flooding of the mailbox with password links.
 builder.Services.AddAuthRateLimit(appOptions.AuthRequestsPerMinute);
+builder.Services.AddAssistentRateLimit(builder.Configuration.GetValue("Assistent:FragenJeMinute", 10));
+builder.Services.AddUnterlagenRateLimit(builder.Configuration.GetValue("Assistent:UnterlagenJeZehnMinuten", 10));
+builder.Services.AddPruefDurchsichtRateLimit(builder.Configuration.GetValue("PruefDurchsicht:JePersonUndZehnMinuten", 3));
 
 var app = builder.Build();
 
@@ -122,6 +129,9 @@ app.UseAuthorization();
 
 // After authorization, so that a request without a session first learns that it has to sign in.
 app.UseWebClientHeaderCheck();
+
+// A step stopped by the rule on saving because its year is closed answers like the services' own refusal (S1-14).
+app.UseJahrAbgeschlossenAntwort();
 
 app.MapControllers();
 

@@ -9,10 +9,14 @@ import {
 } from '@tanstack/react-router'
 import type { CurrentUser } from '../api/auth.ts'
 import { ownMandantenQuery } from '../api/queries.ts'
+import { BankBuchungPage } from '../bank/BankBuchungPage.tsx'
+import { BankPage } from '../bank/BankPage.tsx'
+import { validateBankSuche } from '../bank/texte.ts'
 import { EinnahmenAusgabenPage } from '../auswertung/EinnahmenAusgabenPage.tsx'
 import { EigenverbrauchPage } from '../eigenverbrauch/EigenverbrauchPage.tsx'
 import { FahrtenPage } from '../fahrten/FahrtenPage.tsx'
 import { ExportPage } from '../export/ExportPage.tsx'
+import { JahresabschlussPage } from '../jahresabschluss/JahresabschlussPage.tsx'
 import { AccountPage } from '../pages/AccountPage.tsx'
 import { AdminAuditPage, MandantAuditPage } from '../pages/AuditPages.tsx'
 import { BackupPage } from '../pages/BackupPage.tsx'
@@ -37,10 +41,14 @@ import {
   validateEingangSuche,
   validateUvaSuche,
 } from '../prototype/search.ts'
+import { PruefungPage } from '../pruefung/PruefungPage.tsx'
+import { validatePruefungSuche } from '../pruefung/suche.ts'
 import { NeueRechnungPage, RechnungPage, validateEntwurfSuche, validateRechnungSuche } from '../rechnungen/RechnungPage.tsx'
 import { RechnungenPage } from '../rechnungen/RechnungenPage.tsx'
 import { validateRechnungenSuche } from '../rechnungen/texte.ts'
 import { UebernehmenPage as RechnungUebernehmenPage } from '../rechnungen/UebernehmenPage.tsx'
+import { AssistentPage, AssistentThreadPage } from '../assistent/AssistentPage.tsx'
+import { AdminUnterlagePage, AdminUnterlagenPage, MandantUnterlagePage, MandantUnterlagenPage } from '../steuerwissen/UnterlagenPages.tsx'
 import { UebernahmePage } from '../uebernahme/UebernahmePage.tsx'
 import { validateVermittlungsfaelleSuche } from '../vermittlung/suche.ts'
 import { VermittlungsfaellePage } from '../vermittlung/VermittlungsfaellePage.tsx'
@@ -103,13 +111,28 @@ const workPages = [
   createRoute({ getParentRoute: () => mandantRoute, path: 'anlagen', validateSearch: validateAnlagenSuche, component: AnlagenPage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'fahrten', component: FahrtenPage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'eigenverbrauch', component: EigenverbrauchPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'pruefung', validateSearch: validatePruefungSuche, component: PruefungPage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'export', component: ExportPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'abschluss', component: JahresabschlussPage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'uebernahme', component: UebernahmePage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'vermittlungsfaelle', validateSearch: validateVermittlungsfaelleSuche, component: VermittlungsfaellePage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'rechnungen', validateSearch: validateRechnungenSuche, component: RechnungenPage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'rechnungen/neu', validateSearch: validateEntwurfSuche, component: NeueRechnungPage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'rechnungen/uebernehmen', component: RechnungUebernehmenPage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'rechnungen/$rechnungId', validateSearch: validateRechnungSuche, component: RechnungPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'assistent', component: AssistentPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'assistent/$threadId', component: AssistentThreadPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'bank', validateSearch: validateBankSuche, component: BankPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'bank/zeile/$bewegungId/buchung', component: BankBuchungPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'assistent/unterlagen', component: MandantUnterlagenPage }),
+  createRoute({
+    getParentRoute: () => mandantRoute,
+    path: 'assistent/unterlagen/$bereich/$unterlageId',
+    beforeLoad: ({ params }) => {
+      if (params.bereich !== 'allgemein' && params.bereich !== 'eigen') throw notFound()
+    },
+    component: MandantUnterlagePage,
+  }),
 ] as const
 
 const stammdatenIndexRoute = createRoute({
@@ -149,6 +172,8 @@ const adminUsersRoute = createRoute({ getParentRoute: () => adminRoute, path: 'b
 const adminMandantenRoute = createRoute({ getParentRoute: () => adminRoute, path: 'mandanten', component: MandantenAdminPage })
 const adminAuditRoute = createRoute({ getParentRoute: () => adminRoute, path: 'protokoll', component: AdminAuditPage })
 const adminBackupRoute = createRoute({ getParentRoute: () => adminRoute, path: 'sicherung', component: BackupPage })
+const adminUnterlagenRoute = createRoute({ getParentRoute: () => adminRoute, path: 'unterlagen', component: AdminUnterlagenPage })
+const adminUnterlageRoute = createRoute({ getParentRoute: () => adminRoute, path: 'unterlagen/$unterlageId', component: AdminUnterlagePage })
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
@@ -162,7 +187,7 @@ const routeTree = rootRoute.addChildren([
   ]),
   accountRoute,
   galleryRoute,
-  adminRoute.addChildren([adminUsersRoute, adminMandantenRoute, adminAuditRoute, adminBackupRoute]),
+  adminRoute.addChildren([adminUsersRoute, adminMandantenRoute, adminAuditRoute, adminBackupRoute, adminUnterlagenRoute, adminUnterlageRoute]),
 ])
 
 export function createAppRouter(context: RouterContext) {
@@ -172,5 +197,14 @@ export function createAppRouter(context: RouterContext) {
 declare module '@tanstack/react-router' {
   interface Register {
     router: ReturnType<typeof createAppRouter>
+  }
+
+  /**
+   * What one page hands the next in the history, never in the address (it may hold texts of the books): the draft of a
+   * question for a new thread of the Assistent, and the key of the Prüfhinweis to show again on the page of the Prüfung.
+   */
+  interface HistoryState {
+    entwurf?: string
+    pruefhinweis?: string
   }
 }

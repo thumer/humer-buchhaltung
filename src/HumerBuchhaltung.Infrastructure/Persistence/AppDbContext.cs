@@ -128,6 +128,11 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, Mandant
         EigenverbrauchModel.Configure(builder);
         UebernahmeModel.Configure(builder);
         RechnungenModel.Configure(builder);
+        JahresabschlussModel.Configure(builder);
+        AssistentModel.Configure(builder);
+        SteuerwissenModel.Configure(builder);
+        BankModel.Configure(builder);
+        PruefungModel.Configure(builder);
 
         // Setting up and recording backups (schema "ops"). Belongs to no Mandant.
         builder.Entity<BackupKey>(key =>

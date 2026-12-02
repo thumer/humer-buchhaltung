@@ -123,11 +123,31 @@ public static class DependencyInjection
         services.AddScoped<IRechnungService, RechnungService>();
         services.AddScoped<Application.Sozialversicherung.IGsvgAusnahmeService, Sozialversicherung.GsvgAusnahmeService>();
         services.AddScoped<IVermittlungsfallService, VermittlungsfallService>();
+        services.AddScoped<Application.Jahresabschluss.IJahresabschlussService, Jahresabschluss.JahresabschlussService>();
+
+        Assistent.AssistentSetup.AddAssistent(services, configuration);
+
+        // Bank statements; the fixed rules are the one proposer for now, an assistant may join as a further IBankVorschlaggeber.
+        services.AddScoped<Application.Bank.IBankService, Bank.BankService>();
+        services.AddScoped<Application.Bank.IBankVorschlaggeber, Bank.RegelVorschlaggeber>();
         services.AddScoped<JahresdatenLeser>();
         services.AddScoped<IExportService, ExportService>();
         services.AddScoped<IJahresmappeService, JahresmappeService>();
         services.AddSingleton<JahresmappeSperre>();
         services.TryAddSingleton(JahresmappeGrenzen.Standard);
+
+        // The Prüflauf: the fixed rules over what the loader prepares; further sources of hints register an IPruefhinweisgeber.
+        services.AddScoped<Pruefung.PruefGrundlagenLader>();
+        services.AddScoped<Application.Pruefung.IPruefungService, Pruefung.PruefungService>();
+
+        // The review by the language model, only on request; its stored conjectures join every run as a further source.
+        services.AddScoped<Application.Pruefung.IPruefDurchsichtService, Pruefung.PruefDurchsichtService>();
+        services.AddScoped<Application.Pruefung.IPruefhinweisgeber, Pruefung.DurchsichtHinweisgeber>();
+        services.AddSingleton<Pruefung.PruefDurchsichtSperre>();
+        services.AddOptions<Pruefung.PruefDurchsichtOptions>()
+            .Bind(configuration.GetSection(Pruefung.PruefDurchsichtOptions.SectionName))
+            .Validate(eingestellt => eingestellt.Fehler().Count == 0, "The settings of section PruefDurchsicht are invalid; see PruefDurchsichtOptions.Fehler.")
+            .ValidateOnStart();
 
         // Files live in the storage account when one is configured (Azure), otherwise in a folder.
         var storageSection = configuration.GetSection(StorageOptions.SectionName);

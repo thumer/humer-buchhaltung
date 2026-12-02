@@ -78,6 +78,9 @@ public sealed class BackupRestoreTests
                 UebernahmeKontrollsumme.Create(Guid.CreateVersion7(), mandantId, uebernahme.Id, 1, UebernahmeBedeutung.Vorsteuer, null, -2.68m),
                 UebernahmeZeile.Create(Guid.CreateVersion7(), mandantId, 2026, "2026-Q1/Tabelle1/7", 1, "Tabelle1!7", sampleBooks.Open.Id, uebernahme.Id, BuchungArt.Ausgabe, 280.00m, 56.00m, new string('b', 64), ["Das Datum liegt nicht im Quartal der Mappe.", "Storniert den Beleg Übernahme 1/2026 Z8."]),
                 UebernahmeZeile.Create(Guid.CreateVersion7(), mandantId, 2026, "2026-Q1/Tabelle1/8", 1, "Tabelle1!8", Guid.CreateVersion7(), uebernahme.Id, BuchungArt.Einnahme, -120.40m, 0m, new string('c', 64), []));
+
+            // A closed year with its note (S1-14); a year long past, so that nothing else of the rehearsal falls into it.
+            books.Add(Domain.Jahresabschluss.AbgeschlossenesJahr.Create(Guid.CreateVersion7(), mandantId, 2020, "Erklärungen 2020 abgegeben", 0, BuchhaltungSamples.ByTester, new DateOnly(2021, 3, 1)));
             await books.SaveChangesAsync();
         }
 
@@ -102,6 +105,17 @@ public sealed class BackupRestoreTests
             var gutschrift = offen!.Single(beleg => beleg.FileName == "Gutschrift-Einspeisung-November.pdf");
             using var erkannt = await person.PostAsJsonAsync($"/api/mandanten/{sonnenstrom}/belege/{gutschrift.Id}/erkennung", new { });
             Assert.AreEqual(HttpStatusCode.OK, erkannt.StatusCode, await erkannt.Content.ReadAsStringAsync());
+
+            // A Prüflauf of the year (its last run is kept) and a decision „bewusst so“ on one of its hints.
+            using var lauf = await person.PostAsJsonAsync($"/api/mandanten/{sonnenstrom}/pruefung/laeufe", new { jahr = 2026 });
+            Assert.AreEqual(HttpStatusCode.OK, lauf.StatusCode, await lauf.Content.ReadAsStringAsync());
+            var schluessel = (await lauf.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("offen")[0].GetProperty("schluessel").GetString();
+            using var entschieden = await person.PostAsJsonAsync($"/api/mandanten/{sonnenstrom}/pruefung/entscheidungen", new { jahr = 2026, schluessel = new[] { schluessel }, begruendung = "Für die Probe der Sicherung bewusst so." });
+            Assert.AreEqual(HttpStatusCode.OK, entschieden.StatusCode, await entschieden.Content.ReadAsStringAsync());
+
+            // A review of the year by the stand-in of the language model, with its conjectures.
+            using var durchsicht = await person.PostAsJsonAsync($"/api/mandanten/{sonnenstrom}/pruefung/durchsichten", new { jahr = 2026 });
+            Assert.AreEqual(HttpStatusCode.OK, durchsicht.StatusCode, await durchsicht.Content.ReadAsStringAsync());
         }
 
         // Every file in the store when the backup runs: the ones written above, the uploaded and the demo Belege.
@@ -172,6 +186,21 @@ public sealed class BackupRestoreTests
 
                          // The invoices and cases of the demo mode: taken over, issued, paid, a draft, every state of a case.
                          "Rechnungen", "RechnungPositionen", "Vermittlungsfaelle", "Rechnungseinstellungen",
+
+                         // A closed year.
+                         "AbgeschlosseneJahre",
+
+                         // The invented threads of the Assistent with their answers and a card.
+                         "AssistentThreads", "AssistentNachrichten", "AssistentKarten",
+
+                         // The demo statement of the bank: its import, lines, two assignments and a learned rule.
+                         "Bankimporte", "Bankbewegungen", "Bankzuordnungen", "Bankregeln",
+
+                         // The Prüflauf: a decision „bewusst so“, the last run of a year and its review by the language model.
+                         "Pruefentscheidungen", "Prueflaeufe", "PruefDurchsichten",
+
+                         // The invented Unterlagen with their sections and embeddings, and the use of the general ones.
+                         "Unterlagen", "UnterlageAbschnitte", "MandantUnterlagen", "MandantUnterlageAbschnitte", "AllgemeinerVerbrauch",
                      })
             {
                 Assert.IsNotEmpty(before[$"[core].[{table}]"], $"The rehearsal must cover the table {table}.");

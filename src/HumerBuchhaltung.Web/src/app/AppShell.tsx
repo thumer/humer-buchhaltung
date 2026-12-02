@@ -1,6 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, Outlet, useLocation, useNavigate, useParams, useRouteContext, useSearch, type ErrorComponentProps } from '@tanstack/react-router'
 import {
+  Banknote,
+  BookOpen,
   Building2,
   Calculator,
   CalendarDays,
@@ -19,7 +21,10 @@ import {
   HousePlug,
   Inbox,
   Landmark,
+  ListChecks,
+  Lock,
   Menu as MenuIcon,
+  MessagesSquare,
   ReceiptText,
   ScrollText,
   SolarPanel,
@@ -152,6 +157,9 @@ function Sidebar({ mandantId, onNavigate }: { mandantId: string | undefined; onN
               <NavItem icon={<DatabaseBackup />} onNavigate={onNavigate}>
                 <Link to="/verwaltung/sicherung">Sicherung</Link>
               </NavItem>
+              <NavItem icon={<BookOpen />} onNavigate={onNavigate}>
+                <Link to="/verwaltung/unterlagen">Unterlagen</Link>
+              </NavItem>
             </ul>
           </>
         ) : null}
@@ -209,6 +217,13 @@ function MandantNavItems({ mandantId, onNavigate }: { mandantId: string; onNavig
             Belege
           </Link>
         </NavItem>
+        {bereiche.betrieb ? (
+          <NavItem icon={<Banknote />} onNavigate={onNavigate}>
+            <Link to="/m/$mandantId/bank" params={{ mandantId }}>
+              Bank
+            </Link>
+          </NavItem>
+        ) : null}
         {bereiche.vermittlung ? (
           <NavItem icon={<Handshake />} onNavigate={onNavigate}>
             <Link to="/m/$mandantId/vermittlungsfaelle" params={{ mandantId }}>
@@ -216,6 +231,11 @@ function MandantNavItems({ mandantId, onNavigate }: { mandantId: string; onNavig
             </Link>
           </NavItem>
         ) : null}
+        <NavItem icon={<MessagesSquare />} onNavigate={onNavigate}>
+          <Link to="/m/$mandantId/assistent" params={{ mandantId }}>
+            Assistent
+          </Link>
+        </NavItem>
       </ul>
 
       {auswertungen ? (
@@ -256,9 +276,23 @@ function MandantNavItems({ mandantId, onNavigate }: { mandantId: string; onNavig
               </NavItem>
             ) : null}
             {bereiche.betrieb ? (
+              <NavItem icon={<ListChecks />} onNavigate={onNavigate}>
+                <Link to="/m/$mandantId/pruefung" params={{ mandantId }}>
+                  Prüfung
+                </Link>
+              </NavItem>
+            ) : null}
+            {bereiche.betrieb ? (
               <NavItem icon={<FileDown />} onNavigate={onNavigate}>
                 <Link to="/m/$mandantId/export" params={{ mandantId }}>
                   Export
+                </Link>
+              </NavItem>
+            ) : null}
+            {bereiche.jahresabschluss ? (
+              <NavItem icon={<Lock />} onNavigate={onNavigate}>
+                <Link to="/m/$mandantId/abschluss" params={{ mandantId }}>
+                  Jahr abschließen
                 </Link>
               </NavItem>
             ) : null}

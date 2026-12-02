@@ -30,6 +30,9 @@ param belegerkennungCompletionDeployment string = ''
 param belegerkennungEmbeddingModel string = ''
 param belegerkennungEmbeddingDeployment string = ''
 
+@description('Azure OpenAI endpoint of the resource of the Belegerkennung, for the Assistent; empty: the Assistent says it is not set up.')
+param assistentEndpoint string = ''
+
 // Read by the application (section Belegerkennung). The analyzer ID and its schema ship with the application.
 var belegerkennungSettings = empty(belegerkennungEndpoint)
   ? []
@@ -62,6 +65,19 @@ var belegerkennungSettings = empty(belegerkennungEndpoint)
       {
         name: 'Belegerkennung__EmbeddingDeployment'
         value: belegerkennungEmbeddingDeployment
+      }
+      // The Assistent uses the chat deployment of the same resource over Azure OpenAI (v1 API); same role, no new resource.
+      {
+        name: 'Assistent__Enabled'
+        value: 'true'
+      }
+      {
+        name: 'Assistent__Endpoint'
+        value: assistentEndpoint
+      }
+      {
+        name: 'Assistent__Deployment'
+        value: belegerkennungCompletionDeployment
       }
     ]
 

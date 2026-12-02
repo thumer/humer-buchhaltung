@@ -14,6 +14,9 @@ public enum StammdatenFailure
 
     /// <summary>Other records still refer to this one, so it cannot be deleted.</summary>
     InUse,
+
+    /// <summary>A rule learned from the bank lines proposes this partner or Kategorie; it is deleted on the page „Bank“ first.</summary>
+    InBankregel,
 }
 
 public sealed record StammdatenResult<TData>(Stored<TData>? Value, StammdatenFailure? Failure, IReadOnlyList<FieldError> Errors)
@@ -72,6 +75,6 @@ public interface IStammdatenService
     /// <summary>Stores the distribution key for its start date, replacing one that already starts that day.</summary>
     Task<StammdatenResult<VerteilungData>> SaveVerteilungAsync(VerteilungData data, CancellationToken cancellationToken);
 
-    /// <summary>Returns false when no key starts on that day.</summary>
-    Task<bool> DeleteVerteilungAsync(DateOnly validFrom, CancellationToken cancellationToken);
+    /// <summary>NotFound when no key starts on that day; refused when it covers a closed year (S1-14).</summary>
+    Task<StammdatenResult<VerteilungData>> DeleteVerteilungAsync(DateOnly validFrom, CancellationToken cancellationToken);
 }

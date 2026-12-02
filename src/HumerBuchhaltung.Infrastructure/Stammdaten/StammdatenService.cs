@@ -43,6 +43,12 @@ internal sealed class StammdatenService(AppDbContext context, MandantScope scope
             return StammdatenResult<TData>.Invalid(errors);
         }
 
+        // What calculates something of a closed year stays as it is for that year (S1-14).
+        if (await Jahresabschluss.StammdatenSperre.PruefenAsync(context, null, default, data, cancellationToken) is { Count: > 0 } gesperrt)
+        {
+            return StammdatenResult<TData>.Invalid(gesperrt);
+        }
+
         var entity = TEntity.Create(Guid.CreateVersion7(), MandantId, data);
         context.Add(entity);
         return await SaveAsync<TEntity, TData>(entity, cancellationToken);
@@ -69,6 +75,11 @@ internal sealed class StammdatenService(AppDbContext context, MandantScope scope
             return StammdatenResult<TData>.Invalid(errors);
         }
 
+        if (await Jahresabschluss.StammdatenSperre.PruefenAsync(context, id, entity.ToData(), data, cancellationToken) is { Count: > 0 } gesperrt)
+        {
+            return StammdatenResult<TData>.Invalid(gesperrt);
+        }
+
         entity.Apply(data);
         return await SaveAsync<TEntity, TData>(entity, cancellationToken);
     }
@@ -83,7 +94,18 @@ internal sealed class StammdatenService(AppDbContext context, MandantScope scope
             return StammdatenResult<TData>.Failed(StammdatenFailure.NotFound);
         }
 
+        // A learned bank rule names it: say so, instead of only „still in use“.
+        if (await context.Set<Domain.Bank.Bankregel>().AnyAsync(regel => regel.GeschaeftspartnerId == id || regel.KategorieId == id, cancellationToken))
+        {
+            return StammdatenResult<TData>.Failed(StammdatenFailure.InBankregel);
+        }
+
         var data = entity.ToData();
+        if (await Jahresabschluss.StammdatenSperre.PruefenAsync(context, id, data, default, cancellationToken) is { Count: > 0 } gesperrt)
+        {
+            return StammdatenResult<TData>.Invalid(gesperrt);
+        }
+
         context.Remove(entity);
         try
         {
@@ -191,6 +213,11 @@ internal sealed class StammdatenService(AppDbContext context, MandantScope scope
         }
 
         var validFrom = data.ValidFrom!.Value;
+        if (await Jahresabschluss.StammdatenSperre.VerteilungAsync(context, validFrom, data, cancellationToken) is { Count: > 0 } gesperrt)
+        {
+            return StammdatenResult<VerteilungData>.Invalid(gesperrt);
+        }
+
         var existing = await context.Set<Beteiligung>().Where(beteiligung => beteiligung.ValidFrom == validFrom).ToListAsync(cancellationToken);
         context.RemoveRange(existing);
         foreach (var anteil in data.Anteile!)
@@ -202,18 +229,24 @@ internal sealed class StammdatenService(AppDbContext context, MandantScope scope
         return StammdatenResult<VerteilungData>.Ok(mandantId, data);
     }
 
-    public async Task<bool> DeleteVerteilungAsync(DateOnly validFrom, CancellationToken cancellationToken)
+    public async Task<StammdatenResult<VerteilungData>> DeleteVerteilungAsync(DateOnly validFrom, CancellationToken cancellationToken)
     {
-        _ = MandantId;
+        var mandantId = MandantId;
         var existing = await context.Set<Beteiligung>().Where(beteiligung => beteiligung.ValidFrom == validFrom).ToListAsync(cancellationToken);
         if (existing.Count == 0)
         {
-            return false;
+            return StammdatenResult<VerteilungData>.Failed(StammdatenFailure.NotFound);
         }
 
+        if (await Jahresabschluss.StammdatenSperre.VerteilungAsync(context, validFrom, null, cancellationToken) is { Count: > 0 } gesperrt)
+        {
+            return StammdatenResult<VerteilungData>.Invalid(gesperrt);
+        }
+
+        var data = new VerteilungData(validFrom, [.. existing.Select(beteiligung => new Anteil(beteiligung.PersonId, beteiligung.SharePercent))]);
         context.RemoveRange(existing);
         await context.SaveChangesAsync(cancellationToken);
-        return true;
+        return StammdatenResult<VerteilungData>.Ok(mandantId, data);
     }
 
     private async Task<IReadOnlyList<FieldError>> CheckAsync<TEntity, TData>(TData data, CancellationToken cancellationToken)

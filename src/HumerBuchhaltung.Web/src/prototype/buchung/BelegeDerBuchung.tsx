@@ -20,6 +20,7 @@ import { belegHerkunft, belegName } from '../../belege/belegTexte.ts'
 import { Button } from '../../ui/Button.tsx'
 import { Loading, Notice } from '../../ui/Feedback.tsx'
 import { SelectField } from '../../ui/Field.tsx'
+import { formatDate } from '../../ui/format.ts'
 import { useToast } from '../../ui/Toast.tsx'
 
 type Props =
@@ -203,20 +204,25 @@ export function BelegeDerBuchung(props: Props) {
                   beleg={beleg}
                   hoehe={belege.length > 1 ? 'h-[min(60dvh,44rem)]' : undefined}
                   aktionen={
-                    <>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={beschaeftigt}
-                        aria-label={neu ? `„${belegName(beleg)}“ herausnehmen` : `„${belegName(beleg)}“ von der Buchung lösen`}
-                        onClick={() => void loesen(beleg)}
-                      >
-                        {neu ? 'Herausnehmen' : 'Lösen'}
-                      </Button>
-                      <Button size="sm" variant="ghost" disabled={beschaeftigt} aria-label={`„${belegName(beleg)}“ verwerfen`} onClick={() => void verwerfen(beleg)}>
-                        Verwerfen
-                      </Button>
-                    </>
+                    beleg.aufbewahrenBis ? (
+                      // The Beleg of a festgeschriebene Buchung stays with it (closed year).
+                      <span className="text-sm text-ink-muted">Aufzubewahren mindestens bis {formatDate(beleg.aufbewahrenBis)}</span>
+                    ) : (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={beschaeftigt}
+                          aria-label={neu ? `„${belegName(beleg)}“ herausnehmen` : `„${belegName(beleg)}“ von der Buchung lösen`}
+                          onClick={() => void loesen(beleg)}
+                        >
+                          {neu ? 'Herausnehmen' : 'Lösen'}
+                        </Button>
+                        <Button size="sm" variant="ghost" disabled={beschaeftigt} aria-label={`„${belegName(beleg)}“ verwerfen`} onClick={() => void verwerfen(beleg)}>
+                          Verwerfen
+                        </Button>
+                      </>
+                    )
                   }
                 />
               </li>
