@@ -1,6 +1,7 @@
 import { Archive, CircleCheck, Copy, Crop, FolderOpen, RotateCcw, ScanLine } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import { belegAccept, maxBelegBytes, useUploadBeleg, type BelegUploadResult } from '../../../api/belege.ts'
+import { BelegErkennenKompakt } from '../../../belege/BelegErkennenKompakt.tsx'
 import { errorText } from '../../../api/queries.ts'
 import { useMandantId } from '../../../app/mandantContext.ts'
 import { uploadSatz } from '../../../belege/belegTexte.ts'
@@ -133,7 +134,7 @@ export function BelegScannen({ zuletzt }: { zuletzt: ReactNode }) {
 
   /** What the screen shows in its current step; camera and corner view stay mounted beside it. */
   function inhalt(): ReactNode {
-    if (geschickt) return <Bestaetigung ergebnis={geschickt.ergebnis} seiten={geschickt.seiten} onNaechster={naechster} />
+    if (geschickt) return <Bestaetigung mandantId={mandantId} ergebnis={geschickt.ergebnis} seiten={geschickt.seiten} onNaechster={naechster} />
 
     if (gewaehlt) {
       const { file, url, image, analysis } = gewaehlt
@@ -312,7 +313,17 @@ function Ablage({
   )
 }
 
-function Bestaetigung({ ergebnis, seiten, onNaechster }: { ergebnis: BelegUploadResult; seiten: number | null; onNaechster: () => void }) {
+function Bestaetigung({
+  mandantId,
+  ergebnis,
+  seiten,
+  onNaechster,
+}: {
+  mandantId: string
+  ergebnis: BelegUploadResult
+  seiten: number | null
+  onNaechster: () => void
+}) {
   const titelId = useId()
   const Symbol = ergebnis.duplicate ? Copy : CircleCheck
 
@@ -344,6 +355,10 @@ function Bestaetigung({ ergebnis, seiten, onNaechster }: { ergebnis: BelegUpload
             <p className="mt-1 text-ink-muted">Bei der Prüfung werden Geschäftspartner, Betrag und Kategorie ergänzt; erst dann wird gebucht.</p>
           )}
         </div>
+      </div>
+      {/* The upload ends the scan; reading it is a second, explicit tap (it costs and goes to Azure). */}
+      <div className="mt-5 border-t border-line pt-5">
+        <BelegErkennenKompakt mandantId={mandantId} beleg={ergebnis.beleg} />
       </div>
       <Button variant="primary" className="mt-6 max-sm:w-full" onClick={onNaechster}>
         <ScanLine aria-hidden="true" className="size-5" />

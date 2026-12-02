@@ -5,7 +5,9 @@ public sealed record StoredDocument(string Name, long Length);
 
 /// <summary>
 /// Where files are kept: in Azure the blob storage, on a development machine a folder.
-/// Files are written once and never changed, so a name always stands for the same content.
+/// Files are written once and never changed, so a name always stands for the same content. The one
+/// way out is <see cref="DeleteAsync"/>, for the file of a Beleg that is deleted for good because it
+/// never documented the books (see <c>IBelegService.DeleteAsync</c>).
 /// </summary>
 public interface IDocumentStore
 {
@@ -15,4 +17,7 @@ public interface IDocumentStore
     Task<Stream?> OpenReadAsync(string name, CancellationToken cancellationToken);
 
     Task WriteAsync(string name, Stream content, CancellationToken cancellationToken);
+
+    /// <summary>Removes the file; a file that is not there is no error. In Azure the storage keeps it a while for recovery (soft delete).</summary>
+    Task DeleteAsync(string name, CancellationToken cancellationToken);
 }
