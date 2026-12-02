@@ -228,3 +228,34 @@ export const useUnterlageAendern = (ort: UnterlagenOrt) =>
 /** Makes the vectors anew in the background, after a failure or a wait too long. */
 export const useUnterlageVorbereiten = (ort: UnterlagenOrt) =>
   useUnterlagenAenderung(ort, (id: string) => api<UnterlageView>(`${schreibPfad(ort)}/${id}/vorbereitung`, { method: 'POST' }))
+
+// --- Deleting -------------------------------------------------------------------------------------
+
+/** What deleting answered: the newest version it went from, its title, and how many versions went with it. */
+export interface UnterlageLoeschung {
+  id: string
+  titel: string
+  fassungen: number
+}
+
+/**
+ * Deletes a Unterlage for good with all its versions, their sections and files – from its newest version, with the version
+ * read, so that nothing added or changed meanwhile goes unseen. Afterwards the lists reload, and so do the threads of the
+ * Assistent: an answer that cited it names the source as no longer there.
+ */
+export function useUnterlageLoeschen(ort: UnterlagenOrt) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (unterlage: Pick<UnterlageView, 'id' | 'version'>) =>
+      api<UnterlageLoeschung>(`${schreibPfad(ort)}/${unterlage.id}?version=${unterlage.version}`, { method: 'DELETE' }),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: unterlagenKeys.all(ort) }),
+        // ['mandanten', <Mandant>, 'assistent', …]: a general Unterlage may be cited at every Mandant.
+        queryClient.invalidateQueries({
+          predicate: (query) =>
+            query.queryKey[0] === 'mandanten' && query.queryKey[2] === 'assistent' && (ort.bereich === 'Allgemein' || query.queryKey[1] === ort.mandantId),
+        }),
+      ]),
+  })
+}
