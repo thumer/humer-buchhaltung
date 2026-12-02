@@ -16,7 +16,8 @@ namespace HumerBuchhaltung.Domain.Pruefung;
 /// the other date is a bill in advance, no typo.
 /// </para>
 /// <para>
-/// Against the day the Buchung came into the books: a date more than <see cref="VorErfassungTage"/> days before it, or more than
+/// Against the day the Buchung came into the books, by its Belegdatum (a service may lie long back, a payment may be entered
+/// late): more than <see cref="VorErfassungTage"/> days before it, or more than
 /// <see cref="VorErfassungMusterTage"/> days before it with day and month within <see cref="ErfassungMusterTage"/> days of that day
 /// (exactly a year back); a Belegdatum more than <see cref="NachErfassungTage"/> days after it. A payment or a service may lie
 /// ahead of the day of entry, a document hardly. Not for the takeover: its rows are entered late by nature; they are measured
@@ -116,17 +117,18 @@ public sealed class DatumJahrRegel() : Pruefregel("DatumJahr", "Datum mit falsch
             return null;
         }
 
+        // The date of the document: a service may lie long back (a credit for December), a payment may be entered late.
         var erfasst = DateOnly.FromDateTime(moment.DateTime);
-        var fruehestes = daten.MinBy(entry => entry.Tag);
-        var davor = erfasst.DayNumber - fruehestes.Tag.DayNumber;
+        var beleg = buchung.Belegdatum;
+        var davor = erfasst.DayNumber - beleg.DayNumber;
         if (davor > VorErfassungTage)
         {
-            return $"Das {fruehestes.Name} {PruefText.Datum(fruehestes.Tag)} liegt mehr als ein Jahr vor dem Tag, an dem die Buchung erfasst wurde ({PruefText.Datum(erfasst)}). Ein Tippfehler im Jahr? Bitte das Datum laut Beleg prüfen.";
+            return $"Das Belegdatum {PruefText.Datum(beleg)} liegt mehr als ein Jahr vor dem Tag, an dem die Buchung erfasst wurde ({PruefText.Datum(erfasst)}). Ein Tippfehler im Jahr? Bitte das Datum laut Beleg prüfen.";
         }
 
-        if (davor > VorErfassungMusterTage && Math.Abs(ImJahr(fruehestes.Tag, erfasst.Year).DayNumber - erfasst.DayNumber) <= ErfassungMusterTage)
+        if (davor > VorErfassungMusterTage && Math.Abs(ImJahr(beleg, erfasst.Year).DayNumber - erfasst.DayNumber) <= ErfassungMusterTage)
         {
-            return $"Das {fruehestes.Name} {PruefText.Datum(fruehestes.Tag)} liegt fast genau ein Jahr vor dem Tag, an dem die Buchung erfasst wurde ({PruefText.Datum(erfasst)}). Ein Tippfehler im Jahr? Bitte das Datum laut Beleg prüfen.";
+            return $"Das Belegdatum {PruefText.Datum(beleg)} liegt fast genau ein Jahr vor dem Tag, an dem die Buchung erfasst wurde ({PruefText.Datum(erfasst)}). Ein Tippfehler im Jahr? Bitte das Datum laut Beleg prüfen.";
         }
 
         return buchung.Belegdatum.DayNumber - erfasst.DayNumber > NachErfassungTage

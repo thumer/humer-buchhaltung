@@ -112,6 +112,19 @@ public sealed class SummenUndPeriodenRegelnTests
     }
 
     [TestMethod]
+    public void DatumJahr_IsQuietForAServiceOfLastDecember_EnteredTowardsTheEndOfTheYear()
+    {
+        // The credit for December, dated in January, entered in late November: the service lies a year back, the document not.
+        var buchung = Einnahme(Stromabnehmer, "GS-2025-12", Tag(1, 5), 48.96m, zahlung: Tag(1, 12)) with
+        {
+            Leistungsdatum = Tag(12, 31, 2025),
+            BestaetigtAm = new DateTimeOffset(2026, 12, 2, 9, 0, 0, TimeSpan.Zero),
+        };
+
+        Assert.IsEmpty(Finde(new DatumJahrRegel(), Grundlagen([buchung])));
+    }
+
+    [TestMethod]
     public void DatumJahr_IsQuietForAnAnnualBillInAdvance_WhichTheRuleOfTheLeistungsdatumMentions()
     {
         // Billed on 10 March for the year up to 9 March of the next year, paid at once.
