@@ -26,6 +26,7 @@ export function PositionFelder({
   stammdaten,
   betraege,
   ohneVorsteuerabzug,
+  ohneBetrieb = false,
   sicherheit,
   bearbeitet,
   onBearbeitet,
@@ -38,6 +39,8 @@ export function PositionFelder({
   betraege: PositionsBetraege | null | undefined
   /** The Mandant deducts no Vorsteuer for this Ausgabe (Kleinunternehmer): the tax on the Beleg is part of the expense. */
   ohneVorsteuerabzug?: boolean
+  /** A private person without a business (Arbeitnehmerveranlagung only): the gross amount counts, and the words say beruflich. */
+  ohneBetrieb?: boolean
   sicherheit?: FeldSicherheit
   /** Marks of fields the person has changed since are not shown any more. */
   bearbeitet: ReadonlySet<string>
@@ -244,11 +247,19 @@ export function PositionFelder({
       </div>
 
       {ohneVorsteuerabzug && gewaehlterSchluessel && !ohneSteuer ? (
-        <Notice>
-          <span className="font-semibold">Keine Vorsteuer.</span> Als Kleinunternehmer wird keine Vorsteuer abgezogen: Die Umsatzsteuer auf dem Beleg ist Teil der
-          Ausgabe und zählt mit{betraege ? <> (brutto <Amount value={betraege.brutto} className="text-ink" />)</> : null}. Den Steuerschlüssel trotzdem wie auf dem Beleg
-          wählen; er hält fest, wie viel Steuer darauf steht.
-        </Notice>
+        ohneBetrieb ? (
+          <Notice>
+            <span className="font-semibold">Der Bruttobetrag zählt.</span> Ohne Unternehmen gibt es keine Vorsteuer: Die Umsatzsteuer auf dem Beleg ist Teil der Ausgabe
+            und zählt mit{betraege ? <> (brutto <Amount value={betraege.brutto} className="text-ink" />)</> : null}. Den Steuerschlüssel trotzdem wie auf dem Beleg wählen;
+            er hält fest, wie viel Steuer darauf steht.
+          </Notice>
+        ) : (
+          <Notice>
+            <span className="font-semibold">Keine Vorsteuer.</span> Als Kleinunternehmer wird keine Vorsteuer abgezogen: Die Umsatzsteuer auf dem Beleg ist Teil der
+            Ausgabe und zählt mit{betraege ? <> (brutto <Amount value={betraege.brutto} className="text-ink" />)</> : null}. Den Steuerschlüssel trotzdem wie auf dem
+            Beleg wählen; er hält fest, wie viel Steuer darauf steht.
+          </Notice>
+        )
       ) : null}
 
       {kategorie?.nichtAnsetzbar ? (
@@ -283,7 +294,11 @@ export function PositionFelder({
               )}
             />
             <div className="grid gap-1 text-sm text-ink-muted sm:pt-8">
-              <p>{privatText(position.privatanteilProzent, betraege)}</p>
+              <p>
+                {ohneBetrieb
+                  ? beruflichText(position.privatanteilProzent, betraege, gewaehlterSchluessel?.kennzahl !== undefined, ohneSteuer)
+                  : privatText(position.privatanteilProzent, betraege)}
+              </p>
               <p>
                 <TextButton
                   onClick={() => {
@@ -326,4 +341,19 @@ function privatText(prozent: number | null, betraege: PositionsBetraege | null |
   return betraege.abziehbareVorsteuer
     ? `Betrieblich zählen ${betrieblich}: ${netto} als Ausgabe und ${formatEuro(betraege.abziehbareVorsteuer)} Vorsteuer.`
     : `Betrieblich zählen ${betrieblich}: ${netto} als Ausgabe.`
+}
+
+/**
+ * The same for a private person without a business: without Vorsteuer the gross share counts. It is
+ * the server's business net share plus its share of the tax, the two amounts the sentence above shows
+ * for a business; nothing new is calculated. For a key with tax but without Vorsteuer the server sends
+ * no tax share, so the sentence stays without an amount.
+ */
+function beruflichText(prozent: number | null, betraege: PositionsBetraege | null | undefined, mitVorsteuer: boolean, ohneSteuer: boolean): string {
+  if (prozent === null || prozent <= 0 || prozent > 100) return 'Nur der berufliche Teil zählt.'
+  const beruflich = `${formatPercent(100 - prozent)}`
+  if (betraege?.betrieblichNetto == null || betraege.erwerbsteuer != null) return `Beruflich zählen ${beruflich}.`
+  if (ohneSteuer) return `Beruflich zählen ${beruflich}: ${formatEuro(betraege.betrieblichNetto)}.`
+  if (!mitVorsteuer || betraege.abziehbareVorsteuer == null) return `Beruflich zählen ${beruflich}.`
+  return `Beruflich zählen ${beruflich}: ${formatEuro(betraege.betrieblichNetto + betraege.abziehbareVorsteuer)}.`
 }
