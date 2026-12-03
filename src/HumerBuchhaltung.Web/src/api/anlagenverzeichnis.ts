@@ -1,5 +1,6 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from './client.ts'
+import type { VeranlagungZeile } from './veranlagung.ts'
 
 // The asset register of a Mandant (/api/mandanten/<id>/wirtschaftsgueter). Every amount comes from
 // the server, where the domain calculates it with the rules of the year; nothing here computes money.
@@ -82,6 +83,10 @@ export interface WirtschaftsgutInput {
   buchungId: string | null
   uebernahme: UebernahmeInput | null
   note: string | null
+  /** Work equipment of an Arbeitnehmerveranlagung: the share of private use, which is not deducted. Only with `veranlagungZeile`. */
+  privatanteilProzent?: number | null
+  /** The line of the Arbeitnehmerveranlagung it counts for; without one it does not count there. The books of a business ignore it. */
+  veranlagungZeile?: VeranlagungZeile | null
 }
 
 export interface AbgangInput {

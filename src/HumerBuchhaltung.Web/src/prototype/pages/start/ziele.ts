@@ -24,6 +24,10 @@ export type Ziel =
   | { seite: 'rechnungen'; stand?: 'offen' | 'ueberfaellig' | 'entwurf' }
   /** The bank lines still to clear. */
   | { seite: 'bank' }
+  /** The Arbeitnehmerveranlagung of a year (usually the year before the chosen one). */
+  | { seite: 'veranlagung'; jahr: number }
+  /** The Lohnzettel of a year. */
+  | { seite: 'lohnzettel'; jahr: number }
 
 /** Returns the function that opens a Ziel, through the typed routes and search parameters. */
 export function useGeheZu(): (ziel: Ziel) => void {
@@ -65,6 +69,12 @@ export function useGeheZu(): (ziel: Ziel) => void {
         return
       case 'bank':
         void navigate({ to: '/m/$mandantId/bank', params })
+        return
+      case 'veranlagung':
+        void navigate({ to: '/m/$mandantId/veranlagung', params, search: { jahr: ziel.jahr } })
+        return
+      case 'lohnzettel':
+        void navigate({ to: '/m/$mandantId/lohnzettel', params, search: { jahr: ziel.jahr } })
         return
     }
   }

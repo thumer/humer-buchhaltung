@@ -7,14 +7,17 @@ import { useCreateWirtschaftsgut, useUpdateWirtschaftsgut, type WirtschaftsgutIn
 import { ApiError } from '../../../api/client.ts'
 import { errorText } from '../../../api/queries.ts'
 import { stammdatenQuery } from '../../../api/stammdaten.ts'
+import type { VeranlagungZeile } from '../../../api/veranlagung.ts'
+import { useBereiche } from '../../../app/bereiche.ts'
 import { useJahr } from '../../../app/mandantContext.ts'
 import { anschaffungskostenText, useVorsteuerabzug } from '../../../auswertung/vorsteuerabzug.ts'
 import { Button, TextButton } from '../../../ui/Button.tsx'
 import { cx } from '../../../ui/cx.ts'
 import { Dialog, DialogActions } from '../../../ui/Dialog.tsx'
 import { Notice } from '../../../ui/Feedback.tsx'
-import { DateField, MoneyField, SelectField, TextAreaField, TextField } from '../../../ui/Field.tsx'
+import { DateField, MoneyField, PercentField, SelectField, TextAreaField, TextField } from '../../../ui/Field.tsx'
 import { Segmented } from '../../../ui/Segmented.tsx'
+import { arbeitsmittelZeilen, zeileName } from '../../../veranlagung/texte.ts'
 
 /** The day before these books begin: what was there before comes in with its book value of that day. */
 export const uebernahmeStichtag = '2025-12-31'
@@ -36,6 +39,8 @@ const schema = z
     technischeAnlageId: z.string(),
     lieferantId: z.string(),
     note: z.string(),
+    veranlagungZeile: z.string(),
+    privatanteilProzent: z.number().nullable(),
   })
   .superRefine((values, context) => {
     if (values.anschaffungskosten === null || values.anschaffungskosten <= 0) {
@@ -46,6 +51,16 @@ const schema = z
     }
     if (values.herkunft === 'uebernommen' && values.buchwert === null) {
       context.addIssue({ code: 'custom', path: ['buchwert'], message: 'Bitte den Buchwert am Stichtag laut bisherigem Anlagenverzeichnis angeben.' })
+    }
+    if (values.herkunft === 'uebernommen' && values.veranlagungZeile === 'ErgonomischesMobiliar') {
+      context.addIssue({
+        code: 'custom',
+        path: ['veranlagungZeile'],
+        message: 'Mobiliar wird nicht abgeschrieben und lässt sich daher nicht übernehmen. Was aus früheren Jahren offen ist, bitte in den Einstellungen der Veranlagung als Vortrag eintragen.',
+      })
+    }
+    if (values.privatanteilProzent !== null && values.privatanteilProzent > 100) {
+      context.addIssue({ code: 'custom', path: ['privatanteilProzent'], message: 'Bitte höchstens 100 % angeben.' })
     }
   })
 
@@ -63,6 +78,8 @@ const feldVomServer: Record<string, keyof Werte> = {
   technischeAnlageId: 'technischeAnlageId',
   lieferantId: 'lieferantId',
   note: 'note',
+  veranlagungZeile: 'veranlagungZeile',
+  privatanteilProzent: 'privatanteilProzent',
 }
 
 function werteAus(stand: WirtschaftsgutStand | null, herkunft: Herkunft): Werte {
@@ -79,6 +96,27 @@ function werteAus(stand: WirtschaftsgutStand | null, herkunft: Herkunft): Werte 
     technischeAnlageId: data?.technischeAnlageId ?? '',
     lieferantId: data?.lieferantId ?? '',
     note: data?.note ?? '',
+    veranlagungZeile: data?.veranlagungZeile ?? '',
+    // The server stores no private share as 0; the field shows it empty, as it was entered.
+    privatanteilProzent: data?.privatanteilProzent || null,
+  }
+}
+
+/** Work equipment of an Arbeitnehmerveranlagung counts with what it cost on the invoice: there is no Vorsteuer to deduct. */
+const arbeitsmittelKosten = {
+  label: 'Anschaffungskosten brutto',
+  hint: 'Mit Umsatzsteuer, wie auf der Rechnung: Bei der Arbeitnehmerveranlagung gibt es keinen Vorsteuerabzug.',
+}
+
+/** What the chosen line means for the amount; the server calculates it. */
+function zeileHinweis(zeile: string): string {
+  switch (zeile) {
+    case '':
+      return 'Ohne Zeile zählt es in der Arbeitnehmerveranlagung nicht.'
+    case 'ErgonomischesMobiliar':
+      return 'Wird nicht abgeschrieben: Bei Telearbeit zählt es im Jahr der Inbetriebnahme bis zum Höchstbetrag, der Rest in den Folgejahren.'
+    default:
+      return 'Zählt mit der Abschreibung des Jahres; geringwertige Arbeitsmittel ganz im Jahr der Inbetriebnahme.'
   }
 }
 
@@ -96,6 +134,10 @@ function eingabeAus(werte: Werte, bisher: WirtschaftsgutStand | null): Wirtschaf
     buchungId: bisher?.data.buchungId ?? null,
     uebernahme: werte.herkunft === 'uebernommen' ? { stichtag: leer(werte.stichtag), buchwert: werte.buchwert } : null,
     note: leer(werte.note),
+    // Kept as they are where the fields do not show, so that a change in a business keeps them.
+    veranlagungZeile: werte.veranlagungZeile === '' ? null : (werte.veranlagungZeile as VeranlagungZeile),
+    // The private share belongs to a line; without one the server refuses it.
+    privatanteilProzent: werte.veranlagungZeile === '' ? null : werte.privatanteilProzent,
   }
 }
 
@@ -139,10 +181,23 @@ export function WirtschaftsgutForm({
   // Net only where the Vorsteuer is deducted: the year of the purchase, else the chosen one, as the server counts it.
   const angeschafft = useWatch({ control, name: 'anschaffungsdatum' })
   const gewaehltesJahr = useJahr()
-  const kosten = anschaffungskostenText(useVorsteuerabzug(mandantId, /^\d{4}-/.test(angeschafft) ? Number(angeschafft.slice(0, 4)) : gewaehltesJahr))
+  const vorsteuerabzug = useVorsteuerabzug(mandantId, /^\d{4}-/.test(angeschafft) ? Number(angeschafft.slice(0, 4)) : gewaehltesJahr)
+  const bereiche = useBereiche(mandantId, gewaehltesJahr)
+  // A Privatperson without a business keeps work equipment here: gross, no Vorsteuer, no technical plant.
+  const nurArbeitsmittel = bereiche.veranlagung && !bereiche.betrieb
+  const kosten = nurArbeitsmittel ? arbeitsmittelKosten : anschaffungskostenText(vorsteuerabzug)
+  const zeile = useWatch({ control, name: 'veranlagungZeile' })
+  const mitVeranlagung = bereiche.veranlagung || Boolean(stand?.data.veranlagungZeile)
+  const mitAnlage = !nurArbeitsmittel || Boolean(stand?.data.technischeAnlageId) || (anlagen.data?.length ?? 0) > 0
 
   const lieferanten = (partner.data ?? []).filter((entry) => entry.data['isSupplier'] === true || entry.id === stand?.data.lieferantId)
-  const titel = stand ? `${stand.data.bezeichnung ?? 'Wirtschaftsgut'} ändern` : herkunft === 'uebernommen' ? 'Bestand übernehmen' : 'Wirtschaftsgut erfassen'
+  const titel = stand
+    ? `${stand.data.bezeichnung ?? (nurArbeitsmittel ? 'Arbeitsmittel' : 'Wirtschaftsgut')} ändern`
+    : herkunft === 'uebernommen'
+      ? 'Bestand übernehmen'
+      : nurArbeitsmittel
+        ? 'Arbeitsmittel erfassen'
+        : 'Wirtschaftsgut erfassen'
 
   const speichern = handleSubmit(async (werte) => {
     setFehler(null)
@@ -172,7 +227,7 @@ export function WirtschaftsgutForm({
           autoComplete="off"
           autoFocus
           error={errors.bezeichnung?.message}
-          placeholder="zum Beispiel Wechselrichter 15 kW"
+          placeholder={nurArbeitsmittel ? 'zum Beispiel Notebook' : 'zum Beispiel Wechselrichter 15 kW'}
           {...register('bezeichnung')}
         />
 
@@ -191,7 +246,9 @@ export function WirtschaftsgutForm({
               hint={
                 field.value === 'uebernommen'
                   ? 'Vor dem Beginn dieser Bücher angeschafft: Es kommt mit seinem Buchwert vom 31.12.2025 herein, ohne die alten Belege.'
-                  : 'In diesen Büchern gekauft; die Anschaffungskosten sind der Zugang im Jahr der Inbetriebnahme.'
+                  : nurArbeitsmittel
+                    ? 'Seit dem Beginn dieser Bücher gekauft; abgeschrieben wird ab dem Jahr der Inbetriebnahme.'
+                    : 'In diesen Büchern gekauft; die Anschaffungskosten sind der Zugang im Jahr der Inbetriebnahme.'
               }
             />
           )}
@@ -228,10 +285,42 @@ export function WirtschaftsgutForm({
             autoComplete="off"
             className="text-right tabular-nums"
             error={errors.nutzungsdauerJahre?.message}
-            hint="So lange wird abgeschrieben, zum Beispiel 20 bei einer PV-Anlage."
+            hint={nurArbeitsmittel ? 'So lange wird abgeschrieben, zum Beispiel 3 bei einem Notebook.' : 'So lange wird abgeschrieben, zum Beispiel 20 bei einer PV-Anlage.'}
             {...register('nutzungsdauerJahre')}
           />
         </div>
+
+        {mitVeranlagung ? (
+          <fieldset className="grid gap-4 rounded-card border border-line p-4 sm:grid-cols-2">
+            <legend className="px-1 text-[0.9375rem] font-semibold">Arbeitnehmerveranlagung</legend>
+            <SelectField label="Zeile der Veranlagung" error={errors.veranlagungZeile?.message} hint={zeileHinweis(zeile)} {...register('veranlagungZeile')}>
+              <option value="">Keine – zählt nicht</option>
+              {arbeitsmittelZeilen.map((code) => (
+                <option key={code} value={code}>
+                  {zeileName(code)}
+                </option>
+              ))}
+            </SelectField>
+            {zeile !== '' ? (
+              <Controller
+                control={control}
+                name="privatanteilProzent"
+                render={({ field }) => (
+                  <PercentField
+                    label="Privatanteil in %"
+                    value={field.value}
+                    onValueChange={field.onChange}
+                    onBlur={field.onBlur}
+                    name={field.name}
+                    ref={field.ref}
+                    error={errors.privatanteilProzent?.message}
+                    hint="Der Teil, der privat genutzt wird; er zählt nicht als Werbungskosten. Leer, wenn es nur beruflich genutzt wird."
+                  />
+                )}
+              />
+            ) : null}
+          </fieldset>
+        ) : null}
 
         {gewaehlt === 'uebernommen' ? (
           <fieldset className="grid gap-4 rounded-card border border-line p-4 sm:grid-cols-2">
@@ -258,22 +347,25 @@ export function WirtschaftsgutForm({
         ) : null}
 
         <div className="grid gap-4 sm:grid-cols-2">
+          {/* A Privatperson without a technical plant is not asked for one. */}
+          {mitAnlage ? (
+            <SelectField
+              key={anlagen.data ? 'anlagen' : 'anlagen-laden'}
+              label="Technische Anlage"
+              error={errors.technischeAnlageId?.message}
+              hint={anlagen.data?.length === 0 ? 'Noch keine technische Anlage in den Stammdaten.' : 'Wozu es gehört.'}
+              {...register('technischeAnlageId')}
+            >
+              <option value="">Keiner Anlage zugeordnet</option>
+              {(anlagen.data ?? []).map((anlage) => (
+                <option key={anlage.id} value={anlage.id}>
+                  {String(anlage.data['name'] ?? '')}
+                </option>
+              ))}
+            </SelectField>
+          ) : null}
           <SelectField
-            key={anlagen.data ? 'anlagen' : 'laden'}
-            label="Technische Anlage"
-            error={errors.technischeAnlageId?.message}
-            hint={anlagen.data?.length === 0 ? 'Noch keine technische Anlage in den Stammdaten.' : 'Wozu es gehört.'}
-            {...register('technischeAnlageId')}
-          >
-            <option value="">Keiner Anlage zugeordnet</option>
-            {(anlagen.data ?? []).map((anlage) => (
-              <option key={anlage.id} value={anlage.id}>
-                {String(anlage.data['name'] ?? '')}
-              </option>
-            ))}
-          </SelectField>
-          <SelectField
-            key={partner.data ? 'partner' : 'laden'}
+            key={partner.data ? 'partner' : 'partner-laden'}
             label="Lieferant"
             error={errors.lieferantId?.message}
             hint={partner.data && lieferanten.length === 0 ? 'Noch kein Lieferant in den Stammdaten.' : undefined}

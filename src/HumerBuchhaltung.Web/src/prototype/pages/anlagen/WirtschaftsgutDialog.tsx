@@ -9,15 +9,17 @@ import {
   type WirtschaftsgutPlan,
 } from '../../../api/anlagenverzeichnis.ts'
 import { errorText } from '../../../api/queries.ts'
+import { useBereiche } from '../../../app/bereiche.ts'
 import { Button, TextButton } from '../../../ui/Button.tsx'
 import { cx } from '../../../ui/cx.ts'
 import { Dialog, DialogActions } from '../../../ui/Dialog.tsx'
 import { Loading, Notice } from '../../../ui/Feedback.tsx'
-import { formatDate, formatEuro } from '../../../ui/format.ts'
+import { formatDate, formatEuro, formatPercent } from '../../../ui/format.ts'
 import { Amount } from '../../../ui/Layout.tsx'
 import { DataTable } from '../../../ui/Table.tsx'
 import { abgangArten } from './AbgangDialog.tsx'
 import { BuchwertVerlauf } from './BuchwertVerlauf.tsx'
+import { zeileName } from '../../../veranlagung/texte.ts'
 import { endeInWorten } from './texte.ts'
 
 /**
@@ -102,6 +104,8 @@ function Inhalt({
   const bezeichnung = data.bezeichnung ?? 'Wirtschaftsgut'
   const rekonstruiert = plan.jahre.filter((eintrag) => eintrag.rekonstruiert)
   const ende = { letztesJahr: plan.letztesJahr, endetDurchAbgang: plan.endetDurchAbgang, abgangDatum: stand.abgang?.datum ?? null }
+  const bereiche = useBereiche(mandantId, jahr)
+  const nurArbeitsmittel = bereiche.veranlagung && !bereiche.betrieb
 
   return (
     <Dialog size="xl" title={bezeichnung} description={detail.technischeAnlage ? `Gehört zur technischen Anlage ${detail.technischeAnlage.bezeichnung}.` : undefined} onClose={onClose}>
@@ -132,11 +136,30 @@ function Inhalt({
         <section aria-labelledby={angabenTitelId} className="grid gap-4">
           <h3 id={angabenTitelId}>Angaben</h3>
           <dl className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
-            <Angabe label="Technische Anlage">{detail.technischeAnlage?.bezeichnung ?? 'Keiner Anlage zugeordnet'}</Angabe>
+            {data.veranlagungZeile || bereiche.veranlagung ? (
+              <Angabe
+                label="Arbeitnehmerveranlagung"
+                className="sm:col-span-2"
+                hint={data.veranlagungZeile ? 'Was davon im Jahr zählt, zeigt die Seite „Veranlagung“.' : 'Ohne Zeile zählt es in der Arbeitnehmerveranlagung nicht.'}
+              >
+                {data.veranlagungZeile ? zeileName(data.veranlagungZeile) : 'Keine Zeile'}
+                {data.veranlagungZeile && data.privatanteilProzent ? `, davon ${formatPercent(data.privatanteilProzent)} privat` : null}
+              </Angabe>
+            ) : null}
+            {nurArbeitsmittel && !detail.technischeAnlage ? null : (
+              <Angabe label="Technische Anlage">{detail.technischeAnlage?.bezeichnung ?? 'Keiner Anlage zugeordnet'}</Angabe>
+            )}
             <Angabe label="Lieferant">{detail.lieferant?.bezeichnung ?? 'Unbekannt'}</Angabe>
             <Angabe label="In Betrieb seit">{data.inbetriebnahme ? formatDate(data.inbetriebnahme) : '–'}</Angabe>
             <Angabe label="Angeschafft am">{data.anschaffungsdatum ? formatDate(data.anschaffungsdatum) : 'Nicht angegeben'}</Angabe>
-            <Angabe label="Anschaffungskosten" hint="Was die Anschaffung gekostet hat (netto, als Kleinunternehmer mit Umsatzsteuer); das wird über die Jahre abgeschrieben.">
+            <Angabe
+              label="Anschaffungskosten"
+              hint={
+                nurArbeitsmittel
+                  ? 'Was die Anschaffung gekostet hat, mit Umsatzsteuer; das wird über die Jahre abgeschrieben.'
+                  : 'Was die Anschaffung gekostet hat (netto, als Kleinunternehmer mit Umsatzsteuer); das wird über die Jahre abgeschrieben.'
+              }
+            >
               <Amount value={data.anschaffungskosten ?? 0} />
             </Angabe>
             <Angabe label="Nutzungsdauer" hint="So viele Jahre wird das Wirtschaftsgut voraussichtlich genutzt – und so lange abgeschrieben.">

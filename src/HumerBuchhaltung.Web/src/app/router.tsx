@@ -51,6 +51,7 @@ import { AssistentPage, AssistentThreadPage } from '../assistent/AssistentPage.t
 import { AdminUnterlagePage, AdminUnterlagenPage, MandantUnterlagePage, MandantUnterlagenPage } from '../steuerwissen/UnterlagenPages.tsx'
 import { UebernahmePage } from '../uebernahme/UebernahmePage.tsx'
 import { LohnzettelPage } from '../veranlagung/LohnzettelPage.tsx'
+import { VeranlagungPage } from '../veranlagung/VeranlagungPage.tsx'
 import { validateVermittlungsfaelleSuche } from '../vermittlung/suche.ts'
 import { VermittlungsfaellePage } from '../vermittlung/VermittlungsfaellePage.tsx'
 import { AppShell, ErrorPage, NotFoundPage } from './AppShell.tsx'
@@ -111,6 +112,7 @@ const workPages = [
   createRoute({ getParentRoute: () => mandantRoute, path: 'einnahmen-ausgaben', component: EinnahmenAusgabenPage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'anlagen', validateSearch: validateAnlagenSuche, component: AnlagenPage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'fahrten', component: FahrtenPage }),
+  createRoute({ getParentRoute: () => mandantRoute, path: 'veranlagung', component: VeranlagungPage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'lohnzettel', component: LohnzettelPage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'eigenverbrauch', component: EigenverbrauchPage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'pruefung', validateSearch: validatePruefungSuche, component: PruefungPage }),
