@@ -2,7 +2,7 @@
 
 Der Fachkern rechnet die Arbeitnehmerveranlagung eines Jahres als **Ausfüllhilfe für das Formular L 1**: je Zeile, was zählt und was in die Kennzahl gehört, mit jedem Schritt dorthin, dazu Telearbeit, ergonomisches Mobiliar, Nebeneinkünfte, ob die Veranlagung Pflicht ist und bis wann. Die Einkommensteuer selbst (Tarif, Absetzbeträge, Selbstbehalt) rechnet er noch nicht; das ist ein späterer Schritt.
 
-- Regeln je Jahr: `src/HumerBuchhaltung.Domain/Regelwerk/Veranlagungsregeln.cs`, `VeranlagungZeile.cs`, `VeranlagungBausteine.cs` und die Abschnitte `Veranlagung()` in `Regelwerk2025.cs` bis `Regelwerk2027.cs`.
+- Regeln je Jahr: `src/HumerBuchhaltung.Domain/Regelwerk/Veranlagungsregeln.cs`, `VeranlagungZeile.cs`, `VeranlagungBausteine.cs` und die Abschnitte `Veranlagung()` in `Regelwerk2024.cs` bis `Regelwerk2027.cs`.
 - Rechnung: `src/HumerBuchhaltung.Domain/Veranlagung/` – `VeranlagungRechner.Berechnen(regelwerk, grundlagen)` liefert eine unveränderliche `VeranlagungBerechnung`.
 - Tests: `tests/HumerBuchhaltung.Domain.Tests/Veranlagung/`, alle mit erfundenen Fällen.
 
@@ -12,7 +12,7 @@ Kinder und Familienbonus (L 1k) sowie Kapitalerträge (E 1kv) gehören nicht daz
 
 1. **Positionen** (bezahlte Ausgaben, § 19 EStG; bei Nebeneinkünften die Einkünfte) kommen je Zeile mit Bruttobetrag und Privatanteil. Der berufliche Anteil wird je Position kaufmännisch auf Cent gerundet (`Privatanteil.BusinessShare`); der Schritt nennt die Rundungsdifferenz.
 2. **Arbeitsmittel** über der Grenze für geringwertige Wirtschaftsgüter (1.000 €, brutto, weil Arbeitnehmer keine Vorsteuer abziehen) werden mit demselben `Abschreibungsplan` wie die Anlagen abgeschrieben (Halbjahresregel, Übernahme mit Restbuchwert, Abgang); der berufliche Anteil der Jahres-AfA wird je Gerät gerundet. Bis zur Grenze oder mit einem Jahr Nutzungsdauer zählt der berufliche Anteil im Jahr der Anschaffung ganz. Ergonomisches Mobiliar wird nie abgeschrieben (§ 16 Abs. 1 Z 7a EStG schließt Z 8 aus) und zählt im Jahr der Anschaffung.
-3. Je Zeile: Summe, dann die Regeln der Zeile – Kürzung digitaler Arbeitsmittel um die Telearbeitspauschale (2025, 2026), Höchstbetrag, Vortrag beim Mobiliar – und nie unter null (außer bei Einkünften).
+3. Je Zeile: Summe, dann die Regeln der Zeile – Kürzung digitaler Arbeitsmittel um die Telearbeitspauschale (2024 das Homeoffice-Pauschale, 2025, 2026), Höchstbetrag, Vortrag beim Mobiliar – und nie unter null (außer bei Einkünften).
 4. **Einzutragen** ist meist, was zählt. Ausnahmen: Kennzahl 169 ungekürzt (das Finanzamt kürzt selbst), Kennzahl 158 nur die Ausgaben des Jahres (den Vortrag führt das Finanzamt selbst), übermittelte Zeilen (Kirchenbeitrag, inländische Spenden, freiwillige Weiterversicherung) gar nicht, Nebeneinkünfte nicht im L 1, sondern im E 1.
 5. **Werbungskostenpauschale** 132 €: Zeilen mit Anrechnung (169, 719, 720, 721, 722, 300, 723, 159, 724) wirken erst über 132 €; 717, 274, 158 und die Differenz zur Telearbeitspauschale kommen dazu. Die Pauschale gilt nur mit einem Lohnzettel aus einem aktiven Dienstverhältnis.
 6. **Hinweise** tragen nur einen Code (`VeranlagungHinweisCode`), eine Schwere, Zeile, Bezug und Betrag; den deutschen Satz bildet die Anwendung.
@@ -21,23 +21,25 @@ Ein Jahr ohne Regelwerk oder ohne Regeln für die Veranlagung ergibt `RegelwerkN
 
 ## Regeln je Jahr
 
-| Regel | 2025 | 2026 | 2027 |
-|---|---|---|---|
-| Kennzahlen L 1 | Formular 2025 | Formular 2026 (gleich wie 2025) | **vorläufig** Formular 2026 |
-| Werbungskostenpauschale (§ 16 Abs. 3 EStG) | 132 € | 132 € | 132 € |
-| Telearbeitspauschale (§ 26 Z 9 lit. a EStG) | 3 € je Tag, höchstens 100 Tage | 3 € je Tag, höchstens 100 Tage | abgeschafft |
-| Kürzung digitaler Arbeitsmittel (§ 16 Abs. 1 Z 7 EStG) | um Telearbeitspauschale und Differenz | ebenso | keine |
-| Ergonomisches Mobiliar (§ 16 Abs. 1 Z 7a EStG) | bis 300 € im Jahr, ab 26 Telearbeitstagen, Vortrag | ebenso | bis 300 € im Jahr bei Vereinbarung mit dem Arbeitgeber, ohne Tage, Vortrag |
-| Kirchenbeitrag (§ 18 Abs. 1 Z 5 EStG) | höchstens 600 € | 600 € | 600 € |
-| Veranlagungsfreibetrag (§ 39 Abs. 5 EStG) | 730 €, eingeschliffen bis 1.460 € | ebenso | ebenso |
-| Pflichtveranlagung (§ 41 Abs. 1 EStG) | Z 1, Z 2, Z 3 (§ 69), Z 13 (Telearbeitspauschale) | Z 1, Z 2, Z 10 (§ 69), Z 12 lit. f | Z 1, Z 2, Z 10 |
-| Erklärungsgrenze (§ 42 Abs. 1 Z 3 EStG) | 14.517 € | 14.769 € | 15.104 € |
-| Abgabe Pflichtveranlagung (§ 134 Abs. 1 BAO) | 30.04.2026 / 30.06.2026 | 30.04.2027 / 30.06.2027 | 02.05.2028 / 30.06.2028 |
-| Antragsveranlagung (§ 41 Abs. 2 EStG) | bis 31.12.2030 | bis 31.12.2031 | bis 31.12.2032 |
+| Regel | 2024 | 2025 | 2026 | 2027 |
+|---|---|---|---|---|
+| Kennzahlen L 1 | Formular 2024 (gleich wie 2025; KZ 158 „für Homeoffice“) | Formular 2025 | Formular 2026 (gleich wie 2025) | **vorläufig** Formular 2026 |
+| Werbungskostenpauschale (§ 16 Abs. 3 EStG) | 132 € | 132 € | 132 € | 132 € |
+| Telearbeitspauschale (§ 26 Z 9 lit. a EStG) | Homeoffice-Pauschale: 3 € je Homeoffice-Tag, höchstens 100 Tage | 3 € je Tag, höchstens 100 Tage | 3 € je Tag, höchstens 100 Tage | abgeschafft |
+| Kürzung digitaler Arbeitsmittel (§ 16 Abs. 1 Z 7 EStG) | um Homeoffice-Pauschale und Differenz | um Telearbeitspauschale und Differenz | ebenso | keine |
+| Ergonomisches Mobiliar (§ 16 Abs. 1 Z 7a EStG) | bis 300 € im Jahr, ab 26 Homeoffice-Tagen, Vortrag | bis 300 € im Jahr, ab 26 Telearbeitstagen, Vortrag | ebenso | bis 300 € im Jahr bei Vereinbarung mit dem Arbeitgeber, ohne Tage, Vortrag |
+| Kirchenbeitrag (§ 18 Abs. 1 Z 5 EStG) | höchstens 600 € (erstmals für 2024) | 600 € | 600 € | 600 € |
+| Veranlagungsfreibetrag | 730 €, eingeschliffen bis 1.460 € (bis 19.7.2024 § 41 Abs. 3, danach § 39 Abs. 5 EStG) | 730 € (§ 39 Abs. 5 EStG), eingeschliffen bis 1.460 € | ebenso | ebenso |
+| Pflichtveranlagung (§ 41 Abs. 1 EStG) | Z 1, Z 2, Z 3 (§ 69), Z 13 (Homeoffice-Pauschale) | Z 1, Z 2, Z 3 (§ 69), Z 13 (Telearbeitspauschale) | Z 1, Z 2, Z 10 (§ 69), Z 12 lit. f | Z 1, Z 2, Z 10 |
+| Erklärungsgrenze (§ 42 Abs. 1 Z 3 EStG) | 13.981 € | 14.517 € | 14.769 € | 15.104 € |
+| Abgabe Pflichtveranlagung (§ 134 Abs. 1 BAO) | 30.04.2025 / 30.06.2025 | 30.04.2026 / 30.06.2026 | 30.04.2027 / 30.06.2027 | 02.05.2028 / 30.06.2028 |
+| Antragsveranlagung (§ 41 Abs. 2 EStG) | bis 31.12.2029 | bis 31.12.2030 | bis 31.12.2031 | bis 31.12.2032 |
 
 Fristen, die auf ein Wochenende, einen Feiertag, den Karfreitag oder den 24. Dezember fallen, enden am nächsten Werktag (§ 108 Abs. 3 BAO, `Feiertage.Fristende`); deshalb endet die Papierfrist für 2027 am 2. Mai 2028.
 
-### Kennzahlen (2025 und 2026, für 2027 übernommen)
+**2024 heißt Homeoffice.** Bis 2024 sprechen Gesetz, Formular und Lohnzettel von „Homeoffice“ (Homeoffice-Tage, das Homeoffice-Pauschale), ab 2025 von „Telearbeit“ (§ 124b Z 453 EStG). Die Regeln sind dieselben. Die Wörter hängen am Regelwerk (`TelearbeitRegel.Begriffe`, `TelearbeitBegriffe.Homeoffice`); Seite, Hinweise und PDF sagen für 2024 „Homeoffice“, im Code heißt alles weiter `Telearbeit…`.
+
+### Kennzahlen (2024 bis 2026, für 2027 übernommen)
 
 | Zeile | KZ | Gruppe | Behandlung |
 |---|---|---|---|
@@ -67,7 +69,7 @@ Fristen, die auf ein Wochenende, einen Feiertag, den Karfreitag oder den 24. Dez
 
 ### Telearbeit und Mobiliar im Einzelnen
 
-- **2025 und 2026:** Fällig sind 3 € je Telearbeitstag laut Lohnzettel, höchstens 100 Tage. Was der Arbeitgeber weniger steuerfrei gezahlt hat, berücksichtigt das Finanzamt automatisch als Werbungskosten (nicht eintragen), außer bei einem Arbeitszimmer. Hat er mehr gezahlt (auch über mehrere Arbeitgeber zusammen), ist das ein Fall der Pflichtveranlagung. Digitale Arbeitsmittel (Positionen und AfA-Anteile zusammen) werden um den fälligen steuerfreien Teil plus die Differenz gekürzt, nie unter null.
+- **2024 bis 2026:** Fällig sind 3 € je Telearbeitstag (2024: Homeoffice-Tag) laut Lohnzettel, höchstens 100 Tage. Was der Arbeitgeber weniger steuerfrei gezahlt hat, berücksichtigt das Finanzamt automatisch als Werbungskosten (nicht eintragen), außer bei einem Arbeitszimmer. Hat er mehr gezahlt (auch über mehrere Arbeitgeber zusammen), ist das ein Fall der Pflichtveranlagung. Digitale Arbeitsmittel (Positionen und AfA-Anteile zusammen) werden um den fälligen steuerfreien Teil plus die Differenz gekürzt, nie unter null.
 - **Mobiliar:** Mit erfüllter Voraussetzung zuerst der Vortrag (ältere Beträge zuerst), dann die Ausgaben des Jahres, zusammen höchstens 300 €; der Rest geht ins nächste Jahr. Ohne Voraussetzung wird nichts abgezogen und alles vorgetragen (BFG RV/7101397/2024). Die Tage mehrerer Arbeitgeber zählen zusammen.
 - **Ab 2027:** keine Telearbeitspauschale, keine Kürzung, keine Differenz; Mobiliar setzt eine Vereinbarung mit dem Arbeitgeber voraus (`TelearbeitVereinbart`), keine Mindesttage.
 
@@ -75,13 +77,14 @@ Fristen, die auf ein Wochenende, einen Feiertag, den Karfreitag oder den 24. Dez
 
 - Nebeneinkünfte über 730 € (730,00 nein, 730,01 ja). Der Freibetrag: bis 730 € die Einkünfte selbst, darüber 730 € minus den übersteigenden Betrag, ab 1.460 € nichts; für einen Verlust nichts.
 - Zeitweise gleichzeitig zwei Bezüge (Arbeitgeber oder Pension) von **verschiedenen** Stellen; zwei überlappende Lohnzettel derselben Stelle ergeben nur einen Hinweis.
-- Krankengeld und andere Bezüge nach § 69 EStG: Das Finanzamt veranlagt von Amts wegen; § 42 Abs. 1 Z 3 EStG nennt diesen Fall nicht, eine Abgabefrist gilt dafür nicht.
+- Krankengeld und andere Bezüge nach § 69 EStG: Das Finanzamt veranlagt von Amts wegen; § 42 Abs. 1 Z 3 EStG nennt diesen Fall nicht (auch 2024 nicht: die Liste dort ist „§ 41 Abs. 1 Z 1, 2, 5, 6, 7, 12, 13, 14, 15, 16, 17 oder 18“), eine Abgabefrist gilt dafür nicht.
 - Arbeitslosengeld (AMS) ist kein Pflichtfall, kann aber die Steuer auf den Rest des Jahres erhöhen (Hochrechnung, § 3 Abs. 2 EStG): Hinweis.
 - `PflichtveranlagungErgebnis.Frist` ist die Frist bis Ende Juni, wenn ein Fall mit Erklärungspflicht vorliegt (streng nur bei einem Einkommen über der Erklärungsgrenze, das hier nicht gerechnet wird), sonst das Ende der Antragsveranlagung.
 
 ## Vorläufig
 
 - **2027: Kennzahlen des L 1.** Das Formular 2027 ist nicht veröffentlicht (Stand 3. Dezember 2026). Verwendet werden die Kennzahlen 2026; `Jahresregelwerk.Vorlaeufig` trägt dafür einen Punkt mit `RegelwerkBereich.Veranlagung` („Arbeitnehmerveranlagung 2027 vorläufig: …“), die Rechnung einen Hinweis `RegelwerkVorlaeufig`. Alle anderen Werte 2027 sind kundgemacht und geprüft.
+- **2024: nichts vorläufig.** Jeder Wert ist in der für 2024 geltenden Fassung gelesen (RIS mit `FassungVom=2024-06-30` und `2024-12-31`, BMF-Unterlagen zur Veranlagung 2024). Was sich nicht abbilden lässt, fehlt ausdrücklich statt geschätzt: die Kleinunternehmerregelung 2024 (35.000 € netto, einmal in fünf Jahren um bis zu 15 % überschreitbar) und damit auch die GSVG-Umsatzgrenze 2024. Eine Rechnung als Kleinunternehmer mit Datum 2024 lehnt die Anwendung ab; der Zähler sagt für 2024, dass er die Regel nicht abbildet. Das betrifft die Veranlagung nicht.
 
 ## Quellen (gelesen am 2. und 3. Dezember 2026)
 
@@ -101,6 +104,20 @@ Fristen, die auf ein Wochenende, einen Feiertag, den Karfreitag oder den 24. Dez
 - LStR 2002 Rz 277 (Kürzung digitaler Arbeitsmittel, Beispiel Laptop).
 - BFG 7.1.2025, RV/7101397/2024 (Mobiliar: 26 Tage je Jahr, Vortrag auch aus Jahren ohne Voraussetzung, ältere Beträge zuerst), zusammengefasst von KPMG: https://kpmg.com/at/de/home/insights/2025/06/tn-kmu-steuerliche-geltendmachung-von-ergonomisch-geeignetem-mobiliar.html
 - Budgetbegleitgesetz 2027–2028 zur Telearbeit: tax.at Steuernews, November 2026.
+
+Für 2024 (gelesen am 3. Dezember 2026, Fassungen jeweils mit `FassungVom=2024-06-30` und `2024-12-31`):
+
+- § 26 Z 9 lit. a EStG (Homeoffice-Pauschale 3 €, 100 Tage) – Fassungen BGBl. I Nr. 108/2022 und Nr. 144/2024 (ab 10.10.2024), inhaltlich gleich; „Telearbeit“ erst ab 2025 (§ 124b Z 453 EStG).
+- § 16 Abs. 1 Z 7 und Z 7a EStG (Kürzung digitaler Arbeitsmittel, Mobiliar bis 300 € ab 26 Homeoffice-Tagen mit Vortrag) – Fassungen BGBl. I Nr. 153/2023 und Nr. 144/2024; § 124b Z 373 und 374 ohne Enddatum; § 16 Abs. 3 (132 €).
+- § 18 Abs. 1 Z 5 EStG (Kirchenbeitrag 600 €) in der Fassung BGBl. I Nr. 12/2024, erstmals für die Veranlagung 2024 (§ 124b Z 448 EStG).
+- § 41 Abs. 3 EStG (bis 19.7.2024) und § 39 Abs. 5 EStG (ab 20.7.2024, BGBl. I Nr. 113/2024, § 124b Z 460): Veranlagungsfreibetrag 730 €.
+- § 41 Abs. 1 Z 1, 2, 3 und 13, Abs. 2 EStG in den Fassungen BGBl. I Nr. 200/2023 und 144/2024.
+- § 42 Abs. 1 Z 3 EStG in der Fassung BGBl. I Nr. 188/2023 (gültig 1.1.–9.10.2024): 13.981 € für die Fälle „§ 41 Abs. 1 Z 1, 2, 5, 6, 7, 12, 13, 14, 15, 16, 17 oder 18“.
+- § 134 Abs. 1 BAO in der Fassung BGBl. I Nr. 113/2024 (ab 20.7.2024): 30.4.2025 (Mittwoch), elektronisch 30.6.2025 (Montag).
+- BMF, FinanzOnline/Softwarehersteller, Arbeitnehmerveranlagung 2024, Allgemeines (Stand 2.10.2024): https://www.bmf.gv.at/dam/jcr:59b21231-3da6-4437-9ce0-41f8896ebad5/BMF_Allgemeines_Arbeitnehmerveranlagung_2024.2024-10-02-11-15-44.pdf – KZ 158 „Gesamte Ausgaben für ergonomisch geeignetes Mobiliar für Homeoffice“.
+- BMF, XSD-Schema Arbeitnehmerveranlagung 2024: https://www.bmf.gv.at/dam/jcr:2b483742-3726-4b40-93f9-fac621c6e48d/BMF_XSD_Schema_Arbeitnehmerveranlagung_2024.2024-10-02-11-15-44.xsd – dieselben Kennzahlen wie 2025.
+- BMF, Steuerbuch 2025 (für die Veranlagung 2024): https://www.bmf.gv.at/dam/jcr:060eafef-ba40-43e1-bce2-ac046673681c/250506_Steuerbuch2025_DE_BF.2025-05-07-15-40-48.pdf – Muster L 1 2024, KZ 169 „ohne Kürzung um ein allfälliges Homeoffice-Pauschale“.
+- BFG-Newsletter 01/2025 zu RV/7101397/2024 (Mobiliar-Vortrag nur in einem Jahr mit 26 Tagen).
 
 ## Offene Fragen an die Steuerberatung
 
@@ -128,7 +145,7 @@ Die Anwendung sammelt die Grundlagen eines Mandanten, lässt den Fachkern rechne
 - **Ohne Zeile:** Buchungen des Jahres mit mindestens einer Position ohne Zeile werden gezählt (`ohneZeile`, Anzahl und Bruttosumme dieser Positionen); sie zählen nicht.
 - **Nicht bezahlt:** Eine bestätigte Buchung ohne Zahlungstag zählt nirgends (§ 19 EStG). Damit eine Ausgabe nicht still fehlt, nennt `nichtBezahlt` (Anzahl, Summe) die bestätigten Buchungen ohne Zahlungstag, deren Belegdatum im Jahr liegt und die mindestens eine Position mit Zeile haben; die Summe ist das Brutto dieser Positionen mit dem Vorzeichen, mit dem sie zählen würden (Ausgabe positiv, Erstattung negativ, Nebeneinkünfte umgekehrt). Nicht dabei: Vorschläge, eine unbezahlte Buchung, die vor der Zahlung storniert wurde, samt ihrem Storno (wie in der Einnahmen-Ausgaben-Rechnung), und die verknüpfte Anschaffung eines Arbeitsmittels (es zählt über seine Inbetriebnahme). Mit dem Zahlungstag zählt die Buchung im Jahr der Zahlung. Auch im Jahr ohne Regeln geliefert; das PDF nennt sie unter „Hinweise“. Einen eigenen Hinweis des Fachkerns gibt es dafür nicht; die Oberfläche bildet ihn.
 - **Arbeitsmittel:** Ein Wirtschaftsgut des Anlagenverzeichnisses mit Zeile (nur Digitale Arbeitsmittel, Arbeitsmittel, Ergonomisches Mobiliar) und Privatanteil wird zum Arbeitsmittel. Wie es zählt, entscheidet an einer Stelle `ArbeitsmittelBehandlungen.Fuer` (`Domain/Veranlagung/ArbeitsmittelBehandlung.cs`), die auch der Rechner verwendet: `Mobiliar` für Ergonomisches Mobiliar (nie abgeschrieben, zählt im Jahr der Inbetriebnahme), `Sofortabzug` bis zur GWG-Grenze (brutto) oder mit einem Jahr Nutzungsdauer, sonst `Abschreibung` nach dem Plan der Anlagen. Mobiliar mit Übernahme aus früheren Jahren wird abgelehnt (der Vortrag steht in den Einstellungen). Ein Privatanteil ohne Zeile wird abgelehnt. Anlagenverzeichnis und Einnahmen-Ausgaben-Rechnung rechnen mit den beiden Feldern nicht; für einen Betrieb bleibt alles, wie es war.
-- **Plan und Veranlagung:** Das Anlagenverzeichnis zeigt auch für ein Arbeitsmittel den Abschreibungsplan der Anlagen, unverändert. Daneben steht `veranlagungBehandlung` (`Abschreibung` | `Sofortabzug` | `Mobiliar`), bestimmt mit dem Regelwerk des Jahres der Inbetriebnahme; ohne Zeile oder ohne Regelwerk für dieses Jahr `null`. Bei `Sofortabzug` und `Mobiliar` folgt die Veranlagung dem Plan nicht; die Oberfläche zeigt dann statt des Plans einen Satz. Der Rechner selbst entscheidet mit dem Regelwerk des gerechneten Jahres; solange die GWG-Grenze gleich bleibt (1.000 € in 2025 bis 2027), ist das dasselbe.
+- **Plan und Veranlagung:** Das Anlagenverzeichnis zeigt auch für ein Arbeitsmittel den Abschreibungsplan der Anlagen, unverändert. Daneben steht `veranlagungBehandlung` (`Abschreibung` | `Sofortabzug` | `Mobiliar`), bestimmt mit dem Regelwerk des Jahres der Inbetriebnahme; ohne Zeile oder ohne Regelwerk für dieses Jahr `null`. Bei `Sofortabzug` und `Mobiliar` folgt die Veranlagung dem Plan nicht; die Oberfläche zeigt dann statt des Plans einen Satz. Der Rechner selbst entscheidet mit dem Regelwerk des gerechneten Jahres; solange die GWG-Grenze gleich bleibt (1.000 € in 2024 bis 2027), ist das dasselbe.
 - **Keine doppelte Zählung:** Wie in der Einnahmen-Ausgaben-Rechnung entscheidet die Verknüpfung: Ist eine Buchung als Anschaffung eines Arbeitsmittels verknüpft (`Wirtschaftsgut.BuchungId`), zählen sie und ihr Storno weder als Position noch unter „ohne Zeile“; es zählt die Abschreibung. Die Standardkategorie „Anschaffung Arbeitsmittel (über der Grenze)“ hat keine Zeile. Eine unverknüpfte Position über der GWG-Grenze meldet der Fachkern (`PositionUeberGwgGrenze`).
 - **Lohnzettel:** Arbeitgeber → aktive Bezüge, Pension → Pension, Arbeitsmarktservice → Arbeitslosengeld, Krankenkasse → Krankengeld, **Sonstige → sonstige Bezüge nach § 69 (Annahme)**: Eine sonstige auszahlende Stelle stellt den Lohnzettel meist nach § 69 EStG aus (Krankengeld, Rehabilitationsgeld, Bauarbeiter-Urlaubskasse); im Zweifel ist der Fall damit eine Veranlagung von Amts wegen, nicht eine übersehene Pflicht. Homeoffice-Tage → Telearbeitstage, Homeoffice-Pauschale des Arbeitgebers → steuerfreie Telearbeitspauschale.
 - **Einstellungen des Jahres** (`VeranlagungJahr`, höchstens eine je Mandant und Jahr): Mobiliar-Vortrag als Startwert, Vereinbarung über Telearbeit (ab 2027), Notiz; Version beginnt bei 1, gespeichert wird nur auf der gelesenen Version (0, solange keine gespeichert ist).
@@ -147,7 +164,7 @@ Nur bei einer Privatperson und für das Vorjahr von heute (in Österreich), wenn
 
 ### Demo
 
-„Anna Muster privat“ (`DemoVeranlagungSeeder`, nach den Lohnzetteln): Standardkategorien, Buchungen 2025 und 2026 mit erfundenen Lieferanten und Beispielbelegen (eine Spende ohne Beleg), Bildschirm mit Privatanteil, Bürostuhl über dem Höchstbetrag (Vortrag nach 2026), Nebeneinkunft, Erstattung einer Fortbildung, Notebook über der Grenze im Anlagenverzeichnis mit 20 % Privatanteil. 2025 bleibt offen.
+„Anna Muster privat“ (`DemoVeranlagungSeeder`, nach den Lohnzetteln): Standardkategorien, Buchungen 2025 und 2026 mit erfundenen Lieferanten und Beispielbelegen (eine Spende ohne Beleg), Bildschirm mit Privatanteil, Bürostuhl über dem Höchstbetrag (Vortrag nach 2026), Nebeneinkunft, Erstattung einer Fortbildung, Notebook über der Grenze im Anlagenverzeichnis mit 20 % Privatanteil. 2025 bleibt offen. Für 2024 hat die Demo bewusst keine Daten: 2025 bleibt so ohne Vortrag aus Vorjahren, und das Jahr 2024 lässt sich im Jahreswähler leer ansehen.
 
 ## Schnittstelle
 
@@ -178,7 +195,7 @@ Wirtschaftsgut      { …, "privatanteilProzent": 20, "veranlagungZeile": "Digit
 {
   "jahr": 2025,
   "regelnVorhanden": true,
-  "jahreMitRegeln": [2025, 2026, 2027],
+  "jahreMitRegeln": [2024, 2025, 2026, 2027],
   "einstellungen": { "jahr": 2025, "mobiliarVortragStart": null, "telearbeitVereinbart": false, "notiz": null, "version": 0 },
   "zeilen": [{
     "code": "DigitaleArbeitsmittel", "kennzahl": "169", "name": "…", "gruppe": "Werbungskosten", "erfassung": "Eintragen",

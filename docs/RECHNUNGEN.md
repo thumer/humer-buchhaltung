@@ -119,6 +119,7 @@ Geprüft gegen das Rechnungsdatum; jede Meldung hat `code`, `field`, `blockiert`
 | Code | blockiert | Woher |
 |---|---|---|
 | `KeinRegelwerk` | ja | Jahr des Rechnungsdatums hat kein Regelwerk |
+| `KleinunternehmerOhneRegel` | ja | Kleinunternehmer-Rechnung mit Datum 2024: Die Kleinunternehmerregelung bis 2024 bildet die Anwendung nicht ab |
 | `KeinSteuerprofil`, `KeinUnternehmer` | ja | Stammdaten → Steuerprofil |
 | `AusstellerName`, `AusstellerAnschrift` | ja | Stammdaten → Mandant (Name laut Finanzamt, Straße, PLZ, Ort) |
 | `AusstellerUid` | ja, nur bei Regelbesteuerung | Stammdaten → Mandant |
@@ -155,6 +156,7 @@ Kleinunternehmer dürfen seit 2025 immer die vereinfachte Rechnung nach § 11 Ab
 - Der Zähler zählt alle bestätigten Einnahmen des Mandanten brutto, Stornos negativ am Leistungstag des Originals; nicht mit zählt der Eigenverbrauch ohne Umsatzsteuer („EVohneUSt“). Hilfsgeschäfte (etwa der Verkauf eines Anlageguts) und Entschädigungen ohne Leistung zählen gesetzlich nicht mit; die Anwendung kann sie nicht erkennen – die Seite soll das dazuschreiben.
 - Beim Ausstellen einer Kleinunternehmer-Rechnung: ab 80 % ein Hinweis, über der Grenze (in der Toleranz) ein Hinweis „im nächsten Jahr keine Befreiung“; übersteigt diese Rechnung Grenze samt Toleranz (oder lag das Vorjahr darüber), braucht das Ausstellen ohne Umsatzsteuer eine ausdrückliche Bestätigung (`grenzeBestaetigt`). Rechtlich endet die Befreiung mit genau diesem Umsatz in voller Höhe, frühere Umsätze des Jahres bleiben befreit (UStR 2000 Rz 996, Beispiel 2). Richtig ist dann, zuerst das Steuerprofil ab dem Tag dieser Leistung auf Regelbesteuerung zu ändern; die Bestätigung ist für einen Zähler, der zu hoch ist.
 - Stufen: `ImRahmen` (unter 80 %), `NaehertSich` (ab 80 % = 44.000 €), `Ueberschritten` (über 55.000 €); `folge`: `Keine`, `EndetMitJahresende`, `EndetSofort`; dazu Vorjahr, Tag des Überschreitens, Summe der Entwürfe (zählt noch nicht).
+- 2024 galt eine andere Regel (35.000 € **netto**, einmal in fünf Jahren um bis zu 15 % überschreitbar, beim Überschreiten rückwirkend das ganze Jahr steuerpflichtig; § 6 Abs. 1 Z 27 UStG in den Fassungen BGBl. I Nr. 110/2023 und 113/2024). Sie passt nicht in `Kleinunternehmerregel` und ist nicht abgebildet: Das Regelwerk 2024 hat keine (`Rechnungsregeln.Kleinunternehmer` ist `null`), der Zähler antwortet für 2024 mit 422 „Kleinunternehmerregelung nicht abgebildet“, ebenso die GSVG-Grenzen 2024 („Grenzen nicht abgebildet“). Kleinbetragsrechnung (400 €) und UID des Empfängers (10.000 €) gelten 2024 wie 2025.
 
 ### Ausnahme von der Pflichtversicherung (GSVG)
 
