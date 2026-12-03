@@ -118,3 +118,48 @@ export function Progress({
     </div>
   )
 }
+
+export interface FigureListItem {
+  label: string
+  /** An amount in euro, set like `Amount`, or anything else such as a count or „erfüllt“. */
+  figure: number | ReactNode
+  /** A sentence below the label: where the figure comes from or what follows from it. */
+  hint?: ReactNode
+  /** The result the list leads to; set apart by a line above it. */
+  result?: boolean
+}
+
+/**
+ * A short statement of figures, label on the left and figure on the right like a receipt: how a few amounts lead to a
+ * result. Each figure is given as the server reports it; the list adds nothing up. On a phone a long label wraps beside
+ * the figure.
+ */
+export function FigureList({ items, label, className }: { items: readonly FigureListItem[]; label?: string; className?: string }) {
+  return (
+    <dl aria-label={label} className={cx('grid max-w-2xl', className)}>
+      {items.map((item) => (
+        <div
+          key={item.label}
+          className={cx(
+            'grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 py-2 first:border-t-0',
+            item.result ? 'border-t-2 border-line-strong font-semibold' : 'border-t border-line',
+          )}
+        >
+          <dt className="min-w-0">
+            {item.label}
+            {item.hint ? <span className="mt-0.5 block text-sm font-normal text-ink-muted">{item.hint}</span> : null}
+          </dt>
+          <dd className="text-right tabular-nums">
+            {typeof item.figure === 'number' ? (
+              <span className="whitespace-nowrap">
+                {formatAmount(item.figure)} <span className="text-ink-muted">€</span>
+              </span>
+            ) : (
+              item.figure
+            )}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
