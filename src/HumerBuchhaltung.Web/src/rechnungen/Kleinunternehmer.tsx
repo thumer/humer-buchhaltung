@@ -45,6 +45,8 @@ function KleinunternehmerHinweis({ mandantId, jahr }: { mandantId: string; jahr:
       )
     }
     if (letztes?.data['umsatzsteuer'] !== 'Kleinunternehmer') return null
+    // The year has rules, but not its Kleinunternehmerregelung (2024): the server says why.
+    if (stand.error.title === 'Kleinunternehmerregelung nicht abgebildet') return <Notice className="mt-4">{stand.error.message}</Notice>
     return (
       <Notice className="mt-4">
         Für {jahr} gibt es noch kein Regelwerk und damit keine Umsatzgrenze für Kleinunternehmer. Die Grenze zeigt sich hier, sobald das Regelwerk {jahr} da

@@ -254,6 +254,48 @@ public sealed class VeranlagungTests
     }
 
     [TestMethod]
+    public async Task Veranlagung2024_IsCalculatedSubmittedAndPrinted_InTheWordsOfHomeoffice_AndItsFurnitureCarriesInto2025()
+    {
+        // Arrange: 60 Homeoffice-Tage paid in full by the employer, a desk of 720,00 €, a headset of 450,00 €, a notebook
+        // put into use in August 2024, and a Kirchenbeitrag above the maximum; 30 Telearbeitstage in 2025.
+        using var privat = await NewPrivatAsync();
+        await LohnzettelAsync(privat, 2024, tage: 60);
+        await LohnzettelAsync(privat, 2025, tage: 30);
+        await AusgabeAsync(privat, "Ergonomisches Mobiliar", "2024-05-06", 720.00m, text: "Schreibtisch Probe");
+        await AusgabeAsync(privat, "Digitale Arbeitsmittel", "2024-03-12", 450.00m, text: "Headset Probe");
+        await AusgabeAsync(privat, "Kirchenbeitrag", "2024-04-30", 650.00m, text: "Kirchenbeitrag Probe");
+        await ArbeitsmittelAsync(privat, "Notebook Probe", "DigitaleArbeitsmittel", 1_290.00m, 3, "2024-08-01");
+
+        // Act
+        var jahr2024 = await GetAsync(privat, 2024);
+        using var pdf = await privat.Client.GetAsync($"{privat.Path}/export/pdf/veranlagung?jahr=2024");
+        await EinreichenOkAsync(privat, 2024, "2025-03-01");
+        var jahr2025 = await GetAsync(privat, 2025);
+
+        // Assert: the rules of 2024, under the name Homeoffice.
+        Assert.IsTrue(jahr2024.GetProperty("regelnVorhanden").GetBoolean());
+        Assert.AreEqual(180.00m, Dec(jahr2024.GetProperty("telearbeit"), "kuerzungDigitaleArbeitsmittel"));
+        var digital = ZeileOf(jahr2024, "DigitaleArbeitsmittel");
+        Assert.AreEqual(215.00m, Dec(Schritte(digital, "Abschreibung").Single(), "betrag"), "1.290,00 € over three years, half a year in 2024.");
+        Assert.AreEqual(180.00m, Dec(digital, "einzutragen") - Dec(digital, "anzusetzen"), "Kennzahl 169 without the reduction by the Homeoffice-Pauschale.");
+        StringAssert.Contains(jahr2024.GetProperty("hinweise").EnumerateArray().Single(hinweis => hinweis.GetProperty("code").GetString() == "DigitaleArbeitsmittelGekuerzt").GetProperty("text").GetString(), "um das Homeoffice-Pauschale gekürzt");
+        Assert.AreEqual(600.00m, Dec(ZeileOf(jahr2024, "Kirchenbeitrag"), "anzusetzen"));
+        var mobiliar = jahr2024.GetProperty("mobiliar");
+        Assert.AreEqual((300.00m, 420.00m, "Keiner"), (Dec(mobiliar, "anzusetzen"), Dec(mobiliar, "vortragInsFolgejahr"), mobiliar.GetProperty("vortragQuelle").GetString()));
+        Assert.AreEqual(720.00m, Dec(ZeileOf(jahr2024, "ErgonomischesMobiliar"), "einzutragen"));
+        var pflicht = jahr2024.GetProperty("pflichtveranlagung");
+        Assert.AreEqual((false, "2029-12-31"), (pflicht.GetProperty("pflicht").GetBoolean(), pflicht.GetProperty("antragBis").GetString()));
+        Assert.AreEqual(HttpStatusCode.OK, pdf.StatusCode, await pdf.Content.ReadAsStringAsync());
+        Assert.AreEqual("application/pdf", pdf.Content.Headers.ContentType?.MediaType);
+
+        // The submitted 2024 carries its 420,00 € into 2025, of which 300,00 € count there.
+        var vortrag = jahr2025.GetProperty("mobiliar");
+        Assert.AreEqual((420.00m, "AusVorjahr", 2024, true), (Dec(vortrag, "vortragAusVorjahren"), vortrag.GetProperty("vortragQuelle").GetString(), vortrag.GetProperty("vortragAusJahr").GetInt32(), vortrag.GetProperty("vortragAusEinreichung").GetBoolean()));
+        Assert.AreEqual((300.00m, 120.00m), (Dec(vortrag, "anzusetzen"), Dec(vortrag, "vortragInsFolgejahr")));
+        Assert.AreEqual(2024, jahr2025.GetProperty("vorjahr").GetProperty("jahr").GetInt32());
+    }
+
+    [TestMethod]
     public async Task WorkEquipmentAboveTheLimit_IsDepreciated_WithItsPrivateShare_AndItsPurchaseCountsOnce()
     {
         // Arrange: the purchase is booked in the line of digital equipment and linked to the Wirtschaftsgut, no Lohnzettel.
@@ -400,12 +442,12 @@ public sealed class VeranlagungTests
     {
         using var privat = await NewPrivatAsync();
 
-        var view = await GetAsync(privat, 2024);
-        using var einreichung = await EinreichenAsync(privat, 2024, "2025-03-01");
-        using var pdf = await privat.Client.GetAsync($"{privat.Path}/export/pdf/veranlagung?jahr=2024");
+        var view = await GetAsync(privat, 2023);
+        using var einreichung = await EinreichenAsync(privat, 2023, "2024-03-01");
+        using var pdf = await privat.Client.GetAsync($"{privat.Path}/export/pdf/veranlagung?jahr=2023");
 
         Assert.IsFalse(view.GetProperty("regelnVorhanden").GetBoolean());
-        CollectionAssert.IsSubsetOf(new[] { 2025, 2026 }, view.GetProperty("jahreMitRegeln").EnumerateArray().Select(jahr => jahr.GetInt32()).ToArray());
+        CollectionAssert.IsSubsetOf(new[] { 2024, 2025, 2026 }, view.GetProperty("jahreMitRegeln").EnumerateArray().Select(jahr => jahr.GetInt32()).ToArray());
         Assert.AreEqual(0, view.GetProperty("zeilen").GetArrayLength());
         Assert.AreEqual(JsonValueKind.Null, view.GetProperty("pflichtveranlagung").ValueKind);
         Assert.AreEqual(HttpStatusCode.UnprocessableEntity, einreichung.StatusCode);
@@ -763,7 +805,7 @@ public sealed class VeranlagungTests
 
         // Act
         var vorher = await GetAsync(privat, 2025);
-        var ohneRegeln = await GetAsync(privat, 2024);
+        var ohneRegeln = await GetAsync(privat, 2023);
         buch.Body["zahlungsdatum"] = "2025-03-20";
         buch.Body["version"] = buch.Version;
         using (var bezahlt = await privat.Client.PutAsJsonAsync($"{privat.Path}/buchungen/{buch.Id}", buch.Body))

@@ -100,8 +100,9 @@ public sealed class Jahresregelwerk
 
     /// <summary>
     /// The limits of the exemption of small self-employed persons from the GSVG pension and health insurance
-    /// (§ 4 Abs. 1 Z 7 GSVG). Not a tax rule, but yearly like one; every year carries it (a test checks that), else the
-    /// application cannot watch the exemption in that year.
+    /// (§ 4 Abs. 1 Z 7 GSVG). Not a tax rule, but yearly like one; every year from 2025 carries it (a test checks that), else the
+    /// application cannot watch the exemption in that year. 2024 has none: its turnover limit was the net limit of the old
+    /// Kleinunternehmerregelung, which the application does not count (<see cref="Rechnungsregeln.Kleinunternehmer"/>).
     /// </summary>
     public Sozialversicherung.GsvgAusnahmegrenzen? GsvgAusnahme { get; init; }
 

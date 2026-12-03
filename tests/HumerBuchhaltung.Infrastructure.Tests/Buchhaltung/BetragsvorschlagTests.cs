@@ -85,6 +85,6 @@ public sealed class BetragsvorschlagTests
 
         CollectionAssert.AreEqual(new PositionsBetraege?[] { null, null, null, new(10m, 2m, 12m, 2m, null, null) }, antwort.Positionen.ToArray());
         Assert.AreEqual(new Betraege(10m, 2m, 12m), antwort.Summe);
-        Assert.IsNull(Betragsvorschlag.Berechne(2024, []));
+        Assert.IsNull(Betragsvorschlag.Berechne(2023, []));
     }
 }

@@ -55,7 +55,7 @@ public sealed class DurchsichtTests
     public void Kleinunternehmergrenze_ThisInvoiceDecides(string bisher, string brutto, PflichtangabeCode? erwartet)
     {
         var inv = System.Globalization.CultureInfo.InvariantCulture;
-        var stand = KleinunternehmerZaehler.Berechnen(2026, Regelwerke.ForJahr(2026).Rechnungen.Kleinunternehmer, [new(Guid.NewGuid(), new DateOnly(2026, 5, 1), decimal.Parse(bisher, inv))]);
+        var stand = KleinunternehmerZaehler.Berechnen(2026, Regelwerke.ForJahr(2026).Rechnungen.Kleinunternehmer!, [new(Guid.NewGuid(), new DateOnly(2026, 5, 1), decimal.Parse(bisher, inv))]);
 
         var befunde = Pflichtangaben.Kleinunternehmergrenze(stand, decimal.Parse(brutto, inv));
 
@@ -67,7 +67,7 @@ public sealed class DurchsichtTests
     [TestMethod]
     public void Kleinunternehmergrenze_APreviousYearAboveTheLimit_Blocks()
     {
-        var regel = Regelwerke.ForJahr(2026).Rechnungen.Kleinunternehmer;
+        var regel = Regelwerke.ForJahr(2026).Rechnungen.Kleinunternehmer!;
         var stand = KleinunternehmerZaehler.Berechnen(2026, regel, [new(Guid.NewGuid(), new DateOnly(2025, 6, 1), 56_000m)]);
 
         Assert.AreEqual(new Pflichtangabe(PflichtangabeCode.KleinunternehmerVorjahr, "grenzeBestaetigt", true), Pflichtangaben.Kleinunternehmergrenze(stand, 100m).Single());

@@ -1,6 +1,8 @@
+using System.Globalization;
 using HumerBuchhaltung.Api.Mandanten;
 using HumerBuchhaltung.Api.Operations;
 using HumerBuchhaltung.Application.Rechnungen;
+using HumerBuchhaltung.Domain.Regelwerk;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Net.Http.Headers;
@@ -144,11 +146,19 @@ public sealed class RechnungenController(IRechnungService rechnungen) : MandantS
 
         return await rechnungen.KleinunternehmerAsync(year, cancellationToken) is { } stand
             ? TypedResults.Ok(stand)
+            : Regelwerke.Exists(year)
+            ? TypedResults.Problem(
+                statusCode: StatusCodes.Status422UnprocessableEntity,
+                title: KleinunternehmerNichtAbgebildet,
+                detail: $"Die Kleinunternehmerregelung bis 2024 (35.000 € netto, einmal in fünf Jahren um bis zu 15 % überschreitbar) bildet die Anwendung nicht ab; für {year.ToString(CultureInfo.InvariantCulture)} zeigt sie deshalb keinen Stand der Umsatzgrenze.")
             : TypedResults.Problem(
                 statusCode: StatusCodes.Status422UnprocessableEntity,
                 title: "Kein Regelwerk",
                 detail: "Für dieses Jahr gibt es noch kein Regelwerk und damit keine Umsatzgrenze für Kleinunternehmer.");
     }
+
+    /// <summary>The title of the answer for a year whose Kleinunternehmerregelung the application does not model (2024); the page tells it apart by this.</summary>
+    public const string KleinunternehmerNichtAbgebildet = "Kleinunternehmerregelung nicht abgebildet";
 
     private IResult Datei(RechnungDatei datei, bool download)
     {

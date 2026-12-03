@@ -20,6 +20,7 @@ export type RechnungZahlungsweg = 'Bank' | 'Bar'
 
 export type PflichtangabeCode =
   | 'KeinRegelwerk'
+  | 'KleinunternehmerOhneRegel'
   | 'KeinSteuerprofil'
   | 'KeinUnternehmer'
   | 'AusstellerName'

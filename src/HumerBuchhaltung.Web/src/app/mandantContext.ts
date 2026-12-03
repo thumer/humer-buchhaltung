@@ -6,8 +6,11 @@ import { getRouteApi } from '@tanstack/react-router'
 const mandantRoute = getRouteApi('/m/$mandantId')
 const lastMandantKey = 'hb.mandant'
 
-/** The earliest year the application keeps books for. */
-export const firstYear = 2025
+/**
+ * The earliest year that can be chosen: the first year with a rule set (2024, for entering an Arbeitnehmerveranlagung that was
+ * already assessed). The business books start later; a year without data simply shows nothing.
+ */
+export const firstYear = 2024
 
 /** The Mandant of the current page. Only inside pages of a Mandant. */
 export function useMandantId(): string {

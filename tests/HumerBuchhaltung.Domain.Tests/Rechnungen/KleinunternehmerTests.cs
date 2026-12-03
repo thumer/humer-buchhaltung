@@ -7,7 +7,7 @@ namespace HumerBuchhaltung.Domain.Tests.Rechnungen;
 [TestClass]
 public sealed class KleinunternehmerTests
 {
-    private static readonly Kleinunternehmerregel Regel = Regelwerke.ForJahr(2026).Rechnungen!.Kleinunternehmer;
+    private static readonly Kleinunternehmerregel Regel = Regelwerke.ForJahr(2026).Rechnungen.Kleinunternehmer!;
 
     private static KleinunternehmerUmsatz Umsatz(int monat, int tag, decimal betrag, int jahr = 2026) => new(Guid.NewGuid(), new DateOnly(jahr, monat, tag), betrag);
 
@@ -16,7 +16,8 @@ public sealed class KleinunternehmerTests
     [DataRow(2026)]
     public void Regel_From2025_Is55000GrossWithTenPercentTolerance(int jahr)
     {
-        var regeln = Regelwerke.ForJahr(jahr).Rechnungen!;
+        var regeln = Regelwerke.ForJahr(jahr).Rechnungen;
+        Assert.IsNotNull(regeln.Kleinunternehmer);
 
         Assert.AreEqual(55_000m, regeln.Kleinunternehmer.Umsatzgrenze);
         Assert.AreEqual(60_500m, regeln.Kleinunternehmer.Toleranzgrenze);
@@ -24,6 +25,16 @@ public sealed class KleinunternehmerTests
         Assert.AreEqual(400m, regeln.Kleinbetragsgrenze);
         Assert.AreEqual(10_000m, regeln.EmpfaengerUidAb);
         StringAssert.Contains(regeln.Kleinunternehmer.Befreiungshinweis, "§ 6 Abs. 1 Z 27 UStG");
+    }
+
+    [TestMethod]
+    public void Regel_2024_IsNotModelled_TheInvoiceLimitsAre()
+    {
+        var regeln = Regelwerke.ForJahr(2024).Rechnungen;
+
+        Assert.IsNull(regeln.Kleinunternehmer, "35.000 € net, once in five years: does not fit the gross counter.");
+        Assert.AreEqual(400m, regeln.Kleinbetragsgrenze, "§ 11 Abs. 6 UStG in the version of BGBl. I Nr. 110/2023.");
+        Assert.AreEqual(10_000m, regeln.EmpfaengerUidAb, "§ 11 Abs. 1 Z 3 lit. b UStG in the same version.");
     }
 
     [TestMethod]
