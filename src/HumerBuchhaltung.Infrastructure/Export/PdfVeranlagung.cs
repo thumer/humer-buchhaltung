@@ -243,7 +243,7 @@ internal static class PdfVeranlagung
 
     private static void Hinweise(ColumnDescriptor column, VeranlagungView view)
     {
-        if (view.Hinweise.Count == 0)
+        if (view.Hinweise.Count == 0 && view.OhneZeile.Anzahl == 0 && view.NichtBezahlt.Anzahl == 0)
         {
             return;
         }
@@ -252,6 +252,11 @@ internal static class PdfVeranlagung
         foreach (var hinweis in view.Hinweise.OrderBy(hinweis => hinweis.Schwere == PruefSchwere.BitteAnsehen ? 0 : 1))
         {
             column.Item().Text($"• {hinweis.Text}");
+        }
+
+        if (view.NichtBezahlt.Anzahl > 0)
+        {
+            PdfBericht.Info(column, $"{Anzahl(view.NichtBezahlt.Anzahl, "Buchung", "Buchungen")} des Jahres ({Euro(view.NichtBezahlt.Summe)}) {(view.NichtBezahlt.Anzahl == 1 ? "ist" : "sind")} noch nicht bezahlt und {(view.NichtBezahlt.Anzahl == 1 ? "zählt" : "zählen")} erst im Jahr der Zahlung. Bitte den Zahltag bei der Buchung eintragen.");
         }
 
         if (view.OhneZeile.Anzahl > 0)

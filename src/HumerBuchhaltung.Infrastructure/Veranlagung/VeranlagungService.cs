@@ -73,7 +73,8 @@ internal sealed partial class VeranlagungService(
                 [.. einreichungen.Select(einreichung => EinreichungView(einreichung, null, namen, gueltig: false))],
                 null,
                 daten.OhneZeileIn(jahr),
-                []);
+                [],
+                daten.NichtBezahltIn(jahr));
         }
 
         var regelwerk = Regelwerke.ForJahr(jahr);
@@ -99,7 +100,8 @@ internal sealed partial class VeranlagungService(
             [.. einreichungen.Select(einreichung => EinreichungView(einreichung, regeln, namen, gueltig: einreichung == gueltige))],
             Vorjahr(jahr, daten, berechnung, regeln),
             daten.OhneZeileIn(jahr),
-            [.. regelwerk.VorlaeufigFuer(RegelwerkBereich.Veranlagung).Select(punkt => punkt.Text)]);
+            [.. regelwerk.VorlaeufigFuer(RegelwerkBereich.Veranlagung).Select(punkt => punkt.Text)],
+            daten.NichtBezahltIn(jahr));
     }
 
     public async Task<VeranlagungResult<VeranlagungEinstellungen>> SetEinstellungenAsync(int jahr, VeranlagungEinstellungenEingabe eingabe, CancellationToken cancellationToken)

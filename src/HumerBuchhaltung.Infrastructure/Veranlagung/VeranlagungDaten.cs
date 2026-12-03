@@ -36,12 +36,17 @@ internal sealed record MobiliarVortrag(decimal Betrag, MobiliarVortragQuelle Que
 /// (<see cref="Wirtschaftsgut.BuchungId"/>) and a Storno of it count no more as Positionen – as in the Einnahmen-Ausgaben-Rechnung,
 /// the link decides – and not among the Buchungen without line either.
 /// </para>
+/// <para>
+/// A confirmed Buchung without day of payment counts nowhere yet (§ 19 EStG); those dated in a year with a Position in a line
+/// are named per year (<see cref="NichtBezahltIn"/>) so that an expense does not go missing unnoticed.
+/// </para>
 /// </remarks>
 internal sealed class VeranlagungDaten
 {
     private readonly List<Lohnzettel> _lohnzettel;
     private readonly Dictionary<int, List<VeranlagungPosition>> _positionen;
     private readonly Dictionary<int, (HashSet<Guid> Buchungen, decimal Summe)> _ohneZeile;
+    private readonly Dictionary<int, (HashSet<Guid> Buchungen, decimal Summe)> _nichtBezahlt;
     private readonly List<Wirtschaftsgut> _arbeitsmittel;
     private readonly HashSet<Guid> _mitBeleg;
     private readonly Dictionary<int, VeranlagungJahr> _einstellungen;
@@ -53,6 +58,7 @@ internal sealed class VeranlagungDaten
         List<Lohnzettel> lohnzettel,
         Dictionary<int, List<VeranlagungPosition>> positionen,
         Dictionary<int, (HashSet<Guid> Buchungen, decimal Summe)> ohneZeile,
+        Dictionary<int, (HashSet<Guid> Buchungen, decimal Summe)> nichtBezahlt,
         List<Wirtschaftsgut> arbeitsmittel,
         HashSet<Guid> mitBeleg,
         Dictionary<int, VeranlagungJahr> einstellungen,
@@ -62,6 +68,7 @@ internal sealed class VeranlagungDaten
         _lohnzettel = lohnzettel;
         _positionen = positionen;
         _ohneZeile = ohneZeile;
+        _nichtBezahlt = nichtBezahlt;
         _arbeitsmittel = arbeitsmittel;
         _mitBeleg = mitBeleg;
         _einstellungen = einstellungen;
@@ -114,10 +121,38 @@ internal sealed class VeranlagungDaten
             gut => gut.Id,
             gut => new VeranlagungHerkunft(VeranlagungQuelle.Wirtschaftsgut, gut.Inbetriebnahme, gut.BuchungId is { } id && mitBeleg.Contains(id)));
 
+        bool IstAnschaffung(Buchung buchung) => anschaffungen.Contains(buchung.Id) || (buchung.StornoVonId is { } original && anschaffungen.Contains(original));
+
+        // Unpaid Buchungen dated in a year: they count nowhere yet (§ 19 EStG) and are only named. A Buchung cancelled before
+        // anything was paid is not open, as in the Einnahmen-Ausgaben-Rechnung: nobody is going to pay it.
+        var unbezahlt = await context.Set<Buchung>().AsNoTracking()
+            .Where(buchung => buchung.Status != BuchungStatus.Vorschlag && buchung.Zahlungsdatum == null
+                && buchung.Belegdatum >= new DateOnly(erstes, 1, 1) && buchung.Belegdatum <= new DateOnly(bisJahr, 12, 31))
+            .ToListAsync(cancellationToken);
+        var unbezahltIds = unbezahlt.Select(buchung => buchung.Id).ToHashSet();
+        var storniertVorZahlung = unbezahlt
+            .Where(buchung => buchung.StornoVonId is { } original && unbezahltIds.Contains(original))
+            .SelectMany(buchung => new[] { buchung.Id, buchung.StornoVonId!.Value })
+            .ToHashSet();
+        var nichtBezahlt = new Dictionary<int, (HashSet<Guid> Buchungen, decimal Summe)>();
+        foreach (var buchung in unbezahlt.Where(buchung => !storniertVorZahlung.Contains(buchung.Id) && !IstAnschaffung(buchung)))
+        {
+            foreach (var position in buchung.Positionen)
+            {
+                if (kategorien.TryGetValue(position.KategorieId, out var kategorie) && kategorie.VeranlagungZeile is { } zeile)
+                {
+                    var jahr = buchung.Belegdatum.Year;
+                    var bisher = nichtBezahlt.TryGetValue(jahr, out var eintrag) ? eintrag : ([], 0m);
+                    bisher.Buchungen.Add(buchung.Id);
+                    nichtBezahlt[jahr] = (bisher.Buchungen, bisher.Summe + Vorzeichen(buchung, zeile, position.Brutto));
+                }
+            }
+        }
+
         foreach (var buchung in buchungen.OrderBy(buchung => buchung.Zahlungsdatum).ThenBy(buchung => buchung.Belegdatum).ThenBy(buchung => buchung.CreatedAt))
         {
             var zaehltIn = Periodenzuordnung.EinnahmenAusgabenJahr(buchung.Zahlungsdatum, buchung.StornoVonId is null ? buchung.EaJahr : null, buchung.Leistungsdatum);
-            if (zaehltIn is not { } jahr || anschaffungen.Contains(buchung.Id) || (buchung.StornoVonId is { } original && anschaffungen.Contains(original)))
+            if (zaehltIn is not { } jahr || IstAnschaffung(buchung))
             {
                 continue;
             }
@@ -134,18 +169,23 @@ internal sealed class VeranlagungDaten
                     continue;
                 }
 
-                var nebeneinkunft = zeile == VeranlagungZeile.Nebeneinkuenfte;
-                var einnahme = buchung.Art == BuchungArt.Einnahme;
-                var betrag = nebeneinkunft == einnahme ? position.Brutto : -position.Brutto;
-                var privatanteil = nebeneinkunft || einnahme ? null : position.PrivatanteilProzent;
+                var betrag = Vorzeichen(buchung, zeile, position.Brutto);
+                var privatanteil = zeile == VeranlagungZeile.Nebeneinkuenfte || buchung.Art == BuchungArt.Einnahme ? null : position.PrivatanteilProzent;
                 var bezeichnung = Checker.Clean(position.Bezeichnung) ?? buchung.DisplayLabel;
                 Liste(positionen, jahr).Add(new VeranlagungPosition(zeile, datum, betrag, new VeranlagungReferenz(buchung.Id, bezeichnung), privatanteil, belegt));
                 herkunft[buchung.Id] = new VeranlagungHerkunft(VeranlagungQuelle.Buchung, datum, belegt);
             }
         }
 
-        return new VeranlagungDaten(lohnzettel, positionen, ohneZeile, arbeitsmittel, mitBeleg, einstellungen, einreichungen, herkunft);
+        return new VeranlagungDaten(lohnzettel, positionen, ohneZeile, nichtBezahlt, arbeitsmittel, mitBeleg, einstellungen, einreichungen, herkunft);
     }
+
+    /// <summary>
+    /// The gross amount of a Position as it counts in its line: positive for an Ausgabe, negative for an Einnahme (a refund); in
+    /// the line of the Nebeneinkünfte the other way round.
+    /// </summary>
+    private static decimal Vorzeichen(Buchung buchung, VeranlagungZeile zeile, decimal brutto) =>
+        (zeile == VeranlagungZeile.Nebeneinkuenfte) == (buchung.Art == BuchungArt.Einnahme) ? brutto : -brutto;
 
     /// <summary>Where a step of the Fachkern comes from, by the ID of its reference; null for an unknown ID.</summary>
     public VeranlagungHerkunft? Herkunft(Guid id) => _herkunft.GetValueOrDefault(id);
@@ -159,6 +199,13 @@ internal sealed class VeranlagungDaten
     /// <summary>Buchungen of the year with a Position whose Kategorie has no line, and the gross amounts of those Positionen.</summary>
     public VeranlagungOhneZeile OhneZeileIn(int jahr) =>
         _ohneZeile.TryGetValue(jahr, out var eintrag) ? new VeranlagungOhneZeile(eintrag.Buchungen.Count, eintrag.Summe) : new VeranlagungOhneZeile(0, 0m);
+
+    /// <summary>
+    /// Confirmed Buchungen dated in the year and not paid, with a Position whose Kategorie has a line, and the gross amounts of
+    /// those Positionen (signed as they would count). A purchase of work equipment is not among them.
+    /// </summary>
+    public VeranlagungNichtBezahlt NichtBezahltIn(int jahr) =>
+        _nichtBezahlt.TryGetValue(jahr, out var eintrag) ? new VeranlagungNichtBezahlt(eintrag.Buchungen.Count, eintrag.Summe) : new VeranlagungNichtBezahlt(0, 0m);
 
     /// <summary>Every Einreichung of the year, the newest first.</summary>
     public IReadOnlyList<VeranlagungEinreichung> EinreichungenIn(int jahr) => [.. _einreichungen.Where(entry => entry.Jahr == jahr)];
