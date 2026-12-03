@@ -1,6 +1,6 @@
 # Humer Buchhaltung – Umsetzungsplan Stufe 0 und 1
 
-Stand 03.12.2026 · Stufe 0 bis Stufe 3 umgesetzt und in Betrieb (Stufe 1 ausgerollt am 01.12.2026, Stufe 2 – Ausgangsrechnungen und der zweite Mandant – und Stufe 3 – Assistent, Bankimport, Prüflauf, Steuerwissen – am 02.12.2026). Stufe 4 – die Arbeitnehmerveranlagung (M3) – ist auf dem Zweig `stufe-4` gebaut und kommt nach Durchsicht auf `main`; dazu das Regelwerk 2024 für die Veranlagung 2024.
+Stand 03.12.2026 · Stufe 0 bis Stufe 3 umgesetzt und in Betrieb (Stufe 1 ausgerollt am 01.12.2026, Stufe 2 – Ausgangsrechnungen und der zweite Mandant – und Stufe 3 – Assistent, Bankimport, Prüflauf, Steuerwissen – am 02.12.2026). Stufe 4 – die Arbeitnehmerveranlagung (M3) – ist seit 03.12.2026 in Betrieb. Das Regelwerk 2024 für die Veranlagung 2024 ist auf dem Zweig `regeln-2024` gebaut und kommt nach Durchsicht auf `main`.
 
 ## Stand der Umsetzung
 
