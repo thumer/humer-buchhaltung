@@ -146,9 +146,9 @@ internal sealed partial class BelegService(
         {
             query = filter switch
             {
-                BelegFilter.Offen => query.Where(beleg => beleg.BuchungId == null && beleg.VerworfenAm == null)
+                BelegFilter.Offen => query.Wartend(context)
                     .OrderBy(beleg => beleg.EingegangenAm).ThenBy(beleg => beleg.Id),
-                BelegFilter.Zugeordnet => query.Where(beleg => beleg.BuchungId != null)
+                BelegFilter.Zugeordnet => query.Zugeordnet(context)
                     .OrderByDescending(beleg => beleg.EingegangenAm).ThenByDescending(beleg => beleg.Id),
                 BelegFilter.Verworfen => query.Where(beleg => beleg.VerworfenAm != null)
                     .OrderByDescending(beleg => beleg.EingegangenAm).ThenByDescending(beleg => beleg.Id),
@@ -169,11 +169,12 @@ internal sealed partial class BelegService(
 
     /// <summary>
     /// The Belege as the screens read them, each naming what it goes with by the same rules that refuse laying it off: the
-    /// invoice whose PDF it is, the yearly transfer whose annex it is.
+    /// invoice whose PDF it is, the yearly transfer whose annex it is, the Lohnzettel whose PDF it is (then it is zugeordnet).
     /// </summary>
     private async Task<List<BelegInfo>> InfosAsync(IReadOnlyList<Beleg> belege, CancellationToken cancellationToken)
     {
         var ids = belege.Select(beleg => beleg.Id).ToList();
+        var lohnzettelFuer = await LohnzettelAsync(ids, cancellationToken);
         var rechnungen = ids.Count == 0
             ? []
             : await context.Set<Domain.Rechnungen.Rechnung>().IgnoreAutoIncludes().AsNoTracking()
@@ -191,8 +192,34 @@ internal sealed partial class BelegService(
                 Rechnung = rechnungFuer.GetValueOrDefault(beleg.Id),
                 Jahresuebernahme = beleg is { Herkunft: Herkunft.Erzeugt, BuchungId: { } buchungId } ? uebernahmen.GetValueOrDefault(buchungId) : null,
                 AufbewahrenBis = beleg.BuchungId is { } id && aufbewahren.TryGetValue(id, out var bis) ? bis : null,
-            }),
+            }).Select(info => lohnzettelFuer.TryGetValue(info.Id, out var lohnzettel) ? info with { Zustand = BelegZustand.Zugeordnet, Lohnzettel = lohnzettel } : info),
         ];
+    }
+
+    /// <summary>The Lohnzettel whose PDF is one of <paramref name="belegIds"/>, by Beleg.</summary>
+    private async Task<Dictionary<Guid, Application.Veranlagung.LohnzettelVerweis>> LohnzettelAsync(IReadOnlyList<Guid> belegIds, CancellationToken cancellationToken)
+    {
+        if (belegIds.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = belegIds.ToList();
+        return await context.Set<Domain.Veranlagung.Lohnzettel>().AsNoTracking()
+            .Where(lohnzettel => lohnzettel.BelegId != null && ids.Contains(lohnzettel.BelegId.Value))
+            .ToDictionaryAsync(
+                lohnzettel => lohnzettel.BelegId!.Value,
+                lohnzettel => new Application.Veranlagung.LohnzettelVerweis(lohnzettel.Id, lohnzettel.Jahr, lohnzettel.BezugsauszahlendeStelle),
+                cancellationToken);
+    }
+
+    /// <summary>The refusal for the PDF of a Lohnzettel: it stays there until it is taken out of the Lohnzettel.</summary>
+    private async Task<BelegResult?> BeimLohnzettelAsync(Guid id, CancellationToken cancellationToken)
+    {
+        _ = MandantId;
+        return await BelegZuordnung.BeimLohnzettel(context).AnyAsync(belegId => belegId == id, cancellationToken)
+            ? BelegResult.Failed(BelegFailure.BeimLohnzettel)
+            : null;
     }
 
     /// <summary>
@@ -292,8 +319,8 @@ internal sealed partial class BelegService(
         return new BelegFile(BelegInfo.From(beleg), content);
     }
 
-    public Task<BelegResult> LinkAsync(Guid id, Guid buchungId, CancellationToken cancellationToken) =>
-        ChangeAsync(
+    public async Task<BelegResult> LinkAsync(Guid id, Guid buchungId, CancellationToken cancellationToken) =>
+        await BeimLohnzettelAsync(id, cancellationToken) ?? await ChangeAsync(
             id,
             async beleg =>
             {
@@ -315,10 +342,12 @@ internal sealed partial class BelegService(
             cancellationToken);
 
     public async Task<BelegResult> UnlinkAsync(Guid id, CancellationToken cancellationToken) =>
-        await AnhangEinerUebernahmeAsync(id, cancellationToken) ?? await FestgeschriebenAsync(id, cancellationToken) ?? await ChangeAsync(id, beleg => Done(beleg.Unlink), cancellationToken);
+        await AnhangEinerUebernahmeAsync(id, cancellationToken) ?? await FestgeschriebenAsync(id, cancellationToken) ?? await BeimLohnzettelAsync(id, cancellationToken)
+            ?? await ChangeAsync(id, beleg => Done(beleg.Unlink), cancellationToken);
 
     public async Task<BelegResult> DiscardAsync(Guid id, CancellationToken cancellationToken) =>
-        await AnhangEinerUebernahmeAsync(id, cancellationToken) ?? await FestgeschriebenAsync(id, cancellationToken) ?? await ChangeAsync(id, beleg => Done(() => beleg.Discard(time.GetUtcNow())), cancellationToken);
+        await AnhangEinerUebernahmeAsync(id, cancellationToken) ?? await FestgeschriebenAsync(id, cancellationToken) ?? await BeimLohnzettelAsync(id, cancellationToken)
+            ?? await ChangeAsync(id, beleg => Done(() => beleg.Discard(time.GetUtcNow())), cancellationToken);
 
     /// <summary>
     /// The refusal for the annex a yearly transfer wrote for its Buchung while the transfer stands: it proves the Buchung and
@@ -488,14 +517,19 @@ internal sealed partial class BelegService(
 
     /// <summary>
     /// The refusal for a Beleg another record points to, besides its Buchung and its kept recognition (both handled by the
-    /// rules of <see cref="DeleteAsync"/>): the PDF of an invoice, and the proof of an electricity bill in an Eigenverbrauch
-    /// year. A new reference to <see cref="Beleg"/> in the model belongs here with its own refusal.
+    /// rules of <see cref="DeleteAsync"/>): the PDF of an invoice, the PDF of a Lohnzettel, and the proof of an electricity
+    /// bill in an Eigenverbrauch year. A new reference to <see cref="Beleg"/> in the model belongs here with its own refusal.
     /// </summary>
     private async Task<BelegFailure?> VerwendetAsync(Guid belegId, CancellationToken cancellationToken)
     {
         if (await context.Set<Domain.Rechnungen.Rechnung>().IgnoreAutoIncludes().AnyAsync(rechnung => rechnung.BelegId == belegId, cancellationToken))
         {
             return BelegFailure.BelegEinerRechnung;
+        }
+
+        if (await BelegZuordnung.BeimLohnzettel(context).AnyAsync(id => id == belegId, cancellationToken))
+        {
+            return BelegFailure.BeimLohnzettel;
         }
 
         return await context.Set<Domain.Eigenverbrauch.EigenverbrauchRechnungszeile>().AnyAsync(zeile => zeile.BelegId == belegId, cancellationToken)
@@ -585,11 +619,13 @@ internal sealed partial class BelegService(
 
     /// <summary>
     /// The answer to the same file uploaded again. A Beleg that waits for the Belegprüfung is laid to
-    /// the Buchung asked for; one that is discarded or proves another Buchung is left as it is.
+    /// the Buchung asked for; one that is discarded, proves another Buchung or is the PDF of a Lohnzettel is left as it is.
+    /// The answer names what the Beleg goes with, as a list does.
     /// </summary>
     private async Task<BelegUploadResult> ExistingAsync(Beleg existing, Buchung? buchung, CancellationToken cancellationToken)
     {
-        if (buchung is not null && existing.BuchungId is null && existing.VerworfenAm is null)
+        if (buchung is not null && existing.BuchungId is null && existing.VerworfenAm is null
+            && !await BelegZuordnung.BeimLohnzettel(context).AnyAsync(id => id == existing.Id, cancellationToken))
         {
             existing.LinkTo(buchung);
             try
@@ -605,7 +641,7 @@ internal sealed partial class BelegService(
         }
 
         LogDuplicate(logger, existing.Id);
-        return BelegUploadResult.Existing(existing);
+        return BelegUploadResult.Existing(existing) with { Beleg = (await InfosAsync([existing], cancellationToken))[0] };
     }
 
     private Task<Buchung?> FindBuchungAsync(Guid id, CancellationToken cancellationToken) =>

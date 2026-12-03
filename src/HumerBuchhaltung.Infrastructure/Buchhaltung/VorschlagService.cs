@@ -448,11 +448,11 @@ internal sealed class VorschlagService(AppDbContext context, MandantScope scope,
                 continue;
             }
 
-            // Belege that were laid elsewhere or discarded meanwhile stay where the person put them.
+            // Belege that were laid elsewhere (to a Buchung or a Lohnzettel) or discarded meanwhile stay where the person put them.
             var belegIds = (entry.BelegIds ?? []).Distinct().Take(BuchungEingabe.MaxBelege).ToList();
             var belege = belegIds.Count == 0
                 ? []
-                : await context.Set<Beleg>().Where(beleg => belegIds.Contains(beleg.Id) && beleg.BuchungId == null && beleg.VerworfenAm == null).ToListAsync(cancellationToken);
+                : await context.Set<Beleg>().Wartend(context).Where(beleg => belegIds.Contains(beleg.Id)).ToListAsync(cancellationToken);
             plan.Add((Buchung.Propose(entry.Id, mandantId, data, herkunft.Herkunft, herkunft.Urheber, herkunft.EingegangenAm), belege));
         }
 

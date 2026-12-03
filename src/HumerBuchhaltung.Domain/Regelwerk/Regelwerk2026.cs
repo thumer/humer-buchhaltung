@@ -42,5 +42,32 @@ internal static class Regelwerk2026
         // § 4 Abs. 1 Z 7 GSVG: the Geringfügigkeitsgrenze stayed at 551,10 € for 2026 (twelve times: 6.613,20 €), the
         // Umsatzgrenze of § 6 Abs. 1 Z 27 UStG at 55.000 €; the SVS lists both for 2026 (checked on 1 December 2026).
         GsvgAusnahme = new(Einkuenfte: 6_613.20m, Umsatz: 55_000m),
+        Veranlagung = Veranlagung(),
     };
+
+    /// <summary>
+    /// The Arbeitnehmerveranlagung 2026 (sources in <see cref="VeranlagungBausteine"/>), the rules of 2025 with the numbers of
+    /// § 41 EStG in the version from 24 December 2025 (BGBl. I Nr. 97/2025):
+    /// <list type="bullet">
+    /// <item>Kennzahlen of the form L 1 2026, the same as 2025 (BMF, Softwarehersteller, Stand 7 October 2026).</item>
+    /// <item>Telearbeitspauschale and furniture as in 2025 (§ 26 Z 9 and § 16 Abs. 1 Z 7 and 7a EStG in the version of
+    /// BGBl. I Nr. 97/2025, valid 24 December 2025 to 31 December 2026).</item>
+    /// <item>Pflichtveranlagung: § 41 Abs. 1 Z 1, 2, 10 and 12 lit. f EStG; a declaration is due when the Einkommen exceeds
+    /// 14 769 € in the cases of Z 1, 2, 4, 5, 9 and 12 (§ 42 Abs. 1 Z 3 EStG in the version from 1 January 2026).</item>
+    /// </list>
+    /// </summary>
+    private static Veranlagungsregeln Veranlagung() => new(
+        VeranlagungBausteine.ZeilenAb2025(),
+        VeranlagungBausteine.Werbungskostenpauschale,
+        VeranlagungBausteine.Telearbeit2025(),
+        VeranlagungBausteine.Mobiliar2025(),
+        VeranlagungBausteine.Freibetrag(),
+        erklaerungsgrenze: 14_769m,
+        [
+            new(PflichtveranlagungGrund.Nebeneinkuenfte, "§ 41 Abs. 1 Z 1 EStG", ErklaerungspflichtUeberGrenze: true),
+            new(PflichtveranlagungGrund.MehrereBezuegeGleichzeitig, "§ 41 Abs. 1 Z 2 EStG", ErklaerungspflichtUeberGrenze: true),
+            new(PflichtveranlagungGrund.BezuegeNach69, "§ 41 Abs. 1 Z 10 EStG", ErklaerungspflichtUeberGrenze: false),
+            new(PflichtveranlagungGrund.TelearbeitspauschaleZuHoch, "§ 41 Abs. 1 Z 12 lit. f EStG", ErklaerungspflichtUeberGrenze: true),
+        ],
+        VeranlagungBausteine.Fristen());
 }

@@ -70,6 +70,15 @@ public sealed class ExportController(IExportService export, IJahresmappeService 
             ? Datei(await export.AnlagenverzeichnisPdfAsync(Anfrage(year, false), cancellationToken), year)
             : InvalidJahr();
 
+    [HttpGet("pdf/veranlagung", Name = "ExportVeranlagungPdf")]
+    [EndpointSummary("Downloads the Ausfüllhilfe of the Arbeitnehmerveranlagung of a year as PDF: Kennzahlen, Herleitung with Belege, Lohnzettel, Telearbeit and furniture, deadlines and hints.")]
+    public async Task<Results<FileContentHttpResult, ValidationProblem, ProblemHttpResult>> VeranlagungPdfAsync(
+        [FromQuery] int? jahr,
+        CancellationToken cancellationToken) =>
+        jahr is { } year and >= MinJahr and <= MaxJahr
+            ? Datei(await export.VeranlagungPdfAsync(Anfrage(year, false), cancellationToken), year)
+            : InvalidJahr();
+
     [HttpGet("jahresmappe/umfang", Name = "GetJahresmappeUmfang")]
     [EndpointSummary("Returns what the Jahresmappe of a year would contain: Buchungen, Belege, those without Beleg or Buchung, the size, and whether it is within the limits.")]
     public async Task<Results<Ok<JahresmappeUmfang>, ValidationProblem, ProblemHttpResult>> UmfangAsync(

@@ -99,6 +99,8 @@ internal static class BuchungAnswers
             "Einer der Belege wurde inzwischen verworfen. Bitte ihn aus der Buchung nehmen oder in der Belegprüfung wiederherstellen.",
         BuchungRule.BelegSchonZugeordnet =>
             "Einer der Belege gehört inzwischen zu einer anderen Buchung. Bitte ihn aus dieser Buchung nehmen.",
+        BuchungRule.BelegBeimLohnzettel =>
+            "Einer der Belege ist als PDF eines Lohnzettels eingetragen. Bitte ihn aus dieser Buchung nehmen oder zuerst beim Lohnzettel herausnehmen.",
         BuchungRule.BelegeNurBeimErfassen =>
             "Belege einer bestehenden Buchung werden einzeln zugeordnet oder gelöst, nicht mit einer Änderung der Buchung.",
         _ => "Das ist so nicht möglich.",

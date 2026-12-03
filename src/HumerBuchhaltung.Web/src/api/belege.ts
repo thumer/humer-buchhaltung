@@ -36,6 +36,18 @@ export interface Beleg {
   rechnung?: { id: string; nummer: string | null; stornorechnung: boolean } | null
   /** Set for the Beleg of a festgeschriebene Buchung (closed year): it stays with it and is kept at least until that day. */
   aufbewahrenBis?: string | null
+  /**
+   * Set when the Beleg is the PDF of a Lohnzettel: it is `Zugeordnet` without a Buchung and stays with the Lohnzettel; it is
+   * neither laid to a Buchung, discarded nor deleted until it is taken out there. Filled like `rechnung`.
+   */
+  lohnzettel?: BelegLohnzettel | null
+}
+
+/** The Lohnzettel whose PDF a Beleg is. */
+export interface BelegLohnzettel {
+  id: string
+  jahr: number
+  bezugsauszahlendeStelle: string
 }
 
 /** The answer to an upload. `duplicate`: the same file was there already in this Mandant; `beleg` is that one, in whatever state. */

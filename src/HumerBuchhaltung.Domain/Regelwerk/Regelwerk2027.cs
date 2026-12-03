@@ -58,6 +58,41 @@ internal static class Regelwerk2027
             new VorlaeufigerPunkt(
                 RegelwerkBereich.Sozialversicherung,
                 "Einkunftsgrenze 2027 vorläufig: Die Geringfügigkeitsgrenze 2027 ist noch nicht kundgemacht (Stand 1. Dezember 2026). Verwendet wird der Wert von 2026, 6.613,20 € im Jahr (12 × 551,10 €); angekündigt ist, dass er gleich bleibt. Bitte mit dem Wert der SVS vergleichen."),
+            new VorlaeufigerPunkt(
+                RegelwerkBereich.Veranlagung,
+                "Arbeitnehmerveranlagung 2027 vorläufig: Das Formular L 1 für 2027 ist noch nicht veröffentlicht (Stand 3. Dezember 2026). Die Kennzahlen folgen dem Formular 2026; bitte vor dem Ausfüllen mit FinanzOnline vergleichen."),
         ],
+        Veranlagung = Veranlagung(),
     };
+
+    /// <summary>
+    /// The Arbeitnehmerveranlagung 2027 (sources in <see cref="VeranlagungBausteine"/>), checked on 3 December 2026:
+    /// <list type="bullet">
+    /// <item>The form L 1 for 2027 is not published: the Kennzahlen are those of 2026, marked as provisional.</item>
+    /// <item>No Telearbeitspauschale: the Budgetbegleitgesetz 2027–2028 (BGBl. I Nr. 62/2026, published 29 July 2026, first
+    /// for the Veranlagung 2027 by § 124b Z 497 EStG) limits § 26 Z 9 EStG to digital equipment the employer provides,
+    /// deletes the reduction of digital work equipment in § 16 Abs. 1 Z 7 and the difference of § 16 Abs. 1 Z 7a lit. b EStG,
+    /// and repeals § 41 Abs. 1 Z 12 lit. f EStG.</item>
+    /// <item>Ergonomic furniture up to 300 € a year when the work in the home rests on an agreement with the employer, without
+    /// a number of days; the excess is carried forward as before (§ 16 Abs. 1 Z 7a EStG in the new version).</item>
+    /// <item>Pflichtveranlagung: § 41 Abs. 1 Z 1, 2 and 10 EStG in the version from 1 January 2027 (BGBl. I Nr. 88/2026);
+    /// a declaration is due when the Einkommen exceeds 15 104 € (§ 42 Abs. 1 Z 3 EStG, amount for 2027 by
+    /// BGBl. II Nr. 260/2026).</item>
+    /// <item>Werbungskostenpauschale, Kirchenbeitrag, Veranlagungsfreibetrag and deadlines unchanged (§ 16 Abs. 3, § 18,
+    /// § 39 Abs. 5, § 41 Abs. 2 EStG, § 134 BAO: no version for 2027 that changes them).</item>
+    /// </list>
+    /// </summary>
+    private static Veranlagungsregeln Veranlagung() => new(
+        VeranlagungBausteine.ZeilenAb2025(),
+        VeranlagungBausteine.Werbungskostenpauschale,
+        telearbeit: null,
+        VeranlagungBausteine.Mobiliar2027(),
+        VeranlagungBausteine.Freibetrag(),
+        erklaerungsgrenze: 15_104m,
+        [
+            new(PflichtveranlagungGrund.Nebeneinkuenfte, "§ 41 Abs. 1 Z 1 EStG", ErklaerungspflichtUeberGrenze: true),
+            new(PflichtveranlagungGrund.MehrereBezuegeGleichzeitig, "§ 41 Abs. 1 Z 2 EStG", ErklaerungspflichtUeberGrenze: true),
+            new(PflichtveranlagungGrund.BezuegeNach69, "§ 41 Abs. 1 Z 10 EStG", ErklaerungspflichtUeberGrenze: false),
+        ],
+        VeranlagungBausteine.Fristen());
 }

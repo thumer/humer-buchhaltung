@@ -6,7 +6,7 @@ import { ApiError } from '../../../api/client.ts'
 import { errorText } from '../../../api/queries.ts'
 import { useMandantId } from '../../../app/mandantContext.ts'
 import { BelegLoeschen } from '../../../belege/BelegLoeschen.tsx'
-import { belegName, zustandSatz } from '../../../belege/belegTexte.ts'
+import { belegName, lohnzettelName, zustandSatz } from '../../../belege/belegTexte.ts'
 import { Button } from '../../../ui/Button.tsx'
 import { Loading, Notice } from '../../../ui/Feedback.tsx'
 import { useToast } from '../../../ui/Toast.tsx'
@@ -52,6 +52,15 @@ export function NichtOffen({
     weg = (
       <Link to="/m/$mandantId/buchungen/$buchungId" params={{ mandantId, buchungId: beleg.data.buchungId }}>
         Zur Buchung
+      </Link>
+    )
+  } else if (beleg.data?.zustand === 'Zugeordnet' && beleg.data.lohnzettel) {
+    const lohnzettel = beleg.data.lohnzettel
+    titel = 'Beim Lohnzettel'
+    satz = `Dieser Beleg ist das PDF zum ${lohnzettelName(lohnzettel)} und wird nicht gebucht. Gehört er nicht dazu, ihn dort herausnehmen; dann wartet er wieder hier.`
+    weg = (
+      <Link to="/m/$mandantId/lohnzettel" params={{ mandantId }} search={{ jahr: lohnzettel.jahr }}>
+        Zu den Lohnzetteln {lohnzettel.jahr}
       </Link>
     )
   } else if (beleg.data?.zustand === 'Verworfen') {

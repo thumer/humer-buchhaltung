@@ -1,4 +1,4 @@
-import { ArrowRight, CalendarClock, CircleCheck, Clock, FilePen, FileSearch, Gauge, Handshake, Inbox, ListPlus, Paperclip, type LucideIcon } from 'lucide-react'
+import { ArrowRight, CalendarClock, CircleCheck, ClipboardList, Clock, FilePen, FileSearch, Gauge, Handshake, Inbox, ListPlus, Paperclip, type LucideIcon } from 'lucide-react'
 import { useId } from 'react'
 import { Button } from '../../../ui/Button.tsx'
 import { Card } from '../../../ui/Layout.tsx'
@@ -17,6 +17,7 @@ const symbole: Record<NaechsterSchritt, LucideIcon> = {
   Entwurf: FilePen,
   Fehlend: ListPlus,
   OhneBeleg: Paperclip,
+  Veranlagung: ClipboardList,
   Erledigt: CircleCheck,
 }
 

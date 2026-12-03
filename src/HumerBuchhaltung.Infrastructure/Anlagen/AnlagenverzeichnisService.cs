@@ -59,7 +59,8 @@ internal sealed class AnlagenverzeichnisService(AppDbContext context, MandantSco
                     plan.LetztesJahr,
                     plan.EndetDurchAbgang,
                     gut.AbgangDatum,
-                    plan.Abweichung is not null),
+                    plan.Abweichung is not null,
+                    VeranlagungBehandlung(gut)),
                 plan));
         }
 
@@ -113,8 +114,18 @@ internal sealed class AnlagenverzeichnisService(AppDbContext context, MandantSco
                 plan.SummeAbschreibung,
                 plan.Abweichung,
                 plan.Abgang,
-                plan.ZeileIm(jahr))));
+                plan.ZeileIm(jahr),
+                VeranlagungBehandlung(gut))));
     }
+
+    /// <summary>
+    /// How work equipment counts in the Arbeitnehmerveranlagung, by the rules of the year it was put into use; null for a
+    /// Wirtschaftsgut without line and for a year without rules. Decided by the Fachkern, as its calculation decides it.
+    /// </summary>
+    private static Domain.Veranlagung.ArbeitsmittelBehandlung? VeranlagungBehandlung(Wirtschaftsgut gut) =>
+        gut.VeranlagungZeile is { } zeile && Regelwerke.Exists(gut.Inbetriebnahme.Year)
+            ? Domain.Veranlagung.ArbeitsmittelBehandlungen.Fuer(Regelwerke.ForJahr(gut.Inbetriebnahme.Year), zeile, gut.Anschaffungskosten, gut.NutzungsdauerJahre)
+            : null;
 
     public async Task<AnlagenverzeichnisResult<WirtschaftsgutStand>> CreateAsync(WirtschaftsgutInput input, CancellationToken cancellationToken)
     {
@@ -269,7 +280,9 @@ internal sealed class AnlagenverzeichnisService(AppDbContext context, MandantSco
             input.NutzungsdauerJahre,
             input.BuchungId,
             input.Uebernahme is { } uebernahme ? UebernahmeData.MitBuchwert(uebernahme.Stichtag, uebernahme.Buchwert, input.Anschaffungskosten) : null,
-            input.Note);
+            input.Note,
+            input.PrivatanteilProzent,
+            input.VeranlagungZeile);
 
     private static WirtschaftsgutStand StandOf(Wirtschaftsgut gut) =>
         new(
@@ -285,7 +298,9 @@ internal sealed class AnlagenverzeichnisService(AppDbContext context, MandantSco
                 gut.NutzungsdauerJahre,
                 gut.BuchungId,
                 gut.UebernahmeStichtag is { } stichtag ? new UebernahmeInput(stichtag, gut.UebernahmeBuchwert) : null,
-                gut.Note),
+                gut.Note,
+                gut.PrivatanteilProzent,
+                gut.VeranlagungZeile?.ToString()),
             gut.AbgangDatum is { } datum ? new AbgangInput(datum, gut.AbgangArt, gut.AbgangErloes, gut.AbgangBuchungId) : null);
 
     /// <summary>The Wirtschaftsgut to change, tracked, when it exists and the change is based on its current version.</summary>

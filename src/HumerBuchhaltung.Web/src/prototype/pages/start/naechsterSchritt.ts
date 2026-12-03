@@ -1,4 +1,5 @@
 import type { Frist, Kleinunternehmerstand, NaechsterSchritt, OffenePunkte } from '../../../api/offenePunkte.ts'
+import type { VeranlagungOffen } from '../../../api/veranlagung.ts'
 import { formatCount, formatDate, formatEuro } from '../../../ui/format.ts'
 import type { Ziel } from './ziele.ts'
 
@@ -50,6 +51,24 @@ export function kleinunternehmerFolge(zaehler: Kleinunternehmerstand): string {
         ? `${umsatz} von ${formatEuro(zaehler.umsatzgrenze)}: Bis zur Grenze fehlen noch ${formatEuro(zaehler.bisZurGrenze)}.`
         : `${umsatz} von ${formatEuro(zaehler.umsatzgrenze)}.`
   }
+}
+
+/** What is open about the Arbeitnehmerveranlagung of the year before, and until when, in a sentence. */
+export function veranlagungSatz(offen: VeranlagungOffen): string {
+  const frist =
+    offen.faelligAm && offen.tageBis !== null
+      ? ` Frist: ${formatDate(offen.faelligAm)}${offen.tageBis <= 30 ? `; sie ${fristSatz(offen.tageBis)}` : ''}.`
+      : ''
+  return offen.art === 'LohnzettelFehlt'
+    ? `Für die Arbeitnehmerveranlagung ${offen.jahr} sind Ausgaben erfasst, aber noch kein Lohnzettel. Die Lohnzettel stehen in FinanzOnline im Steuerakt des Jahres.${frist}`
+    : `Die Ausfüllhilfe zeigt, was in welche Kennzahl der L 1 gehört; eingereicht wird in FinanzOnline.${frist}`
+}
+
+/** Where the open Veranlagung leads: to the Lohnzettel while they are missing, else to the Ausfüllhilfe, in its year. */
+export function veranlagungAktion(offen: VeranlagungOffen): { label: string; ziel: Ziel } {
+  return offen.art === 'LohnzettelFehlt'
+    ? { label: 'Lohnzettel erfassen', ziel: { seite: 'lohnzettel', jahr: offen.jahr } }
+    : { label: 'Veranlagung öffnen', ziel: { seite: 'veranlagung', jahr: offen.jahr } }
 }
 
 export function naechsterSchritt(punkte: OffenePunkte): Schritt {
@@ -194,6 +213,19 @@ export function naechsterSchritt(punkte: OffenePunkte): Schritt {
         text: `Zusammen ${formatEuro(summe)} brutto. Kommt der Beleg nach, lässt er sich in der Belegprüfung zuordnen.`,
         aktion: { label: 'Buchungen ohne Beleg', ziel: { seite: 'ohneBeleg' } },
       }
+    }
+
+    case 'Veranlagung': {
+      const offen = punkte.veranlagung
+      if (offen) {
+        return {
+          art: 'Veranlagung',
+          titel: offen.titel,
+          text: veranlagungSatz(offen),
+          aktion: veranlagungAktion(offen),
+        }
+      }
+      break
     }
 
     case 'Erledigt':

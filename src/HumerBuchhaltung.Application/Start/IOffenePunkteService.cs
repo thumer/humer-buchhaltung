@@ -1,5 +1,6 @@
 using HumerBuchhaltung.Application.Rechnungen;
 using HumerBuchhaltung.Application.Uva;
+using HumerBuchhaltung.Application.Veranlagung;
 using HumerBuchhaltung.Application.Vorlagen;
 using HumerBuchhaltung.Domain.Buchhaltung;
 
@@ -80,6 +81,9 @@ public enum NaechsterSchritt
 
     /// <summary>An invoice draft waits to be issued.</summary>
     Entwurf,
+
+    /// <summary>The Arbeitnehmerveranlagung of the year before is open, or its Lohnzettel are missing (a Privatperson).</summary>
+    Veranlagung,
     Fehlend,
     OhneBeleg,
     Erledigt,
@@ -98,7 +102,8 @@ public enum NaechsterSchritt
 /// <see cref="Jahr"/>, set only when a period of that exemption touches the year. <see cref="AbschliessbaresJahr"/> is the
 /// year before today's when nothing hinders closing it any more (<see cref="Jahresabschluss.IJahresabschlussService"/>): a
 /// quiet hint, never the next step before a deadline. <see cref="Bankzeilen"/> are the imported bank lines nobody has cleared
-/// yet, whatever their year (null for a Mandant without imported lines).
+/// yet, whatever their year (null for a Mandant without imported lines). <see cref="Veranlagung"/> is what is open about the
+/// Arbeitnehmerveranlagung of the year before today's, for a Privatperson only (<see cref="IVeranlagungService.OffenAsync"/>).
 /// </summary>
 public sealed record OffenePunkteView(
     int Jahr,
@@ -116,7 +121,8 @@ public sealed record OffenePunkteView(
     Sozialversicherung.GsvgAusnahmeView? Gsvg,
     NaechsterSchritt NaechsterSchritt,
     Wartend? Bankzeilen = null,
-    int? AbschliessbaresJahr = null);
+    int? AbschliessbaresJahr = null,
+    VeranlagungOffen? Veranlagung = null);
 
 /// <summary>What is open in the Mandant of the current request, for the start page. Reads only.</summary>
 public interface IOffenePunkteService

@@ -17,6 +17,9 @@ public enum RegelwerkBereich
 
     /// <summary>The limits of the exemption from the GSVG pension and health insurance (§ 4 Abs. 1 Z 7 GSVG).</summary>
     Sozialversicherung,
+
+    /// <summary>The Arbeitnehmerveranlagung: the lines and Kennzahlen of the form L 1 and its rules.</summary>
+    Veranlagung,
 }
 
 /// <summary>

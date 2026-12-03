@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQuery } from '@tanstack/react-query'
 import { Trash2 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { Controller, useForm, useWatch, type Control, type FieldErrors, type UseFormRegister } from 'react-hook-form'
 import { z } from 'zod'
 import { ApiError } from '../api/client.ts'
@@ -12,7 +12,9 @@ import { Button, TextButton } from '../ui/Button.tsx'
 import { cx } from '../ui/cx.ts'
 import { Notice } from '../ui/Feedback.tsx'
 import { CheckField, MoneyField, PercentField, SelectField, TextAreaField, TextField } from '../ui/Field.tsx'
-import type { FieldDef, FormSnapshot, ResourceDef } from './resources.ts'
+import { useBereiche } from '../app/bereiche.ts'
+import { useJahr } from '../app/mandantContext.ts'
+import type { FieldDef, FormContext, FormSnapshot, ResourceDef } from './resources.ts'
 import * as resources from './resources.ts'
 
 /** What the form holds while it is being filled in: text, ticks, amounts, and rows of Kennzahlen or lines. */
@@ -34,7 +36,23 @@ interface ZeileRow {
 const required = 'Bitte ausfüllen.'
 
 /** Whether the field is shown for what the form holds now. */
-const isShown = (field: FieldDef, values: FormSnapshot) => field.showWhen?.(values) ?? true
+const isShown = (field: FieldDef, values: FormSnapshot, context: FormContext) => field.showWhen?.(values, context) ?? true
+
+type SelectOption = NonNullable<FieldDef['options']>[number]
+
+/** Neighbouring options of the same group together, in their order; options without a group stand alone. */
+function optionGroups(options: readonly SelectOption[]): { group: string | undefined; options: SelectOption[] }[] {
+  const groups: { group: string | undefined; options: SelectOption[] }[] = []
+  for (const option of options) {
+    const last = groups.at(-1)
+    if (last && last.group === option.group) {
+      last.options.push(option)
+    } else {
+      groups.push({ group: option.group, options: [option] })
+    }
+  }
+  return groups
+}
 
 /** Accepts "18,40" as well as "18.4". */
 function parseNumber(input: string): number | null {
@@ -135,11 +153,11 @@ function toFormValues(fields: FieldDef[], data: RecordData | null): FormValues {
  * From what the form holds to what the server expects. Empty text means "no value", and a hidden
  * field is sent empty. Every field of the form is sent, so that clearing one clears it on the server.
  */
-function toRecordData(fields: FieldDef[], values: FormValues): RecordData {
+function toRecordData(fields: FieldDef[], values: FormValues, context: FormContext): RecordData {
   const data: RecordData = {}
   for (const field of fields) {
     const value = values[field.name]
-    if (!isShown(field, values)) {
+    if (!isShown(field, values, context)) {
       data[field.name] = field.kind === 'checkbox' ? false : field.kind === 'zeilen' || field.kind === 'kennzahlen' || field.kind === 'lines' ? [] : null
       continue
     }
@@ -212,6 +230,8 @@ export function RecordForm({
   } = useForm<FormValues>({ defaultValues: toFormValues(fields, data), resolver: zodResolver(schema) as never })
   // What the other fields hold decides what some fields offer and whether they show.
   const values = useWatch({ control }) as FormSnapshot
+  const { veranlagung, betrieb } = useBereiche(mandantId, useJahr())
+  const context: FormContext = { veranlagung, betrieb }
   const [failure, setFailure] = useState<string | null>(null)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -219,7 +239,7 @@ export function RecordForm({
   const submit = handleSubmit(async (values) => {
     setFailure(null)
     try {
-      await onSubmit(toRecordData(fields, values))
+      await onSubmit(toRecordData(fields, values, context))
     } catch (error) {
       const fieldErrors = error instanceof ApiError ? error.fieldErrors : {}
       const known = Object.entries(fieldErrors).filter(([name]) => fields.some((field) => field.name === name))
@@ -247,7 +267,7 @@ export function RecordForm({
     <form onSubmit={(event) => void submit(event)} noValidate>
       <div className="grid gap-4 sm:grid-cols-2">
         {fields
-          .filter((field) => isShown(field, values))
+          .filter((field) => isShown(field, values, context))
           .map((field) => (
             <div key={field.name} className={cx(field.wide && 'sm:col-span-2')}>
               <FieldInput mandantId={mandantId} field={field} register={register} control={control} errors={errors} values={values} />
@@ -340,12 +360,21 @@ function FieldInput({
     case 'select':
       return (
         <SelectField label={field.label} hint={hint} error={error} {...register(field.name)}>
-          <option value="">{field.required ? 'Bitte wählen' : 'Keine Angabe'}</option>
-          {(field.options ?? []).map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
+          <option value="">{field.required ? 'Bitte wählen' : (field.emptyLabel ?? 'Keine Angabe')}</option>
+          {optionGroups(field.options ?? []).map(({ group, options }) => {
+            const items = options.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))
+            return group ? (
+              <optgroup key={group} label={group}>
+                {items}
+              </optgroup>
+            ) : (
+              <Fragment key={options[0]?.value}>{items}</Fragment>
+            )
+          })}
         </SelectField>
       )
     case 'reference':

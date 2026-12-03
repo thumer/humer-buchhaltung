@@ -30,7 +30,9 @@ public sealed record Betraege(decimal Netto, decimal Umsatzsteuer, decimal Brutt
 /// The amounts of one position as they would be saved. <see cref="BerechneteUmsatzsteuer"/> is what the
 /// rate gives, a proposal and check; when the Umsatzsteuer of the Beleg was typed, that one is in
 /// <see cref="Betraege.Umsatzsteuer"/>. With a Privatanteil, the business share of the net amount and of
-/// the Vorsteuer (zero for a key without Vorsteuerabzug), each rounded per position. For an innergemeinschaftlicher Erwerb
+/// the Vorsteuer (zero for a key without Vorsteuerabzug), each rounded per position, and <see cref="BetrieblichBrutto"/>, the
+/// share of the gross amount rounded once: what counts where no Vorsteuer is deducted at all, as in the
+/// Arbeitnehmerveranlagung. For an innergemeinschaftlicher Erwerb
 /// <see cref="Erwerbsteuer"/> is the tax the Fachkern calculates on the net amount (the Beleg shows none, so Netto equals
 /// Brutto); information for the form, it is reported and deducted again in the UVA.
 /// </summary>
@@ -41,7 +43,8 @@ public sealed record PositionsBetraege(
     decimal BerechneteUmsatzsteuer,
     decimal? BetrieblichNetto,
     decimal? AbziehbareVorsteuer,
-    decimal? Erwerbsteuer = null);
+    decimal? Erwerbsteuer = null,
+    decimal? BetrieblichBrutto = null);
 
 /// <summary>Per position the amounts, or null while key or amount are missing or the key is not in the rule set; and the total of those known.</summary>
 public sealed record BetragsAntwort(IReadOnlyList<PositionsBetraege?> Positionen, Betraege Summe);
@@ -98,12 +101,14 @@ public static class Betragsvorschlag
         decimal? erwerbsteuer = key.IsInnergemeinschaftlicherErwerb ? key.CalculateErwerbsteuer(netto) : null;
         decimal? betrieblich = null;
         decimal? vorsteuer = null;
+        decimal? betrieblichBrutto = null;
         if (eingabe.PrivatanteilProzent is { } privat and > 0m and <= 100m)
         {
             betrieblich = Privatanteil.BusinessShare(netto, privat);
             vorsteuer = key.AllowsVorsteuerabzug ? Privatanteil.BusinessShare(erwerbsteuer ?? ust, privat) : 0m;
+            betrieblichBrutto = Privatanteil.BusinessShare(brutto, privat);
         }
 
-        return new PositionsBetraege(netto, ust, brutto, berechnet, betrieblich, vorsteuer, erwerbsteuer);
+        return new PositionsBetraege(netto, ust, brutto, berechnet, betrieblich, vorsteuer, erwerbsteuer, betrieblichBrutto);
     }
 }

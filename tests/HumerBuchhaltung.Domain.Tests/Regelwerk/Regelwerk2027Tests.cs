@@ -77,13 +77,15 @@ public sealed class Regelwerk2027Tests
     }
 
     [TestMethod]
-    public void Vorlaeufig_Only2027_TheFormOfTheUvaAndTheGsvgIncomeLimit_AreProvisional()
+    public void Vorlaeufig_Only2027_TheFormsU30AndL1AndTheGsvgIncomeLimit_AreProvisional()
     {
         var punkt = R2027.VorlaeufigFuer(RegelwerkBereich.Uva).Single();
         var gsvg = R2027.VorlaeufigFuer(RegelwerkBereich.Sozialversicherung).Single();
+        var veranlagung = R2027.VorlaeufigFuer(RegelwerkBereich.Veranlagung).Single();
 
-        Assert.HasCount(2, R2027.Vorlaeufig);
+        Assert.HasCount(3, R2027.Vorlaeufig);
         Assert.Contains("6.613,20 €", gsvg.Text);
+        Assert.Contains("L 1", veranlagung.Text);
 
         Assert.AreEqual(RegelwerkBereich.Uva, punkt.Bereich);
         Assert.StartsWith("Regelwerk 2027 vorläufig:", punkt.Text);

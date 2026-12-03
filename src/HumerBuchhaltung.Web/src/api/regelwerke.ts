@@ -44,7 +44,7 @@ export interface Regelwerk {
   auswertungszeilen: AuswertungszeileInfo[]
   nichtAnsetzbareKostenarten: KostenartInfo[]
   /** Values carried forward unverified because what applies to the year was not yet published; empty when none. */
-  vorlaeufig: { bereich: 'Uva' | 'EinnahmenAusgaben' | 'Fahrten' | 'Anlagen' | 'Sozialversicherung'; text: string }[]
+  vorlaeufig: { bereich: 'Uva' | 'EinnahmenAusgaben' | 'Fahrten' | 'Anlagen' | 'Sozialversicherung' | 'Veranlagung'; text: string }[]
 }
 
 /** All rule sets, oldest first. They change only with a new release, so they are fetched once. */
@@ -68,7 +68,8 @@ export interface BetragsEingabe {
 
 /**
  * The amounts of one position as they would be saved; `berechneteUmsatzsteuer` is what the rate gives,
- * a proposal and check. With a private share, its business part of the net amount and of the Vorsteuer.
+ * a proposal and check. With a private share, its business part of the net amount and of the Vorsteuer,
+ * and of the gross amount (what counts where no Vorsteuer is deducted at all).
  */
 export interface PositionsBetraege {
   netto: number
@@ -77,6 +78,7 @@ export interface PositionsBetraege {
   berechneteUmsatzsteuer: number
   betrieblichNetto: number | null
   abziehbareVorsteuer: number | null
+  betrieblichBrutto?: number | null
   /** For an innergemeinschaftlicher Erwerb: the Erwerbsteuer the server calculates on the net amount (information). */
   erwerbsteuer?: number | null
 }

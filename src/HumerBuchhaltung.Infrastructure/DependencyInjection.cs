@@ -125,6 +125,10 @@ public static class DependencyInjection
         services.AddScoped<IVermittlungsfallService, VermittlungsfallService>();
         services.AddScoped<Application.Jahresabschluss.IJahresabschlussService, Jahresabschluss.JahresabschlussService>();
 
+        // The Arbeitnehmerveranlagung: the Lohnzettel of the paying offices, and the Ausfüllhilfe calculated from them.
+        services.AddScoped<Application.Veranlagung.ILohnzettelService, Veranlagung.LohnzettelService>();
+        services.AddScoped<Application.Veranlagung.IVeranlagungService, Veranlagung.VeranlagungService>();
+
         Assistent.AssistentSetup.AddAssistent(services, configuration);
 
         // Bank statements; the fixed rules are the one proposer for now, an assistant may join as a further IBankVorschlaggeber.

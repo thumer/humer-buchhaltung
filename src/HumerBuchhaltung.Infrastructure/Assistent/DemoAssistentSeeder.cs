@@ -31,13 +31,19 @@ internal static class DemoAssistentSeeder
         var services = scope.ServiceProvider;
         var context = services.GetRequiredService<AppDbContext>();
         var mandantId = await context.Mandanten.Where(mandant => mandant.Name == MandantName).Select(mandant => (Guid?)mandant.Id).SingleOrDefaultAsync(cancellationToken);
-        if (mandantId is not { } id
+        if (mandantId is not { } id)
+        {
+            return;
+        }
+
+        // Seeded once: the Mandant is opened first, because without an open Mandant neither threads nor their protocol are found.
+        services.GetRequiredService<MandantScope>().Open(id);
+        if (await context.Set<AssistentThread>().AnyAsync(cancellationToken)
             || await context.AuditEntries.AnyAsync(entry => entry.MandantId == id && entry.EntityType == nameof(AssistentThread), cancellationToken))
         {
             return;
         }
 
-        services.GetRequiredService<MandantScope>().Open(id);
         var jetzt = time.GetUtcNow();
         var heute = DateOnly.FromDateTime(jetzt.UtcDateTime);
         // The metered model in front of the stand-in, so the demo shows a month's use as well.

@@ -10,7 +10,7 @@ import { Dialog, DialogActions } from '../ui/Dialog.tsx'
 import { Disclosure } from '../ui/Disclosure.tsx'
 import { Badge, EmptyState, Loading, Notice } from '../ui/Feedback.tsx'
 import { CheckField, DateField, FieldGroup, MoneyField, PasswordField, PercentField, SelectField, SuggestField, TextAreaField, TextField, type Suggestion } from '../ui/Field.tsx'
-import { Progress, Stat } from '../ui/Figures.tsx'
+import { FigureList, Progress, Stat } from '../ui/Figures.tsx'
 import { FilePicker } from '../ui/FilePicker.tsx'
 import { FullScreen } from '../ui/FullScreen.tsx'
 import { formatDate, formatEuro } from '../ui/format.ts'
@@ -234,6 +234,19 @@ export function GalleryPage() {
           <Progress label="Stand des Quartals" value={9} max={12} valueText="9 von 12 erwarteten Vorgängen" />
           <Progress label="Belege geprüft" value={12} max={12} valueText="Alle 12 geprüft" />
         </Card>
+      </Section>
+
+      <Section title="Aufstellung" lead="Wenige Beträge, die zu einem Ergebnis führen, wie auf einem Kassenzettel. Jede Zahl kommt vom Server; die Liste rechnet nichts.">
+        <FigureList
+          label="Mobiliar 2025"
+          items={[
+            { label: 'Ausgaben des Jahres', figure: 489 },
+            { label: 'Vortrag aus Vorjahren', figure: 0, hint: 'kein Vortrag aus Vorjahren' },
+            { label: 'Voraussetzung', figure: 'erfüllt', hint: 'Genug Telearbeitstage laut Lohnzettel.' },
+            { label: 'Abgezogen', figure: 300, hint: 'Höchstens 300,00 € im Jahr.', result: true },
+            { label: 'Vortrag ins Folgejahr', figure: 189 },
+          ]}
+        />
       </Section>
 
       <Section title="Knöpfe">

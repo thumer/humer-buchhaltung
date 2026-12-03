@@ -52,7 +52,10 @@ export function BuchungenPage() {
   const jahr = useJahr()
   // Without UVA in the year (Kleinunternehmer, no Unternehmer) no Vorsteuer is deducted: what counts is the amount with
   // its Umsatzsteuer, and there is no quarter to report. The figures and words follow that.
-  const ohneUva = !useBereiche(mandantId, jahr).uva
+  const bereiche = useBereiche(mandantId, jahr)
+  const ohneUva = !bereiche.uva
+  // A private person without a business: the Arbeitnehmerveranlagung decides what counts, not a Gewinn.
+  const ohneBetrieb = bereiche.veranlagung && !bereiche.betrieb
   const search = prototypRoutes.buchungen.useSearch()
   const navigateList = prototypRoutes.buchungen.useNavigate()
   const navigate = useNavigate()
@@ -251,9 +254,11 @@ export function BuchungenPage() {
               label={ohneUva ? 'Differenz' : 'Differenz netto'}
               amount={summeEinzelposten(posten.differenz)}
               sub={
-                ohneUva
-                  ? 'Mit Umsatzsteuer, weil keine Vorsteuer abgezogen wird. Die Summe dieser Liste, nicht der Gewinn – Privatanteile und Abschreibung rechnet die Einnahmen-Ausgaben-Rechnung.'
-                  : 'Die Summe dieser Liste, nicht der Gewinn – dort zählen Anlagen über die Abschreibung.'
+                ohneBetrieb
+                  ? 'Mit Umsatzsteuer, weil es keine Vorsteuer gibt. Die Summe dieser Liste – was davon zählt (der berufliche Teil, im Jahr der Zahlung), rechnet die Arbeitnehmerveranlagung.'
+                  : ohneUva
+                    ? 'Mit Umsatzsteuer, weil keine Vorsteuer abgezogen wird. Die Summe dieser Liste, nicht der Gewinn – Privatanteile und Abschreibung rechnet die Einnahmen-Ausgaben-Rechnung.'
+                    : 'Die Summe dieser Liste, nicht der Gewinn – dort zählen Anlagen über die Abschreibung.'
               }
               onOpen={() => setOpenSum('differenz')}
             />

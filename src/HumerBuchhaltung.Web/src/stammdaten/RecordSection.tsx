@@ -16,7 +16,9 @@ import { Dialog } from '../ui/Dialog.tsx'
 import { Badge, EmptyState, Loading, Notice } from '../ui/Feedback.tsx'
 import { RowButton, RowList, RowTitle, Section } from '../ui/Layout.tsx'
 import { RecordForm } from './RecordForm.tsx'
-import type { Lookup, RegelLabels, ResourceDef } from './resources.ts'
+import { useBereiche } from '../app/bereiche.ts'
+import { useJahr } from '../app/mandantContext.ts'
+import type { FormContext, Lookup, RegelLabels, ResourceDef } from './resources.ts'
 import * as resources from './resources.ts'
 
 const labelOf: Partial<Record<StammdatenPath, ResourceDef['label']>> = {
@@ -47,6 +49,8 @@ export function RecordSection({ mandantId, resource }: { mandantId: string; reso
   const regeln: RegelLabels = {
     zeile: (jahr, code) => regelwerke?.find((regelwerk) => regelwerk.jahr === jahr)?.auswertungszeilen.find((zeile) => zeile.code === code)?.label ?? code,
   }
+  const { veranlagung, betrieb } = useBereiche(mandantId, useJahr())
+  const context: FormContext = { veranlagung, betrieb }
   const [creating, setCreating] = useState(false)
   const [selected, setSelected] = useState<StoredRecord | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -61,7 +65,7 @@ export function RecordSection({ mandantId, resource }: { mandantId: string; reso
   return (
     <Section
       title={resource.title}
-      lead={resource.lead}
+      lead={typeof resource.lead === 'function' ? resource.lead(context) : resource.lead}
       actions={
         <Button variant="primary" onClick={() => setCreating(true)}>
           {resource.newLabel}
@@ -84,7 +88,7 @@ export function RecordSection({ mandantId, resource }: { mandantId: string; reso
           <RowList>
             {records.map((record) => (
               <RowButton key={record.id} onClick={() => setSelected(record)}>
-                <RowTitle title={resource.label(record.data)} sub={resource.sub?.(record.data, lookup, regeln)} />
+                <RowTitle title={resource.label(record.data)} sub={resource.sub?.(record.data, lookup, regeln, context)} />
                 <span className="flex flex-wrap gap-1.5 empty:hidden">
                   {(resource.badges?.(record.data) ?? []).map((badge) => (
                     <Badge key={badge}>{badge}</Badge>

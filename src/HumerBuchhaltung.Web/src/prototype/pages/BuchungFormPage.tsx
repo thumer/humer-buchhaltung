@@ -9,6 +9,7 @@ import { errorText } from '../../api/queries.ts'
 import { buchungAusVorlageQuery } from '../../api/vorlagen.ts'
 import { ohneVorschlagSaetze, useConfirmVorschlaege, useUnconfirmVorschlaege, vorschlagQuery, type VorschlagView } from '../../api/vorschlaege.ts'
 import { NotFoundPage } from '../../app/AppShell.tsx'
+import { lohnzettelName } from '../../belege/belegTexte.ts'
 import { useJahr, useMandantId } from '../../app/mandantContext.ts'
 import { Button } from '../../ui/Button.tsx'
 import { Loading, Notice } from '../../ui/Feedback.tsx'
@@ -174,6 +175,17 @@ function NeueBuchung({ hinweis }: { hinweis?: ReactNode }) {
         Dieser Beleg gehört schon zu einer Buchung; das Formular beginnt deshalb ohne ihn.{' '}
         <Link to="/m/$mandantId/buchungen/$buchungId" params={{ mandantId, buchungId: beleg.data.buchungId }}>
           Zur Buchung
+        </Link>
+      </>,
+    )
+  }
+  if (beleg.data?.zustand === 'Zugeordnet' && beleg.data.lohnzettel) {
+    const lohnzettel = beleg.data.lohnzettel
+    hinweise.push(
+      <>
+        Dieser Beleg ist das PDF zum {lohnzettelName(lohnzettel)} und wird nicht gebucht; das Formular beginnt deshalb ohne ihn.{' '}
+        <Link to="/m/$mandantId/lohnzettel" params={{ mandantId }} search={{ jahr: lohnzettel.jahr }}>
+          Zu den Lohnzetteln {lohnzettel.jahr}
         </Link>
       </>,
     )

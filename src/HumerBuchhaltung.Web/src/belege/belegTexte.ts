@@ -34,13 +34,21 @@ export const zustandAnzeige: Record<BelegZustand, { label: string; tone: 'warnin
   Verworfen: { label: 'Verworfen', tone: 'neutral' },
 }
 
+/** „Lohnzettel 2025, Muster Software GmbH“: the Lohnzettel a Beleg is the PDF of. */
+export const lohnzettelName = (lohnzettel: NonNullable<Beleg['lohnzettel']>) => `Lohnzettel ${lohnzettel.jahr}, ${lohnzettel.bezugsauszahlendeStelle}`
+
+/** The state as the badge says it for this Beleg: the PDF of a Lohnzettel is not booked, but zugeordnet there. */
+export function zustandAnzeigeVon(beleg: Pick<Beleg, 'zustand' | 'lohnzettel'>): { label: string; tone: 'warning' | 'accent' | 'neutral' } {
+  return beleg.zustand === 'Zugeordnet' && beleg.lohnzettel ? { label: 'Beim Lohnzettel', tone: 'accent' } : zustandAnzeige[beleg.zustand]
+}
+
 /** Where a Beleg stands, as part of a sentence: „wartet auf die Prüfung“. */
-export function zustandSatz(beleg: Pick<Beleg, 'zustand' | 'verworfenAm'>): string {
+export function zustandSatz(beleg: Pick<Beleg, 'zustand' | 'verworfenAm' | 'lohnzettel'>): string {
   switch (beleg.zustand) {
     case 'Offen':
       return 'wartet auf die Prüfung'
     case 'Zugeordnet':
-      return 'gehört zu einer Buchung'
+      return beleg.lohnzettel ? `gehört zum ${lohnzettelName(beleg.lohnzettel)}` : 'gehört zu einer Buchung'
     case 'Verworfen':
       return beleg.verworfenAm ? `wurde am ${formatDate(beleg.verworfenAm)} verworfen` : 'wurde verworfen'
   }
@@ -58,7 +66,9 @@ export function uploadSatz(result: BelegUploadResult): string {
     case 'Offen':
       return `${seit} und wartet auf die Prüfung. Es wurde nichts doppelt abgelegt.`
     case 'Zugeordnet':
-      return `${seit} und gehört bereits zu einer Buchung. Es wurde nichts doppelt abgelegt.`
+      return beleg.lohnzettel
+        ? `${seit} und gehört bereits zum ${lohnzettelName(beleg.lohnzettel)}. Es wurde nichts doppelt abgelegt.`
+        : `${seit} und gehört bereits zu einer Buchung. Es wurde nichts doppelt abgelegt.`
     case 'Verworfen':
       return `${seit}, wurde aber verworfen. Es wurde nichts doppelt abgelegt; soll sie doch gebucht werden, in der Belegprüfung wiederherstellen.`
   }

@@ -1,5 +1,6 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from './client.ts'
+import type { VeranlagungZeile } from './veranlagung.ts'
 
 // The asset register of a Mandant (/api/mandanten/<id>/wirtschaftsgueter). Every amount comes from
 // the server, where the domain calculates it with the rules of the year; nothing here computes money.
@@ -36,6 +37,8 @@ export interface AnlagenverzeichnisEintrag {
   abgangDatum: string | null
   /** The book value it was taken over with differs from the calculated one. */
   abweichung: boolean
+  /** How the Arbeitnehmerveranlagung treats it. Missing from an older server. */
+  veranlagungBehandlung?: VeranlagungBehandlung | null
 }
 
 export interface AnlagenverzeichnisSummen {
@@ -82,6 +85,10 @@ export interface WirtschaftsgutInput {
   buchungId: string | null
   uebernahme: UebernahmeInput | null
   note: string | null
+  /** Work equipment of an Arbeitnehmerveranlagung: the share of private use, which is not deducted. Only with `veranlagungZeile`. */
+  privatanteilProzent?: number | null
+  /** The line of the Arbeitnehmerveranlagung it counts for; without one it does not count there. The books of a business ignore it. */
+  veranlagungZeile?: VeranlagungZeile | null
 }
 
 export interface AbgangInput {
@@ -140,6 +147,8 @@ export interface WirtschaftsgutPlan {
   abweichung: Buchwertabweichung | null
   abgang: AbgangErgebnis | null
   zeile: AnlagenverzeichnisZeile
+  /** How the Arbeitnehmerveranlagung treats it; the plan stays the plan of the Anlagen. Missing from an older server. */
+  veranlagungBehandlung?: VeranlagungBehandlung | null
 }
 
 export interface Verweis {
@@ -161,6 +170,13 @@ export interface WirtschaftsgutDetail {
   abgangBuchung: BuchungVerweis | null
   plan: WirtschaftsgutPlan
 }
+
+/**
+ * How the Arbeitnehmerveranlagung treats a Wirtschaftsgut with a line there: by the plan, in full in
+ * the year of the Inbetriebnahme (geringwertig or one year of use), or as furniture up to a maximum.
+ * Null without a line or without a rule set for that year.
+ */
+export type VeranlagungBehandlung = 'Abschreibung' | 'Sofortabzug' | 'Mobiliar'
 
 const base = (mandantId: string) => `/mandanten/${mandantId}/wirtschaftsgueter`
 

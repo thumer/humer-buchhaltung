@@ -277,10 +277,17 @@ public sealed class StammdatenImportTests
         var plants = await demo.GetFromJsonAsync<Stored[]>($"/api/mandanten/{sonnenstrom.Id}/anlagen");
         var categories = await demo.GetFromJsonAsync<Stored[]>($"/api/mandanten/{sonnenstrom.Id}/kategorien");
         var vorlagen = await demo.GetFromJsonAsync<Stored[]>($"/api/mandanten/{sonnenstrom.Id}/vorlagen");
+        var privat = own!.Single(mandant => mandant.Name == "Anna Muster privat");
+        var lohnzettel = await demo.GetFromJsonAsync<JsonElement>($"/api/mandanten/{privat.Id}/lohnzettel?jahr=2025");
 
-        // The demo user, although an administrator, works in two of the three Mandanten only.
-        Assert.HasCount(2, own!);
+        // The demo user works in all three Mandanten, the private one for the Arbeitnehmerveranlagung included.
+        Assert.HasCount(3, own!);
         Assert.Contains("Anna Muster privat", all);
+        CollectionAssert.AreEqual(
+            new[] { "Muster Software GmbH", "Beispiel-Gesundheitskasse" },
+            lohnzettel.GetProperty("lohnzettel").EnumerateArray().Select(entry => entry.GetProperty("bezugsauszahlendeStelle").GetString()).ToArray(),
+            "The employer for the whole year, then a month of Krankengeld.");
+        CollectionAssert.AreEqual(new[] { 2026, 2025 }, lohnzettel.GetProperty("jahre").EnumerateArray().Select(entry => entry.GetInt32()).ToArray());
         Assert.HasCount(3, plants!);
         Assert.AreEqual("Einspeisung", categories![0].Data.GetProperty("name").GetString(), "Einnahmen come before Ausgaben.");
         Assert.HasCount(6, vorlagen!, "The Vorlagen of the prototype.");
