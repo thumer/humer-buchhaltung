@@ -54,4 +54,7 @@ public interface IExportService
 
     /// <summary>The Anlagenverzeichnis of the year as PDF, with the depreciation plan of each Wirtschaftsgut as an annex.</summary>
     Task<ExportResult> AnlagenverzeichnisPdfAsync(ExportAnfrage anfrage, CancellationToken cancellationToken);
+
+    /// <summary>The Ausfüllhilfe of the Arbeitnehmerveranlagung of the year as PDF (<see cref="Veranlagung.IVeranlagungService.GetAsync"/>).</summary>
+    Task<ExportResult> VeranlagungPdfAsync(ExportAnfrage anfrage, CancellationToken cancellationToken);
 }

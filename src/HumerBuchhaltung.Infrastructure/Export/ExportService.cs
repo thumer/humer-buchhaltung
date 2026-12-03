@@ -15,6 +15,7 @@ internal sealed partial class ExportService(
     JahresdatenLeser leser,
     IUvaService uva,
     IAnlagenverzeichnisService anlagenverzeichnis,
+    Application.Veranlagung.IVeranlagungService veranlagung,
     IActorProvider actors,
     ILogger<ExportService> logger) : IExportService
 {
@@ -72,6 +73,19 @@ internal sealed partial class ExportService(
         var kopf = await leser.KopfAsync(anfrage, cancellationToken);
         var pdf = PdfAuswertungen.Anlagenverzeichnis(kopf, verzeichnis, await leser.AnlagenAsync(verzeichnis, anfrage.Jahr, cancellationToken));
         return Fertig("PDF Anlagenverzeichnis", anfrage.Jahr, new ExportDatei(Dateiname(kopf, "Anlagenverzeichnis", ".pdf"), Pdf, pdf));
+    }
+
+    public async Task<ExportResult> VeranlagungPdfAsync(ExportAnfrage anfrage, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(anfrage);
+        if (await veranlagung.GetAsync(anfrage.Jahr, cancellationToken) is not { RegelnVorhanden: true } view)
+        {
+            return ExportResult.Failed(ExportFailure.KeinRegelwerk);
+        }
+
+        var kopf = await leser.KopfAsync(anfrage, cancellationToken);
+        var pdf = PdfVeranlagung.Ausfuellhilfe(kopf, view);
+        return Fertig("PDF Arbeitnehmerveranlagung", anfrage.Jahr, new ExportDatei(Dateiname(kopf, "Arbeitnehmerveranlagung Ausfüllhilfe", ".pdf"), Pdf, pdf));
     }
 
     /// <summary>„Sonnenstrom Muster GesbR 2026 Anlagenverzeichnis.pdf“: Mandant and year first, so that the files of a year lie together.</summary>
