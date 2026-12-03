@@ -140,4 +140,26 @@ public sealed class ArbeitsmittelTests
     {
         Assert.ThrowsExactly<ArgumentException>(() => Fall.Berechnen(Fall.Grundlagen(2025, arbeitsmittel: [Laptop(new Anfangsbestand(2025, 1_125.00m))])));
     }
+
+    [TestMethod]
+    public void Behandlung_UpToTheLimitOrOneYear_IsDeductedAtOnce_FurnitureNeverDepreciated()
+    {
+        var regelwerk = Regelwerke.ForJahr(2025);
+
+        Assert.AreEqual(ArbeitsmittelBehandlung.Sofortabzug, ArbeitsmittelBehandlungen.Fuer(regelwerk, VeranlagungZeile.Arbeitsmittel, 1_000.00m, 4));
+        Assert.AreEqual(ArbeitsmittelBehandlung.Abschreibung, ArbeitsmittelBehandlungen.Fuer(regelwerk, VeranlagungZeile.Arbeitsmittel, 1_000.01m, 4));
+        Assert.AreEqual(ArbeitsmittelBehandlung.Sofortabzug, ArbeitsmittelBehandlungen.Fuer(regelwerk, VeranlagungZeile.DigitaleArbeitsmittel, 1_350.00m, 1));
+        Assert.AreEqual(ArbeitsmittelBehandlung.Mobiliar, ArbeitsmittelBehandlungen.Fuer(regelwerk, VeranlagungZeile.ErgonomischesMobiliar, 2_400.00m, 10));
+    }
+
+    [TestMethod]
+    public void Behandlung_IsWhatTheCalculationDoes()
+    {
+        var stuhl = Fall.Arbeitsmittel(VeranlagungZeile.ErgonomischesMobiliar, 489.00m, new DateOnly(2025, 4, 3), nutzungsdauer: 5);
+        var drucker = Fall.Arbeitsmittel(VeranlagungZeile.Arbeitsmittel, 899.00m, new DateOnly(2025, 4, 3), nutzungsdauer: 4);
+
+        Assert.AreEqual(VeranlagungSchrittArt.Abschreibung, Zeile(2025, Laptop()).Herleitung.First().Art);
+        Assert.AreEqual(VeranlagungSchrittArt.Sofortabzug, Zeile(2025, drucker, VeranlagungZeile.Arbeitsmittel).Herleitung.First().Art);
+        Assert.AreEqual(VeranlagungSchrittArt.Mobiliar, Zeile(2025, stuhl, VeranlagungZeile.ErgonomischesMobiliar).Herleitung.First().Art);
+    }
 }

@@ -161,6 +161,13 @@ public sealed record VeranlagungVorjahr(int Jahr, IReadOnlyList<VeranlagungVergl
 public sealed record VeranlagungOhneZeile(int Anzahl, decimal Summe);
 
 /// <summary>
+/// Confirmed Buchungen dated in the year without a day of payment that have a Position in a line: they count nowhere until
+/// paid (§ 19 EStG). <see cref="Summe"/> is the gross amount of those Positionen, signed as they would count (an expense
+/// positive, a refund negative). A purchase of work equipment is not among them.
+/// </summary>
+public sealed record VeranlagungNichtBezahlt(int Anzahl, decimal Summe);
+
+/// <summary>
 /// The Ausfüllhilfe of the Arbeitnehmerveranlagung (form L 1) of one year: what the Fachkern calculated from the Lohnzettel,
 /// the Buchungen and the work equipment of the year, with German sentences. Without rules for the year
 /// (<see cref="RegelnVorhanden"/> false) only the years with rules and the settings are set.
@@ -168,6 +175,7 @@ public sealed record VeranlagungOhneZeile(int Anzahl, decimal Summe);
 /// <param name="JahreMitRegeln">The years the application has rules of the Veranlagung for.</param>
 /// <param name="Einreichungen">Every Einreichung of the year, the newest first, taken back ones included.</param>
 /// <param name="Vorlaeufig">The provisional points of the rules of the year for the Veranlagung, as sentences.</param>
+/// <param name="NichtBezahlt">Buchungen dated in the year that are not paid; set also in a year without rules.</param>
 public sealed record VeranlagungView(
     int Jahr,
     bool RegelnVorhanden,
@@ -186,7 +194,8 @@ public sealed record VeranlagungView(
     IReadOnlyList<VeranlagungEinreichungView> Einreichungen,
     VeranlagungVorjahr? Vorjahr,
     VeranlagungOhneZeile OhneZeile,
-    IReadOnlyList<string> Vorlaeufig);
+    IReadOnlyList<string> Vorlaeufig,
+    VeranlagungNichtBezahlt NichtBezahlt);
 
 /// <summary>A year marked as submitted: the day in FinanzOnline, and for a correction the Einreichung it corrects.</summary>
 public sealed record VeranlagungEinreichungEingabe(int? Jahr, DateOnly? Datum, Guid? BerichtigtEinreichungId);

@@ -272,11 +272,12 @@ public static class VeranlagungRechner
                     continue;
                 }
 
-                var schritt = arbeitsmittel.Zeile == VeranlagungZeile.ErgonomischesMobiliar
-                    ? Sofort(arbeitsmittel, VeranlagungSchrittArt.Mobiliar)
-                    : regelwerk.GeringwertigeWirtschaftsgueter.IsGeringwertig(arbeitsmittel.Anschaffungskosten) || arbeitsmittel.NutzungsdauerJahre == 1
-                        ? Sofort(arbeitsmittel, VeranlagungSchrittArt.Sofortabzug)
-                        : Abschreibung(arbeitsmittel);
+                var schritt = ArbeitsmittelBehandlungen.Fuer(regelwerk, arbeitsmittel.Zeile, arbeitsmittel.Anschaffungskosten, arbeitsmittel.NutzungsdauerJahre) switch
+                {
+                    ArbeitsmittelBehandlung.Mobiliar => Sofort(arbeitsmittel, VeranlagungSchrittArt.Mobiliar),
+                    ArbeitsmittelBehandlung.Sofortabzug => Sofort(arbeitsmittel, VeranlagungSchrittArt.Sofortabzug),
+                    _ => Abschreibung(arbeitsmittel),
+                };
                 if (schritt is null)
                 {
                     continue;
