@@ -15,6 +15,7 @@ import {
 } from '../../api/anlagenverzeichnis.ts'
 import { ApiError } from '../../api/client.ts'
 import { errorText } from '../../api/queries.ts'
+import { useBereiche } from '../../app/bereiche.ts'
 import { useJahr, useMandantId } from '../../app/mandantContext.ts'
 import { Button } from '../../ui/Button.tsx'
 import { cx } from '../../ui/cx.ts'
@@ -65,6 +66,9 @@ export function AnlagenPage() {
   const record = useRecordAbgang(mandantId)
   const revoke = useRevokeAbgang(mandantId)
   const busy = update.isPending || remove.isPending || restore.isPending || record.isPending || revoke.isPending
+  const bereiche = useBereiche(mandantId, jahr)
+  // A Privatperson without a business keeps its work equipment for the Arbeitnehmerveranlagung here.
+  const nurArbeitsmittel = bereiche.veranlagung && !bereiche.betrieb
 
   function oeffnen(id: string) {
     void navigate({ search: (previous) => ({ ...previous, wirtschaftsgut: id }) })
@@ -135,13 +139,17 @@ export function AnlagenPage() {
 
   const kopf = (
     <PageHeader
-      title="Anlagen und Abschreibung"
-      lead="Was eine Anlage kostet, zählt nicht im Jahr des Kaufs auf einmal als Ausgabe, sondern verteilt über die Jahre, in denen sie genutzt wird. Der Anteil eines Jahres ist die Abschreibung."
+      title={nurArbeitsmittel ? 'Arbeitsmittel' : 'Anlagen und Abschreibung'}
+      lead={
+        nurArbeitsmittel
+          ? 'Ein teures Arbeitsmittel wie ein Notebook zählt nicht im Jahr des Kaufs auf einmal, sondern verteilt über die Jahre, in denen es genutzt wird. Mit welcher Zeile es in der Arbeitnehmerveranlagung zählt, steht beim Arbeitsmittel.'
+          : 'Was eine Anlage kostet, zählt nicht im Jahr des Kaufs auf einmal als Ausgabe, sondern verteilt über die Jahre, in denen sie genutzt wird. Der Anteil eines Jahres ist die Abschreibung.'
+      }
       actions={
         <>
           <Button onClick={() => setBearbeiten({ art: 'neu', herkunft: 'uebernommen' })}>Bestand übernehmen</Button>
           <Button variant="primary" onClick={() => setBearbeiten({ art: 'neu', herkunft: 'angeschafft' })}>
-            Wirtschaftsgut erfassen
+            {nurArbeitsmittel ? 'Arbeitsmittel erfassen' : 'Wirtschaftsgut erfassen'}
           </Button>
         </>
       }
@@ -212,6 +220,7 @@ export function AnlagenPage() {
       <Register
         verzeichnis={verzeichnis.data}
         jahr={jahr}
+        nurArbeitsmittel={nurArbeitsmittel}
         offenId={offenId}
         onOpen={oeffnen}
         onSumme={setSumme}
@@ -220,7 +229,7 @@ export function AnlagenPage() {
 
       {summe ? (
         <SummeDialog
-          {...summeTexte(summe, jahr)}
+          {...summeTexte(summe, jahr, nurArbeitsmittel)}
           posten={postenFuer(summe, verzeichnis.data.zeilen)}
           summe={summe === 'afa' ? verzeichnis.data.summen.abschreibung : verzeichnis.data.summen.buchwertEnde}
           jahr={jahr}
@@ -237,6 +246,7 @@ export function AnlagenPage() {
 function Register({
   verzeichnis,
   jahr,
+  nurArbeitsmittel,
   offenId,
   onOpen,
   onSumme,
@@ -244,6 +254,7 @@ function Register({
 }: {
   verzeichnis: Anlagenverzeichnis
   jahr: number
+  nurArbeitsmittel: boolean
   offenId: string | undefined
   onOpen: (id: string) => void
   onSumme: (summe: Summe) => void
@@ -271,7 +282,7 @@ function Register({
       ) : null}
 
       <div className="mt-8 grid gap-3 sm:grid-cols-3">
-        <Stat label={`Abschreibung ${jahr}`} amount={summen.abschreibung} sub={`Geht als Ausgabe in die Gewinnermittlung ${jahr}.`} onOpen={() => onSumme('afa')} />
+        <Stat label={`Abschreibung ${jahr}`} amount={summen.abschreibung} sub={nurArbeitsmittel ? 'Was davon in der Arbeitnehmerveranlagung zählt, zeigt die Seite „Veranlagung“.' : `Geht als Ausgabe in die Gewinnermittlung ${jahr}.`} onOpen={() => onSumme('afa')} />
         <Stat label={`Buchwert Ende ${jahr}`} amount={summen.buchwertEnde} sub="Was die Anlagen am 31.12. laut Plan noch wert sind." onOpen={() => onSumme('buchwert')} />
         <Stat
           label="Endet bald"
@@ -312,7 +323,7 @@ function Register({
             rowTone={(zeile) => (zeile.zeile.verlauf === 'Abgeschrieben' ? 'quiet' : undefined)}
           />
         )}
-        <Begriffe />
+        <Begriffe nurArbeitsmittel={nurArbeitsmittel} />
       </Section>
     </>
   )
@@ -463,9 +474,14 @@ function Bezeichnung({ eintrag, jahr }: { eintrag: AnlagenverzeichnisEintrag; ja
   )
 }
 
-function summeTexte(summe: Summe, jahr: number): { title: string; description: string } {
+function summeTexte(summe: Summe, jahr: number, nurArbeitsmittel: boolean): { title: string; description: string } {
   return summe === 'afa'
-    ? { title: `Abschreibung ${jahr}`, description: `Was jedes Wirtschaftsgut ${jahr} zur Abschreibung beiträgt. Die Summe geht als Ausgabe in die Gewinnermittlung.` }
+    ? {
+        title: `Abschreibung ${jahr}`,
+        description: nurArbeitsmittel
+          ? `Was jedes Arbeitsmittel ${jahr} zur Abschreibung beiträgt. Was davon in der Arbeitnehmerveranlagung zählt, zeigt die Seite „Veranlagung“.`
+          : `Was jedes Wirtschaftsgut ${jahr} zur Abschreibung beiträgt. Die Summe geht als Ausgabe in die Gewinnermittlung.`,
+      }
     : { title: `Buchwert Ende ${jahr}`, description: `Was jedes Wirtschaftsgut am 31.12.${jahr} laut Plan noch wert ist. Fertig abgeschriebene stehen mit ${formatEuro(0)} nicht in der Liste.` }
 }
 
@@ -476,10 +492,14 @@ function postenFuer(summe: Summe, zeilen: readonly AnlagenverzeichnisEintrag[]):
 }
 
 /** The few words of the sheet that need one sentence each, right below it. */
-function Begriffe() {
+function Begriffe({ nurArbeitsmittel }: { nurArbeitsmittel: boolean }) {
   return (
     <dl className="mt-6 grid max-w-4xl gap-x-8 gap-y-4 text-sm sm:grid-cols-2">
-      <Begriff term="Wirtschaftsgut">Ein Teil einer Anlage, das für sich abgeschrieben wird, etwa die Module oder der Wechselrichter.</Begriff>
+      <Begriff term="Wirtschaftsgut">
+        {nurArbeitsmittel
+          ? 'Ein Arbeitsmittel, das für sich abgeschrieben wird, etwa ein Notebook oder ein Bildschirm.'
+          : 'Ein Teil einer Anlage, das für sich abgeschrieben wird, etwa die Module oder der Wechselrichter.'}
+      </Begriff>
       <Begriff term="Buchwert">Anschaffungskosten weniger allem, was bisher abgeschrieben wurde: was das Wirtschaftsgut laut Plan noch wert ist.</Begriff>
       <Begriff term="Nutzungsdauer">So viele Jahre wird das Wirtschaftsgut voraussichtlich genutzt – und so lange abgeschrieben.</Begriff>
       <Begriff term="Zugang">Im Jahr der Inbetriebnahme kommen die Anschaffungskosten neu ins Verzeichnis.</Begriff>
