@@ -54,7 +54,7 @@ public static class VeranlagungTexte
             VeranlagungHinweisCode.MobiliarVortragNichtEintragen =>
                 $"{betrag ?? "Mobiliar"} aus Vorjahren zieht das Finanzamt selbst vom Vortrag ab. Bitte nicht eintragen; eingetragen wird nur das Mobiliar dieses Jahres.",
             VeranlagungHinweisCode.MobiliarVortragBleibt =>
-                $"{betrag ?? "Ein Teil des Mobiliars"} bleibt für die Folgejahre. Das Finanzamt trägt den Betrag selbst vor; das nächste Jahr rechnet hier damit weiter.",
+                $"Vom Mobiliar bleibt{(betrag is null ? " ein Teil" : $" ein Vortrag von {betrag}")} für die Folgejahre. Das Finanzamt trägt den Betrag selbst vor; das nächste Jahr rechnet hier damit weiter.",
             VeranlagungHinweisCode.WerbungskostenUnterPauschale =>
                 $"Die Werbungskosten{Klammer(betrag)} übersteigen die Werbungskostenpauschale nicht. Eintragen ändert nichts, die Pauschale steht ohnehin zu.",
             VeranlagungHinweisCode.PositionUeberGwgGrenze =>
