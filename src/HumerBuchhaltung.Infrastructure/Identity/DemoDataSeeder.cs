@@ -87,6 +87,7 @@ internal sealed partial class DemoDataSeeder(
 
         // The Arbeitnehmerveranlagung of the private Mandant; independent of the books above.
         await Veranlagung.DemoLohnzettelSeeder.SeedAsync(scopeFactory, timeProvider.GetUtcNow(), cancellationToken);
+        await Veranlagung.DemoVeranlagungSeeder.SeedAsync(scopeFactory, timeProvider.GetUtcNow(), cancellationToken);
 
         // After the reported quarters: its invoices lie in the fourth quarter, the open one.
         await Rechnungen.DemoRechnungenSeeder.SeedAsync(scopeFactory, cancellationToken);
