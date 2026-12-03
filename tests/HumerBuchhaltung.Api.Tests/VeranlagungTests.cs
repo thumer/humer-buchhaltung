@@ -730,6 +730,138 @@ public sealed class VeranlagungTests
         Assert.IsTrue(log.GetProperty("entries").EnumerateArray().Any(entry => entry.GetProperty("entityType").GetString() == "Kategorie"), "The standard Kategorien are logged like any other.");
     }
 
+    /// <summary>A confirmed Buchung with one position and no day of payment; its body, to change it later.</summary>
+    private static async Task<(Guid Id, int Version, Dictionary<string, object?> Body)> UnbezahltAsync(Privat privat, string art, string kategorie, string tag, decimal brutto, string schluessel = "VSt0")
+    {
+        var body = new Dictionary<string, object?>
+        {
+            ["art"] = art,
+            ["geschaeftspartnerId"] = privat.Partner,
+            ["belegnummer"] = $"U-{Guid.NewGuid():N}"[..14],
+            ["belegdatum"] = tag,
+            ["zahlungsweg"] = "Bank",
+            ["positionen"] = new[] { new { kategorieId = privat.Kategorien[kategorie], steuerschluessel = schluessel, netto = brutto, umsatzsteuer = 0m, brutto } },
+        };
+        using var response = await privat.Client.PostAsJsonAsync($"{privat.Path}/buchungen", body);
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, await response.Content.ReadAsStringAsync());
+        var created = await response.Content.ReadFromJsonAsync<JsonElement>();
+        return (Id(created), created.GetProperty("version").GetInt32(), body);
+    }
+
+    [TestMethod]
+    public async Task UnpaidBuchungen_AreNamedApart_AndCountOncePaid()
+    {
+        // Arrange: a book and a refund not paid yet, an unpaid purchase of work equipment, and one without line.
+        using var privat = await NewPrivatAsync();
+        using var kategorie = await privat.Client.PostAsJsonAsync($"{privat.Path}/kategorien", new { name = "Haushalt", kind = "Ausgabe", isActive = true });
+        privat.Kategorien["Haushalt"] = (await kategorie.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var buch = await UnbezahltAsync(privat, "Ausgabe", "Fachliteratur", "2025-03-14", 49.90m);
+        await UnbezahltAsync(privat, "Einnahme", "Erstattung Fortbildung", "2025-06-10", 20.00m, "USt20");
+        await UnbezahltAsync(privat, "Ausgabe", "Haushalt", "2025-04-01", 30.00m);
+        var notebook = await UnbezahltAsync(privat, "Ausgabe", "Digitale Arbeitsmittel", "2025-09-08", 1_349.00m);
+        await WirtschaftsgutAsync(privat, notebook.Id, 0m, "DigitaleArbeitsmittel");
+
+        // Act
+        var vorher = await GetAsync(privat, 2025);
+        var ohneRegeln = await GetAsync(privat, 2024);
+        buch.Body["zahlungsdatum"] = "2025-03-20";
+        buch.Body["version"] = buch.Version;
+        using (var bezahlt = await privat.Client.PutAsJsonAsync($"{privat.Path}/buchungen/{buch.Id}", buch.Body))
+        {
+            Assert.AreEqual(HttpStatusCode.OK, bezahlt.StatusCode, await bezahlt.Content.ReadAsStringAsync());
+        }
+
+        var nachher = await GetAsync(privat, 2025);
+
+        // Assert: 49,90 € less the refund of 20,00 €; the purchase and the Kategorie without line are not among them.
+        Assert.AreEqual(2, vorher.GetProperty("nichtBezahlt").GetProperty("anzahl").GetInt32());
+        Assert.AreEqual(29.90m, Dec(vorher.GetProperty("nichtBezahlt"), "summe"));
+        Assert.IsNull(Zeile(vorher, "Fachliteratur"), "Not paid: not counted.");
+        Assert.AreEqual(1, Schritte(ZeileOf(vorher, "DigitaleArbeitsmittel"), "Abschreibung").Length, "The equipment counts by its Inbetriebnahme.");
+        Assert.AreEqual(0, ohneRegeln.GetProperty("nichtBezahlt").GetProperty("anzahl").GetInt32(), "Also in a year without rules; nothing can be booked there.");
+
+        Assert.AreEqual(1, nachher.GetProperty("nichtBezahlt").GetProperty("anzahl").GetInt32());
+        Assert.AreEqual(-20.00m, Dec(nachher.GetProperty("nichtBezahlt"), "summe"));
+        Assert.AreEqual(49.90m, Dec(ZeileOf(nachher, "Fachliteratur"), "summe"));
+    }
+
+    private static async Task<JsonElement> ArbeitsmittelAsync(Privat privat, string bezeichnung, string zeile, decimal kosten, int nutzungsdauer, string inbetriebnahme = "2025-05-12", object? uebernahme = null)
+    {
+        using var response = await privat.Client.PostAsJsonAsync($"{privat.Path}/wirtschaftsgueter", new
+        {
+            bezeichnung,
+            anschaffungsdatum = inbetriebnahme,
+            inbetriebnahme,
+            anschaffungskosten = kosten,
+            nutzungsdauerJahre = nutzungsdauer,
+            uebernahme,
+            veranlagungZeile = zeile,
+        });
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, await response.Content.ReadAsStringAsync());
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    private static async Task<string?> BehandlungAsync(Privat privat, Guid id)
+    {
+        var detail = await privat.Client.GetFromJsonAsync<JsonElement>($"{privat.Path}/wirtschaftsgueter/{id}?jahr=2025");
+        var behandlung = detail.GetProperty("plan").GetProperty("veranlagungBehandlung");
+        return behandlung.ValueKind == JsonValueKind.Null ? null : behandlung.GetString();
+    }
+
+    [TestMethod]
+    public async Task WorkEquipment_ShowsHowTheVeranlagungTreatsIt_InTheListAndThePlan()
+    {
+        // Arrange
+        using var privat = await NewPrivatAsync();
+        var notebook = await ArbeitsmittelAsync(privat, "Notebook Probe", "DigitaleArbeitsmittel", 1_349.00m, 3);
+        var drucker = await ArbeitsmittelAsync(privat, "Drucker Probe", "Arbeitsmittel", 899.00m, 4);
+        var kurzlebig = await ArbeitsmittelAsync(privat, "Tablet Probe", "DigitaleArbeitsmittel", 1_200.00m, 1);
+        var sessel = await ArbeitsmittelAsync(privat, "Bürostuhl Probe", "ErgonomischesMobiliar", 489.00m, 5);
+        using var betrieb = await privat.Client.PostAsJsonAsync($"{privat.Path}/wirtschaftsgueter", new
+        {
+            bezeichnung = "Wechselrichter Probe",
+            anschaffungsdatum = "2025-03-20",
+            inbetriebnahme = "2025-04-01",
+            anschaffungskosten = 12_000.00m,
+            nutzungsdauerJahre = 10,
+        });
+        var anlage = await betrieb.Content.ReadFromJsonAsync<JsonElement>();
+
+        // Act
+        var liste = await privat.Client.GetFromJsonAsync<JsonElement>($"{privat.Path}/wirtschaftsgueter?jahr=2025");
+        var view = await GetAsync(privat, 2025);
+
+        // Assert: the plan stays the plan of the Anlagen; the field says what the Veranlagung does instead.
+        var nachId = liste.GetProperty("zeilen").EnumerateArray().ToDictionary(Id, zeile => zeile.GetProperty("veranlagungBehandlung"));
+        Assert.AreEqual("Abschreibung", nachId[Id(notebook)].GetString());
+        Assert.AreEqual("Sofortabzug", nachId[Id(drucker)].GetString());
+        Assert.AreEqual("Sofortabzug", nachId[Id(kurzlebig)].GetString(), "A useful life of one year.");
+        Assert.AreEqual("Mobiliar", nachId[Id(sessel)].GetString());
+        Assert.AreEqual(JsonValueKind.Null, nachId[Id(anlage)].ValueKind, "A Wirtschaftsgut of a business is unchanged.");
+        Assert.AreEqual("Abschreibung", await BehandlungAsync(privat, Id(notebook)));
+        Assert.AreEqual("Sofortabzug", await BehandlungAsync(privat, Id(drucker)));
+        Assert.AreEqual("Mobiliar", await BehandlungAsync(privat, Id(sessel)));
+        Assert.IsNull(await BehandlungAsync(privat, Id(anlage)));
+
+        var schritte = view.GetProperty("zeilen").EnumerateArray()
+            .SelectMany(zeile => zeile.GetProperty("herleitung").EnumerateArray())
+            .Where(schritt => schritt.GetProperty("referenz").ValueKind == JsonValueKind.Object)
+            .ToDictionary(schritt => schritt.GetProperty("referenz").GetProperty("id").GetGuid(), schritt => schritt.GetProperty("art").GetString());
+        Assert.AreEqual("Abschreibung", schritte[Id(notebook)], "The Veranlagung does what the field says.");
+        Assert.AreEqual("Sofortabzug", schritte[Id(drucker)]);
+        Assert.AreEqual("Sofortabzug", schritte[Id(kurzlebig)]);
+        Assert.AreEqual("Mobiliar", schritte[Id(sessel)]);
+    }
+
+    [TestMethod]
+    public async Task WorkEquipment_PutIntoUseInAYearWithoutRules_HasNoTreatment()
+    {
+        using var privat = await NewPrivatAsync(standardkategorien: false);
+        var alt = await ArbeitsmittelAsync(privat, "Notebook alt", "DigitaleArbeitsmittel", 2_000.00m, 20, "2010-03-01", new { stichtag = "2024-12-31", buchwert = 600.00m });
+
+        Assert.IsNull(await BehandlungAsync(privat, Id(alt)));
+    }
+
     [TestMethod]
     public async Task DemoMode_AnnaMusterPrivat_HasAnOpenYear2025WithEveryCase()
     {
