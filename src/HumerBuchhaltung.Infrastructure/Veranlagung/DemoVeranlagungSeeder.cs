@@ -78,8 +78,9 @@ internal static class DemoVeranlagungSeeder
         books.Einnahme("Verlag Muster", "VM-H-2026-05", Day(2026, 5, 18), "Honorar Fachartikel", "Nebeneinkünfte", 380.00m);
         // Not paid yet: it counts in no year until the Zahlungsdatum is entered, and the page says so.
         books.Ausgabe("Buchhandlung Beispiel", "BB-2026-1120", Day(2026, 11, 20), "Fachzeitschrift Jahresabo", "Fachliteratur", 89.00m, bezahlt: false);
-        // Under the limit for geringwertige Wirtschaftsgüter: kept as work equipment, deducted at once instead of by a plan.
-        var headset = books.Ausgabe("Elektronikmarkt Beispiel GmbH", "EM-2026-0915", Day(2026, 9, 15), "Headset mit Mikrofon", VeranlagungStandardkategorien.AnschaffungArbeitsmittel, 129.00m);
+        // Under the limit for geringwertige Wirtschaftsgüter, but kept as work equipment: deducted at once instead of by a plan,
+        // and its Buchung does not count a second time.
+        var headset = books.Ausgabe("Elektronikmarkt Beispiel GmbH", "EM-2026-0915", Day(2026, 9, 15), "Headset mit Mikrofon", "Digitale Arbeitsmittel", 129.00m);
 
         context.AddRange(books.Partner.Values);
         context.AddRange(books.Buchungen.Select(entry => entry.Buchung));

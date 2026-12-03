@@ -458,6 +458,9 @@ function Bezeichnung({ eintrag, jahr }: { eintrag: AnlagenverzeichnisEintrag; ja
           : `seit ${formatDate(eintrag.inbetriebnahme)}, ${formatCount(eintrag.nutzungsdauerJahre, 'Jahr', 'Jahre')}`}
       </span>
       <span className="flex flex-wrap gap-1.5 empty:hidden">
+        {/* The row shows the plan; the Veranlagung takes these at once, so the row says it. */}
+        {eintrag.veranlagungBehandlung === 'Sofortabzug' ? <Badge>Veranlagung: sofort abgesetzt</Badge> : null}
+        {eintrag.veranlagungBehandlung === 'Mobiliar' ? <Badge>Veranlagung: Mobiliar</Badge> : null}
         {verlauf === 'EndetImJahr' ? <Badge tone="accent">Endet {jahr}</Badge> : null}
         {verlauf === 'ScheidetAus' ? <Badge>Abgang {eintrag.abgangDatum ? formatDate(eintrag.abgangDatum) : jahr}</Badge> : null}
         {eintrag.abweichung ? (
