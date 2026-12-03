@@ -1,6 +1,7 @@
 import type { Seite } from '../api/regelwerke.ts'
 import type { RecordData, StammdatenPath } from '../api/stammdaten.ts'
 import { formatAmount, formatDate, formatEuro, formatPercent } from '../ui/format.ts'
+import { gruppenNamen, zeileName, zeilenNachGruppe } from '../veranlagung/texte.ts'
 
 // One description per kind of master data. List and form are built from it, so that every
 // kind looks and behaves the same and a new field is one line here.
@@ -34,6 +35,12 @@ export type FieldKind =
 /** What the form holds for the other fields, to decide what a field offers or whether it shows. */
 export type FormSnapshot = Record<string, unknown>
 
+/** What the form knows about the Mandant, for fields that only some Mandanten need. */
+export interface FormContext {
+  /** The Mandant has an Arbeitnehmerveranlagung (see `Bereiche.veranlagung`). */
+  veranlagung: boolean
+}
+
 export interface FieldDef {
   name: string
   label: string
@@ -42,7 +49,10 @@ export interface FieldDef {
   hint?: string
   placeholder?: string
   maxLength?: number
-  options?: readonly { value: string; label: string }[]
+  /** For `select`; options with a `group` are shown under that heading. */
+  options?: readonly { value: string; label: string; group?: string }[]
+  /** For an optional `select`: the choice for no value, instead of „Keine Angabe“. */
+  emptyLabel?: string
   /** For `reference`: where the choices come from. */
   reference?: StammdatenPath
   /** Takes the full width of the form instead of half. */
@@ -54,7 +64,7 @@ export interface FieldDef {
   /** For `zeilen` and `steuerschluessel`: offer only what fits Einnahmen or Ausgaben; undefined offers both. */
   seite?: (values: FormSnapshot) => Seite | undefined
   /** Shows the field only while this holds. A hidden field is sent empty. */
-  showWhen?: (values: FormSnapshot) => boolean
+  showWhen?: (values: FormSnapshot, context: FormContext) => boolean
 }
 
 /** Names of referenced records, by kind and ID. */
@@ -84,6 +94,11 @@ export interface ResourceDef {
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '')
 const join = (...parts: (string | undefined | false)[]) => parts.filter(Boolean).join(' · ')
+
+/** Every line of the L 1 a Kategorie can count in, under the heading of its part of the form. */
+const veranlagungZeileOptions = zeilenNachGruppe.flatMap((eintrag) =>
+  eintrag.zeilen.map((zeile) => ({ value: zeile.code, label: zeile.name, group: gruppenNamen[eintrag.gruppe] })),
+)
 
 const address: FieldDef[] = [
   { name: 'street', label: 'Straße und Hausnummer', kind: 'text', maxLength: 200, wide: true },
@@ -281,6 +296,17 @@ export const kategorien: ResourceDef = {
       hint: 'Aus dem Regelwerk; dessen Hinweis gilt, wenn unten keiner steht. Für eine eigene Kostenart leer lassen und den Grund als Hinweis schreiben.',
     },
     {
+      name: 'veranlagungZeile',
+      label: 'Zeile der Arbeitnehmerveranlagung',
+      kind: 'select',
+      wide: true,
+      options: veranlagungZeileOptions,
+      emptyLabel: 'Keine – zählt dort nicht',
+      // Only a Privatperson has a Veranlagung; a line set elsewhere stays visible, so that it can be removed.
+      showWhen: (values, context) => context.veranlagung || (typeof values['veranlagungZeile'] === 'string' && values['veranlagungZeile'] !== ''),
+      hint: 'Gilt für jedes Jahr. Eine Einnahme in einer Zeile der Werbungskosten ist ein Ersatz und mindert sie; bei den Nebeneinkünften zählen beide Seiten.',
+    },
+    {
       name: 'hinweis',
       label: 'Hinweis',
       kind: 'textarea',
@@ -295,9 +321,12 @@ export const kategorien: ResourceDef = {
     const zeilen = (data['auswertungszeilen'] as { jahr: number; zeile: string }[] | undefined) ?? []
     const kennzahlen = (data['kennzahlen'] as { jahr: number; formular: string; kennzahl: string }[] | undefined) ?? []
     const latest = zeilen.at(-1)
+    const veranlagung = text(data['veranlagungZeile'])
     return join(
       text(data['kind']),
-      data['nichtAnsetzbar'] ? '' : latest ? `${latest.jahr}: ${regeln.zeile(latest.jahr, latest.zeile)}` : 'keine Zeile der Auswertung',
+      // A Kategorie of the Veranlagung needs no line of the Einnahmen-Ausgaben-Rechnung, so its absence is not named.
+      data['nichtAnsetzbar'] ? '' : latest ? `${latest.jahr}: ${regeln.zeile(latest.jahr, latest.zeile)}` : veranlagung ? '' : 'keine Zeile der Auswertung',
+      veranlagung ? `L 1: ${zeileName(veranlagung)}` : '',
       ...kennzahlen.map((entry) => `${entry.jahr}: ${entry.formular} ${entry.kennzahl}`),
     )
   },
