@@ -59,7 +59,8 @@ internal sealed class AnlagenverzeichnisService(AppDbContext context, MandantSco
                     plan.LetztesJahr,
                     plan.EndetDurchAbgang,
                     gut.AbgangDatum,
-                    plan.Abweichung is not null),
+                    plan.Abweichung is not null,
+                    VeranlagungBehandlung(gut)),
                 plan));
         }
 
@@ -113,8 +114,18 @@ internal sealed class AnlagenverzeichnisService(AppDbContext context, MandantSco
                 plan.SummeAbschreibung,
                 plan.Abweichung,
                 plan.Abgang,
-                plan.ZeileIm(jahr))));
+                plan.ZeileIm(jahr),
+                VeranlagungBehandlung(gut))));
     }
+
+    /// <summary>
+    /// How work equipment counts in the Arbeitnehmerveranlagung, by the rules of the year it was put into use; null for a
+    /// Wirtschaftsgut without line and for a year without rules. Decided by the Fachkern, as its calculation decides it.
+    /// </summary>
+    private static Domain.Veranlagung.ArbeitsmittelBehandlung? VeranlagungBehandlung(Wirtschaftsgut gut) =>
+        gut.VeranlagungZeile is { } zeile && Regelwerke.Exists(gut.Inbetriebnahme.Year)
+            ? Domain.Veranlagung.ArbeitsmittelBehandlungen.Fuer(Regelwerke.ForJahr(gut.Inbetriebnahme.Year), zeile, gut.Anschaffungskosten, gut.NutzungsdauerJahre)
+            : null;
 
     public async Task<AnlagenverzeichnisResult<WirtschaftsgutStand>> CreateAsync(WirtschaftsgutInput input, CancellationToken cancellationToken)
     {

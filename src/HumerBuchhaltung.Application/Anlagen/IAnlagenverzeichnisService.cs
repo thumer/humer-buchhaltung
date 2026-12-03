@@ -1,6 +1,7 @@
 using HumerBuchhaltung.Domain.Anlagen;
 using HumerBuchhaltung.Domain.Anlagenverzeichnis;
 using HumerBuchhaltung.Domain.Stammdaten;
+using HumerBuchhaltung.Domain.Veranlagung;
 
 namespace HumerBuchhaltung.Application.Anlagen;
 
@@ -41,6 +42,11 @@ public sealed record BuchungVerweis(Guid Id, string Belegnummer, DateOnly Belegd
 /// <param name="Zeile">The line as the domain calculates it: status in the year and the amounts of the sheet.</param>
 /// <param name="LetztesJahr">The last year of the plan: fully depreciated with its end, or the year it leaves.</param>
 /// <param name="Abweichung">Whether the book value it was taken over with differs from the calculated one.</param>
+/// <param name="VeranlagungBehandlung">
+/// For work equipment of an Arbeitnehmerveranlagung (a Wirtschaftsgut with a line): how it counts there
+/// (<see cref="ArbeitsmittelBehandlungen.Fuer"/> with the rules of the year it was put into use); null otherwise and for a
+/// year without rules.
+/// </param>
 public sealed record AnlagenverzeichnisEintrag(
     Guid Id,
     string Bezeichnung,
@@ -51,7 +57,8 @@ public sealed record AnlagenverzeichnisEintrag(
     int LetztesJahr,
     bool EndetDurchAbgang,
     DateOnly? AbgangDatum,
-    bool Abweichung);
+    bool Abweichung,
+    ArbeitsmittelBehandlung? VeranlagungBehandlung = null);
 
 /// <summary>A Wirtschaftsgut whose depreciation ends this year or next.</summary>
 public sealed record EndetBaldEintrag(Guid Id, string Bezeichnung, int LetztesJahr);
@@ -70,6 +77,11 @@ public sealed record AnlagenverzeichnisJahr(
 
 /// <summary>The depreciation plan of one Wirtschaftsgut over all years, calculated with the rules of <see cref="Jahr"/>.</summary>
 /// <param name="Zeile">Where it stands in <see cref="Jahr"/>, the line of that year's register.</param>
+/// <param name="VeranlagungBehandlung">
+/// For work equipment of an Arbeitnehmerveranlagung: how it counts there. The plan stays the plan of the Anlagen; with
+/// <see cref="ArbeitsmittelBehandlung.Sofortabzug"/> or <see cref="ArbeitsmittelBehandlung.Mobiliar"/> the Veranlagung does not
+/// follow it. Null for any other Wirtschaftsgut and without rules for the year it was put into use.
+/// </param>
 public sealed record WirtschaftsgutPlan(
     int Jahr,
     decimal Jahresbetrag,
@@ -81,7 +93,8 @@ public sealed record WirtschaftsgutPlan(
     decimal SummeAbschreibung,
     Buchwertabweichung? Abweichung,
     AbgangErgebnis? Abgang,
-    AnlagenverzeichnisZeile Zeile);
+    AnlagenverzeichnisZeile Zeile,
+    ArbeitsmittelBehandlung? VeranlagungBehandlung = null);
 
 /// <summary>One Wirtschaftsgut with its data, what it refers to and its plan.</summary>
 public sealed record WirtschaftsgutDetail(
