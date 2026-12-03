@@ -230,8 +230,8 @@ export function RecordForm({
   } = useForm<FormValues>({ defaultValues: toFormValues(fields, data), resolver: zodResolver(schema) as never })
   // What the other fields hold decides what some fields offer and whether they show.
   const values = useWatch({ control }) as FormSnapshot
-  const { veranlagung } = useBereiche(mandantId, useJahr())
-  const context: FormContext = { veranlagung }
+  const { veranlagung, betrieb } = useBereiche(mandantId, useJahr())
+  const context: FormContext = { veranlagung, betrieb }
   const [failure, setFailure] = useState<string | null>(null)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
