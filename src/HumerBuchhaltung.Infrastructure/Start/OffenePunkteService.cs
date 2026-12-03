@@ -41,7 +41,8 @@ internal sealed class OffenePunkteService(
     IVermittlungsfallService faelle,
     IGsvgAusnahmeService gsvgAusnahme,
     Application.Bank.IBankService bank,
-    Application.Jahresabschluss.IJahresabschlussService jahresabschluss) : IOffenePunkteService
+    Application.Jahresabschluss.IJahresabschlussService jahresabschluss,
+    Application.Veranlagung.IVeranlagungService veranlagungen) : IOffenePunkteService
 {
     public async Task<OffenePunkteView?> GetAsync(int jahr, CancellationToken cancellationToken)
     {
@@ -95,6 +96,9 @@ internal sealed class OffenePunkteService(
         // Bank lines to clear, from the service of the bank statements; only for a Mandant that imports statements.
         var bankzeilen = await bank.WartendAsync(cancellationToken);
 
+        // The Arbeitnehmerveranlagung of the year before, only for a Privatperson and only while something is open.
+        var veranlagung = await veranlagungen.OffenAsync(heute, cancellationToken);
+
         return new OffenePunkteView(
             jahr,
             heute,
@@ -119,9 +123,11 @@ internal sealed class OffenePunkteService(
                 abrechnen.Anzahl,
                 entwuerfe.Anzahl,
                 kleinunternehmer?.Stufe == KleinunternehmerStufe.Ueberschritten,
-                gsvg?.Stufe),
+                gsvg?.Stufe,
+                veranlagung),
             bankzeilen,
-            await jahresabschluss.AbschliessbaresVorjahrAsync(cancellationToken));
+            await jahresabschluss.AbschliessbaresVorjahrAsync(cancellationToken),
+            veranlagung);
     }
 
     /// <summary>The open invoices as their list shows them, with the one overdue longest.</summary>

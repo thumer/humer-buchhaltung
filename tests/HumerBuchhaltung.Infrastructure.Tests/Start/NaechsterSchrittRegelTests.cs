@@ -1,4 +1,5 @@
 using HumerBuchhaltung.Application.Start;
+using HumerBuchhaltung.Application.Veranlagung;
 using HumerBuchhaltung.Domain.Sozialversicherung;
 
 namespace HumerBuchhaltung.Infrastructure.Tests.Start;
@@ -53,5 +54,20 @@ public sealed class NaechsterSchrittRegelTests
         Assert.AreEqual(NaechsterSchritt.Entwurf, NaechsterSchrittRegel.Bestimme(0, 0, null, 1, 1, entwuerfe: 1, gsvg: GsvgStufe.NaehertSich));
         Assert.AreEqual(NaechsterSchritt.Sozialversicherung, NaechsterSchrittRegel.Bestimme(0, 0, null, 1, 1, gsvg: GsvgStufe.NaehertSich), "Near the limit: before missing Buchungen.");
         Assert.AreEqual(NaechsterSchritt.Fehlend, NaechsterSchrittRegel.Bestimme(0, 0, null, 1, 1, gsvg: GsvgStufe.ImRahmen));
+    }
+
+    [TestMethod]
+    public void Bestimme_TheVeranlagungOfTheYearBefore_LikeADeadlineWhenClose_OtherwiseBeforeMissingBuchungen()
+    {
+        var bald = new VeranlagungOffen(VeranlagungOffenArt.Offen, 2025, "Veranlagung 2025 offen", new DateOnly(2026, 6, 30), 10);
+        var spaeter = new VeranlagungOffen(VeranlagungOffenArt.Offen, 2025, "Veranlagung 2025 offen", new DateOnly(2030, 12, 31), 1_489);
+        var lohnzettel = new VeranlagungOffen(VeranlagungOffenArt.LohnzettelFehlt, 2025, "Lohnzettel 2025 fehlt", null, null);
+
+        Assert.AreEqual(NaechsterSchritt.Belege, NaechsterSchrittRegel.Bestimme(0, 1, null, 1, 1, veranlagung: bald));
+        Assert.AreEqual(NaechsterSchritt.Veranlagung, NaechsterSchrittRegel.Bestimme(0, 0, null, 1, 1, entwuerfe: 1, veranlagung: bald), "A close deadline comes before the invoices.");
+        Assert.AreEqual(NaechsterSchritt.Entwurf, NaechsterSchrittRegel.Bestimme(0, 0, null, 1, 1, entwuerfe: 1, veranlagung: spaeter));
+        Assert.AreEqual(NaechsterSchritt.Veranlagung, NaechsterSchrittRegel.Bestimme(0, 0, null, 1, 1, veranlagung: spaeter));
+        Assert.AreEqual(NaechsterSchritt.Veranlagung, NaechsterSchrittRegel.Bestimme(0, 0, null, 0, 1, veranlagung: lohnzettel));
+        Assert.AreEqual(NaechsterSchritt.Fehlend, NaechsterSchrittRegel.Bestimme(0, 0, null, 1, 1), "Without anything open the order stays as it was.");
     }
 }
