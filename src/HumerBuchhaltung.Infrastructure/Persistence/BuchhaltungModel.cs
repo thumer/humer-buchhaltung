@@ -111,6 +111,10 @@ internal static class BuchhaltungModel
             entity.Property(e => e.AbgangArt).HasConversion<string>().HasMaxLength(EnumLength);
             entity.Property(e => e.Note).HasMaxLength(Limits.Note);
             entity.Property(e => e.Version).IsConcurrencyToken();
+
+            // Only for work equipment of an Arbeitnehmerveranlagung; 0 and empty for everything else.
+            entity.Property(e => e.PrivatanteilProzent).HasPrecision(5, 2);
+            entity.Property(e => e.VeranlagungZeile).HasConversion<string>().HasMaxLength(VeranlagungModel.ZeileMaxLength);
             Refers<Wirtschaftsgut, TechnischeAnlage>(entity, nameof(Wirtschaftsgut.TechnischeAnlageId));
             Refers<Wirtschaftsgut, Geschaeftspartner>(entity, nameof(Wirtschaftsgut.LieferantId));
             Refers<Wirtschaftsgut, Buchung>(entity, nameof(Wirtschaftsgut.BuchungId));

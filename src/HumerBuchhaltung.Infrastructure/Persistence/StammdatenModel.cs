@@ -84,6 +84,7 @@ internal static class StammdatenModel
             // Like the Kennzahlen: a few entries, always read with the Kategorie, never searched by themselves.
             JsonList(entity.Property(e => e.Auswertungszeilen));
             entity.Property(e => e.NichtAnsetzbareKostenart).HasMaxLength(Kategorie.KostenartCodeMaxLength);
+            entity.Property(e => e.VeranlagungZeile).HasConversion<string>().HasMaxLength(VeranlagungModel.ZeileMaxLength);
         });
 
         builder.Entity<Geschaeftspartner>(entity =>

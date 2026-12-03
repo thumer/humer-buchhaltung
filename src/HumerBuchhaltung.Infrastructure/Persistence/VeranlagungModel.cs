@@ -12,6 +12,9 @@ namespace HumerBuchhaltung.Infrastructure.Persistence;
 /// </remarks>
 internal static class VeranlagungModel
 {
+    /// <summary>Longest code of a <see cref="Domain.Regelwerk.VeranlagungZeile"/> that can be stored.</summary>
+    public const int ZeileMaxLength = 50;
+
     public static void Configure(ModelBuilder builder)
     {
         builder.Entity<Lohnzettel>(entity =>
@@ -30,6 +33,29 @@ internal static class VeranlagungModel
 
             // One Beleg is the PDF of one Lohnzettel; also when two people lay it at the same moment.
             entity.HasIndex(e => new { e.MandantId, e.BelegId }).IsUnique().HasFilter("[BelegId] IS NOT NULL");
+        });
+
+        builder.Entity<VeranlagungJahr>(entity =>
+        {
+            FahrtenModel.Table(entity, "VeranlagungJahre");
+            entity.Property(e => e.Notiz).HasMaxLength(Limits.Note);
+            entity.Property(e => e.Version).IsConcurrencyToken();
+
+            // One row of settings per year, also when two people save the first at the same moment.
+            entity.HasIndex(e => new { e.MandantId, e.Jahr }).IsUnique();
+        });
+
+        builder.Entity<VeranlagungEinreichung>(entity =>
+        {
+            FahrtenModel.Table(entity, "VeranlagungEinreichungen");
+            StammdatenModel.JsonList(entity.Property(e => e.Zeilen));
+            entity.Property(e => e.ZuruecknahmeGrund).HasMaxLength(Limits.Note);
+            MandantReferences.Refers<VeranlagungEinreichung, VeranlagungEinreichung>(entity, nameof(VeranlagungEinreichung.BerichtigtEinreichungId));
+
+            // At most one valid Einreichung per year, also when two people mark it at the same moment: one first Einreichung
+            // that is not taken back, and one correction of each that is not taken back.
+            entity.HasIndex(e => new { e.MandantId, e.Jahr }).IsUnique().HasFilter("[BerichtigtEinreichungId] IS NULL AND [ZurueckgenommenAm] IS NULL");
+            entity.HasIndex(e => new { e.MandantId, e.BerichtigtEinreichungId }).IsUnique().HasFilter("[BerichtigtEinreichungId] IS NOT NULL AND [ZurueckgenommenAm] IS NULL");
         });
     }
 }

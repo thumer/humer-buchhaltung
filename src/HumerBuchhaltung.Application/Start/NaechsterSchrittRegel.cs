@@ -25,6 +25,10 @@ public static class NaechsterSchrittRegel
     /// <param name="entwuerfe">Invoice drafts.</param>
     /// <param name="grenzeUeberschritten">The Kleinunternehmer limit of the year is exceeded.</param>
     /// <param name="gsvg">Where the year stands against the limits of the GSVG exemption; null without that exemption.</param>
+    /// <param name="veranlagung">
+    /// The Arbeitnehmerveranlagung of the year before that is open, or its missing Lohnzettel (only for a Privatperson): with
+    /// a deadline this close or passed like a deadline, otherwise after the money and before missing Buchungen.
+    /// </param>
     public static NaechsterSchritt Bestimme(
         int eingang,
         int belege,
@@ -35,16 +39,19 @@ public static class NaechsterSchrittRegel
         int abrechnen = 0,
         int entwuerfe = 0,
         bool grenzeUeberschritten = false,
-        GsvgStufe? gsvg = null) =>
+        GsvgStufe? gsvg = null,
+        Veranlagung.VeranlagungOffen? veranlagung = null) =>
         eingang > 0 ? NaechsterSchritt.Eingang
         : belege > 0 ? NaechsterSchritt.Belege
         : naechsteFrist is { TageBis: <= FristBaldTage } ? NaechsterSchritt.Frist
+        : veranlagung is { TageBis: <= FristBaldTage } ? NaechsterSchritt.Veranlagung
         : grenzeUeberschritten ? NaechsterSchritt.Kleinunternehmer
         : gsvg == GsvgStufe.Ueberschritten ? NaechsterSchritt.Sozialversicherung
         : ueberfaellig > 0 ? NaechsterSchritt.Ueberfaellig
         : abrechnen > 0 ? NaechsterSchritt.Abrechnen
         : entwuerfe > 0 ? NaechsterSchritt.Entwurf
         : gsvg == GsvgStufe.NaehertSich ? NaechsterSchritt.Sozialversicherung
+        : veranlagung is not null ? NaechsterSchritt.Veranlagung
         : fehlend > 0 ? NaechsterSchritt.Fehlend
         : ohneBeleg > 0 ? NaechsterSchritt.OhneBeleg
         : NaechsterSchritt.Erledigt;

@@ -158,6 +158,9 @@ public enum RuleViolation
 
     /// <summary>The Vermittlungsfall has no order yet (still „beraten“) and cannot be settled.</summary>
     FallOhneAuftrag,
+
+    /// <summary>The Einreichung of an Arbeitnehmerveranlagung was taken back already.</summary>
+    EinreichungZurueckgenommen,
 }
 
 /// <summary>A change the books refuse because a rule forbids it, not because an input is malformed.</summary>

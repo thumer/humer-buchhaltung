@@ -358,6 +358,12 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
 
             // A Lohnzettel like the books: every Kennzahl and day, the paying office, the note, and its Beleg by name.
             Domain.Veranlagung.Lohnzettel lohnzettel => Of(lohnzettel, lohnzettel.Id.ToString(), lohnzettel.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version], cancellationToken)),
+
+            // The settings of a year: the carry-forward entered, the agreement on Telearbeit, the note.
+            Domain.Veranlagung.VeranlagungJahr einstellungen => Of(einstellungen, einstellungen.Id.ToString(), einstellungen.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version], cancellationToken)),
+
+            // An Einreichung like a UVA report: the day, who, every figure of the snapshot, and the taking back with its reason.
+            Domain.Veranlagung.VeranlagungEinreichung einreichung => Of(einreichung, einreichung.Id.ToString(), einreichung.DisplayLabel, await AllFieldChangesAsync(context, entry, keys, cancellationToken)),
             _ => null,
         };
 
@@ -380,6 +386,16 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
             {
                 case UvaMeldung when entry.State != EntityState.Added:
                     throw new InvalidOperationException("A reported UVA is never changed or deleted; a correction is a Berichtigung of its own.");
+
+                // An Einreichung is taken back once, with a reason; nothing else of it ever changes, and it is never deleted.
+                case Domain.Veranlagung.VeranlagungEinreichung when entry.State != EntityState.Added
+                    && !(entry.State == EntityState.Modified
+                        && entry.Property(nameof(Domain.Veranlagung.VeranlagungEinreichung.ZurueckgenommenAm)).OriginalValue is null
+                        && entry.Properties.Where(property => property.IsModified).All(property => property.Metadata.Name
+                            is nameof(Domain.Veranlagung.VeranlagungEinreichung.ZurueckgenommenAm)
+                            or nameof(Domain.Veranlagung.VeranlagungEinreichung.ZurueckgenommenVon)
+                            or nameof(Domain.Veranlagung.VeranlagungEinreichung.ZuruecknahmeGrund))):
+                    throw new InvalidOperationException("A submitted Veranlagung is never changed or deleted; it is only taken back once, and a correction is an Einreichung of its own.");
 
                 case Buchung when entry.State != EntityState.Added && IsLocked(OriginalStatus(entry)):
                     var festschreiben = entry.State == EntityState.Modified

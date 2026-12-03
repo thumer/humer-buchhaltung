@@ -83,7 +83,8 @@ public sealed class BackupRestoreTests
             books.Add(Domain.Jahresabschluss.AbgeschlossenesJahr.Create(Guid.CreateVersion7(), mandantId, 2020, "Erklärungen 2020 abgegeben", 0, BuchhaltungSamples.ByTester, new DateOnly(2021, 3, 1)));
             await books.SaveChangesAsync();
 
-            // The Arbeitnehmerveranlagung: a Lohnzettel with its PDF (a Beleg it points to) and one without.
+            // The Arbeitnehmerveranlagung: a Lohnzettel with its PDF (a Beleg it points to) and one without, the settings of a
+            // year, an Einreichung and a correction of it that was taken back.
             await VeranlagungSamples.AddAsync(books, mandantId);
         }
 
@@ -205,8 +206,9 @@ public sealed class BackupRestoreTests
                          // The invented Unterlagen with their sections and embeddings, and the use of the general ones.
                          "Unterlagen", "UnterlageAbschnitte", "MandantUnterlagen", "MandantUnterlageAbschnitte", "AllgemeinerVerbrauch",
 
-                         // The Lohnzettel of the Arbeitnehmerveranlagung, one with its PDF.
-                         "Lohnzettel",
+                         // The Lohnzettel of the Arbeitnehmerveranlagung, one with its PDF; the settings of a year, and an
+                         // Einreichung with a correction taken back.
+                         "Lohnzettel", "VeranlagungJahre", "VeranlagungEinreichungen",
                      })
             {
                 Assert.IsNotEmpty(before[$"[core].[{table}]"], $"The rehearsal must cover the table {table}.");

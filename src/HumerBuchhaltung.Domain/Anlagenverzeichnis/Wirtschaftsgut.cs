@@ -30,7 +30,9 @@ public sealed record WirtschaftsgutData(
     int? NutzungsdauerJahre,
     Guid? BuchungId,
     UebernahmeData? Uebernahme,
-    string? Note);
+    string? Note,
+    decimal? PrivatanteilProzent = null,
+    string? VeranlagungZeile = null);
 
 public enum AbgangArt
 {
@@ -104,6 +106,18 @@ public sealed class Wirtschaftsgut : IBuchhaltungsdaten
 
     public string? Note { get; private set; }
 
+    /// <summary>
+    /// For work equipment of an Arbeitnehmerveranlagung (<see cref="VeranlagungZeile"/>): the private share of its use in
+    /// percent, which is not deducted. 0 for everything else; the books of a business do not read it.
+    /// </summary>
+    public decimal PrivatanteilProzent { get; private set; }
+
+    /// <summary>
+    /// The line of the Arbeitnehmerveranlagung the Wirtschaftsgut is work equipment of (digital, other or ergonomic furniture),
+    /// or null. The Einnahmen-Ausgaben-Rechnung and the Anlagenverzeichnis do not read it.
+    /// </summary>
+    public Regelwerk.VeranlagungZeile? VeranlagungZeile { get; private set; }
+
     /// <summary>Grows with every change; a save based on an older version is refused.</summary>
     public int Version { get; private set; }
 
@@ -168,7 +182,36 @@ public sealed class Wirtschaftsgut : IBuchhaltungsdaten
             }
         }
 
+        CheckVeranlagung(data, check);
         return check.Errors;
+    }
+
+    /// <summary>
+    /// Work equipment of the Veranlagung: a line for equipment, a private share only with such a line, and no furniture taken
+    /// over from earlier years, because furniture is not depreciated (§ 16 Abs. 1 Z 7a EStG) and its carry-forward is entered
+    /// per year instead.
+    /// </summary>
+    private static void CheckVeranlagung(WirtschaftsgutData data, Checker check)
+    {
+        check.Percent("privatanteilProzent", data.PrivatanteilProzent);
+        if (Checker.Clean(data.VeranlagungZeile) is not { } code)
+        {
+            if (data.PrivatanteilProzent is > 0m)
+            {
+                check.Add("privatanteilProzent", FieldErrorCode.Inconsistent);
+            }
+
+            return;
+        }
+
+        if (!Regelwerk.VeranlagungZeilen.TryParse(code, out var zeile) || !Regelwerk.VeranlagungZeilen.Arbeitsmittel.Contains(zeile))
+        {
+            check.Add("veranlagungZeile", FieldErrorCode.InvalidValue);
+        }
+        else if (zeile == Regelwerk.VeranlagungZeile.ErgonomischesMobiliar && data.Uebernahme is not null)
+        {
+            check.Add("veranlagungZeile", FieldErrorCode.Inconsistent);
+        }
     }
 
     public static IReadOnlyList<Reference> References(WirtschaftsgutData data)
@@ -228,6 +271,8 @@ public sealed class Wirtschaftsgut : IBuchhaltungsdaten
         UebernahmeBuchwert = data.Uebernahme?.Buchwert;
         UebernahmeAfaBisher = data.Uebernahme?.AfaBisher;
         Note = Checker.Clean(data.Note);
+        PrivatanteilProzent = data.PrivatanteilProzent ?? 0m;
+        VeranlagungZeile = Regelwerk.VeranlagungZeilen.TryParse(data.VeranlagungZeile, out var zeile) ? zeile : null;
         Version++;
     }
 
@@ -298,6 +343,7 @@ public sealed class Wirtschaftsgut : IBuchhaltungsdaten
         return new AbschreibungInput(data.Anschaffungskosten!.Value, data.Inbetriebnahme!.Value, data.NutzungsdauerJahre!.Value, bestand, abgangDatum);
     }
 
+    /// <summary>The input this Wirtschaftsgut stands for; a private share only with a line of the Veranlagung, as entered.</summary>
     public WirtschaftsgutData ToData() =>
         new(
             Bezeichnung,
@@ -309,7 +355,9 @@ public sealed class Wirtschaftsgut : IBuchhaltungsdaten
             NutzungsdauerJahre,
             BuchungId,
             UebernahmeStichtag is null ? null : new UebernahmeData(UebernahmeStichtag, UebernahmeBuchwert, UebernahmeAfaBisher),
-            Note);
+            Note,
+            VeranlagungZeile is null ? null : PrivatanteilProzent,
+            VeranlagungZeile?.ToString());
 
     private static void ThrowIfInvalid(IReadOnlyList<FieldError> errors)
     {

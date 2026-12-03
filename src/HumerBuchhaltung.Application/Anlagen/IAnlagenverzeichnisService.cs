@@ -18,7 +18,9 @@ public sealed record WirtschaftsgutInput(
     int? NutzungsdauerJahre,
     Guid? BuchungId,
     UebernahmeInput? Uebernahme,
-    string? Note);
+    string? Note,
+    decimal? PrivatanteilProzent = null,
+    string? VeranlagungZeile = null);
 
 /// <summary>A Wirtschaftsgut leaves the business: sold, scrapped or taken into private use, with the proceeds.</summary>
 public sealed record AbgangInput(DateOnly? Datum, AbgangArt? Art, decimal? Erloes, Guid? BuchungId);

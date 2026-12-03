@@ -116,7 +116,112 @@ Fristen, die auf ein Wochenende, einen Feiertag, den Karfreitag oder den 24. Dez
 10. **Nebeneinkünfte bis 730 €:** Müssen sie in einer Antragsveranlagung mit E 1 erklärt werden, oder reicht das L 1?
 11. **Gemeinsame Versteuerung:** Zwei gleichzeitige Bezüge, die ein Arbeitgeber gemeinsam versteuert hat, sind kein Pflichtfall; die Lohnzettel sagen das hier nicht. Wie erkennen?
 
+## Anwendung
+
+Die Anwendung sammelt die Grundlagen eines Mandanten, lässt den Fachkern rechnen und ordnet nur an; sie rechnet selbst keinen Betrag. Umsetzung: `src/HumerBuchhaltung.Infrastructure/Veranlagung/` (`VeranlagungService`, `VeranlagungDaten`, `VeranlagungStandardkategorien`), Sätze in `src/HumerBuchhaltung.Application/Veranlagung/VeranlagungTexte.cs`, PDF in `Export/PdfVeranlagung.cs`. Die Seite ist für jeden Mandanten erreichbar; das Menü bietet sie einer Privatperson an.
+
+### Woher die Zahlen kommen
+
+- **Zeile einer Kategorie:** Jede Kategorie kann eine Zeile der Veranlagung tragen (`veranlagungZeile`, der Name des Werts von `VeranlagungZeile`, genau so geschrieben). Eine Kategorie „nicht ansetzbar“ trägt keine. Der Import und Export der Stammdaten führt das Feld mit. „Standardkategorien anlegen“ legt die üblichen Kategorien einer Arbeitnehmerveranlagung an, nur was fehlt (gleiche Art und Zeile oder gleicher Name gilt als vorhanden); zweimal aufgerufen ändert es nichts.
+- **Welche Buchungen zählen:** bestätigte, bezahlte Buchungen nach der Jahresregel der Einnahmen-Ausgaben-Rechnung (`Periodenzuordnung.EinnahmenAusgabenJahr`: das Jahr der Zahlung, außer eine Person hat die Buchung um den Jahreswechsel bewusst dem Nachbarjahr zugeordnet). Vorschläge zählen nicht. Ein Storno zählt mit umgekehrten Beträgen in seinem eigenen Zahlungsjahr, wie in der Einnahmen-Ausgaben-Rechnung.
+- **Position:** je Position mit Zeile der Bruttobetrag mit dem Privatanteil der Position. Eine Einnahme (Erstattung) zählt negativ und mindert ihre Zeile. Bei Nebeneinkünften ist es umgekehrt (Einnahme positiv, Ausgabe negativ), ohne Privatanteil. Der Schritt nennt Buchung, Bezeichnung, Zahlungstag und ob ein Beleg da ist. Fällt die Zahlung über die Jahresregel in das Nachbarjahr, trägt der Schritt den 1. Jänner bzw. 31. Dezember des gerechneten Jahres.
+- **Ohne Zeile:** Buchungen des Jahres mit mindestens einer Position ohne Zeile werden gezählt (`ohneZeile`, Anzahl und Bruttosumme dieser Positionen); sie zählen nicht.
+- **Arbeitsmittel:** Ein Wirtschaftsgut des Anlagenverzeichnisses mit Zeile (nur Digitale Arbeitsmittel, Arbeitsmittel, Ergonomisches Mobiliar) und Privatanteil wird zum Arbeitsmittel; der Fachkern schreibt es ab. Mobiliar mit Übernahme aus früheren Jahren wird abgelehnt (es wird nie abgeschrieben; der Vortrag steht in den Einstellungen). Ein Privatanteil ohne Zeile wird abgelehnt. Anlagenverzeichnis und Einnahmen-Ausgaben-Rechnung lesen die beiden Felder nicht; für einen Betrieb bleibt alles, wie es war.
+- **Keine doppelte Zählung:** Wie in der Einnahmen-Ausgaben-Rechnung entscheidet die Verknüpfung: Ist eine Buchung als Anschaffung eines Arbeitsmittels verknüpft (`Wirtschaftsgut.BuchungId`), zählen sie und ihr Storno weder als Position noch unter „ohne Zeile“; es zählt die Abschreibung. Die Standardkategorie „Anschaffung Arbeitsmittel (über der Grenze)“ hat keine Zeile. Eine unverknüpfte Position über der GWG-Grenze meldet der Fachkern (`PositionUeberGwgGrenze`).
+- **Lohnzettel:** Arbeitgeber → aktive Bezüge, Pension → Pension, Arbeitsmarktservice → Arbeitslosengeld, Krankenkasse → Krankengeld, **Sonstige → sonstige Bezüge nach § 69 (Annahme)**: Eine sonstige auszahlende Stelle stellt den Lohnzettel meist nach § 69 EStG aus (Krankengeld, Rehabilitationsgeld, Bauarbeiter-Urlaubskasse); im Zweifel ist der Fall damit eine Veranlagung von Amts wegen, nicht eine übersehene Pflicht. Homeoffice-Tage → Telearbeitstage, Homeoffice-Pauschale des Arbeitgebers → steuerfreie Telearbeitspauschale.
+- **Einstellungen des Jahres** (`VeranlagungJahr`, höchstens eine je Mandant und Jahr): Mobiliar-Vortrag als Startwert, Vereinbarung über Telearbeit (ab 2027), Notiz; Version beginnt bei 1, gespeichert wird nur auf der gelesenen Version (0, solange keine gespeichert ist).
+- **Mobiliar-Vortrag** in ein Jahr: der eingegebene Startwert (`Eingegeben`); sonst der Vortrag ins Folgejahr des Vorjahres (`AusVorjahr`) – aus dessen gültiger Einreichung, sonst jetzt gerechnet (rekursiv bis zum ersten Jahr mit Regeln); sonst keiner (`Keiner`).
+
+### Einreichung
+
+- Die Anwendung reicht nichts ein. Eine Person markiert das Jahr als in FinanzOnline eingereicht, mit dem Tag (nach dem Jahr, nicht in der Zukunft). Gespeichert werden die Zahlen, wie sie in diesem Moment gerechnet sind: je Zeile Kennzahl, Einzutragen, Anzusetzen; Anzahl und Summen der Lohnzettel (KZ 245, 260); Mobiliar-Vortrag ins Folgejahr.
+- Eine Einreichung wird nie geändert oder gelöscht (Regel beim Speichern im `AuditInterceptor`, Protokoll). Sie kann einmal mit Grund zurückgenommen werden, nur die gültige. Eine Berichtigung ist eine neue Einreichung, die die gültige nennt; eine zweite ohne diesen Verweis ergibt 409. Gültig ist das Ende der Kette nicht zurückgenommener Berichtigungen; zwei gefilterte eindeutige Indizes halten das auch bei gleichzeitigen Anfragen ein. Wird eine Berichtigung zurückgenommen, gilt wieder die davor.
+- Danach rechnet das Jahr weiter; `eingereicht.abweichungen` nennt, was sich seither geändert hat (je Zeile Einzutragen, bei Gleichheit Anzusetzen; Lohnzettel; Mobiliar-Vortrag). Das Folgejahr rechnet mit dem eingereichten Vortrag.
+- Geschlossene Jahre (Jahresabschluss) sperren die neuen Felder an Kategorie und Wirtschaftsgut nicht eigens; was nach einer Einreichung geändert wird, zeigen die Abweichungen.
+
+### Startseite
+
+Nur bei einer Privatperson und für das Vorjahr von heute (in Österreich), wenn es Regeln hat und keine gültige Einreichung: „Lohnzettel {Jahr} fehlt“ ab dem 1. März, wenn Ausgaben oder Arbeitsmittel da sind, aber kein Lohnzettel; sonst mit Lohnzettel oder Ausgaben „Veranlagung {Jahr} offen“ mit der Frist der Pflichtveranlagung (`offene-punkte` → `veranlagung`). Als nächster Schritt (`Veranlagung`) steht der Punkt bei einer Frist von höchstens 14 Tagen wie eine Frist, sonst nach dem Geld und vor fehlenden Buchungen.
+
+### Demo
+
+„Anna Muster privat“ (`DemoVeranlagungSeeder`, nach den Lohnzetteln): Standardkategorien, Buchungen 2025 und 2026 mit erfundenen Lieferanten und Beispielbelegen (eine Spende ohne Beleg), Bildschirm mit Privatanteil, Bürostuhl über dem Höchstbetrag (Vortrag nach 2026), Nebeneinkunft, Erstattung einer Fortbildung, Notebook über der Grenze im Anlagenverzeichnis mit 20 % Privatanteil. 2025 bleibt offen.
+
+## Schnittstelle
+
+Alle Adressen unter `/api/mandanten/{mandantId}`; JSON in camelCase, Aufzählungen als Text (Name des Werts), Daten als `JJJJ-MM-TT`, Beträge als Zahl.
+
+| Methode und Adresse | Name | Antwort |
+|---|---|---|
+| `GET veranlagung?jahr=2025` | `GetVeranlagung` | `VeranlagungView`; 400 ohne oder außerhalb 2000–2100 |
+| `PUT veranlagung/einstellungen?jahr=2025` | `SetVeranlagungEinstellungen` | `VeranlagungEinstellungen`; 400, 409 bei veralteter Version |
+| `POST veranlagung/einreichungen` | `CreateVeranlagungEinreichung` | `VeranlagungEinreichungView`; 400, 409 (schon eine gültige oder falscher Verweis), 422 ohne Regeln |
+| `POST veranlagung/einreichungen/{id}/zuruecknahme` | `ZuruecknehmenVeranlagungEinreichung` | `VeranlagungEinreichungView`; 400 ohne Grund, 404, 409 wenn nicht die gültige |
+| `POST veranlagung/standardkategorien` | `CreateVeranlagungStandardkategorien` | `{ angelegt: StandardkategorieView[], vorhanden: StandardkategorieView[] }` |
+| `GET export/pdf/veranlagung?jahr=2025` | `ExportVeranlagungPdf` | PDF als Anhang; 422 ohne Regeln |
+
+Eingaben:
+
+```json
+PUT einstellungen   { "mobiliarVortragStart": 120.00, "telearbeitVereinbart": false, "notiz": "…", "version": 0 }
+POST einreichungen  { "jahr": 2025, "datum": "2026-03-20", "berichtigtEinreichungId": null }
+POST zuruecknahme   { "grund": "Versehentlich markiert." }
+Kategorie           { …, "veranlagungZeile": "Fachliteratur" }
+Wirtschaftsgut      { …, "privatanteilProzent": 20, "veranlagungZeile": "DigitaleArbeitsmittel" }
+```
+
+`VeranlagungView` (ein Jahr ohne Regeln: `regelnVorhanden: false`, nur `jahr`, `jahreMitRegeln`, `einstellungen`, `einreichungen`, `ohneZeile`, alles andere leer oder `null`):
+
+```json
+{
+  "jahr": 2025,
+  "regelnVorhanden": true,
+  "jahreMitRegeln": [2025, 2026, 2027],
+  "einstellungen": { "jahr": 2025, "mobiliarVortragStart": null, "telearbeitVereinbart": false, "notiz": null, "version": 0 },
+  "zeilen": [{
+    "code": "DigitaleArbeitsmittel", "kennzahl": "169", "name": "…", "gruppe": "Werbungskosten", "erfassung": "Eintragen",
+    "summe": 167.40, "anzusetzen": 41.40, "einzutragen": 167.40,
+    "herleitung": [{
+      "art": "Position", "betrag": 167.40, "ausgangsbetrag": 279.00, "privatanteilProzent": 40, "rundung": 0, "tage": null,
+      "abschreibung": null,
+      "referenz": { "art": "Buchung", "id": "…", "bezeichnung": "Bildschirm 27 Zoll" },
+      "datum": "2025-02-11", "mitBeleg": true
+    }]
+  }],
+  "gruppen": [{ "gruppe": "Werbungskosten", "betrag": 0, "einzutragen": 0 }],
+  "werbungskosten": { "mitAnrechnung": 0, "ohneAnrechnung": 0, "telearbeitDifferenz": 0, "pauschaleAnwendbar": true, "pauschale": 132, "ueberDerPauschale": 0, "insgesamt": 0 },
+  "telearbeit": { "telearbeitstage": 42, "anrechenbareTage": 42, "pauschale": 126, "vomArbeitgeberSteuerfrei": 126, "differenz": 0, "zuVielSteuerfrei": 0, "kuerzungDigitaleArbeitsmittel": 126 },
+  "mobiliar": { "aufwandDesJahres": 489, "vortragAusVorjahren": 0, "voraussetzung": true, "vortragVerwendet": 0, "aufwandVerwendet": 300, "anzusetzen": 300, "vortragInsFolgejahr": 189, "vortragQuelle": "Keiner", "vortragAusJahr": null, "vortragAusEinreichung": false },
+  "nebeneinkuenfte": { "summe": 450, "freibetrag": 450, "steuerpflichtig": 0, "erklaerungE1": false },
+  "pflichtveranlagung": { "pflicht": false, "gruende": [{ "grund": "…", "fundstelle": "…", "erklaerungspflichtUeberGrenze": false, "text": "…" }], "erklaerungsgrenze": 14517, "abgabePapier": "2026-04-30", "abgabeElektronisch": "2026-06-30", "antragBis": "2030-12-31", "frist": "2030-12-31", "text": "…" },
+  "lohnzettel": { "anzahl": 1, "steuerpflichtigeBezuege": 0, "anrechenbareLohnsteuer": 0, "pendlerpauschale": 0, "pendlereuro": 0 },
+  "hinweise": [{ "code": "OhneBeleg", "schwere": "BitteAnsehen", "text": "…", "zeile": "Spenden", "verweis": { "art": "Buchung", "id": "…", "bezeichnung": "…" }, "betrag": null }],
+  "eingereicht": { "einreichung": "VeranlagungEinreichungView", "abweichungen": [{ "art": "Zeile", "zeile": "Fachliteratur", "kennzahl": "720", "bezeichnung": "…", "eingereicht": 0, "jetzt": 49.90 }] },
+  "einreichungen": ["VeranlagungEinreichungView, die neueste zuerst"],
+  "vorjahr": null,
+  "ohneZeile": { "anzahl": 0, "summe": 0 },
+  "vorlaeufig": ["Arbeitnehmerveranlagung 2027 vorläufig: …"]
+}
+```
+
+`VeranlagungEinreichungView`:
+
+```json
+{
+  "id": "…", "jahr": 2025, "eingereichtAm": "2026-03-20", "eingetragenVon": "Anzeigename", "eingetragenAm": "2026-03-20T09:00:00+00:00",
+  "zeilen": [{ "code": "ErgonomischesMobiliar", "kennzahl": "158", "name": "…", "einzutragen": 489.00, "anzusetzen": 300.00 }],
+  "lohnzettelAnzahl": 1, "steuerpflichtigeBezuege": 0, "anrechenbareLohnsteuer": 0, "mobiliarVortragInsFolgejahr": 189.00,
+  "berichtigtEinreichungId": null, "zurueckgenommenAm": null, "zurueckgenommenVon": null, "zuruecknahmeGrund": null, "gueltig": true
+}
+```
+
+`vorjahr` ist gesetzt, wenn das Vorjahr Regeln und Daten hat (für 2026: `{ "jahr": 2025, "zeilen": [{ "code": "Fachliteratur", "kennzahl": "720", "name": "…", "vorjahr": 49.90, "jahr": 64.50 }] }`, je Zeile das Einzutragende).
+
+`StandardkategorieView`: `{ "id": "…", "name": "Fachliteratur", "kind": "Ausgabe", "veranlagungZeile": "Fachliteratur" }`. Auf der Startseite (`GET offene-punkte`): `"veranlagung": { "art": "Offen" | "LohnzettelFehlt", "jahr": 2025, "titel": "Veranlagung 2025 offen", "faelligAm": "2030-12-31", "tageBis": 1489 }` oder `null`, dazu `"naechsterSchritt": "Veranlagung"`.
+
+Die Werte der Aufzählungen: `VeranlagungZeile`, `VeranlagungGruppe`, `VeranlagungErfassung`, `VeranlagungSchrittArt`, `VeranlagungHinweisCode`, `PflichtveranlagungGrund` (Fachkern, `Domain/Regelwerk` und `Domain/Veranlagung`); `VeranlagungQuelle`, `MobiliarVortragQuelle`, `VeranlagungAbweichungArt`, `VeranlagungOffenArt` (`Application/Veranlagung/IVeranlagungService.cs`).
+
 ## Später
 
 - Einkommensteuer nach Tarif, Absetzbeträge, Selbstbehalt und Spendengrenze, sobald das Einkommen gerechnet wird.
-- Die Zuordnung gespeicherter Lohnzettel auf `BezugsArt` und der Positionen/Belege auf Zeilen macht ein Service in der Anwendung, nicht der Fachkern.
+- Ein eigener Steuerschlüssel für Einnahmen einer Person ohne Unternehmereigenschaft; bis dahin tragen Erstattungen und Nebeneinkünfte „20 %“ mit 0,00 € Umsatzsteuer (sie fließen in keine UVA, weil eine Privatperson keine hat).
