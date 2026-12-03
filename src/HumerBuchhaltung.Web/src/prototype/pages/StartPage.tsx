@@ -11,7 +11,7 @@ import { Loading, Notice } from '../../ui/Feedback.tsx'
 import { Progress, Stat } from '../../ui/Figures.tsx'
 import { formatCount, formatDate } from '../../ui/format.ts'
 import { Amount, Card, PageHeader, RowButton, RowList, RowTitle, Section } from '../../ui/Layout.tsx'
-import { fristKurz, fristZiel, kleinunternehmerFolge, naechsterSchritt, type Schritt } from './start/naechsterSchritt.ts'
+import { fristKurz, fristZiel, kleinunternehmerFolge, naechsterSchritt, veranlagungAktion, type Schritt } from './start/naechsterSchritt.ts'
 import { NaechsterSchrittCard } from './start/NaechsterSchrittCard.tsx'
 import { useGeheZu } from './start/ziele.ts'
 
@@ -92,7 +92,18 @@ function AusserdemOffen({ punkte, schritt }: { punkte: OffenePunkte; schritt: Sc
   const zeigeRechnungen = rechnungen.anzahl > 0 && schritt.art !== 'Ueberfaellig'
   const zeigeEntwuerfe = entwuerfe.anzahl > 0 && schritt.art !== 'Entwurf'
   const bankzeilen = punkte.bankzeilen && punkte.bankzeilen.anzahl > 0 ? punkte.bankzeilen : null
-  if (!zeigeEingang && !zeigeBelege && !bankzeilen && !zeigeOhneBeleg && fehlend.length === 0 && !zeigeAbrechnen && !zeigeRechnungen && !zeigeEntwuerfe) {
+  const veranlagung = schritt.art === 'Veranlagung' ? null : punkte.veranlagung
+  if (
+    !zeigeEingang &&
+    !zeigeBelege &&
+    !bankzeilen &&
+    !zeigeOhneBeleg &&
+    fehlend.length === 0 &&
+    !zeigeAbrechnen &&
+    !zeigeRechnungen &&
+    !zeigeEntwuerfe &&
+    !veranlagung
+  ) {
     return null
   }
 
@@ -149,6 +160,19 @@ function AusserdemOffen({ punkte, schritt }: { punkte: OffenePunkte; schritt: Sc
           <RowButton onClick={() => gehe(entwuerfe.einzigerId ? { seite: 'rechnung', rechnungId: entwuerfe.einzigerId } : { seite: 'rechnungen', stand: 'entwurf' })}>
             <RowTitle title="Rechnungsentwürfe" sub="Noch nicht ausgestellt: ohne Nummer und nicht gebucht" />
             <Anzahl n={entwuerfe.anzahl} />
+          </RowButton>
+        ) : null}
+        {veranlagung ? (
+          <RowButton onClick={() => gehe(veranlagungAktion(veranlagung).ziel)}>
+            <RowTitle
+              title={veranlagung.titel}
+              sub={
+                veranlagung.art === 'LohnzettelFehlt'
+                  ? 'Ausgaben sind erfasst, der Lohnzettel noch nicht.'
+                  : `Ausfüllhilfe für FinanzOnline${veranlagung.faelligAm ? `, Frist ${formatDate(veranlagung.faelligAm)}` : ''}.`
+              }
+            />
+            <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-faint" />
           </RowButton>
         ) : null}
         {zeigeOhneBeleg ? (

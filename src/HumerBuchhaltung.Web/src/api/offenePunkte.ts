@@ -2,6 +2,7 @@ import { queryOptions, useQuery } from '@tanstack/react-query'
 import { api } from './client.ts'
 import type { GsvgAusnahmeStand } from './gsvg.ts'
 import type { UvaZeitraum } from './uva.ts'
+import type { VeranlagungOffen } from './veranlagung.ts'
 import type { FehlendeBuchung } from './vorlagen.ts'
 
 // „Was ist zu tun?“ for a Mandant and a year, as the server composes it from the services that own
@@ -55,7 +56,7 @@ export interface LaufenderZeitraum {
 }
 
 /** What the start page puts first; the server decides by the accepted order (NaechsterSchrittRegel). */
-export type NaechsterSchritt = 'Eingang' | 'Belege' | 'Frist' | 'Kleinunternehmer' | 'Sozialversicherung' | 'Ueberfaellig' | 'Abrechnen' | 'Entwurf' | 'Fehlend' | 'OhneBeleg' | 'Erledigt'
+export type NaechsterSchritt = 'Eingang' | 'Belege' | 'Frist' | 'Kleinunternehmer' | 'Sozialversicherung' | 'Ueberfaellig' | 'Abrechnen' | 'Entwurf' | 'Fehlend' | 'OhneBeleg' | 'Veranlagung' | 'Erledigt'
 
 /** The open invoice overdue longest: where „ist seit 7 Tagen fällig“ leads. */
 export interface UeberfaelligeRechnung {
@@ -138,6 +139,8 @@ export interface OffenePunkte {
   abschliessbaresJahr: number | null
   /** Imported bank lines nobody cleared yet, whatever their year; null while the Mandant has imported none. */
   bankzeilen: Wartend | null
+  /** The Arbeitnehmerveranlagung of the year before today's that is open, or whose Lohnzettel are missing; only for a Privatperson. */
+  veranlagung: VeranlagungOffen | null
 }
 
 export const offenePunkteKeys = {
