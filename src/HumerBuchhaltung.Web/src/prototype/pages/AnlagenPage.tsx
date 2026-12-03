@@ -301,13 +301,17 @@ function Register({
         title={`Anlagenverzeichnis ${jahr}`}
         lead={
           nachgerechnet
-            ? `Eine Zeile je Wirtschaftsgut – so wie auf dem Blatt. ${jahr} liegt vor dem Beginn dieser Bücher: Die Zeilen übernommener Wirtschaftsgüter sind aus dem Plan nachgerechnet.`
+            ? nurArbeitsmittel
+              ? `Eine Zeile je Wirtschaftsgut – so wie auf dem Blatt. ${jahr} liegt vor der Übernahme: Die Zeilen übernommener Arbeitsmittel sind aus dem Plan nachgerechnet.`
+              : `Eine Zeile je Wirtschaftsgut – so wie auf dem Blatt. ${jahr} liegt vor dem Beginn dieser Bücher: Die Zeilen übernommener Wirtschaftsgüter sind aus dem Plan nachgerechnet.`
             : 'Eine Zeile je Wirtschaftsgut – so wie auf dem Blatt. Eine Zeile öffnen zeigt den Plan über alle Jahre.'
         }
       >
         {zeilen.length === 0 ? (
           <EmptyState title={`${jahr} war noch kein Wirtschaftsgut in Betrieb.`} action={<Button onClick={onUebernehmen}>Bestand übernehmen</Button>}>
-            Was vor 2026 angeschafft wurde, kommt mit seinem Buchwert vom 31.12.2025 herein.
+            {nurArbeitsmittel
+              ? 'Was schon früher gekauft und in einer Veranlagung abgeschrieben wurde, kommt mit seinem Buchwert zum Ende des Vorjahres herein.'
+              : 'Was vor 2026 angeschafft wurde, kommt mit seinem Buchwert vom 31.12.2025 herein.'}
           </EmptyState>
         ) : (
           <DataTable
@@ -507,10 +511,14 @@ function Begriffe({ nurArbeitsmittel }: { nurArbeitsmittel: boolean }) {
         Geht etwas erst in der zweiten Jahreshälfte in Betrieb, zählt im ersten Jahr nur die halbe Jahresabschreibung; der Plan läuft dafür ein Jahr länger.
       </Begriff>
       <Begriff term="Übernahme">
-        Was vor 2026 angeschafft wurde, kommt mit seinem Buchwert vom 31.12.2025 aus dem bisherigen Anlagenverzeichnis herein, ohne die alten Belege.
+        {nurArbeitsmittel
+          ? 'Was schon früher gekauft und in einer Veranlagung abgeschrieben wurde, kommt mit seinem Buchwert zu einem 31.12. herein, ohne die alten Belege; ab dem Jahr danach geht der Plan weiter.'
+          : 'Was vor 2026 angeschafft wurde, kommt mit seinem Buchwert vom 31.12.2025 aus dem bisherigen Anlagenverzeichnis herein, ohne die alten Belege.'}
       </Begriff>
       <Begriff term="Abgang">
-        Verkauft, verschrottet oder privat entnommen: Der Restbuchwert geht mit. Bis 30.06. zählt in diesem Jahr die halbe Abschreibung, danach die ganze.
+        {nurArbeitsmittel
+          ? 'Verkauft, kaputt oder nur noch privat genutzt: Danach wird nichts mehr abgeschrieben. Bis 30.06. zählt in diesem Jahr die halbe Abschreibung, danach die ganze.'
+          : 'Verkauft, verschrottet oder privat entnommen: Der Restbuchwert geht mit. Bis 30.06. zählt in diesem Jahr die halbe Abschreibung, danach die ganze.'}
       </Begriff>
     </dl>
   )

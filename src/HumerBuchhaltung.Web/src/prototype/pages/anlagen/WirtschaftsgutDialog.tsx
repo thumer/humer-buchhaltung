@@ -17,7 +17,7 @@ import { Loading, Notice } from '../../../ui/Feedback.tsx'
 import { formatDate, formatEuro, formatPercent } from '../../../ui/format.ts'
 import { Amount } from '../../../ui/Layout.tsx'
 import { DataTable } from '../../../ui/Table.tsx'
-import { abgangArten } from './AbgangDialog.tsx'
+import { abgangArtenFuer } from './AbgangDialog.tsx'
 import { BuchwertVerlauf } from './BuchwertVerlauf.tsx'
 import { zeileName } from '../../../veranlagung/texte.ts'
 import { endeInWorten } from './texte.ts'
@@ -106,32 +106,56 @@ function Inhalt({
   const ende = { letztesJahr: plan.letztesJahr, endetDurchAbgang: plan.endetDurchAbgang, abgangDatum: stand.abgang?.datum ?? null }
   const bereiche = useBereiche(mandantId, jahr)
   const nurArbeitsmittel = bereiche.veranlagung && !bereiche.betrieb
+  // The Veranlagung takes some work equipment at once instead of by the plan; then no plan is shown.
+  const ohnePlan = plan.veranlagungBehandlung === 'Sofortabzug' || plan.veranlagungBehandlung === 'Mobiliar' ? plan.veranlagungBehandlung : null
+  const jahrDerInbetriebnahme = data.inbetriebnahme ? Number(data.inbetriebnahme.slice(0, 4)) : jahr
+  const arten = abgangArtenFuer(nurArbeitsmittel)
 
   return (
     <Dialog size="xl" title={bezeichnung} description={detail.technischeAnlage ? `Gehört zur technischen Anlage ${detail.technischeAnlage.bezeichnung}.` : undefined} onClose={onClose}>
       <div className="grid gap-8">
-        <div className="grid gap-1">
-          <p className="text-xl font-semibold">{endeInWorten(ende, jahr)}.</p>
-          <p className="text-ink-muted">{standImJahr(plan)}</p>
-        </div>
+        {ohnePlan ? null : (
+          <div className="grid gap-1">
+            <p className="text-xl font-semibold">{endeInWorten(ende, jahr)}.</p>
+            <p className="text-ink-muted">{standImJahr(plan)}</p>
+          </div>
+        )}
 
         {plan.abweichung ? <AbweichungHinweis abweichung={plan.abweichung} plan={plan} /> : null}
 
-        {/* The plan first: it is what the printed sheet cannot show. */}
-        <section aria-labelledby={planTitelId} className="grid gap-4">
-          <div>
-            <h3 id={planTitelId}>Plan über alle Jahre</h3>
-            <p className="mt-1 max-w-prose text-ink-muted">
-              Der Buchwert ist, was das Wirtschaftsgut laut Plan noch wert ist: die Anschaffungskosten weniger allem, was bis dahin abgeschrieben wurde.
-              {plan.halbeAbschreibungImErstenJahr ? ` ${halbjahrErklaerung(plan)}` : null}
-              {rekonstruiert.length > 0
-                ? ` Die Jahre bis ${rekonstruiert.at(-1)?.jahr} liegen vor diesen Büchern; sie sind nach demselben Plan nachgerechnet, damit der Verlauf zu sehen ist.`
-                : null}
+        {ohnePlan ? (
+          <section aria-labelledby={planTitelId} className="grid gap-2">
+            <h3 id={planTitelId}>In der Arbeitnehmerveranlagung</h3>
+            <p className="max-w-prose text-ink-muted">
+              {ohnePlan === 'Sofortabzug'
+                ? 'Wird in der Veranlagung im Jahr der Anschaffung zur Gänze abgesetzt (geringwertig oder ein Jahr Nutzungsdauer); einen Abschreibungsplan gibt es dafür nicht.'
+                : 'Mobiliar wird nicht abgeschrieben: Es zählt im Jahr der Anschaffung bis zum Höchstbetrag, der Rest wird vorgetragen.'}
             </p>
-          </div>
-          <BuchwertVerlauf plan={plan.jahre} anschaffungskosten={data.anschaffungskosten ?? 0} jahr={jahr} />
-          <PlanTabelle plan={plan} jahr={jahr} bezeichnung={bezeichnung} kosten={data.anschaffungskosten ?? 0} />
-        </section>
+            <p>
+              <Link to="/m/$mandantId/veranlagung" params={{ mandantId }} search={{ jahr: jahrDerInbetriebnahme }}>
+                Veranlagung {jahrDerInbetriebnahme} öffnen
+              </Link>
+            </p>
+          </section>
+        ) : (
+          /* The plan first: it is what the printed sheet cannot show. */
+          <section aria-labelledby={planTitelId} className="grid gap-4">
+            <div>
+              <h3 id={planTitelId}>Plan über alle Jahre</h3>
+              <p className="mt-1 max-w-prose text-ink-muted">
+                Der Buchwert ist, was das Wirtschaftsgut laut Plan noch wert ist: die Anschaffungskosten weniger allem, was bis dahin abgeschrieben wurde.
+                {plan.halbeAbschreibungImErstenJahr ? ` ${halbjahrErklaerung(plan)}` : null}
+                {rekonstruiert.length > 0
+                  ? nurArbeitsmittel
+                    ? ` Die Jahre bis ${rekonstruiert.at(-1)?.jahr} liegen vor der Übernahme; sie sind nach demselben Plan nachgerechnet, damit der Verlauf zu sehen ist.`
+                    : ` Die Jahre bis ${rekonstruiert.at(-1)?.jahr} liegen vor diesen Büchern; sie sind nach demselben Plan nachgerechnet, damit der Verlauf zu sehen ist.`
+                  : null}
+              </p>
+            </div>
+            <BuchwertVerlauf plan={plan.jahre} anschaffungskosten={data.anschaffungskosten ?? 0} jahr={jahr} />
+            <PlanTabelle plan={plan} jahr={jahr} bezeichnung={bezeichnung} kosten={data.anschaffungskosten ?? 0} />
+          </section>
+        )}
 
         <section aria-labelledby={angabenTitelId} className="grid gap-4">
           <h3 id={angabenTitelId}>Angaben</h3>
@@ -155,22 +179,34 @@ function Inhalt({
             <Angabe
               label="Anschaffungskosten"
               hint={
-                nurArbeitsmittel
-                  ? 'Was die Anschaffung gekostet hat, mit Umsatzsteuer; das wird über die Jahre abgeschrieben.'
-                  : 'Was die Anschaffung gekostet hat (netto, als Kleinunternehmer mit Umsatzsteuer); das wird über die Jahre abgeschrieben.'
+                ohnePlan
+                  ? 'Was die Anschaffung gekostet hat, mit Umsatzsteuer.'
+                  : nurArbeitsmittel
+                    ? 'Was die Anschaffung gekostet hat, mit Umsatzsteuer; das wird über die Jahre abgeschrieben.'
+                    : 'Was die Anschaffung gekostet hat (netto, als Kleinunternehmer mit Umsatzsteuer); das wird über die Jahre abgeschrieben.'
               }
             >
               <Amount value={data.anschaffungskosten ?? 0} />
             </Angabe>
-            <Angabe label="Nutzungsdauer" hint="So viele Jahre wird das Wirtschaftsgut voraussichtlich genutzt – und so lange abgeschrieben.">
-              {data.nutzungsdauerJahre === 1 ? '1 Jahr' : `${data.nutzungsdauerJahre} Jahre`}, je Jahr <Amount value={plan.jahresbetrag} />
-            </Angabe>
             <Angabe
-              label={`Erstes Jahr ${plan.erstesJahr}`}
-              hint={plan.halbeAbschreibungImErstenJahr ? 'In der zweiten Jahreshälfte in Betrieb genommen (Halbjahresregel).' : 'In der ersten Jahreshälfte in Betrieb genommen.'}
+              label="Nutzungsdauer"
+              hint={ohnePlan ? 'So viele Jahre wird es voraussichtlich genutzt.' : 'So viele Jahre wird das Wirtschaftsgut voraussichtlich genutzt – und so lange abgeschrieben.'}
             >
-              {plan.halbeAbschreibungImErstenJahr ? 'Halbe Jahresabschreibung' : 'Volle Jahresabschreibung'}
+              {data.nutzungsdauerJahre === 1 ? '1 Jahr' : `${data.nutzungsdauerJahre} Jahre`}
+              {ohnePlan ? null : (
+                <>
+                  , je Jahr <Amount value={plan.jahresbetrag} />
+                </>
+              )}
             </Angabe>
+            {ohnePlan ? null : (
+              <Angabe
+                label={`Erstes Jahr ${plan.erstesJahr}`}
+                hint={plan.halbeAbschreibungImErstenJahr ? 'In der zweiten Jahreshälfte in Betrieb genommen (Halbjahresregel).' : 'In der ersten Jahreshälfte in Betrieb genommen.'}
+              >
+                {plan.halbeAbschreibungImErstenJahr ? 'Halbe Jahresabschreibung' : 'Volle Jahresabschreibung'}
+              </Angabe>
+            )}
             <Angabe label="Herkunft">
               {detail.buchung ? (
                 <BuchungVerweis mandantId={mandantId} buchung={detail.buchung} />
@@ -184,15 +220,15 @@ function Inhalt({
             </Angabe>
             {stand.abgang?.art ? (
               <Angabe label="Abgang" className="sm:col-span-2">
-                {abgangArten[stand.abgang.art].label} am {stand.abgang.datum ? formatDate(stand.abgang.datum) : '–'}
+                {arten[stand.abgang.art].label} am {stand.abgang.datum ? formatDate(stand.abgang.datum) : '–'}
                 {stand.abgang.erloes !== null ? (
                   <>
-                    , {abgangArten[stand.abgang.art].erloes} <Amount value={stand.abgang.erloes} />
+                    , {arten[stand.abgang.art].erloes} <Amount value={stand.abgang.erloes} />
                   </>
                 ) : null}
-                {plan.abgang ? (
+                {plan.abgang && !ohnePlan ? (
                   <>
-                    . Restbuchwert, der mit dem Abgang geht: <Amount value={plan.abgang.restbuchwert} />
+                    . {nurArbeitsmittel ? 'Restbuchwert am Tag des Abgangs' : 'Restbuchwert, der mit dem Abgang geht'}: <Amount value={plan.abgang.restbuchwert} />
                   </>
                 ) : null}
               </Angabe>

@@ -37,6 +37,8 @@ export interface AnlagenverzeichnisEintrag {
   abgangDatum: string | null
   /** The book value it was taken over with differs from the calculated one. */
   abweichung: boolean
+  /** How the Arbeitnehmerveranlagung treats it. Missing from an older server. */
+  veranlagungBehandlung?: VeranlagungBehandlung | null
 }
 
 export interface AnlagenverzeichnisSummen {
@@ -145,6 +147,8 @@ export interface WirtschaftsgutPlan {
   abweichung: Buchwertabweichung | null
   abgang: AbgangErgebnis | null
   zeile: AnlagenverzeichnisZeile
+  /** How the Arbeitnehmerveranlagung treats it; the plan stays the plan of the Anlagen. Missing from an older server. */
+  veranlagungBehandlung?: VeranlagungBehandlung | null
 }
 
 export interface Verweis {
@@ -166,6 +170,13 @@ export interface WirtschaftsgutDetail {
   abgangBuchung: BuchungVerweis | null
   plan: WirtschaftsgutPlan
 }
+
+/**
+ * How the Arbeitnehmerveranlagung treats a Wirtschaftsgut with a line there: by the plan, in full in
+ * the year of the Inbetriebnahme (geringwertig or one year of use), or as furniture up to a maximum.
+ * Null without a line or without a rule set for that year.
+ */
+export type VeranlagungBehandlung = 'Abschreibung' | 'Sofortabzug' | 'Mobiliar'
 
 const base = (mandantId: string) => `/mandanten/${mandantId}/wirtschaftsgueter`
 

@@ -26,43 +26,56 @@ export type Herkunft = 'angeschafft' | 'uebernommen'
 
 const required = 'Bitte ausfüllen.'
 
-const schema = z
-  .object({
-    bezeichnung: z.string().trim().min(1, required),
-    herkunft: z.enum(['angeschafft', 'uebernommen']),
-    inbetriebnahme: z.string().min(1, 'Bitte den Tag angeben, an dem es in Betrieb ging.'),
-    anschaffungsdatum: z.string(),
-    anschaffungskosten: z.number().nullable(),
-    nutzungsdauerJahre: z.string().regex(/^\s*\d{1,3}\s*$/, 'Bitte die Nutzungsdauer in ganzen Jahren angeben, zum Beispiel 20.'),
-    stichtag: z.string(),
-    buchwert: z.number().nullable(),
-    technischeAnlageId: z.string(),
-    lieferantId: z.string(),
-    note: z.string(),
-    veranlagungZeile: z.string(),
-    privatanteilProzent: z.number().nullable(),
-  })
-  .superRefine((values, context) => {
-    if (values.anschaffungskosten === null || values.anschaffungskosten <= 0) {
-      context.addIssue({ code: 'custom', path: ['anschaffungskosten'], message: 'Bitte die Anschaffungskosten angeben, mehr als 0 €.' })
-    }
-    if (values.herkunft === 'uebernommen' && values.stichtag === '') {
-      context.addIssue({ code: 'custom', path: ['stichtag'], message: 'Bitte den Stichtag angeben, für diese Bücher den 31.12.2025.' })
-    }
-    if (values.herkunft === 'uebernommen' && values.buchwert === null) {
-      context.addIssue({ code: 'custom', path: ['buchwert'], message: 'Bitte den Buchwert am Stichtag laut bisherigem Anlagenverzeichnis angeben.' })
-    }
-    if (values.herkunft === 'uebernommen' && values.veranlagungZeile === 'ErgonomischesMobiliar') {
-      context.addIssue({
-        code: 'custom',
-        path: ['veranlagungZeile'],
-        message: 'Mobiliar wird nicht abgeschrieben und lässt sich daher nicht übernehmen. Was aus früheren Jahren offen ist, bitte in den Einstellungen der Veranlagung als Vortrag eintragen.',
-      })
-    }
-    if (values.privatanteilProzent !== null && values.privatanteilProzent > 100) {
-      context.addIssue({ code: 'custom', path: ['privatanteilProzent'], message: 'Bitte höchstens 100 % angeben.' })
-    }
-  })
+/** The checks; `nurArbeitsmittel` (a private person without a business) only changes the words about the takeover. */
+const schemaFuer = (nurArbeitsmittel: boolean) =>
+  z
+    .object({
+      bezeichnung: z.string().trim().min(1, required),
+      herkunft: z.enum(['angeschafft', 'uebernommen']),
+      inbetriebnahme: z.string().min(1, 'Bitte den Tag angeben, an dem es in Betrieb ging.'),
+      anschaffungsdatum: z.string(),
+      anschaffungskosten: z.number().nullable(),
+      nutzungsdauerJahre: z.string().regex(/^\s*\d{1,3}\s*$/, 'Bitte die Nutzungsdauer in ganzen Jahren angeben, zum Beispiel 20.'),
+      stichtag: z.string(),
+      buchwert: z.number().nullable(),
+      technischeAnlageId: z.string(),
+      lieferantId: z.string(),
+      note: z.string(),
+      veranlagungZeile: z.string(),
+      privatanteilProzent: z.number().nullable(),
+    })
+    .superRefine((values, context) => {
+      if (values.anschaffungskosten === null || values.anschaffungskosten <= 0) {
+        context.addIssue({ code: 'custom', path: ['anschaffungskosten'], message: 'Bitte die Anschaffungskosten angeben, mehr als 0 €.' })
+      }
+      if (values.herkunft === 'uebernommen' && values.stichtag === '') {
+        context.addIssue({
+          code: 'custom',
+          path: ['stichtag'],
+          message: nurArbeitsmittel ? 'Bitte den Stichtag angeben, den 31.12. des letzten Jahres, das schon veranlagt ist.' : 'Bitte den Stichtag angeben, für diese Bücher den 31.12.2025.',
+        })
+      }
+      if (values.herkunft === 'uebernommen' && values.buchwert === null) {
+        context.addIssue({
+          code: 'custom',
+          path: ['buchwert'],
+          message: nurArbeitsmittel ? 'Bitte den Buchwert am Stichtag angeben.' : 'Bitte den Buchwert am Stichtag laut bisherigem Anlagenverzeichnis angeben.',
+        })
+      }
+      if (values.herkunft === 'uebernommen' && values.veranlagungZeile === 'ErgonomischesMobiliar') {
+        context.addIssue({
+          code: 'custom',
+          path: ['veranlagungZeile'],
+          message: 'Mobiliar wird nicht abgeschrieben und lässt sich daher nicht übernehmen. Was aus früheren Jahren offen ist, bitte in den Einstellungen der Veranlagung als Vortrag eintragen.',
+        })
+      }
+      if (values.privatanteilProzent !== null && values.privatanteilProzent > 100) {
+        context.addIssue({ code: 'custom', path: ['privatanteilProzent'], message: 'Bitte höchstens 100 % angeben.' })
+      }
+    })
+
+const schema = schemaFuer(false)
+const schemaArbeitsmittel = schemaFuer(true)
 
 type Werte = z.infer<typeof schema>
 
@@ -170,21 +183,21 @@ export function WirtschaftsgutForm({
   const anlagen = useQuery(stammdatenQuery(mandantId, 'anlagen'))
   const partner = useQuery(stammdatenQuery(mandantId, 'geschaeftspartner'))
   const [fehler, setFehler] = useState<string | null>(null)
+  const gewaehltesJahr = useJahr()
+  const bereiche = useBereiche(mandantId, gewaehltesJahr)
+  // A Privatperson without a business keeps work equipment here: gross, no Vorsteuer, no technical plant.
+  const nurArbeitsmittel = bereiche.veranlagung && !bereiche.betrieb
   const {
     register,
     control,
     handleSubmit,
     setError,
     formState: { errors, isSubmitting, isDirty },
-  } = useForm<Werte>({ defaultValues: werteAus(stand, herkunft), resolver: zodResolver(schema) })
+  } = useForm<Werte>({ defaultValues: werteAus(stand, herkunft), resolver: zodResolver(nurArbeitsmittel ? schemaArbeitsmittel : schema) })
   const gewaehlt = useWatch({ control, name: 'herkunft' })
   // Net only where the Vorsteuer is deducted: the year of the purchase, else the chosen one, as the server counts it.
   const angeschafft = useWatch({ control, name: 'anschaffungsdatum' })
-  const gewaehltesJahr = useJahr()
   const vorsteuerabzug = useVorsteuerabzug(mandantId, /^\d{4}-/.test(angeschafft) ? Number(angeschafft.slice(0, 4)) : gewaehltesJahr)
-  const bereiche = useBereiche(mandantId, gewaehltesJahr)
-  // A Privatperson without a business keeps work equipment here: gross, no Vorsteuer, no technical plant.
-  const nurArbeitsmittel = bereiche.veranlagung && !bereiche.betrieb
   const kosten = nurArbeitsmittel ? arbeitsmittelKosten : anschaffungskostenText(vorsteuerabzug)
   const zeile = useWatch({ control, name: 'veranlagungZeile' })
   const mitVeranlagung = bereiche.veranlagung || Boolean(stand?.data.veranlagungZeile)
@@ -244,10 +257,12 @@ export function WirtschaftsgutForm({
                 { value: 'uebernommen', label: 'Übernommen' },
               ]}
               hint={
-                field.value === 'uebernommen'
-                  ? 'Vor dem Beginn dieser Bücher angeschafft: Es kommt mit seinem Buchwert vom 31.12.2025 herein, ohne die alten Belege.'
-                  : nurArbeitsmittel
-                    ? 'Seit dem Beginn dieser Bücher gekauft; abgeschrieben wird ab dem Jahr der Inbetriebnahme.'
+                nurArbeitsmittel
+                  ? field.value === 'uebernommen'
+                    ? 'Schon früher gekauft und in einer Veranlagung abgeschrieben: Es kommt mit seinem Buchwert zu einem 31.12. herein, ohne die alten Belege.'
+                    : 'Hier mit seinem Beleg erfasst; abgeschrieben wird ab dem Jahr der Inbetriebnahme.'
+                  : field.value === 'uebernommen'
+                    ? 'Vor dem Beginn dieser Bücher angeschafft: Es kommt mit seinem Buchwert vom 31.12.2025 herein, ohne die alten Belege.'
                     : 'In diesen Büchern gekauft; die Anschaffungskosten sind der Zugang im Jahr der Inbetriebnahme.'
               }
             />
@@ -325,7 +340,12 @@ export function WirtschaftsgutForm({
         {gewaehlt === 'uebernommen' ? (
           <fieldset className="grid gap-4 rounded-card border border-line p-4 sm:grid-cols-2">
             <legend className="px-1 text-[0.9375rem] font-semibold">Übernahme</legend>
-            <DateField label="Stichtag" error={errors.stichtag?.message} hint="Immer ein 31.12.; für diese Bücher der 31.12.2025." {...register('stichtag')} />
+            <DateField
+              label="Stichtag"
+              error={errors.stichtag?.message}
+              hint={nurArbeitsmittel ? 'Immer ein 31.12.: das Ende des letzten Jahres, das schon veranlagt ist.' : 'Immer ein 31.12.; für diese Bücher der 31.12.2025.'}
+              {...register('stichtag')}
+            />
             <Controller
               control={control}
               name="buchwert"
@@ -339,7 +359,11 @@ export function WirtschaftsgutForm({
                   name={field.name}
                   ref={field.ref}
                   error={errors.buchwert?.message}
-                  hint="Laut bisherigem Anlagenverzeichnis. Weicht er vom Plan ab, zeigt der Plan den Unterschied."
+                  hint={
+                    nurArbeitsmittel
+                      ? 'Anschaffungskosten weniger der Abschreibung, die bisher in den Veranlagungen abgesetzt wurde. Weicht er vom Plan ab, zeigt der Plan den Unterschied.'
+                      : 'Laut bisherigem Anlagenverzeichnis. Weicht er vom Plan ab, zeigt der Plan den Unterschied.'
+                  }
                 />
               )}
             />

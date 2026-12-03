@@ -5,6 +5,8 @@ import { z } from 'zod'
 import { useRecordAbgang, type AbgangArt, type WirtschaftsgutStand } from '../../../api/anlagenverzeichnis.ts'
 import { ApiError } from '../../../api/client.ts'
 import { errorText } from '../../../api/queries.ts'
+import { useBereiche } from '../../../app/bereiche.ts'
+import { useJahr } from '../../../app/mandantContext.ts'
 import { Button } from '../../../ui/Button.tsx'
 import { Dialog, DialogActions } from '../../../ui/Dialog.tsx'
 import { Notice } from '../../../ui/Feedback.tsx'
@@ -16,6 +18,18 @@ export const abgangArten: Record<AbgangArt, { label: string; erloes: string; hin
   Verkauf: { label: 'Verkauft', erloes: 'Verkaufserlös netto', hinweis: 'Was der Käufer netto bezahlt hat.' },
   Ausscheiden: { label: 'Verschrottet', erloes: 'Erlös, falls es einen gab', hinweis: 'Verschrottet, zerstört oder gestohlen; meist ohne Erlös.' },
   Entnahme: { label: 'Entnommen', erloes: 'Wert bei der Entnahme', hinweis: 'Privat entnommen, ins Privatvermögen übernommen: der Wert, den es an dem Tag hatte.' },
+}
+
+/** The same for a private person without a business: work equipment has no net amount and is not „entnommen“. */
+export const abgangArtenArbeitsmittel: Record<AbgangArt, { label: string; erloes: string; hinweis: string }> = {
+  Verkauf: { label: 'Verkauft', erloes: 'Verkaufserlös', hinweis: 'Was der Käufer bezahlt hat.' },
+  Ausscheiden: { label: 'Verschrottet', erloes: 'Erlös, falls es einen gab', hinweis: 'Kaputt, entsorgt oder gestohlen; meist ohne Erlös.' },
+  Entnahme: { label: 'Nur noch privat', erloes: 'Wert an dem Tag', hinweis: 'Ab diesem Tag nur noch privat genutzt: der Wert, den es an dem Tag hatte.' },
+}
+
+/** The words for how a Wirtschaftsgut left, as fit for the Mandant. */
+export function abgangArtenFuer(nurArbeitsmittel: boolean) {
+  return nurArbeitsmittel ? abgangArtenArbeitsmittel : abgangArten
 }
 
 const schema = z.object({
@@ -51,6 +65,10 @@ export function AbgangDialog({
     formState: { errors, isSubmitting },
   } = useForm<Werte>({ defaultValues: { art: 'Verkauf', datum: '', erloes: null }, resolver: zodResolver(schema) })
   const art = useWatch({ control, name: 'art' })
+  const bereiche = useBereiche(mandantId, useJahr())
+  // A private person without a business: work equipment leaves the job, not a business.
+  const nurArbeitsmittel = bereiche.veranlagung && !bereiche.betrieb
+  const arten = abgangArtenFuer(nurArbeitsmittel)
 
   const speichern = handleSubmit(async (werte) => {
     setFehler(null)
@@ -67,7 +85,11 @@ export function AbgangDialog({
   return (
     <Dialog
       title="Abgang erfassen"
-      description={`${stand.data.bezeichnung ?? 'Das Wirtschaftsgut'} verlässt den Betrieb. Sein Restbuchwert geht mit; danach wird nichts mehr abgeschrieben.`}
+      description={
+        nurArbeitsmittel
+          ? `${stand.data.bezeichnung ?? 'Das Arbeitsmittel'} wird nicht mehr beruflich genutzt; danach wird nichts mehr abgeschrieben.`
+          : `${stand.data.bezeichnung ?? 'Das Wirtschaftsgut'} verlässt den Betrieb. Sein Restbuchwert geht mit; danach wird nichts mehr abgeschrieben.`
+      }
       onClose={onClose}
     >
       <form onSubmit={(event) => void speichern(event)} noValidate className="grid gap-5">
@@ -79,8 +101,8 @@ export function AbgangDialog({
               label="Wie"
               value={field.value}
               onValueChange={field.onChange}
-              options={(Object.keys(abgangArten) as AbgangArt[]).map((value) => ({ value, label: abgangArten[value].label }))}
-              hint={abgangArten[field.value].hinweis}
+              options={(Object.keys(arten) as AbgangArt[]).map((value) => ({ value, label: arten[value].label }))}
+              hint={arten[field.value].hinweis}
             />
           )}
         />
@@ -95,7 +117,7 @@ export function AbgangDialog({
           name="erloes"
           render={({ field }) => (
             <MoneyField
-              label={abgangArten[art].erloes}
+              label={arten[art].erloes}
               allowNegative={false}
               value={field.value}
               onValueChange={field.onChange}
