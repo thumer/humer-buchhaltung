@@ -36,7 +36,8 @@ public sealed record KategorieData(
     string? Hinweis = null,
     IReadOnlyList<AuswertungszeileZuordnung>? Auswertungszeilen = null,
     bool RegelmaessigWiederkehrend = false,
-    string? NichtAnsetzbareKostenart = null);
+    string? NichtAnsetzbareKostenart = null,
+    string? VeranlagungZeile = null);
 
 /// <summary>
 /// What an Einnahme or Ausgabe is about ("Netzkosten", "Einspeisung"). Buchungen are sorted
@@ -105,6 +106,13 @@ public sealed class Kategorie : IStammdaten<Kategorie, KategorieData>
     /// </summary>
     public string? NichtAnsetzbareKostenart { get; private set; }
 
+    /// <summary>
+    /// The line of the Arbeitnehmerveranlagung a Buchung with this Kategorie counts in, for every year (the Kennzahl of the
+    /// line hangs on the year, the line does not); null for a Kategorie that does not count there. An Einnahme in a line of
+    /// expenses is a refund; in <see cref="Regelwerk.VeranlagungZeile.Nebeneinkuenfte"/> both sides count.
+    /// </summary>
+    public Regelwerk.VeranlagungZeile? VeranlagungZeile { get; private set; }
+
     public string DisplayLabel => Name;
 
     /// <summary>Einnahmen before Ausgaben, then by the chosen order, then by name.</summary>
@@ -136,7 +144,27 @@ public sealed class Kategorie : IStammdaten<Kategorie, KategorieData>
 
         CheckAuswertungszeilen(data, check);
         CheckNichtAnsetzbar(data, check);
+        CheckVeranlagungZeile(data, check);
         return check.Errors;
+    }
+
+    /// <summary>The code of a line of the Veranlagung, exactly as the enum names it; a Kategorie that is not entered feeds none.</summary>
+    private static void CheckVeranlagungZeile(KategorieData data, Checker check)
+    {
+        const string Field = "veranlagungZeile";
+        if (Checker.Clean(data.VeranlagungZeile) is not { } code)
+        {
+            return;
+        }
+
+        if (!Regelwerk.VeranlagungZeilen.TryParse(code, out _))
+        {
+            check.Add(Field, FieldErrorCode.InvalidValue);
+        }
+        else if (data.NichtAnsetzbar)
+        {
+            check.Add(Field, FieldErrorCode.Inconsistent);
+        }
     }
 
     /// <summary>Each entry names a year with a rule set and a line of that year on the same side as the Kategorie.</summary>
@@ -241,11 +269,12 @@ public sealed class Kategorie : IStammdaten<Kategorie, KategorieData>
         ];
         RegelmaessigWiederkehrend = data.RegelmaessigWiederkehrend;
         NichtAnsetzbareKostenart = Checker.Clean(data.NichtAnsetzbareKostenart);
+        VeranlagungZeile = Regelwerk.VeranlagungZeilen.TryParse(data.VeranlagungZeile, out var zeile) ? zeile : null;
     }
 
     /// <summary>The line this Kategorie feeds in <paramref name="jahr"/>, or null when it is not assigned for that year.</summary>
     public string? AuswertungszeileFor(int jahr) => Auswertungszeilen.FirstOrDefault(entry => entry.Jahr == jahr)?.Zeile;
 
     public KategorieData ToData() =>
-        new(Name, Kind, IsActive, SortOrder, Kennzahlen, Note, NichtAnsetzbar, Hinweis, Auswertungszeilen, RegelmaessigWiederkehrend, NichtAnsetzbareKostenart);
+        new(Name, Kind, IsActive, SortOrder, Kennzahlen, Note, NichtAnsetzbar, Hinweis, Auswertungszeilen, RegelmaessigWiederkehrend, NichtAnsetzbareKostenart, VeranlagungZeile?.ToString());
 }

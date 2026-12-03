@@ -17,7 +17,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261202230621_AddLohnzettel";
+    public override string LastMigrationId => "20261202235730_AddVeranlagungAusfuellhilfe";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -78,6 +78,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("NutzungsdauerJahre")
                     .HasColumnType("int");
 
+                b.Property<decimal>("PrivatanteilProzent")
+                    .HasPrecision(5, 2)
+                    .HasColumnType("decimal(5,2)");
+
                 b.Property<Guid?>("TechnischeAnlageId")
                     .HasColumnType("uniqueidentifier");
 
@@ -91,6 +95,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateOnly?>("UebernahmeStichtag")
                     .HasColumnType("date");
+
+                b.Property<string>("VeranlagungZeile")
+                    .HasMaxLength(50)
+                    .HasColumnType("nvarchar(50)");
 
                 b.Property<int>("Version")
                     .IsConcurrencyToken()
@@ -2215,6 +2223,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("SortOrder")
                     .HasColumnType("int");
 
+                b.Property<string>("VeranlagungZeile")
+                    .HasMaxLength(50)
+                    .HasColumnType("nvarchar(50)");
+
                 b.HasKey("Id");
 
                 b.ToTable("Kategorien", "core");
@@ -3068,6 +3080,105 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("MandantId", "Jahr");
 
                 b.ToTable("Lohnzettel", "core");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Veranlagung.VeranlagungEinreichung", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<decimal>("AnrechenbareLohnsteuer")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<Guid?>("BerichtigtEinreichungId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateOnly>("EingereichtAm")
+                    .HasColumnType("date");
+
+                b.Property<int>("Jahr")
+                    .HasColumnType("int");
+
+                b.Property<int>("LohnzettelAnzahl")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<decimal>("MobiliarVortragInsFolgejahr")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<DateTimeOffset>("RecordedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("RecordedBy")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<decimal>("SteuerpflichtigeBezuege")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<string>("Zeilen")
+                    .IsRequired()
+                    .HasColumnType("nvarchar(max)");
+
+                b.Property<DateTimeOffset?>("ZurueckgenommenAm")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid?>("ZurueckgenommenVon")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("ZuruecknahmeGrund")
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId", "BerichtigtEinreichungId")
+                    .IsUnique()
+                    .HasFilter("[BerichtigtEinreichungId] IS NOT NULL AND [ZurueckgenommenAm] IS NULL");
+
+                b.HasIndex("MandantId", "Jahr")
+                    .IsUnique()
+                    .HasFilter("[BerichtigtEinreichungId] IS NULL AND [ZurueckgenommenAm] IS NULL");
+
+                b.ToTable("VeranlagungEinreichungen", "core");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Veranlagung.VeranlagungJahr", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Jahr")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<decimal?>("MobiliarVortragStart")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<string>("Notiz")
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.Property<bool>("TelearbeitVereinbart")
+                    .HasColumnType("bit");
+
+                b.Property<int>("Version")
+                    .IsConcurrencyToken()
+                    .HasColumnType("int");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId", "Jahr")
+                    .IsUnique();
+
+                b.ToTable("VeranlagungJahre", "core");
             });
 
         modelBuilder.Entity("HumerBuchhaltung.Domain.Vermittlung.Vermittlungsfall", b =>
@@ -4136,6 +4247,30 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("MandantId", "BelegId")
                     .HasPrincipalKey("MandantId", "Id")
                     .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Veranlagung.VeranlagungEinreichung", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("HumerBuchhaltung.Domain.Veranlagung.VeranlagungEinreichung", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId", "BerichtigtEinreichungId")
+                    .HasPrincipalKey("MandantId", "Id")
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Veranlagung.VeranlagungJahr", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("HumerBuchhaltung.Domain.Vermittlung.Vermittlungsfall", b =>

@@ -35,7 +35,8 @@ internal static class VeranlagungSamples
 
     /// <summary>
     /// A Lohnzettel with its PDF (a Beleg that waited in the Belegprüfung and is zugeordnet now) and one of a health
-    /// insurance without a PDF, both in <paramref name="mandantId"/>.
+    /// insurance without a PDF, both in <paramref name="mandantId"/>; the settings of 2025, its Einreichung and a correction
+    /// that was taken back.
     /// </summary>
     public static async Task AddAsync(AppDbContext context, Guid mandantId)
     {
@@ -76,6 +77,36 @@ internal static class VeranlagungSamples
                 null),
             BuchhaltungSamples.ByTester.At);
         context.AddRange(pdf, mitPdf, krankengeld);
+
+        // The settings of a year, and the year marked as submitted with a correction that was taken back again.
+        var einstellungen = VeranlagungJahr.Create(Guid.CreateVersion7(), mandantId, 2025, new VeranlagungJahrData(120.00m, false, "Vortrag laut Bescheid 2024"));
+        einstellungen.Change(new VeranlagungJahrData(120.00m, true, "Vortrag laut Bescheid 2024"));
+        var summen = new LohnzettelSummen(2, 29_449.92m, 3_932.35m, 372.00m, 24.00m);
+        var eingereicht = VeranlagungEinreichung.Create(
+            Guid.CreateVersion7(),
+            mandantId,
+            2025,
+            new DateOnly(2026, 3, 20),
+            [
+                new VeranlagungEinreichungZeile(nameof(Domain.Regelwerk.VeranlagungZeile.DigitaleArbeitsmittel), "169", 167.40m, 41.40m),
+                new VeranlagungEinreichungZeile(nameof(Domain.Regelwerk.VeranlagungZeile.Spenden), null, 0m, 100.00m),
+            ],
+            summen,
+            189.00m,
+            null,
+            BuchhaltungSamples.ByTester);
+        var berichtigung = VeranlagungEinreichung.Create(
+            Guid.CreateVersion7(),
+            mandantId,
+            2025,
+            new DateOnly(2026, 4, 2),
+            [new VeranlagungEinreichungZeile(nameof(Domain.Regelwerk.VeranlagungZeile.Fachliteratur), "720", 49.90m, 49.90m)],
+            summen,
+            189.00m,
+            eingereicht,
+            BuchhaltungSamples.ByTester);
+        berichtigung.Zuruecknehmen("Berichtigung nicht abgeschickt.", BuchhaltungSamples.ByTester);
+        context.AddRange(einstellungen, eingereicht, berichtigung);
         await context.SaveChangesAsync();
     }
 }

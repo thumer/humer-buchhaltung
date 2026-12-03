@@ -269,7 +269,9 @@ internal sealed class AnlagenverzeichnisService(AppDbContext context, MandantSco
             input.NutzungsdauerJahre,
             input.BuchungId,
             input.Uebernahme is { } uebernahme ? UebernahmeData.MitBuchwert(uebernahme.Stichtag, uebernahme.Buchwert, input.Anschaffungskosten) : null,
-            input.Note);
+            input.Note,
+            input.PrivatanteilProzent,
+            input.VeranlagungZeile);
 
     private static WirtschaftsgutStand StandOf(Wirtschaftsgut gut) =>
         new(
@@ -285,7 +287,9 @@ internal sealed class AnlagenverzeichnisService(AppDbContext context, MandantSco
                 gut.NutzungsdauerJahre,
                 gut.BuchungId,
                 gut.UebernahmeStichtag is { } stichtag ? new UebernahmeInput(stichtag, gut.UebernahmeBuchwert) : null,
-                gut.Note),
+                gut.Note,
+                gut.PrivatanteilProzent,
+                gut.VeranlagungZeile?.ToString()),
             gut.AbgangDatum is { } datum ? new AbgangInput(datum, gut.AbgangArt, gut.AbgangErloes, gut.AbgangBuchungId) : null);
 
     /// <summary>The Wirtschaftsgut to change, tracked, when it exists and the change is based on its current version.</summary>
