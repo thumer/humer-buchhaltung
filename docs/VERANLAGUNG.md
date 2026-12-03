@@ -126,7 +126,9 @@ Die Anwendung sammelt die Grundlagen eines Mandanten, lässt den Fachkern rechne
 - **Welche Buchungen zählen:** bestätigte, bezahlte Buchungen nach der Jahresregel der Einnahmen-Ausgaben-Rechnung (`Periodenzuordnung.EinnahmenAusgabenJahr`: das Jahr der Zahlung, außer eine Person hat die Buchung um den Jahreswechsel bewusst dem Nachbarjahr zugeordnet). Vorschläge zählen nicht. Ein Storno zählt mit umgekehrten Beträgen in seinem eigenen Zahlungsjahr, wie in der Einnahmen-Ausgaben-Rechnung.
 - **Position:** je Position mit Zeile der Bruttobetrag mit dem Privatanteil der Position. Eine Einnahme (Erstattung) zählt negativ und mindert ihre Zeile. Bei Nebeneinkünften ist es umgekehrt (Einnahme positiv, Ausgabe negativ), ohne Privatanteil. Der Schritt nennt Buchung, Bezeichnung, Zahlungstag und ob ein Beleg da ist. Fällt die Zahlung über die Jahresregel in das Nachbarjahr, trägt der Schritt den 1. Jänner bzw. 31. Dezember des gerechneten Jahres.
 - **Ohne Zeile:** Buchungen des Jahres mit mindestens einer Position ohne Zeile werden gezählt (`ohneZeile`, Anzahl und Bruttosumme dieser Positionen); sie zählen nicht.
-- **Arbeitsmittel:** Ein Wirtschaftsgut des Anlagenverzeichnisses mit Zeile (nur Digitale Arbeitsmittel, Arbeitsmittel, Ergonomisches Mobiliar) und Privatanteil wird zum Arbeitsmittel; der Fachkern schreibt es ab. Mobiliar mit Übernahme aus früheren Jahren wird abgelehnt (es wird nie abgeschrieben; der Vortrag steht in den Einstellungen). Ein Privatanteil ohne Zeile wird abgelehnt. Anlagenverzeichnis und Einnahmen-Ausgaben-Rechnung lesen die beiden Felder nicht; für einen Betrieb bleibt alles, wie es war.
+- **Nicht bezahlt:** Eine bestätigte Buchung ohne Zahlungstag zählt nirgends (§ 19 EStG). Damit eine Ausgabe nicht still fehlt, nennt `nichtBezahlt` (Anzahl, Summe) die bestätigten Buchungen ohne Zahlungstag, deren Belegdatum im Jahr liegt und die mindestens eine Position mit Zeile haben; die Summe ist das Brutto dieser Positionen mit dem Vorzeichen, mit dem sie zählen würden (Ausgabe positiv, Erstattung negativ, Nebeneinkünfte umgekehrt). Nicht dabei: Vorschläge, eine unbezahlte Buchung, die vor der Zahlung storniert wurde, samt ihrem Storno (wie in der Einnahmen-Ausgaben-Rechnung), und die verknüpfte Anschaffung eines Arbeitsmittels (es zählt über seine Inbetriebnahme). Mit dem Zahlungstag zählt die Buchung im Jahr der Zahlung. Auch im Jahr ohne Regeln geliefert; das PDF nennt sie unter „Hinweise“. Einen eigenen Hinweis des Fachkerns gibt es dafür nicht; die Oberfläche bildet ihn.
+- **Arbeitsmittel:** Ein Wirtschaftsgut des Anlagenverzeichnisses mit Zeile (nur Digitale Arbeitsmittel, Arbeitsmittel, Ergonomisches Mobiliar) und Privatanteil wird zum Arbeitsmittel. Wie es zählt, entscheidet an einer Stelle `ArbeitsmittelBehandlungen.Fuer` (`Domain/Veranlagung/ArbeitsmittelBehandlung.cs`), die auch der Rechner verwendet: `Mobiliar` für Ergonomisches Mobiliar (nie abgeschrieben, zählt im Jahr der Inbetriebnahme), `Sofortabzug` bis zur GWG-Grenze (brutto) oder mit einem Jahr Nutzungsdauer, sonst `Abschreibung` nach dem Plan der Anlagen. Mobiliar mit Übernahme aus früheren Jahren wird abgelehnt (der Vortrag steht in den Einstellungen). Ein Privatanteil ohne Zeile wird abgelehnt. Anlagenverzeichnis und Einnahmen-Ausgaben-Rechnung rechnen mit den beiden Feldern nicht; für einen Betrieb bleibt alles, wie es war.
+- **Plan und Veranlagung:** Das Anlagenverzeichnis zeigt auch für ein Arbeitsmittel den Abschreibungsplan der Anlagen, unverändert. Daneben steht `veranlagungBehandlung` (`Abschreibung` | `Sofortabzug` | `Mobiliar`), bestimmt mit dem Regelwerk des Jahres der Inbetriebnahme; ohne Zeile oder ohne Regelwerk für dieses Jahr `null`. Bei `Sofortabzug` und `Mobiliar` folgt die Veranlagung dem Plan nicht; die Oberfläche zeigt dann statt des Plans einen Satz. Der Rechner selbst entscheidet mit dem Regelwerk des gerechneten Jahres; solange die GWG-Grenze gleich bleibt (1.000 € in 2025 bis 2027), ist das dasselbe.
 - **Keine doppelte Zählung:** Wie in der Einnahmen-Ausgaben-Rechnung entscheidet die Verknüpfung: Ist eine Buchung als Anschaffung eines Arbeitsmittels verknüpft (`Wirtschaftsgut.BuchungId`), zählen sie und ihr Storno weder als Position noch unter „ohne Zeile“; es zählt die Abschreibung. Die Standardkategorie „Anschaffung Arbeitsmittel (über der Grenze)“ hat keine Zeile. Eine unverknüpfte Position über der GWG-Grenze meldet der Fachkern (`PositionUeberGwgGrenze`).
 - **Lohnzettel:** Arbeitgeber → aktive Bezüge, Pension → Pension, Arbeitsmarktservice → Arbeitslosengeld, Krankenkasse → Krankengeld, **Sonstige → sonstige Bezüge nach § 69 (Annahme)**: Eine sonstige auszahlende Stelle stellt den Lohnzettel meist nach § 69 EStG aus (Krankengeld, Rehabilitationsgeld, Bauarbeiter-Urlaubskasse); im Zweifel ist der Fall damit eine Veranlagung von Amts wegen, nicht eine übersehene Pflicht. Homeoffice-Tage → Telearbeitstage, Homeoffice-Pauschale des Arbeitgebers → steuerfreie Telearbeitspauschale.
 - **Einstellungen des Jahres** (`VeranlagungJahr`, höchstens eine je Mandant und Jahr): Mobiliar-Vortrag als Startwert, Vereinbarung über Telearbeit (ab 2027), Notiz; Version beginnt bei 1, gespeichert wird nur auf der gelesenen Version (0, solange keine gespeichert ist).
@@ -170,7 +172,7 @@ Kategorie           { …, "veranlagungZeile": "Fachliteratur" }
 Wirtschaftsgut      { …, "privatanteilProzent": 20, "veranlagungZeile": "DigitaleArbeitsmittel" }
 ```
 
-`VeranlagungView` (ein Jahr ohne Regeln: `regelnVorhanden: false`, nur `jahr`, `jahreMitRegeln`, `einstellungen`, `einreichungen`, `ohneZeile`, alles andere leer oder `null`):
+`VeranlagungView` (ein Jahr ohne Regeln: `regelnVorhanden: false`, nur `jahr`, `jahreMitRegeln`, `einstellungen`, `einreichungen`, `ohneZeile`, `nichtBezahlt`, alles andere leer oder `null`):
 
 ```json
 {
@@ -200,7 +202,8 @@ Wirtschaftsgut      { …, "privatanteilProzent": 20, "veranlagungZeile": "Digit
   "einreichungen": ["VeranlagungEinreichungView, die neueste zuerst"],
   "vorjahr": null,
   "ohneZeile": { "anzahl": 0, "summe": 0 },
-  "vorlaeufig": ["Arbeitnehmerveranlagung 2027 vorläufig: …"]
+  "vorlaeufig": ["Arbeitnehmerveranlagung 2027 vorläufig: …"],
+  "nichtBezahlt": { "anzahl": 2, "summe": 29.90 }
 }
 ```
 
@@ -218,6 +221,12 @@ Wirtschaftsgut      { …, "privatanteilProzent": 20, "veranlagungZeile": "Digit
 `vorjahr` ist gesetzt, wenn das Vorjahr Regeln und Daten hat (für 2026: `{ "jahr": 2025, "zeilen": [{ "code": "Fachliteratur", "kennzahl": "720", "name": "…", "vorjahr": 49.90, "jahr": 64.50 }] }`, je Zeile das Einzutragende).
 
 `StandardkategorieView`: `{ "id": "…", "name": "Fachliteratur", "kind": "Ausgabe", "veranlagungZeile": "Fachliteratur" }`. Auf der Startseite (`GET offene-punkte`): `"veranlagung": { "art": "Offen" | "LohnzettelFehlt", "jahr": 2025, "titel": "Veranlagung 2025 offen", "faelligAm": "2030-12-31", "tageBis": 1489 }` oder `null`, dazu `"naechsterSchritt": "Veranlagung"`.
+
+**Anlagenverzeichnis** (`/wirtschaftsgueter`): Für ein Wirtschaftsgut mit `veranlagungZeile` tragen
+- die Liste `GET wirtschaftsgueter?jahr=2025` je Eintrag `zeilen[].veranlagungBehandlung` und
+- die Einzelansicht `GET wirtschaftsgueter/{id}?jahr=2025` im Plan `plan.veranlagungBehandlung`
+
+den Wert `"Abschreibung"`, `"Sofortabzug"` oder `"Mobiliar"` (Aufzählung `ArbeitsmittelBehandlung`, `Domain/Veranlagung/ArbeitsmittelBehandlung.cs`); sonst `null`. Der Plan daneben bleibt der Plan der Anlagen. Die Antworten auf Anlegen und Ändern (`WirtschaftsgutStand`) tragen das Feld nicht.
 
 Die Werte der Aufzählungen: `VeranlagungZeile`, `VeranlagungGruppe`, `VeranlagungErfassung`, `VeranlagungSchrittArt`, `VeranlagungHinweisCode`, `PflichtveranlagungGrund` (Fachkern, `Domain/Regelwerk` und `Domain/Veranlagung`); `VeranlagungQuelle`, `MobiliarVortragQuelle`, `VeranlagungAbweichungArt`, `VeranlagungOffenArt` (`Application/Veranlagung/IVeranlagungService.cs`).
 
