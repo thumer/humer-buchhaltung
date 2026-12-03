@@ -76,6 +76,10 @@ internal static class DemoVeranlagungSeeder
         books.Ausgabe("Pfarre Musterdorf", "KB-2026", Day(2026, 4, 30), "Kirchenbeitrag 2026", "Kirchenbeitrag", 290.00m);
         books.Ausgabe("Hilfswerk Beispiel", "SP-2026-06", Day(2026, 6, 6), "Spende Hochwasserhilfe", "Spenden", 120.00m);
         books.Einnahme("Verlag Muster", "VM-H-2026-05", Day(2026, 5, 18), "Honorar Fachartikel", "Nebeneinkünfte", 380.00m);
+        // Not paid yet: it counts in no year until the Zahlungsdatum is entered, and the page says so.
+        books.Ausgabe("Buchhandlung Beispiel", "BB-2026-1120", Day(2026, 11, 20), "Fachzeitschrift Jahresabo", "Fachliteratur", 89.00m, bezahlt: false);
+        // Under the limit for geringwertige Wirtschaftsgüter: kept as work equipment, deducted at once instead of by a plan.
+        var headset = books.Ausgabe("Elektronikmarkt Beispiel GmbH", "EM-2026-0915", Day(2026, 9, 15), "Headset mit Mikrofon", VeranlagungStandardkategorien.AnschaffungArbeitsmittel, 129.00m);
 
         context.AddRange(books.Partner.Values);
         context.AddRange(books.Buchungen.Select(entry => entry.Buchung));
@@ -94,6 +98,22 @@ internal static class DemoVeranlagungSeeder
                 Uebernahme: null,
                 Note: "Auch privat genutzt; geschätzter Privatanteil 20 %.",
                 PrivatanteilProzent: 20m,
+                VeranlagungZeile: Domain.Regelwerk.VeranlagungZeile.DigitaleArbeitsmittel.ToString())));
+        context.Add(Wirtschaftsgut.Create(
+            Guid.CreateVersion7(),
+            id,
+            new WirtschaftsgutData(
+                "Headset mit Mikrofon",
+                TechnischeAnlageId: null,
+                LieferantId: headset.Buchung.GeschaeftspartnerId,
+                Anschaffungsdatum: Day(2026, 9, 15),
+                Inbetriebnahme: Day(2026, 9, 15),
+                Anschaffungskosten: 129.00m,
+                NutzungsdauerJahre: 3,
+                BuchungId: headset.Buchung.Id,
+                Uebernahme: null,
+                Note: null,
+                PrivatanteilProzent: 0m,
                 VeranlagungZeile: Domain.Regelwerk.VeranlagungZeile.DigitaleArbeitsmittel.ToString())));
         await context.SaveChangesAsync(cancellationToken);
 
@@ -131,23 +151,23 @@ internal static class DemoVeranlagungSeeder
 
     private sealed record Eintrag(Buchung Buchung, string Partner, string Text, bool MitBeleg);
 
-    /// <summary>Collects partners and Buchungen; every Buchung is paid on its day and confirmed by the demo user.</summary>
+    /// <summary>Collects partners and Buchungen; every Buchung is confirmed by the demo user and, unless said otherwise, paid on its day.</summary>
     private sealed class Builder(Guid mandantId, IReadOnlyDictionary<string, Guid> kategorien, Confirmation confirmation)
     {
         public Dictionary<string, Geschaeftspartner> Partner { get; } = [];
 
         public List<Eintrag> Buchungen { get; } = [];
 
-        public Eintrag Ausgabe(string partner, string nummer, DateOnly tag, string text, string kategorie, decimal betrag, decimal? privatanteil = null, bool beleg = true) =>
-            Add(BuchungArt.Ausgabe, partner, nummer, tag, text, kategorie, betrag, Steuerfrei, privatanteil, beleg);
+        public Eintrag Ausgabe(string partner, string nummer, DateOnly tag, string text, string kategorie, decimal betrag, decimal? privatanteil = null, bool beleg = true, bool bezahlt = true) =>
+            Add(BuchungArt.Ausgabe, partner, nummer, tag, text, kategorie, betrag, Steuerfrei, privatanteil, beleg, bezahlt);
 
         public Eintrag Einnahme(string partner, string nummer, DateOnly tag, string text, string kategorie, decimal betrag) =>
-            Add(BuchungArt.Einnahme, partner, nummer, tag, text, kategorie, betrag, DemoVeranlagungSeeder.Einnahme, null, true);
+            Add(BuchungArt.Einnahme, partner, nummer, tag, text, kategorie, betrag, DemoVeranlagungSeeder.Einnahme, null, true, true);
 
-        private Eintrag Add(BuchungArt art, string partner, string nummer, DateOnly tag, string text, string kategorie, decimal betrag, string schluessel, decimal? privatanteil, bool beleg)
+        private Eintrag Add(BuchungArt art, string partner, string nummer, DateOnly tag, string text, string kategorie, decimal betrag, string schluessel, decimal? privatanteil, bool beleg, bool bezahlt)
         {
             var position = new BuchungPositionData(text, kategorien[kategorie], schluessel, betrag, 0m, betrag, privatanteil);
-            var data = new BuchungData(art, PartnerId(partner), nummer, tag, null, tag, Zahlungsweg.Bank, null, null, [position]);
+            var data = new BuchungData(art, PartnerId(partner), nummer, tag, null, bezahlt ? tag : null, Zahlungsweg.Bank, null, null, [position]);
             var eintrag = new Eintrag(Buchung.Record(Guid.CreateVersion7(), mandantId, data, Herkunft.Manuell, confirmation), partner, text, beleg);
             Buchungen.Add(eintrag);
             return eintrag;

@@ -296,7 +296,7 @@ export function PositionFelder({
             <div className="grid gap-1 text-sm text-ink-muted sm:pt-8">
               <p>
                 {ohneBetrieb
-                  ? beruflichText(position.privatanteilProzent, betraege, gewaehlterSchluessel?.kennzahl !== undefined, ohneSteuer)
+                  ? beruflichText(position.privatanteilProzent, betraege)
                   : privatText(position.privatanteilProzent, betraege)}
               </p>
               <p>
@@ -344,16 +344,11 @@ function privatText(prozent: number | null, betraege: PositionsBetraege | null |
 }
 
 /**
- * The same for a private person without a business: without Vorsteuer the gross share counts. It is
- * the server's business net share plus its share of the tax, the two amounts the sentence above shows
- * for a business; nothing new is calculated. For a key with tax but without Vorsteuer the server sends
- * no tax share, so the sentence stays without an amount.
+ * The same for a private person without a business: without Vorsteuer the share of the gross amount
+ * counts, as the server rounds it once – the amount the Arbeitnehmerveranlagung takes.
  */
-function beruflichText(prozent: number | null, betraege: PositionsBetraege | null | undefined, mitVorsteuer: boolean, ohneSteuer: boolean): string {
+function beruflichText(prozent: number | null, betraege: PositionsBetraege | null | undefined): string {
   if (prozent === null || prozent <= 0 || prozent > 100) return 'Nur der berufliche Teil zählt.'
   const beruflich = `${formatPercent(100 - prozent)}`
-  if (betraege?.betrieblichNetto == null || betraege.erwerbsteuer != null) return `Beruflich zählen ${beruflich}.`
-  if (ohneSteuer) return `Beruflich zählen ${beruflich}: ${formatEuro(betraege.betrieblichNetto)}.`
-  if (!mitVorsteuer || betraege.abziehbareVorsteuer == null) return `Beruflich zählen ${beruflich}.`
-  return `Beruflich zählen ${beruflich}: ${formatEuro(betraege.betrieblichNetto + betraege.abziehbareVorsteuer)}.`
+  return betraege?.betrieblichBrutto == null ? `Beruflich zählen ${beruflich}.` : `Beruflich zählen ${beruflich}: ${formatEuro(betraege.betrieblichBrutto)}.`
 }

@@ -62,6 +62,17 @@ public sealed class BetragsvorschlagTests
     }
 
     [TestMethod]
+    public void Privatanteil_GivesTheShareOfTheGrossAmount_RoundedOnce()
+    {
+        // 33.33 net and 6.67 tax: the halves round to 16.67 and 3.34, together 20.01; the half of 40.00 is 20.00.
+        var antwort = Betragsvorschlag.Berechne(2026, [new BetragsEingabe("VSt20", Betragsart.Brutto, 40.00m, null, 50m)])!;
+
+        Assert.AreEqual(20.00m, antwort.Positionen[0]!.BetrieblichBrutto);
+        Assert.AreEqual(16.67m, antwort.Positionen[0]!.BetrieblichNetto);
+        Assert.AreEqual(3.34m, antwort.Positionen[0]!.AbziehbareVorsteuer);
+    }
+
+    [TestMethod]
     public void IncompletePositions_AndKeysTheYearLacks_GiveNoAmounts_AndAYearWithoutRulesNothing()
     {
         var antwort = Betragsvorschlag.Berechne(2026,

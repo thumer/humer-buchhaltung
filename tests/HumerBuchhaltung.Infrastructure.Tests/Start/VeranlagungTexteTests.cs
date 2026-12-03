@@ -31,7 +31,7 @@ public sealed class VeranlagungTexteTests
     {
         var text = VeranlagungTexte.Hinweis(new VeranlagungHinweis(VeranlagungHinweisCode.MobiliarVortragBleibt, PruefSchwere.BitteAnsehen, VeranlagungZeile.ErgonomischesMobiliar, null, 189m), "Ergonomisch geeignetes Mobiliar", null);
 
-        StringAssert.StartsWith(text, "189,00 €");
+        StringAssert.Contains(text, "ein Vortrag von 189,00 €");
     }
 
     [TestMethod]
