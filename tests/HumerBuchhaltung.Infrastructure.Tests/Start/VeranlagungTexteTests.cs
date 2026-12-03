@@ -44,6 +44,22 @@ public sealed class VeranlagungTexteTests
     }
 
     [TestMethod]
+    public void Texte_2024_SayHomeoffice_LaterYearsTelearbeit()
+    {
+        var homeoffice = Regelwerke.ForJahr(2024).Veranlagung!.Telearbeit!.Begriffe;
+        var telearbeit = Regelwerke.ForJahr(2025).Veranlagung!.Telearbeit!.Begriffe;
+        static string Text(VeranlagungHinweisCode code, TelearbeitBegriffe begriffe) =>
+            VeranlagungTexte.Hinweis(new VeranlagungHinweis(code, PruefSchwere.Hinweis, null, null, 150m), null, null, begriffe);
+
+        Assert.AreEqual("Die Differenz zum Homeoffice-Pauschale (150,00 €) berücksichtigt das Finanzamt automatisch aus dem Lohnzettel. Bitte nicht eintragen.", Text(VeranlagungHinweisCode.TelearbeitDifferenzAutomatisch, homeoffice));
+        Assert.AreEqual("Die Differenz zur Telearbeitspauschale (150,00 €) berücksichtigt das Finanzamt automatisch aus dem Lohnzettel. Bitte nicht eintragen.", Text(VeranlagungHinweisCode.TelearbeitDifferenzAutomatisch, telearbeit));
+        StringAssert.Contains(Text(VeranlagungHinweisCode.DigitaleArbeitsmittelGekuerzt, homeoffice), "um das Homeoffice-Pauschale gekürzt");
+        StringAssert.Contains(Text(VeranlagungHinweisCode.MobiliarZuWenigTelearbeitstage, homeoffice), "die nötigen Homeoffice-Tage laut Lohnzettel");
+        Assert.AreEqual("Der Arbeitgeber hat mehr Homeoffice-Pauschale steuerfrei ausgezahlt, als zusteht.", VeranlagungTexte.Pflichtgrund(PflichtveranlagungGrund.TelearbeitspauschaleZuHoch, homeoffice));
+        Assert.AreEqual("Der Arbeitgeber hat mehr Telearbeitspauschale steuerfrei ausgezahlt, als zusteht.", VeranlagungTexte.Pflichtgrund(PflichtveranlagungGrund.TelearbeitspauschaleZuHoch));
+    }
+
+    [TestMethod]
     public void Offen_NamesTheYear()
     {
         Assert.AreEqual("Veranlagung 2025 offen", VeranlagungTexte.Offen(VeranlagungOffenArt.Offen, 2025));

@@ -310,14 +310,14 @@ public sealed class BuchungenTests
         using var books = await NewBooksAsync();
         var privat = Einnahme(books);
         privat["positionen"] = new object[] { new { kategorieId = books.Einnahme, steuerschluessel = "RC", netto = 10m, umsatzsteuer = 0m, brutto = 10m, privatanteilProzent = 10m } };
-        var alt = Ausgabe(books, "RE-2024-1", belegdatum: "2024-03-01", zahlungsdatum: "2024-03-05");
+        var alt = Ausgabe(books, "RE-2023-1", belegdatum: "2023-03-01", zahlungsdatum: "2023-03-05");
 
         using var privatResponse = await books.Client.PostAsJsonAsync(books.Buchungen, privat);
         using var altResponse = await books.Client.PostAsJsonAsync(books.Buchungen, alt);
 
         Assert.AreEqual("Einen Privatanteil gibt es nur bei Ausgaben.", (await ErrorsAsync(privatResponse))["positionen.0.privatanteilProzent"][0]);
         Assert.AreEqual(
-            $"Für das Jahr 2024 gibt es kein Regelwerk; gebucht werden kann für {JahreMitRegelwerk()}. Bitte das Datum prüfen.",
+            $"Für das Jahr 2023 gibt es kein Regelwerk; gebucht werden kann für {JahreMitRegelwerk()}. Bitte das Datum prüfen.",
             (await ErrorsAsync(altResponse))["zahlungsdatum"][0]);
     }
 
@@ -788,7 +788,7 @@ public sealed class BuchungenTests
         };
 
         var antwort = await PostOkAsync(client, "/api/regelwerke/2026/betraege", anfrage);
-        using var withoutRules = await client.PostAsJsonAsync("/api/regelwerke/2024/betraege", anfrage);
+        using var withoutRules = await client.PostAsJsonAsync("/api/regelwerke/2023/betraege", anfrage);
         using var tooMany = await client.PostAsJsonAsync("/api/regelwerke/2026/betraege", new { positionen = Enumerable.Repeat(new { steuerschluessel = "VSt20" }, 101) });
         using var withoutSession = await anonymous.PostAsJsonAsync("/api/regelwerke/2026/betraege", anfrage);
 

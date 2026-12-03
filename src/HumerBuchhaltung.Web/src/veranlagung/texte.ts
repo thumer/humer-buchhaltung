@@ -40,11 +40,52 @@ export const kennzahlLabel = (feld: KennzahlFeld) => `${kennzahlen[feld].name} (
 /** „KZ 245“: short, for the heading of a column. */
 export const kennzahlKurz = (feld: KennzahlFeld) => `KZ ${kennzahlen[feld].kennzahl}`
 
-/** Until 2024 the Lohnzettel says „Homeoffice“, from 2025 „Telearbeit“; it is one field for both. */
-export function telearbeit(jahr: number): { tage: string; pauschale: string; abschnitt: string } {
+/** The words for working at home in one year, as its law and forms say them. */
+export interface TelearbeitBegriffe {
+  /** „Telearbeit“ or „Homeoffice“. */
+  name: string
+  /** „Telearbeitstage“ or „Homeoffice-Tage“. */
+  tage: string
+  /** „Telearbeitstag“ or „Homeoffice-Tag“. */
+  tag: string
+  /** The field of the Lohnzettel: „Telearbeitspauschale vom Arbeitgeber“. */
+  pauschale: string
+  /** „die Telearbeitspauschale“ or „das Homeoffice-Pauschale“. */
+  diePauschale: string
+  /** „zur Telearbeitspauschale“ or „zum Homeoffice-Pauschale“. */
+  zurPauschale: string
+  /** „Telearbeitspauschale, die zusteht“ or „Homeoffice-Pauschale, das zusteht“. */
+  zustehend: string
+  /** „Telearbeit und Pendeln“. */
+  abschnitt: string
+}
+
+/**
+ * Until 2024 the law, the L 1 and the Lohnzettel say „Homeoffice“, from 2025 „Telearbeit“; the rule is the same, and it is
+ * one field for both. The server words its sentences for the year the same way (`TelearbeitBegriffe` in the rule set).
+ */
+export function telearbeit(jahr: number): TelearbeitBegriffe {
   return jahr <= 2024
-    ? { tage: 'Homeoffice-Tage', pauschale: 'Homeoffice-Pauschale vom Arbeitgeber', abschnitt: 'Homeoffice und Pendeln' }
-    : { tage: 'Telearbeitstage', pauschale: 'Telearbeitspauschale vom Arbeitgeber', abschnitt: 'Telearbeit und Pendeln' }
+    ? {
+        name: 'Homeoffice',
+        tage: 'Homeoffice-Tage',
+        tag: 'Homeoffice-Tag',
+        pauschale: 'Homeoffice-Pauschale vom Arbeitgeber',
+        diePauschale: 'das Homeoffice-Pauschale',
+        zurPauschale: 'zum Homeoffice-Pauschale',
+        zustehend: 'Homeoffice-Pauschale, das zusteht',
+        abschnitt: 'Homeoffice und Pendeln',
+      }
+    : {
+        name: 'Telearbeit',
+        tage: 'Telearbeitstage',
+        tag: 'Telearbeitstag',
+        pauschale: 'Telearbeitspauschale vom Arbeitgeber',
+        diePauschale: 'die Telearbeitspauschale',
+        zurPauschale: 'zur Telearbeitspauschale',
+        zustehend: 'Telearbeitspauschale, die zusteht',
+        abschnitt: 'Telearbeit und Pendeln',
+      }
 }
 
 /** „1 Tag“, „120 Tage“. */

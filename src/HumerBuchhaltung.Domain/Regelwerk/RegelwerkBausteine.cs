@@ -104,6 +104,15 @@ internal static class RegelwerkBausteine
             NaehertSichAbProzent: 80m,
             Befreiungshinweis: "Umsatzsteuerfrei aufgrund der Kleinunternehmerregelung gemäß § 6 Abs. 1 Z 27 UStG."));
 
+    /// <summary>
+    /// Outgoing invoices in 2024 (§ 11 UStG in the version of BGBl. I Nr. 110/2023, valid 22 July 2023 to 31 December 2024; RIS,
+    /// https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&amp;Gesetzesnummer=10004873&amp;Paragraf=11&amp;FassungVom=2024-06-30):
+    /// Kleinbetragsrechnung for invoices „deren Gesamtbetrag 400 Euro nicht übersteigt“ (Abs. 6, Entgelt and tax in one sum),
+    /// the recipient's UID for invoices „deren Gesamtbetrag 10 000 Euro übersteigt“ (Abs. 1 Z 3 lit. b) – the values of 2025.
+    /// The Kleinunternehmerregelung of 2024 is not modelled (see <see cref="Rechnungsregeln.Kleinunternehmer"/>).
+    /// </summary>
+    public static Rechnungsregeln Rechnungen2024() => new(Kleinbetragsgrenze: 400m, EmpfaengerUidAb: 10_000m, Kleinunternehmer: null);
+
     public static Steuerschluessel VSt20() => new(
         "VSt20",
         KategorieKind.Ausgabe,
@@ -164,6 +173,18 @@ internal static class RegelwerkBausteine
         UvaKennzahlRole.Bemessungsgrundlage,
         "Abzüglich Umsätze mit Übergang der Steuerschuld",
         "Einnahmen, für die der Abnehmer die Umsatzsteuer schuldet, hier die Gutschriften für den gelieferten Strom.")
+    { TeilVon = "000" };
+
+    /// <summary>
+    /// Kennzahl 015 „Davon steuerfrei MIT Vorsteuerabzug bzw. Nullsatz“ of the U 30 2024: where the BMF puts the supply of
+    /// Photovoltaikmodule at 0 % besides 000 (https://www.bmf.gv.at/themen/steuern/fuer-unternehmen/umsatzsteuer/informationen/steuersatz-fuer-photovoltaikmodule.html,
+    /// updated 1 January 2026: „Lieferungen und Installationen sind in den KZ 000 und 015“). Only the rule set 2024 has it.
+    /// </summary>
+    public static UvaKennzahl Kz015() => new(
+        "015",
+        UvaKennzahlRole.Bemessungsgrundlage,
+        "Davon steuerfrei mit Vorsteuerabzug bzw. Nullsatz",
+        "Einnahmen ohne Umsatzsteuer, für die die Vorsteuer trotzdem abgezogen werden darf, hier die Lieferung von Photovoltaikmodulen mit 0 %.")
     { TeilVon = "000" };
 
     public static UvaKennzahl Kz022() => new(

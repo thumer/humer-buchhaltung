@@ -173,7 +173,7 @@ internal sealed class RechnungService(
     public async Task<KleinunternehmerView?> KleinunternehmerAsync(int jahr, bool nurFuerKleinunternehmer, CancellationToken cancellationToken)
     {
         _ = MandantId;
-        if (!Regelwerke.Exists(jahr))
+        if (!Regelwerke.Exists(jahr) || Regelwerke.ForJahr(jahr).Rechnungen.Kleinunternehmer is not { } regel)
         {
             return null;
         }
@@ -187,7 +187,6 @@ internal sealed class RechnungService(
             return null;
         }
 
-        var regel = Regelwerke.ForJahr(jahr).Rechnungen.Kleinunternehmer;
         var umsaetze = await UmsaetzeAsync(jahr, cancellationToken);
         var stand = KleinunternehmerZaehler.Berechnen(jahr, regel, umsaetze);
         var entwuerfe = await context.Set<Rechnung>().AsNoTracking().Where(rechnung => rechnung.Status == RechnungStatus.Entwurf).ToListAsync(cancellationToken);
@@ -209,10 +208,10 @@ internal sealed class RechnungService(
             umsaetze.Count(umsatz => umsatz.Ausfuehrung.Year == jahr));
     }
 
-    /// <summary>The Kleinunternehmer counter of a year as it stands now; null for a year without rule set.</summary>
+    /// <summary>The Kleinunternehmer counter of a year as it stands now; null for a year without rule set or without a modelled Kleinunternehmerregelung (2024).</summary>
     private async Task<KleinunternehmerStand?> StandAsync(int jahr, CancellationToken cancellationToken) =>
-        Regelwerke.Exists(jahr)
-            ? KleinunternehmerZaehler.Berechnen(jahr, Regelwerke.ForJahr(jahr).Rechnungen.Kleinunternehmer, await UmsaetzeAsync(jahr, cancellationToken))
+        Regelwerke.Exists(jahr) && Regelwerke.ForJahr(jahr).Rechnungen.Kleinunternehmer is { } regel
+            ? KleinunternehmerZaehler.Berechnen(jahr, regel, await UmsaetzeAsync(jahr, cancellationToken))
             : null;
 
     /// <summary>
@@ -464,7 +463,7 @@ internal sealed class RechnungService(
 
         var empfaenger = Empfaenger(grundlagen.Partner[vorbereitung.Daten.GeschaeftspartnerId!.Value]);
         var status = vorbereitung.Status!.Value;
-        var hinweis = status == UmsatzsteuerStatus.Kleinunternehmer ? vorbereitung.Regelwerk!.Rechnungen.Kleinunternehmer.Befreiungshinweis : null;
+        var hinweis = status == UmsatzsteuerStatus.Kleinunternehmer ? (vorbereitung.Regelwerk!.Rechnungen.Kleinunternehmer ?? throw new InvalidOperationException("The check refuses a Kleinunternehmer invoice in a year without the rule.")).Befreiungshinweis : null;
         var pdf = RechnungPdf.Render(new RechnungPdfDaten(
             rechnung.Id,
             RechnungArt.Rechnung,
@@ -918,7 +917,7 @@ internal sealed class RechnungService(
         }
 
         var status = vorbereitung.Status!.Value;
-        var hinweis = status == UmsatzsteuerStatus.Kleinunternehmer ? vorbereitung.Regelwerk!.Rechnungen.Kleinunternehmer.Befreiungshinweis : null;
+        var hinweis = status == UmsatzsteuerStatus.Kleinunternehmer ? (vorbereitung.Regelwerk!.Rechnungen.Kleinunternehmer ?? throw new InvalidOperationException("The check refuses a Kleinunternehmer invoice in a year without the rule.")).Befreiungshinweis : null;
         var faellig = eingabe.FaelligAm ?? datum.AddDays(grundlagen.Einstellungen.ZahlungszielTage ?? Rechnungseinstellungen.StandardZahlungszielTage);
         var rechnung = Rechnung.Uebernehmen(
             id,
@@ -1684,7 +1683,7 @@ internal sealed class RechnungService(
             status = vorbereitung.Status;
 
             // The note a Kleinunternehmer's invoice would carry if issued on that day, so that the form shows it as it will print.
-            befreiungshinweis = status == UmsatzsteuerStatus.Kleinunternehmer ? vorbereitung.Regelwerk?.Rechnungen.Kleinunternehmer.Befreiungshinweis : null;
+            befreiungshinweis = status == UmsatzsteuerStatus.Kleinunternehmer ? vorbereitung.Regelwerk?.Rechnungen.Kleinunternehmer?.Befreiungshinweis : null;
             empfaenger = new RechnungEmpfaengerView(partner?.Id, partner?.Name, partner?.AddressAddition, partner?.Street, partner?.PostalCode, partner?.City, partner?.Country, partner?.Uid);
         }
         else

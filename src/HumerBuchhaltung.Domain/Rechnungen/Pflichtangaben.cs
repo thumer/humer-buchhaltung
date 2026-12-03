@@ -10,6 +10,12 @@ public enum PflichtangabeCode
     /// <summary>No rule set for the year of the invoice date: no rates, no Kleinunternehmer rule.</summary>
     KeinRegelwerk,
 
+    /// <summary>
+    /// A Kleinunternehmer invoice dated in a year whose Kleinunternehmerregelung the application does not model (2024, see
+    /// <see cref="Rechnungsregeln.Kleinunternehmer"/>): neither the limit nor the note on the exemption is known.
+    /// </summary>
+    KleinunternehmerOhneRegel,
+
     /// <summary>No Steuerprofil on the invoice date: whether Umsatzsteuer is charged is unknown.</summary>
     KeinSteuerprofil,
 
@@ -124,6 +130,11 @@ public static class Pflichtangaben
         ArgumentNullException.ThrowIfNull(pruefung);
         var befunde = new List<Pflichtangabe>();
         void Fehlt(PflichtangabeCode code, string field, bool blockiert = true) => befunde.Add(new Pflichtangabe(code, field, blockiert));
+
+        if (pruefung.Regeln is { Kleinunternehmer: null } && pruefung.Status == UmsatzsteuerStatus.Kleinunternehmer)
+        {
+            Fehlt(PflichtangabeCode.KleinunternehmerOhneRegel, "rechnungsdatum");
+        }
 
         if (pruefung.Regeln is null)
         {

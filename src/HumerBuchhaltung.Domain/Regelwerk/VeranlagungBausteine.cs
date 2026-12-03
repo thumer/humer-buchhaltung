@@ -19,7 +19,11 @@ namespace HumerBuchhaltung.Domain.Regelwerk;
 /// <item>Veranlagungsfreibetrag 730 €: § 39 Abs. 5 EStG in the version of BGBl. I Nr. 113/2024, the latest through 2027 (RIS, Paragraf=39).</item>
 /// <item>Antragsveranlagung within five years: § 41 Abs. 2 EStG in every version 2025 to 2027 (RIS, Paragraf=41).</item>
 /// <item>Deadlines end of April, end of June electronically: § 134 Abs. 1 BAO in the version of BGBl. I Nr. 113/2024 (RIS,
-/// https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&amp;Gesetzesnummer=10003940&amp;Paragraf=134).</item>
+/// https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&amp;Gesetzesnummer=10003940&amp;Paragraf=134), valid from
+/// 20 July 2024 and so for the declaration 2024 (RIS, FassungVom=2025-04-30).</item>
+/// <item>The year 2024, read on 3 December 2026: the RIS in the versions valid in 2024 (FassungVom=2024-06-30 and
+/// FassungVom=2024-12-31 of § 16, 18, 26, 39, 41, 42 and 124b EStG) and the BMF documents for software makers 2024, named at
+/// each value below.</item>
 /// </list>
 /// </summary>
 internal static class VeranlagungBausteine
@@ -57,14 +61,63 @@ internal static class VeranlagungBausteine
         new(VeranlagungZeile.Nebeneinkuenfte, null, "Nebeneinkünfte ohne Lohnsteuerabzug", VeranlagungGruppe.Einkuenfte, VeranlagungErfassung.AndereErklaerung),
     ];
 
-    /// <summary>The Werbungskostenpauschale of § 16 Abs. 3 EStG, unchanged 2025 to 2027.</summary>
+    /// <summary>
+    /// The lines of the L 1 2024: the Kennzahlen of 2025, and the line 158 still „für Homeoffice“. BMF, „FinanzOnline /
+    /// Softwarehersteller – ArbeitnehmerInnenveranlagung 2024, Allgemeines“ (Stand 2 October 2024,
+    /// https://www.bmf.gv.at/dam/jcr:59b21231-3da6-4437-9ce0-41f8896ebad5/BMF_Allgemeines_Arbeitnehmerveranlagung_2024.2024-10-02-11-15-44.pdf:
+    /// KZ 158 „Gesamte Ausgaben für ergonomisch geeignetes Mobiliar für Homeoffice“) and the XSD of the same day
+    /// (https://www.bmf.gv.at/dam/jcr:2b483742-3726-4b40-93f9-fac621c6e48d/BMF_XSD_Schema_Arbeitnehmerveranlagung_2024.2024-10-02-11-15-44.xsd):
+    /// every Kennzahl of <see cref="ZeilenAb2025"/> exists in 2024 with the same meaning. The form L 1 2024 as printed in the
+    /// BMF Steuerbuch 2025 (https://www.bmf.gv.at/dam/jcr:060eafef-ba40-43e1-bce2-ac046673681c/250506_Steuerbuch2025_DE_BF.2025-05-07-15-40-48.pdf,
+    /// „L 1, Seite 3, Version vom 04.10.2024“) enters 169 „ohne Kürzung um ein allfälliges Homeoffice-Pauschale“. Kirchenbeitrag
+    /// at most 600 € already for 2024 (§ 18 Abs. 1 Z 5 EStG in the version of BGBl. I Nr. 12/2024, first for the Veranlagung
+    /// 2024 by § 124b Z 448 EStG; RIS, Paragraf=18, FassungVom=2024-06-30).
+    /// </summary>
+    public static IReadOnlyList<VeranlagungZeileRegel> Zeilen2024() =>
+    [
+        .. ZeilenAb2025().Select(regel => regel.Zeile == VeranlagungZeile.ErgonomischesMobiliar
+            ? regel with { Name = "Ergonomisch geeignetes Mobiliar für Homeoffice" }
+            : regel),
+    ];
+
+    /// <summary>
+    /// The Werbungskostenpauschale of § 16 Abs. 3 EStG, unchanged 2024 to 2027 (for 2024: RIS, Paragraf=16, FassungVom=2024-06-30,
+    /// version of BGBl. I Nr. 153/2023, and FassungVom=2024-12-31, version of BGBl. I Nr. 144/2024).
+    /// </summary>
     public const decimal Werbungskostenpauschale = 132m;
 
-    /// <summary>The Veranlagungsfreibetrag of § 39 Abs. 5 EStG, unchanged 2025 to 2027.</summary>
+    /// <summary>
+    /// The Veranlagungsfreibetrag, unchanged 2024 to 2027: 730 €, less what the other income exceeds 730 €. For 2024 it stood
+    /// in § 41 Abs. 3 EStG up to 19 July 2024 (version of BGBl. I Nr. 200/2023, RIS, Paragraf=41, FassungVom=2024-06-30) and
+    /// with the same content in § 39 Abs. 5 EStG from 20 July 2024 (BGBl. I Nr. 113/2024, RIS, Paragraf=39,
+    /// FassungVom=2024-12-31), which § 124b Z 460 EStG applies to every case not yet finally assessed, so to 2024.
+    /// </summary>
     public static Veranlagungsfreibetrag Freibetrag() => new(730m);
 
-    /// <summary>Five years for an Antragsveranlagung (§ 41 Abs. 2 EStG).</summary>
+    /// <summary>
+    /// Five years for an Antragsveranlagung (§ 41 Abs. 2 EStG; in 2024 in the version of BGBl. I Nr. 200/2023, unchanged in
+    /// substance by BGBl. I Nr. 144/2024).
+    /// </summary>
     public static VeranlagungFristen Fristen() => new(AntragsfristJahre: 5);
+
+    /// <summary>
+    /// § 26 Z 9 lit. a EStG in the versions valid in 2024 (BGBl. I Nr. 108/2022, valid 20 July 2022 to 9 October 2024, RIS,
+    /// Paragraf=26, FassungVom=2024-06-30; BGBl. I Nr. 144/2024, valid 10 October to 31 December 2024, FassungVom=2024-12-31,
+    /// the same wording): „Das Homeoffice-Pauschale beträgt bis zu drei Euro pro Tag“ for a day worked „ausschließlich in der
+    /// Wohnung“ on an agreement with the employer, „für höchstens 100 Tage im Kalenderjahr“. The amounts are those of 2025;
+    /// the law and the forms say „Homeoffice“ (renamed to Telearbeit from the Veranlagung 2025 by BGBl. I Nr. 110/2024,
+    /// § 124b Z 453 EStG). § 124b Z 373 EStG (BGBl. I Nr. 52/2021) applies the rule from 1 January 2021 without an end date.
+    /// </summary>
+    public static TelearbeitRegel Telearbeit2024() => new(BetragJeTag: 3m, HoechstTage: 100) { Begriffe = TelearbeitBegriffe.Homeoffice };
+
+    /// <summary>
+    /// § 16 Abs. 1 Z 7a lit. a EStG in the versions valid in 2024 (BGBl. I Nr. 153/2023 and 144/2024; RIS, Paragraf=16,
+    /// FassungVom=2024-06-30 and 2024-12-31): up to 300 € a calendar year „wenn der Arbeitnehmer zumindest 26
+    /// Homeoffice-Tage“ worked; the excess „ab dem Folgejahr“ within the maximum. Digital work equipment is reduced by the
+    /// Homeoffice-Pauschale and the difference of lit. b (Z 7). § 124b Z 374 EStG applies the rule from the Veranlagung 2020
+    /// without an end date. The same rule as 2025 with the 26 days named Homeoffice-Tage.
+    /// </summary>
+    public static MobiliarRegel Mobiliar2024() => new(Hoechstbetrag: 300m, MindestTelearbeitstage: 26, VereinbarungErforderlich: false);
 
     /// <summary>
     /// § 26 Z 9 lit. a EStG in the versions of 2025 and 2026 (BGBl. I Nr. 144/2024 and 97/2025; the version from 17 October 2026,

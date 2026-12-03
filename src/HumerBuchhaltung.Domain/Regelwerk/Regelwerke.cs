@@ -11,7 +11,7 @@ namespace HumerBuchhaltung.Domain.Regelwerk;
 public static class Regelwerke
 {
     private static readonly FrozenDictionary<int, Jahresregelwerk> ByJahr =
-        new[] { Regelwerk2025.Create(), Regelwerk2026.Create(), Regelwerk2027.Create() }.ToFrozenDictionary(regelwerk => regelwerk.Jahr);
+        new[] { Regelwerk2024.Create(), Regelwerk2025.Create(), Regelwerk2026.Create(), Regelwerk2027.Create() }.ToFrozenDictionary(regelwerk => regelwerk.Jahr);
 
     /// <summary>The years that have a rule set, ascending.</summary>
     public static IReadOnlyList<int> Jahre { get; } = [.. ByJahr.Keys.Order()];

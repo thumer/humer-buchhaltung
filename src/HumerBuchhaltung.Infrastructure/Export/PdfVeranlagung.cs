@@ -39,6 +39,10 @@ internal static class PdfVeranlagung
         });
     }
 
+    /// <summary>The words of the year for working at home: „Homeoffice“ up to 2024, „Telearbeit“ from 2025, as the form of the year says.</summary>
+    private static TelearbeitBegriffe Begriffe(int jahr) =>
+        Regelwerke.Exists(jahr) && Regelwerke.ForJahr(jahr).Veranlagung?.Telearbeit is { } regel ? regel.Begriffe : TelearbeitBegriffe.Telearbeit;
+
     private static void Eingereicht(ColumnDescriptor column, VeranlagungView view)
     {
         if (view.Eingereicht is not { } eingereicht)
@@ -98,7 +102,7 @@ internal static class PdfVeranlagung
             PdfBericht.Info(
                 column,
                 $"Werbungskosten insgesamt {Euro(werbungskosten.Insgesamt)}: auf die Pauschale angerechnet {Euro(werbungskosten.MitAnrechnung)}, " +
-                $"Pauschale {Euro(werbungskosten.Pauschale)}, zusätzlich {Euro(werbungskosten.OhneAnrechnung)}, Differenz zur Telearbeitspauschale {Euro(werbungskosten.TelearbeitDifferenz)}.");
+                $"Pauschale {Euro(werbungskosten.Pauschale)}, zusätzlich {Euro(werbungskosten.OhneAnrechnung)}, Differenz {Begriffe(view.Jahr).ZurPauschale} {Euro(werbungskosten.TelearbeitDifferenz)}.");
         }
     }
 
@@ -116,18 +120,18 @@ internal static class PdfVeranlagung
             PdfBericht.Tabelle(
                 column,
                 [new("Datum", 0.9f), new("Bezeichnung", 3.2f), new("Betrag", 1f, Rechts: true), new("Privat", 0.7f, Rechts: true), new("Angesetzt", 1f, Rechts: true), new("Beleg", 0.6f)],
-                zeile.Herleitung.Select(schritt => Schritt(schritt)));
+                zeile.Herleitung.Select(schritt => Schritt(schritt, Begriffe(view.Jahr))));
         }
     }
 
-    private static PdfZeile Schritt(VeranlagungSchrittView schritt)
+    private static PdfZeile Schritt(VeranlagungSchrittView schritt, TelearbeitBegriffe wort)
     {
         var summe = schritt.Art is VeranlagungSchrittArt.Summe or VeranlagungSchrittArt.Anzusetzen;
         var leise = schritt.Referenz is null && !summe;
         return new PdfZeile(
             [
                 Datum(schritt.Datum),
-                Bezeichnung(schritt),
+                Bezeichnung(schritt, wort),
                 schritt.Ausgangsbetrag is { } ausgang ? Euro(ausgang) : string.Empty,
                 schritt.PrivatanteilProzent is { } prozent and > 0m ? Prozent(prozent) : string.Empty,
                 Euro(schritt.Betrag),
@@ -137,7 +141,7 @@ internal static class PdfVeranlagung
             Leise: leise);
     }
 
-    private static string Bezeichnung(VeranlagungSchrittView schritt)
+    private static string Bezeichnung(VeranlagungSchrittView schritt, TelearbeitBegriffe wort)
     {
         var name = schritt.Referenz?.Bezeichnung;
         return schritt.Art switch
@@ -149,7 +153,7 @@ internal static class PdfVeranlagung
             VeranlagungSchrittArt.Sofortabzug => $"{name}: sofort abgesetzt",
             VeranlagungSchrittArt.Mobiliar => $"{name}: Mobiliar",
             VeranlagungSchrittArt.Summe => "Summe",
-            VeranlagungSchrittArt.KuerzungTelearbeit => "Kürzung um die Telearbeitspauschale (kürzt das Finanzamt)",
+            VeranlagungSchrittArt.KuerzungTelearbeit => $"Kürzung um {wort.DiePauschale} (kürzt das Finanzamt)",
             VeranlagungSchrittArt.Hoechstbetrag => "Über dem Höchstbetrag",
             VeranlagungSchrittArt.MobiliarVortrag => "Vortrag aus Vorjahren",
             VeranlagungSchrittArt.MobiliarOhneVoraussetzung => "Ohne Voraussetzung in diesem Jahr, vorgetragen",
@@ -183,12 +187,13 @@ internal static class PdfVeranlagung
     {
         if (view.Telearbeit is { } telearbeit)
         {
-            PdfBericht.Abschnitt(column, "Telearbeit");
+            var wort = Begriffe(view.Jahr);
+            PdfBericht.Abschnitt(column, wort.Name);
             PdfBericht.Tabelle(
                 column,
-                [new("Telearbeitspauschale", 3.4f), new("Wert", 1f, Rechts: true)],
+                [new(wort.Pauschale, 3.4f), new("Wert", 1f, Rechts: true)],
                 [
-                    new PdfZeile(["Telearbeitstage laut Lohnzettel", telearbeit.Telearbeitstage.ToString(CultureInfo.InvariantCulture)]),
+                    new PdfZeile([$"{wort.Tage} laut Lohnzettel", telearbeit.Telearbeitstage.ToString(CultureInfo.InvariantCulture)]),
                     new PdfZeile(["Anrechenbare Tage", telearbeit.AnrechenbareTage.ToString(CultureInfo.InvariantCulture)]),
                     new PdfZeile(["Pauschale", Euro(telearbeit.Pauschale)]),
                     new PdfZeile(["Vom Arbeitgeber steuerfrei", Euro(telearbeit.VomArbeitgeberSteuerfrei)]),

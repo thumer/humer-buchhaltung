@@ -16,10 +16,18 @@ public sealed class GsvgAusnahmeTests
         foreach (var jahr in Regelwerke.Jahre)
         {
             var regelwerk = Regelwerke.ForJahr(jahr);
+            if (regelwerk.Rechnungen.Kleinunternehmer is not { } kleinunternehmer)
+            {
+                // 2024: the turnover limit was the net limit of the old Kleinunternehmerregelung, which is not modelled.
+                Assert.IsNull(regelwerk.GsvgAusnahme, $"Regelwerk {jahr} has GSVG limits without the Kleinunternehmer limit they refer to.");
+                continue;
+            }
 
             Assert.IsNotNull(regelwerk.GsvgAusnahme, $"Regelwerk {jahr} has no GSVG limits.");
-            Assert.AreEqual(regelwerk.Rechnungen.Kleinunternehmer.Umsatzgrenze, regelwerk.GsvgAusnahme.Umsatz, "§ 4 Abs. 1 Z 7 GSVG refers to the Umsatzgrenze of § 6 Abs. 1 Z 27 UStG.");
+            Assert.AreEqual(kleinunternehmer.Umsatzgrenze, regelwerk.GsvgAusnahme.Umsatz, "§ 4 Abs. 1 Z 7 GSVG refers to the Umsatzgrenze of § 6 Abs. 1 Z 27 UStG.");
         }
+
+        CollectionAssert.AreEqual(new[] { 2024 }, Regelwerke.Jahre.Where(jahr => Regelwerke.ForJahr(jahr).GsvgAusnahme is null).ToArray(), "Only 2024 goes without.");
 
         Assert.AreEqual((6_613.20m, 55_000m), (Grenzen2026.Einkuenfte, Grenzen2026.Umsatz), "12 × 551,10 € and 55.000 € (SVS, 2026).");
         Assert.HasCount(1, Regelwerke.ForJahr(2027).VorlaeufigFuer(RegelwerkBereich.Sozialversicherung), "2027 is carried forward until the value is published.");

@@ -96,6 +96,18 @@ public sealed class PflichtangabenTests
     }
 
     [TestMethod]
+    public void In2024_AKleinunternehmerInvoiceIsRefused_ARegelbesteuerungInvoiceIsNot()
+    {
+        var regeln2024 = Regelwerke.ForJahr(2024).Rechnungen;
+
+        var kleinunternehmer = Pflichtangaben.Pruefen(Pruefung(regeln: regeln2024));
+        var regelbesteuerung = Pflichtangaben.Pruefen(Pruefung(UmsatzsteuerStatus.Regelbesteuerung, Aussteller with { Uid = "ATU12345678" }, schluessel: "USt20", regeln: regeln2024));
+
+        Assert.AreEqual(new Pflichtangabe(PflichtangabeCode.KleinunternehmerOhneRegel, "rechnungsdatum", true), kleinunternehmer.Single());
+        Assert.IsEmpty(regelbesteuerung, "Kleinbetragsrechnung and the customer's UID are modelled for 2024.");
+    }
+
+    [TestMethod]
     public void WithoutRuleSetProfileOrUnternehmer_NothingIsIssued()
     {
         Assert.AreEqual(PflichtangabeCode.KeinRegelwerk, Pflichtangaben.Pruefen(Pruefung(ohneRegeln: true)).Single().Code);

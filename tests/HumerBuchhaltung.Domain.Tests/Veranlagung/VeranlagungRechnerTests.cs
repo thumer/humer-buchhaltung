@@ -195,9 +195,9 @@ public sealed class VeranlagungRechnerTests
     [TestMethod]
     public void Berechnen_YearWithoutRuleSet_Throws_NoFallback()
     {
-        var exception = Assert.ThrowsExactly<RegelwerkNotFoundException>(() => VeranlagungRechner.Berechnen(Fall.Grundlagen(2024, lohnzettel: [])));
+        var exception = Assert.ThrowsExactly<RegelwerkNotFoundException>(() => VeranlagungRechner.Berechnen(Fall.Grundlagen(2023, lohnzettel: [])));
 
-        Assert.AreEqual(2024, exception.Jahr);
+        Assert.AreEqual(2023, exception.Jahr);
     }
 
     [TestMethod]
