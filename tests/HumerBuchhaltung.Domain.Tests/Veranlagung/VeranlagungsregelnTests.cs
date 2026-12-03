@@ -28,10 +28,11 @@ public sealed class VeranlagungsregelnTests
     }
 
     [TestMethod]
+    [DataRow(2024)]
     [DataRow(2025)]
     [DataRow(2026)]
     [DataRow(2027)]
-    public void Kennzahlen_OfTheYear_AreThoseOfTheFormsL1_2025And2026(int jahr)
+    public void Kennzahlen_OfTheYear_AreThoseOfTheFormsL1_2024To2026(int jahr)
     {
         var erwartet = new (VeranlagungZeile, string?)[]
         {
@@ -82,8 +83,9 @@ public sealed class VeranlagungsregelnTests
     }
 
     [TestMethod]
-    public void Telearbeit_2025And2026ThreeEurosFor100Days_2027None()
+    public void Telearbeit_2024To2026ThreeEurosFor100Days_2027None()
     {
+        Assert.AreEqual(new TelearbeitRegel(3m, 100) { Begriffe = TelearbeitBegriffe.Homeoffice }, Regeln(2024).Telearbeit, "2024 under the name Homeoffice.");
         Assert.AreEqual(new TelearbeitRegel(3m, 100), Regeln(2025).Telearbeit);
         Assert.AreEqual(new TelearbeitRegel(3m, 100), Regeln(2026).Telearbeit);
         Assert.AreEqual(300m, Regeln(2026).Telearbeit!.Hoechstbetrag);
@@ -91,14 +93,16 @@ public sealed class VeranlagungsregelnTests
     }
 
     [TestMethod]
-    public void Mobiliar_26DaysIn2025And2026_AnAgreementFrom2027()
+    public void Mobiliar_26DaysIn2024To2026_AnAgreementFrom2027()
     {
+        Assert.AreEqual(new MobiliarRegel(300m, 26, false), Regeln(2024).Mobiliar);
         Assert.AreEqual(new MobiliarRegel(300m, 26, false), Regeln(2025).Mobiliar);
         Assert.AreEqual(new MobiliarRegel(300m, 26, false), Regeln(2026).Mobiliar);
         Assert.AreEqual(new MobiliarRegel(300m, null, true), Regeln(2027).Mobiliar);
     }
 
     [TestMethod]
+    [DataRow(2024, 13_981)]
     [DataRow(2025, 14_517)]
     [DataRow(2026, 14_769)]
     [DataRow(2027, 15_104)]
@@ -112,6 +116,9 @@ public sealed class VeranlagungsregelnTests
     {
         static string[] Fundstellen(int jahr) => [.. Regeln(jahr).Pflichtveranlagung.Select(tatbestand => $"{tatbestand.Grund}: {tatbestand.Fundstelle}")];
 
+        CollectionAssert.AreEqual(
+            new[] { "Nebeneinkuenfte: § 41 Abs. 1 Z 1 EStG", "MehrereBezuegeGleichzeitig: § 41 Abs. 1 Z 2 EStG", "BezuegeNach69: § 41 Abs. 1 Z 3 EStG", "TelearbeitspauschaleZuHoch: § 41 Abs. 1 Z 13 EStG" },
+            Fundstellen(2024));
         CollectionAssert.AreEqual(
             new[] { "Nebeneinkuenfte: § 41 Abs. 1 Z 1 EStG", "MehrereBezuegeGleichzeitig: § 41 Abs. 1 Z 2 EStG", "BezuegeNach69: § 41 Abs. 1 Z 3 EStG", "TelearbeitspauschaleZuHoch: § 41 Abs. 1 Z 13 EStG" },
             Fundstellen(2025));
@@ -131,6 +138,7 @@ public sealed class VeranlagungsregelnTests
 
         Assert.IsTrue(punkt.Text.StartsWith("Arbeitnehmerveranlagung 2027 vorläufig:", StringComparison.Ordinal), "Not the prefix of the UVA, whose exports look for it.");
         Assert.Contains("L 1", punkt.Text);
+        Assert.IsEmpty(Regelwerke.ForJahr(2024).VorlaeufigFuer(RegelwerkBereich.Veranlagung));
         Assert.IsEmpty(Regelwerke.ForJahr(2025).VorlaeufigFuer(RegelwerkBereich.Veranlagung));
         Assert.IsEmpty(Regelwerke.ForJahr(2026).VorlaeufigFuer(RegelwerkBereich.Veranlagung));
     }

@@ -10,13 +10,13 @@ import type {
   VeranlagungVorjahrZeile,
   VeranlagungZeileView,
 } from '../api/veranlagung.ts'
-import { useMandantId } from '../app/mandantContext.ts'
+import { useJahr, useMandantId } from '../app/mandantContext.ts'
 import { cx } from '../ui/cx.ts'
 import { Disclosure } from '../ui/Disclosure.tsx'
 import { Badge } from '../ui/Feedback.tsx'
 import { formatCount, formatDate, formatEuro, formatPercent } from '../ui/format.ts'
 import { Amount } from '../ui/Layout.tsx'
-import { gruppenNamen, kzText, schrittNamen } from './texte.ts'
+import { gruppenNamen, kzText, schrittNamen, telearbeit, type TelearbeitBegriffe } from './texte.ts'
 
 // „In FinanzOnline eintragen“: per group of the L 1 one row per line with its Kennzahl and the amount to enter, set large,
 // and how the server got there (Herleitung), step by step. Every amount is the server's; nothing is added up here.
@@ -76,7 +76,7 @@ const sagtWasEintragen: ReadonlySet<VeranlagungHinweisCode> = new Set([
 ])
 
 /** What happens with the line in FinanzOnline, in words; null where „eintragen“ is all there is to say. */
-function erfassungSatz(zeile: VeranlagungZeileView, nebeneinkuenfte: VeranlagungNebeneinkuenfte | null): string | null {
+function erfassungSatz(zeile: VeranlagungZeileView, nebeneinkuenfte: VeranlagungNebeneinkuenfte | null, begriffe: TelearbeitBegriffe): string | null {
   switch (zeile.erfassung) {
     case 'AutomatischUebermittelt':
       return 'Übermittelt der Empfänger selbst an das Finanzamt; die Kennzahl ist nur für einen abweichenden Betrag.'
@@ -88,7 +88,7 @@ function erfassungSatz(zeile: VeranlagungZeileView, nebeneinkuenfte: Veranlagung
       return 'Nur eintragen, soweit der Arbeitgeber es nicht schon bei der Lohnverrechnung abgezogen hat – bitte am Lohnzettel nachsehen.'
     case 'Eintragen':
       if (zeile.einzutragen === zeile.anzusetzen) return null
-      if (zeile.code === 'DigitaleArbeitsmittel') return 'Ungekürzt eintragen; das Finanzamt kürzt selbst um die Telearbeitspauschale.'
+      if (zeile.code === 'DigitaleArbeitsmittel') return `Ungekürzt eintragen; das Finanzamt kürzt selbst um ${begriffe.diePauschale}.`
       if (zeile.code === 'ErgonomischesMobiliar') {
         return zeile.einzutragen === 0
           ? 'Dieses Jahr nichts eintragen; den Vortrag aus Vorjahren rechnet das Finanzamt selbst.'
@@ -111,8 +111,9 @@ function ZeileEintrag({
   nebeneinkuenfte: VeranlagungNebeneinkuenfte | null
 }) {
   const [offen, setOffen] = useState(false)
+  const begriffe = telearbeit(useJahr())
   // Where a note of the server already says what to enter, it stands alone; otherwise a sentence from here comes first.
-  const satz = hinweise.some((hinweis) => sagtWasEintragen.has(hinweis.code)) ? null : erfassungSatz(zeile, nebeneinkuenfte)
+  const satz = hinweise.some((hinweis) => sagtWasEintragen.has(hinweis.code)) ? null : erfassungSatz(zeile, nebeneinkuenfte, begriffe)
   const imVorjahr = vorjahr?.zeilen.find((eintrag) => eintrag.code === zeile.code)
 
   return (
@@ -216,6 +217,7 @@ function Herleitung({ schritte, name }: { schritte: readonly VeranlagungSchritt[
 }
 
 function SchrittTitel({ schritt }: { schritt: VeranlagungSchritt }) {
+  const begriffe = telearbeit(useJahr())
   if (schritt.referenz && ['Position', 'Abschreibung', 'Sofortabzug', 'Mobiliar'].includes(schritt.art)) {
     const art = schritt.art === 'Position' ? null : schrittNamen[schritt.art]
     return (
@@ -225,12 +227,13 @@ function SchrittTitel({ schritt }: { schritt: VeranlagungSchritt }) {
       </span>
     )
   }
-  return <span className="block">{schrittNamen[schritt.art]}</span>
+  return <span className="block">{schritt.art === 'KuerzungTelearbeit' ? `Gekürzt um ${begriffe.diePauschale}` : schrittNamen[schritt.art]}</span>
 }
 
 /** The small print of a step: dates, gross amounts, private shares, the plan of an Arbeitsmittel. */
 function SchrittDetails({ schritt }: { schritt: VeranlagungSchritt }) {
   const teile: ReactNode[] = []
+  const begriffe = telearbeit(useJahr())
   const privat = schritt.privatanteilProzent ? `davon ${formatPercent(schritt.privatanteilProzent)} privat` : null
   switch (schritt.art) {
     case 'Position':
@@ -255,7 +258,7 @@ function SchrittDetails({ schritt }: { schritt: VeranlagungSchritt }) {
       break
     case 'KuerzungTelearbeit':
     case 'MobiliarOhneVoraussetzung':
-      if (schritt.tage !== null) teile.push(`${formatCount(schritt.tage, 'Telearbeitstag', 'Telearbeitstage')} laut Lohnzettel`)
+      if (schritt.tage !== null) teile.push(`${formatCount(schritt.tage, begriffe.tag, begriffe.tage)} laut Lohnzettel`)
       break
     case 'Hoechstbetrag':
       if (schritt.ausgangsbetrag !== null) teile.push(`höchstens ${formatEuro(schritt.ausgangsbetrag)} im Jahr`)

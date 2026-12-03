@@ -1,6 +1,8 @@
+using System.Globalization;
 using HumerBuchhaltung.Api.Mandanten;
 using HumerBuchhaltung.Api.Operations;
 using HumerBuchhaltung.Application.Sozialversicherung;
+using HumerBuchhaltung.Domain.Regelwerk;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 
@@ -24,6 +26,11 @@ public sealed class GsvgAusnahmeController(IGsvgAusnahmeService gsvgAusnahme) : 
 
         return await gsvgAusnahme.GetAsync(year, cancellationToken) is { } stand
             ? TypedResults.Ok(stand)
+            : Regelwerke.Exists(year)
+            ? TypedResults.Problem(
+                statusCode: StatusCodes.Status422UnprocessableEntity,
+                title: "Grenzen nicht abgebildet",
+                detail: $"Die Grenzen der Ausnahme von der Pflichtversicherung für {year.ToString(CultureInfo.InvariantCulture)} bildet die Anwendung nicht ab: Die Umsatzgrenze war damals die Kleinunternehmergrenze von 35.000 € netto, und die zählt die Anwendung nicht.")
             : TypedResults.Problem(
                 statusCode: StatusCodes.Status422UnprocessableEntity,
                 title: "Kein Regelwerk",

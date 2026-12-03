@@ -147,6 +147,41 @@ public sealed class OffenePunkteTests
     }
 
     [TestMethod]
+    public async Task Year2024_WithRulesButWithoutData_StaysQuiet_OnTheStartPageInThePrueflaufAndTheCounters()
+    {
+        // Arrange: a profile with quarterly UVA since 2024, but the books start in 2026.
+        using var books = await StartBooks.NewAsync(s_factory, uva: null);
+        await StartBooks.CreateAsync(books.Client, $"{books.Path}/steuerprofile", new
+        {
+            validFrom = "2024-01-01",
+            gewinnermittlung = "EinnahmenAusgabenRechnung",
+            umsatzsteuer = "Regelbesteuerung",
+            verzichtAufKleinunternehmerbefreiung = true,
+            uvaZeitraum = "Quartal",
+            versteuerungsart = "Istbesteuerung",
+        });
+        await books.BuchungAsync("Ausgabe", "WR-2026-301", "2026-11-10", "2026-11-12", books.Reparatur(100.00m, 20.00m));
+
+        // Act
+        var offen = await books.OffenePunkteAsync(2024);
+        using var lauf = await books.Client.PostAsJsonAsync($"{books.Path}/pruefung/laeufe", new { jahr = 2024 });
+        using var kleinunternehmer = await books.Client.GetAsync($"{books.Path}/rechnungen/kleinunternehmer?jahr=2024");
+        using var gsvg = await books.Client.GetAsync($"{books.Path}/gsvg-ausnahmen/stand?jahr=2024");
+
+        // Assert: only the deadlines of today (every quarter of 2026 counts as kept here); nothing of 2024 or 2025 is claimed.
+        Assert.AreEqual(JsonValueKind.Null, offen.GetProperty("laufend").ValueKind);
+        Assert.AreEqual(0, offen.GetProperty("fehlend").GetArrayLength());
+        CollectionAssert.AreEqual(new[] { "2026-Q1", "2026-Q2", "2026-Q3", "2026-Q4" }, offen.GetProperty("fristen").EnumerateArray().Select(frist => frist.GetProperty("zeitraum").GetString()).ToArray());
+        var pruefung = await StartBooks.OkAsync(lauf);
+        Assert.IsTrue(pruefung.GetProperty("regelwerk").GetBoolean());
+        Assert.AreEqual(0, pruefung.GetProperty("offen").GetArrayLength(), pruefung.GetProperty("offen").ToString());
+        Assert.AreEqual(HttpStatusCode.UnprocessableEntity, kleinunternehmer.StatusCode);
+        Assert.AreEqual("Kleinunternehmerregelung nicht abgebildet", (await kleinunternehmer.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("title").GetString());
+        Assert.AreEqual(HttpStatusCode.UnprocessableEntity, gsvg.StatusCode);
+        Assert.AreEqual("Grenzen nicht abgebildet", (await gsvg.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("title").GetString());
+    }
+
+    [TestMethod]
     public async Task OffenePunkte_WithoutOrWithAnImpossibleYear_AreRefusedInGerman()
     {
         using var books = await StartBooks.NewAsync(s_factory, uva: "Quartal");
@@ -355,7 +390,7 @@ internal sealed class StartBooks(ApiFactory factory, HttpClient client, Guid man
         }
     }
 
-    private static async Task<Guid> CreateAsync(HttpClient client, string path, object data)
+    public static async Task<Guid> CreateAsync(HttpClient client, string path, object data)
     {
         using var response = await client.PostAsJsonAsync(path, data);
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, await response.Content.ReadAsStringAsync());

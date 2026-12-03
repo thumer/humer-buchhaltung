@@ -111,15 +111,19 @@ public sealed class Veranlagungsregeln
 }
 
 /// <summary>
-/// The Telearbeitspauschale (§ 26 Z 9 lit. a EStG in the versions of 2025 and 2026): the employer may pay up to
-/// <see cref="BetragJeTag"/> for every Telearbeitstag tax-free, for at most <see cref="HoechstTage"/> days a year. Whatever the
-/// employer paid less is deducted as Werbungskosten in the Veranlagung (§ 16 Abs. 1 Z 7a lit. b EStG), without counting against
-/// the Pauschale; digital work equipment is reduced by both (§ 16 Abs. 1 Z 7 EStG).
+/// The Telearbeitspauschale (§ 26 Z 9 lit. a EStG in the versions of 2025 and 2026; up to 2024 the same rule was called
+/// Homeoffice-Pauschale): the employer may pay up to <see cref="BetragJeTag"/> for every Telearbeitstag tax-free, for at most
+/// <see cref="HoechstTage"/> days a year. Whatever the employer paid less is deducted as Werbungskosten in the Veranlagung
+/// (§ 16 Abs. 1 Z 7a lit. b EStG), without counting against the Pauschale; digital work equipment is reduced by both
+/// (§ 16 Abs. 1 Z 7 EStG).
 /// </summary>
 /// <param name="BetragJeTag">Tax-free amount per Telearbeitstag.</param>
 /// <param name="HoechstTage">At most this many days a year count.</param>
 public sealed record TelearbeitRegel(decimal BetragJeTag, int HoechstTage)
 {
+    /// <summary>The words the law and the forms of the year use for the rule (<see cref="TelearbeitBegriffe.Telearbeit"/> from 2025).</summary>
+    public TelearbeitBegriffe Begriffe { get; init; } = TelearbeitBegriffe.Telearbeit;
+
     /// <summary>The largest Pauschale of a year: <see cref="BetragJeTag"/> times <see cref="HoechstTage"/>.</summary>
     public decimal Hoechstbetrag => BetragJeTag * HoechstTage;
 
@@ -135,13 +139,32 @@ public sealed record TelearbeitRegel(decimal BetragJeTag, int HoechstTage)
 }
 
 /// <summary>
+/// The German words for working at home as the law and the forms of a year name it, so that every sentence about the year
+/// says what its form says: „Homeoffice“ up to 2024 (§ 26 Z 9 EStG in the version of BGBl. I Nr. 108/2022), „Telearbeit“ from
+/// 2025 (BGBl. I Nr. 110/2024, first for the Veranlagung 2025 by § 124b Z 453 EStG). The rule itself did not change.
+/// </summary>
+/// <param name="Name">„Telearbeit“ or „Homeoffice“.</param>
+/// <param name="Pauschale">The name of the Pauschale without article: „Telearbeitspauschale“ or „Homeoffice-Pauschale“.</param>
+/// <param name="Tage">The days: „Telearbeitstage“ or „Homeoffice-Tage“.</param>
+/// <param name="DiePauschale">The Pauschale with its article in the accusative: „die Telearbeitspauschale“, „das Homeoffice-Pauschale“.</param>
+/// <param name="ZurPauschale">The Pauschale after „zu“: „zur Telearbeitspauschale“, „zum Homeoffice-Pauschale“.</param>
+public sealed record TelearbeitBegriffe(string Name, string Pauschale, string Tage, string DiePauschale, string ZurPauschale)
+{
+    /// <summary>The words from 2025.</summary>
+    public static TelearbeitBegriffe Telearbeit { get; } = new("Telearbeit", "Telearbeitspauschale", "Telearbeitstage", "die Telearbeitspauschale", "zur Telearbeitspauschale");
+
+    /// <summary>The words up to 2024.</summary>
+    public static TelearbeitBegriffe Homeoffice { get; } = new("Homeoffice", "Homeoffice-Pauschale", "Homeoffice-Tage", "das Homeoffice-Pauschale", "zum Homeoffice-Pauschale");
+}
+
+/// <summary>
 /// Ergonomically suitable furniture for working at home (§ 16 Abs. 1 Z 7a lit. a EStG): deductible up to
 /// <see cref="Hoechstbetrag"/> a year, in full in the year of the expense without depreciation; what exceeds the maximum is
 /// deducted in the following years, again within the maximum, the oldest amounts first.
 /// </summary>
 /// <param name="Hoechstbetrag">The yearly maximum.</param>
 /// <param name="MindestTelearbeitstage">
-/// The Telearbeitstage of the year needed for any deduction (26 in 2025 and 2026); null when no number of days is required (2027).
+/// The Telearbeitstage of the year needed for any deduction (26 Homeoffice-Tage in 2024, 26 Telearbeitstage in 2025 and 2026); null when no number of days is required (2027).
 /// </param>
 /// <param name="VereinbarungErforderlich">
 /// Whether work in the home must be agreed with the employer instead (from 2027: „auf Grund einer Vereinbarung mit dem
@@ -180,13 +203,13 @@ public enum PflichtveranlagungGrund
 
     /// <summary>
     /// Payments under § 69 Abs. 2, 3, 5, 6, 7, 8 or 9 EStG such as Krankengeld or Insolvenz-Entgelt (§ 41 Abs. 1 Z 3 EStG in the
-    /// version of 2025, Z 10 from 2026).
+    /// versions of 2024 and 2025, Z 10 from 2026).
     /// </summary>
     BezuegeNach69,
 
     /// <summary>
-    /// The Telearbeitspauschale was paid tax-free in an amount not due (§ 41 Abs. 1 Z 13 EStG in the version of 2025,
-    /// Z 12 lit. f in 2026; repealed for 2027).
+    /// The Telearbeitspauschale (up to 2024 the Homeoffice-Pauschale) was paid tax-free in an amount not due (§ 41 Abs. 1 Z 13
+    /// EStG in the versions of 2024 and 2025, Z 12 lit. f in 2026; repealed for 2027).
     /// </summary>
     TelearbeitspauschaleZuHoch,
 }

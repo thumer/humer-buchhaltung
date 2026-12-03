@@ -21,7 +21,7 @@ import { formatCount, formatDate, formatDateTime, formatEuro } from '../ui/forma
 import { Card, PageHeader, Section } from '../ui/Layout.tsx'
 import { DataTable } from '../ui/Table.tsx'
 import { useToast } from '../ui/Toast.tsx'
-import { abweichungNamen, abweichungWert, kennzahlKurz, kennzahlen, kzText, lohnzettelAnzahl, tageText, vortragHerkunft } from './texte.ts'
+import { abweichungNamen, abweichungWert, kennzahlKurz, kennzahlen, kzText, lohnzettelAnzahl, tageText, telearbeit as telearbeitBegriffe, vortragHerkunft } from './texte.ts'
 import { EinreichenDialog, EinstellungenDialog, ZuruecknehmenDialog } from './VeranlagungDialoge.tsx'
 import { HinweisVerweis, hinweisBeiZeile, Zeilen } from './Zeilen.tsx'
 
@@ -415,7 +415,7 @@ function Werbungskosten({ view }: { view: VeranlagungView }) {
           amount={werbungskosten.insgesamt}
           sub={
             werbungskosten.telearbeitDifferenz !== 0
-              ? `Was zählt, darin ${formatEuro(werbungskosten.telearbeitDifferenz)} Differenz zur Telearbeitspauschale, die das Finanzamt selbst berücksichtigt.`
+              ? `Was zählt, darin ${formatEuro(werbungskosten.telearbeitDifferenz)} Differenz ${telearbeitBegriffe(view.jahr).zurPauschale}, die das Finanzamt selbst berücksichtigt.`
               : 'Was zählt: die Pauschale oder, wenn mehr, das Angerechnete, dazu der Rest.'
           }
         />
@@ -461,18 +461,19 @@ function Lohnzettel({ view }: { view: VeranlagungView }) {
 function Telearbeit({ view }: { view: VeranlagungView }) {
   const telearbeit = view.telearbeit
   if (!telearbeit) return null
+  const begriffe = telearbeitBegriffe(view.jahr)
   return (
-    <Section title="Telearbeit">
+    <Section title={begriffe.name}>
       <FigureList
-        label="Telearbeit"
+        label={begriffe.name}
         items={[
           {
-            label: 'Telearbeitstage laut Lohnzettel',
+            label: `${begriffe.tage} laut Lohnzettel`,
             // A count, not an amount.
             figure: String(telearbeit.telearbeitstage),
             hint: telearbeit.anrechenbareTage !== telearbeit.telearbeitstage ? `Davon zählen ${tageText(telearbeit.anrechenbareTage)}.` : undefined,
           },
-          { label: 'Telearbeitspauschale, die zusteht', figure: telearbeit.pauschale },
+          { label: begriffe.zustehend, figure: telearbeit.pauschale },
           { label: 'Vom Arbeitgeber steuerfrei gezahlt', figure: telearbeit.vomArbeitgeberSteuerfrei },
           ...(telearbeit.differenz !== 0
             ? [{ label: 'Differenz', figure: telearbeit.differenz, hint: 'Berücksichtigt das Finanzamt automatisch als Werbungskosten – nicht eintragen.' }]

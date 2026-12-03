@@ -205,6 +205,7 @@ export function zielVon(befund: Pflichtangabe): Ziel {
     case 'PositionKategorie':
       return { art: 'feld', feld: befund.field, label: 'Zur Position' }
     case 'KeinRegelwerk':
+    case 'KleinunternehmerOhneRegel':
     case 'KleinunternehmerNaehertSich':
     case 'KleinunternehmerGrenzeUeberschritten':
     case 'KleinunternehmerToleranzUeberschritten':

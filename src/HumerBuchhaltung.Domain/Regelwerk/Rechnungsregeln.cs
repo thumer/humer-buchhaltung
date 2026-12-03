@@ -14,7 +14,15 @@ namespace HumerBuchhaltung.Domain.Regelwerk;
 /// Above this gross amount an invoice of an issuer in Austria to another Unternehmer for its business names the UID of the
 /// recipient (§ 11 Abs. 1 Z 3 lit. b UStG; 10.000 €, UStR 2000 Rz 1554: the Gesamtbetrag including Umsatzsteuer).
 /// </param>
-public sealed record Rechnungsregeln(decimal Kleinbetragsgrenze, decimal EmpfaengerUidAb, Kleinunternehmerregel Kleinunternehmer)
+/// <param name="Kleinunternehmer">
+/// The Kleinunternehmerregelung of the year; null where the application does not model it. That is 2024: the limit was
+/// 35.000 € net, counted as if the turnovers were taxable, exceeding it once by up to 15 % within five calendar years did not
+/// matter, and exceeding it otherwise made the whole year taxable in retrospect (§ 6 Abs. 1 Z 27 UStG in the versions of
+/// BGBl. I Nr. 110/2023 and 113/2024). Neither the net amount nor the five years fit <see cref="Kleinunternehmerregel"/>, which
+/// counts gross turnovers by the day. Without it no Kleinunternehmer counter is shown for the year and an invoice of a
+/// Kleinunternehmer dated in it is refused.
+/// </param>
+public sealed record Rechnungsregeln(decimal Kleinbetragsgrenze, decimal EmpfaengerUidAb, Kleinunternehmerregel? Kleinunternehmer)
 {
     /// <summary>Whether an invoice of <paramref name="brutto"/> is a Kleinbetragsrechnung: not above the limit (and not negative).</summary>
     public bool IstKleinbetrag(decimal brutto) => brutto <= Kleinbetragsgrenze;

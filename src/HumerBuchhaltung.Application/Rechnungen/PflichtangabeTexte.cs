@@ -25,6 +25,8 @@ public static class PflichtangabeTexte
         {
             PflichtangabeCode.KeinRegelwerk =>
                 $"Für das Jahr des Rechnungsdatums gibt es noch kein Regelwerk. Rechnungen lassen sich mit einem Datum in {string.Join(" oder ", Regelwerke.Jahre)} ausstellen; das Regelwerk des nächsten Jahres kommt mit einer neuen Version der Anwendung.",
+            PflichtangabeCode.KleinunternehmerOhneRegel =>
+                "Die Kleinunternehmerregelung bis 2024 (35.000 € netto, einmal in fünf Jahren um bis zu 15 % überschreitbar) bildet die Anwendung nicht ab. Eine Rechnung ohne Umsatzsteuer lässt sich daher erst mit einem Rechnungsdatum ab 2025 ausstellen.",
             PflichtangabeCode.KeinSteuerprofil =>
                 "Am Rechnungsdatum gilt kein Steuerprofil. Bitte unter Stammdaten → Steuerprofil eintragen, ob der Mandant Kleinunternehmer ist oder Umsatzsteuer verrechnet.",
             PflichtangabeCode.KeinUnternehmer =>

@@ -7,13 +7,14 @@ namespace HumerBuchhaltung.Domain.Tests.Regelwerk;
 public sealed class RegelwerkeTests
 {
     [TestMethod]
-    public void Jahre_Contain2025To2027_WithoutGaps_AndTheNextMissingYearIsTheOneAfterTheLast()
+    public void Jahre_Contain2024To2027_WithoutGaps_AndTheNextMissingYearIsTheOneAfterTheLast()
     {
-        CollectionAssert.AreEqual(new[] { 2025, 2026, 2027 }, Regelwerke.Jahre.ToArray());
+        CollectionAssert.AreEqual(new[] { 2024, 2025, 2026, 2027 }, Regelwerke.Jahre.ToArray());
         Assert.AreEqual(2028, Regelwerke.ErstesJahrOhne);
     }
 
     [TestMethod]
+    [DataRow(2024)]
     [DataRow(2025)]
     [DataRow(2026)]
     [DataRow(2027)]
@@ -26,7 +27,7 @@ public sealed class RegelwerkeTests
     }
 
     [TestMethod]
-    [DataRow(2024)]
+    [DataRow(2023)]
     [DataRow(0)]
     public void ForJahr_FailsClearlyForAYearWithoutRuleSet(int jahr)
     {

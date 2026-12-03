@@ -13,9 +13,11 @@ public static class VeranlagungTexte
 {
     /// <param name="zeile">The name of the line the hint concerns, as the form calls it, if any.</param>
     /// <param name="bezeichnung">The label of the Buchung or work equipment it concerns, if any.</param>
-    public static string Hinweis(VeranlagungHinweis hinweis, string? zeile, string? bezeichnung)
+    /// <param name="begriffe">The words of the year for working at home („Homeoffice“ up to 2024); Telearbeit when not given.</param>
+    public static string Hinweis(VeranlagungHinweis hinweis, string? zeile, string? bezeichnung, TelearbeitBegriffe? begriffe = null)
     {
         ArgumentNullException.ThrowIfNull(hinweis);
+        var wort = begriffe ?? TelearbeitBegriffe.Telearbeit;
         var betrag = hinweis.Betrag is { } wert ? PruefText.Euro(wert) : null;
         var linie = zeile is null ? "Die Zeile" : $"„{zeile}“";
         var was = bezeichnung is null ? "Ein Eintrag" : $"„{bezeichnung}“";
@@ -40,15 +42,15 @@ public static class VeranlagungTexte
             VeranlagungHinweisCode.Selbstbehalt =>
                 $"Bei {linie} zieht das Finanzamt einen Selbstbehalt ab, der vom Einkommen abhängt; es wirkt sich daher weniger aus. Eintragen bitte trotzdem den vollen Betrag.",
             VeranlagungHinweisCode.DigitaleArbeitsmittelGekuerzt =>
-                $"Digitale Arbeitsmittel werden um die Telearbeitspauschale gekürzt{Klammer(betrag)}. Bitte den ungekürzten Betrag eintragen; das Finanzamt kürzt selbst.",
+                $"Digitale Arbeitsmittel werden um {wort.DiePauschale} gekürzt{Klammer(betrag)}. Bitte den ungekürzten Betrag eintragen; das Finanzamt kürzt selbst.",
             VeranlagungHinweisCode.TelearbeitDifferenzAutomatisch =>
-                $"Die Differenz zur Telearbeitspauschale{Klammer(betrag)} berücksichtigt das Finanzamt automatisch aus dem Lohnzettel. Bitte nicht eintragen.",
+                $"Die Differenz {wort.ZurPauschale}{Klammer(betrag)} berücksichtigt das Finanzamt automatisch aus dem Lohnzettel. Bitte nicht eintragen.",
             VeranlagungHinweisCode.TelearbeitspauschaleEntfallen =>
                 $"Seit 2027 gibt es keine Telearbeitspauschale mehr, ein Lohnzettel zeigt aber {betrag ?? "einen Betrag"} steuerfrei. Bitte den Lohnzettel mit dem Arbeitgeber klären.",
             VeranlagungHinweisCode.ArbeitszimmerUndTelearbeit =>
-                "Neben einem Arbeitszimmer wird die Differenz zur Telearbeitspauschale nicht abgezogen. Bitte prüfen, ob das Arbeitszimmer die Voraussetzungen erfüllt.",
+                $"Neben einem Arbeitszimmer wird die Differenz {wort.ZurPauschale} nicht abgezogen. Bitte prüfen, ob das Arbeitszimmer die Voraussetzungen erfüllt.",
             VeranlagungHinweisCode.MobiliarZuWenigTelearbeitstage =>
-                $"Für Mobiliar fehlen in diesem Jahr die nötigen Telearbeitstage laut Lohnzettel. Abgezogen wird nichts; {betrag ?? "der Aufwand"} wird in die Folgejahre vorgetragen.",
+                $"Für Mobiliar fehlen in diesem Jahr die nötigen {wort.Tage} laut Lohnzettel. Abgezogen wird nichts; {betrag ?? "der Aufwand"} wird in die Folgejahre vorgetragen.",
             VeranlagungHinweisCode.MobiliarOhneVereinbarung =>
                 $"Mobiliar setzt eine Vereinbarung über Telearbeit mit dem Arbeitgeber voraus. Abgezogen wird nichts; {betrag ?? "der Aufwand"} wird vorgetragen. Gibt es eine Vereinbarung, bitte in den Einstellungen des Jahres ankreuzen.",
             VeranlagungHinweisCode.MobiliarVortragNichtEintragen =>
@@ -80,7 +82,8 @@ public static class VeranlagungTexte
     }
 
     /// <summary>The case of a Pflichtveranlagung in plain words.</summary>
-    public static string Pflichtgrund(PflichtveranlagungGrund grund) => grund switch
+    /// <param name="begriffe">The words of the year for working at home („Homeoffice“ up to 2024); Telearbeit when not given.</param>
+    public static string Pflichtgrund(PflichtveranlagungGrund grund, TelearbeitBegriffe? begriffe = null) => grund switch
     {
         PflichtveranlagungGrund.Nebeneinkuenfte =>
             "Nebeneinkünfte ohne Lohnsteuerabzug über dem Veranlagungsfreibetrag.",
@@ -89,7 +92,7 @@ public static class VeranlagungTexte
         PflichtveranlagungGrund.BezuegeNach69 =>
             "Bezüge wie Krankengeld, für die die auszahlende Stelle einen eigenen Lohnzettel ausstellt.",
         PflichtveranlagungGrund.TelearbeitspauschaleZuHoch =>
-            "Der Arbeitgeber hat mehr Telearbeitspauschale steuerfrei ausgezahlt, als zusteht.",
+            $"Der Arbeitgeber hat mehr {(begriffe ?? TelearbeitBegriffe.Telearbeit).Pauschale} steuerfrei ausgezahlt, als zusteht.",
         _ => "Ein Fall der Pflichtveranlagung.",
     };
 

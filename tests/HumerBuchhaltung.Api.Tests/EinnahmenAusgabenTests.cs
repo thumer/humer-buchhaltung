@@ -553,23 +553,23 @@ public sealed class EinnahmenAusgabenTests
     [TestMethod]
     public async Task Jahreswechsel_IntoAYearWithoutRuleSet_IsRefusedWithASentence()
     {
-        // Arrange: a recurring credit for December 2024, paid on 8 January 2025 – 2024 has no rule set.
+        // Arrange: a recurring credit for December 2023, paid on 8 January 2024 – 2023 has no rule set.
         using var books = await NewBooksAsync();
         Guid id;
         await using (var context = StandaloneAppDbContext.Create(s_factory.ConnectionString))
         {
-            var data = new BuchungData(BuchungArt.Einnahme, books.Ids["Partner"], "GS-WIESE-DEZ24", new DateOnly(2025, 1, 3), new DateOnly(2024, 12, 31), new DateOnly(2025, 1, 8), Zahlungsweg.Bank, null, null,
-                [new BuchungPositionData("Einspeisung Dezember 2024", books.Ids["Einspeisung"], "RC", 77.10m, 0m, 77.10m, null)]);
+            var data = new BuchungData(BuchungArt.Einnahme, books.Ids["Partner"], "GS-WIESE-DEZ23", new DateOnly(2024, 1, 3), new DateOnly(2023, 12, 31), new DateOnly(2024, 1, 8), Zahlungsweg.Bank, null, null,
+                [new BuchungPositionData("Einspeisung Dezember 2023", books.Ids["Einspeisung"], "RC", 77.10m, 0m, 77.10m, null)]);
             var buchung = Buchung.Record(Guid.CreateVersion7(), books.MandantId, data, Herkunft.Manuell, new Confirmation(books.User.Id, DateTimeOffset.UtcNow));
             context.Add(buchung);
             await context.SaveChangesAsync();
             id = buchung.Id;
         }
 
-        using var response = await books.Client.PutAsJsonAsync($"{books.Path}/buchungen/{id}/ea-jahr", new { jahr = 2024, version = 0 });
+        using var response = await books.Client.PutAsJsonAsync($"{books.Path}/buchungen/{id}/ea-jahr", new { jahr = 2023, version = 0 });
 
         Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("Für das Jahr 2024 gibt es kein Regelwerk", (await response.Content.ReadFromJsonAsync<ValidationProblemDetails>())!.Errors["jahr"][0]);
+        Assert.Contains("Für das Jahr 2023 gibt es kein Regelwerk", (await response.Content.ReadFromJsonAsync<ValidationProblemDetails>())!.Errors["jahr"][0]);
     }
 
     [TestMethod]

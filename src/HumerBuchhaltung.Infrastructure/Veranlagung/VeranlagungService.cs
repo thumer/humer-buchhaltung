@@ -93,7 +93,7 @@ internal sealed partial class VeranlagungService(
             berechnung.Telearbeit,
             MobiliarView(berechnung.Mobiliar, vortrag),
             berechnung.Nebeneinkuenfte,
-            PflichtView(berechnung.Pflichtveranlagung),
+            PflichtView(berechnung.Pflichtveranlagung, regeln.Telearbeit?.Begriffe),
             berechnung.Lohnzettel,
             [.. berechnung.Hinweise.Select(hinweis => HinweisView(hinweis, regeln, daten))],
             gueltige is null ? null : new VeranlagungEingereicht(EinreichungView(gueltige, regeln, namen, gueltig: true), Abweichungen(gueltige, berechnung, regeln)),
@@ -351,7 +351,7 @@ internal sealed partial class VeranlagungService(
         new(
             hinweis.Code,
             hinweis.Schwere,
-            VeranlagungTexte.Hinweis(hinweis, hinweis.Zeile is { } zeile ? regeln.Zeile(zeile).Name : null, hinweis.Referenz?.Bezeichnung),
+            VeranlagungTexte.Hinweis(hinweis, hinweis.Zeile is { } zeile ? regeln.Zeile(zeile).Name : null, hinweis.Referenz?.Bezeichnung, regeln.Telearbeit?.Begriffe),
             hinweis.Zeile,
             Verweis(hinweis.Referenz, daten),
             hinweis.Betrag);
@@ -369,10 +369,10 @@ internal sealed partial class VeranlagungService(
             vortrag.AusJahr,
             vortrag.AusEinreichung);
 
-    private static PflichtveranlagungView PflichtView(PflichtveranlagungErgebnis pflicht) =>
+    private static PflichtveranlagungView PflichtView(PflichtveranlagungErgebnis pflicht, TelearbeitBegriffe? begriffe) =>
         new(
             pflicht.Pflicht,
-            [.. pflicht.Gruende.Select(grund => new PflichtgrundView(grund.Grund, grund.Fundstelle, grund.ErklaerungspflichtUeberGrenze, VeranlagungTexte.Pflichtgrund(grund.Grund)))],
+            [.. pflicht.Gruende.Select(grund => new PflichtgrundView(grund.Grund, grund.Fundstelle, grund.ErklaerungspflichtUeberGrenze, VeranlagungTexte.Pflichtgrund(grund.Grund, begriffe)))],
             pflicht.Erklaerungsgrenze,
             pflicht.AbgabePapier,
             pflicht.AbgabeElektronisch,
