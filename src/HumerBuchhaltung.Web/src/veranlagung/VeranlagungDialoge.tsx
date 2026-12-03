@@ -169,7 +169,7 @@ export function ZuruecknehmenDialog({
 
   return (
     <Dialog
-      title={`Einreichung vom ${formatDate(einreichung.eingereichtAm)} zurücknehmen`}
+      title={`${einreichung.berichtigtEinreichungId ? 'Berichtigung' : 'Einreichung'} vom ${formatDate(einreichung.eingereichtAm)} zurücknehmen`}
       description={
         einreichung.berichtigtEinreichungId
           ? 'Etwa wenn die Berichtigung versehentlich markiert wurde. Danach gilt wieder die Einreichung davor.'

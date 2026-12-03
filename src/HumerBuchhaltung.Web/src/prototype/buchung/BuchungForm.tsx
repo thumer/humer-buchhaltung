@@ -9,6 +9,8 @@ import { einordnungQuery, istDoppelterBeleg, type BuchungEinordnung } from '../.
 import { ApiError } from '../../api/client.ts'
 import { errorText } from '../../api/queries.ts'
 import { betraegeQuery } from '../../api/regelwerke.ts'
+import { useBereiche } from '../../app/bereiche.ts'
+import { useMandantId } from '../../app/mandantContext.ts'
 import { Button, TextButton } from '../../ui/Button.tsx'
 import { Notice } from '../../ui/Feedback.tsx'
 import { Disclosure } from '../../ui/Disclosure.tsx'
@@ -197,6 +199,16 @@ function Formular({
   const belegnummer = useWatch({ control, name: 'belegnummer' })
   const alleWerte = useWatch({ control, name: 'positionen' })
 
+  // A private person without a business (only the Arbeitnehmerveranlagung): the same form, in words that fit.
+  const bereiche = useBereiche(useMandantId(), regelwerkJahr)
+  const ohneBetrieb = bereiche.veranlagung && !bereiche.betrieb
+  // There the payment decides the year an Ausgabe counts in, and without one it does not count: a new
+  // Buchung proposes the Belegdatum as Zahlungsdatum and follows it until the person types another one.
+  const zahlungFolgtBeleg = useRef(!nurWennGeaendert && !entwurf && startwerte.zahlungsdatum === '')
+  useEffect(() => {
+    if (!ohneBetrieb || !zahlungFolgtBeleg.current || !/^\d{4}-\d{2}-\d{2}$/.test(belegdatum)) return
+    if (getValues('zahlungsdatum') !== belegdatum) setValue('zahlungsdatum', belegdatum)
+  }, [ohneBetrieb, belegdatum, getValues, setValue])
 
   // The amounts from the server, asked once typing pauses; meanwhile the last answer stays.
   const anfrage = useVerzoegert(betragsEingaben(alleWerte, betragsart), 200)
@@ -602,11 +614,17 @@ function Formular({
                 label="Zahlungsdatum"
                 error={errors.zahlungsdatum?.message}
                 hint={
-                  istbesteuerung
-                    ? 'Wann das Geld geflossen ist; leer, solange offen. Bestimmt das Quartal, bei Ausgaben frühestens ab dem Belegdatum.'
-                    : 'Wann das Geld geflossen ist; leer, solange offen.'
+                  ohneBetrieb
+                    ? 'Wann bezahlt wurde. Bestimmt das Jahr, in dem die Ausgabe zählt; ohne Zahlungsdatum zählt sie in der Veranlagung nicht.'
+                    : istbesteuerung
+                      ? 'Wann das Geld geflossen ist; leer, solange offen. Bestimmt das Quartal, bei Ausgaben frühestens ab dem Belegdatum.'
+                      : 'Wann das Geld geflossen ist; leer, solange offen.'
                 }
-                {...register('zahlungsdatum')}
+                {...register('zahlungsdatum', {
+                  onChange: () => {
+                    zahlungFolgtBeleg.current = false
+                  },
+                })}
               />
             </div>
           </Disclosure>
@@ -621,8 +639,9 @@ function Formular({
                 value={field.value}
                 onValueChange={field.onChange}
                 options={(Object.keys(zahlungswege) as Zahlungsweg[])
-                  // „Entnahme“ only comes from the Eigenverbrauch: shown, never offered.
-                  .filter((weg) => weg !== 'Entnahme' || field.value === 'Entnahme')
+                  // „Entnahme“ only comes from the Eigenverbrauch: shown, never offered. Without a business
+                  // there is nobody who owes back what was paid with private money: not offered either.
+                  .filter((weg) => (weg !== 'Entnahme' && !(ohneBetrieb && weg === 'PrivatAusgelegt')) || field.value === weg)
                   .map((weg) => ({ value: weg, label: zahlungswege[weg].label }))}
               />
             )}
@@ -678,6 +697,7 @@ function Formular({
                 stammdaten={stammdaten}
                 betraege={jePosition?.[index]}
                 ohneVorsteuerabzug={ohneVorsteuerabzug}
+                ohneBetrieb={ohneBetrieb}
                 sicherheit={sicherheit}
                 bearbeitet={bearbeitet}
                 onBearbeitet={bearbeite}
@@ -709,7 +729,9 @@ function Formular({
             setBegruendungOffen(offen)
             setBegruendungFokus(offen)
           }}
-          summary={begruendung.trim() ? begruendung.trim() : 'Für den Fall einer Prüfung: warum die Ausgabe betrieblich ist, Anlass, Gäste.'}
+          summary={begruendung.trim() ? begruendung.trim() : ohneBetrieb
+                ? 'Für den Fall einer Nachfrage: warum die Ausgabe beruflich ist, Anlass, Zweck.'
+                : 'Für den Fall einer Prüfung: warum die Ausgabe betrieblich ist, Anlass, Gäste.'}
         >
           <TextAreaField
             label="Begründung"

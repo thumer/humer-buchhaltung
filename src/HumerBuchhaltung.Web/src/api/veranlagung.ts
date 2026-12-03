@@ -304,6 +304,11 @@ export interface VeranlagungView {
   vorjahr: { jahr: number; zeilen: VeranlagungVorjahrZeile[] } | null
   /** Buchungen of the year with a position whose Kategorie has no line: they do not count. */
   ohneZeile: { anzahl: number; summe: number }
+  /**
+   * Confirmed Buchungen dated in the year with a line, but without a Zahlungsdatum: they do not count.
+   * Missing from a server that does not send it yet.
+   */
+  nichtBezahlt?: { anzahl: number; summe: number } | null
   vorlaeufig: string[]
 }
 

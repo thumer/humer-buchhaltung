@@ -39,7 +39,12 @@ export type FormSnapshot = Record<string, unknown>
 export interface FormContext {
   /** The Mandant has an Arbeitnehmerveranlagung (see `Bereiche.veranlagung`). */
   veranlagung: boolean
+  /** The Mandant has a business with a Gewinnermittlung (see `Bereiche.betrieb`). */
+  betrieb: boolean
 }
+
+/** Only an Arbeitnehmerveranlagung, no business: a private person whose Ausgaben count there. */
+export const ohneBetrieb = (context: FormContext) => context.veranlagung && !context.betrieb
 
 export interface FieldDef {
   name: string
@@ -83,11 +88,12 @@ export interface ResourceDef {
   singular: string
   /** "Neue Person" / "Neues Bankkonto". */
   newLabel: string
-  lead?: string
+  /** Text under the heading; a function where it depends on the Mandant. */
+  lead?: string | ((context: FormContext) => string)
   emptyText: string
   fields: FieldDef[]
   label: (data: RecordData) => string
-  sub?: (data: RecordData, lookup: Lookup, regeln: RegelLabels) => string
+  sub?: (data: RecordData, lookup: Lookup, regeln: RegelLabels, context: FormContext) => string
   /** Short states next to the name. */
   badges?: (data: RecordData) => string[]
 }
@@ -257,7 +263,10 @@ export const kategorien: ResourceDef = {
   title: 'Kategorien',
   singular: 'Kategorie',
   newLabel: 'Neue Kategorie',
-  lead: 'Worum es bei einer Einnahme oder Ausgabe geht. Jede Kategorie sagt, in welche Zeile der Einnahmen-Ausgaben-Rechnung und in welche Kennzahl welches Formulars sie je Jahr fällt.',
+  lead: (context) =>
+    ohneBetrieb(context)
+      ? 'Worum es bei einer Ausgabe, einem Ersatz oder einer Nebeneinkunft geht. Jede Kategorie sagt, in welche Zeile der Arbeitnehmerveranlagung sie fällt, etwa Arbeitsmittel oder Fachliteratur; ohne Zeile zählt sie dort nicht.'
+      : 'Worum es bei einer Einnahme oder Ausgabe geht. Jede Kategorie sagt, in welche Zeile der Einnahmen-Ausgaben-Rechnung und in welche Kennzahl welches Formulars sie je Jahr fällt.',
   emptyText: 'Noch keine Kategorie erfasst.',
   fields: [
     { name: 'name', label: 'Name', kind: 'text', required: true, maxLength: 100 },
@@ -270,6 +279,8 @@ export const kategorien: ResourceDef = {
       kind: 'zeilen',
       wide: true,
       seite: seiteAus('kind'),
+      // A private person without a business has no Einnahmen-Ausgaben-Rechnung; lines set earlier stay visible, so that they can be removed.
+      showWhen: (values, context) => !ohneBetrieb(context) || (Array.isArray(values['auswertungszeilen']) && values['auswertungszeilen'].length > 0),
       hint: 'In welcher Zeile der Auswertung die Kategorie je Jahr zusammengezählt wird. Ohne Zeile erscheint sie dort als „nicht zugeordnet“.',
     },
     {
@@ -317,15 +328,16 @@ export const kategorien: ResourceDef = {
     note,
   ],
   label: (data) => text(data['name']),
-  sub: (data, _lookup, regeln) => {
+  sub: (data, _lookup, regeln, context) => {
     const zeilen = (data['auswertungszeilen'] as { jahr: number; zeile: string }[] | undefined) ?? []
     const kennzahlen = (data['kennzahlen'] as { jahr: number; formular: string; kennzahl: string }[] | undefined) ?? []
     const latest = zeilen.at(-1)
     const veranlagung = text(data['veranlagungZeile'])
+    const fehlend = veranlagung ? '' : ohneBetrieb(context) ? 'keine Zeile der Veranlagung' : 'keine Zeile der Auswertung'
     return join(
       text(data['kind']),
       // A Kategorie of the Veranlagung needs no line of the Einnahmen-Ausgaben-Rechnung, so its absence is not named.
-      data['nichtAnsetzbar'] ? '' : latest ? `${latest.jahr}: ${regeln.zeile(latest.jahr, latest.zeile)}` : veranlagung ? '' : 'keine Zeile der Auswertung',
+      data['nichtAnsetzbar'] ? '' : latest ? `${latest.jahr}: ${regeln.zeile(latest.jahr, latest.zeile)}` : fehlend,
       veranlagung ? `L 1: ${zeileName(veranlagung)}` : '',
       ...kennzahlen.map((entry) => `${entry.jahr}: ${entry.formular} ${entry.kennzahl}`),
     )

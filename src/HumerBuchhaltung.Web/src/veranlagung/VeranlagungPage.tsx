@@ -105,7 +105,7 @@ export function VeranlagungPage() {
             onClose={() => setOffen(null)}
             onDone={(einreichung) => {
               setOffen(null)
-              toast({ text: `Einreichung vom ${formatDate(einreichung.eingereichtAm)} zurückgenommen.` })
+              toast({ text: `${einreichung.berichtigtEinreichungId ? 'Berichtigung' : 'Einreichung'} vom ${formatDate(einreichung.eingereichtAm)} zurückgenommen.` })
             }}
           />
         ) : (
@@ -148,6 +148,11 @@ function OhneRegeln({ view }: { view: VeranlagungView }) {
             </li>
           ))}
         </ul>
+      ) : null}
+      {view.nichtBezahlt && view.nichtBezahlt.anzahl > 0 ? (
+        <div className="mt-4">
+          <NichtBezahlt jahr={view.jahr} anzahl={view.nichtBezahlt.anzahl} summe={view.nichtBezahlt.summe} />
+        </div>
       ) : null}
       <Einreichungen view={view} />
     </>
@@ -287,12 +292,14 @@ function Hinweise({ view }: { view: VeranlagungView }) {
   const mitVorlaeufig = view.vorlaeufig.length > 0
   const wichtig = view.hinweise.filter((hinweis) => hinweis.schwere !== 'Hinweis')
   const uebrige = view.hinweise.filter((hinweis) => hinweis.schwere === 'Hinweis' && !hinweisBeiZeile(hinweis, view.zeilen))
-  if (wichtig.length === 0 && uebrige.length === 0 && !mitVorlaeufig) return null
+  const nichtBezahlt = view.nichtBezahlt && view.nichtBezahlt.anzahl > 0 ? view.nichtBezahlt : null
+  if (wichtig.length === 0 && uebrige.length === 0 && !mitVorlaeufig && !nichtBezahlt) return null
   const vorlaeufigGesagt = wichtig.some((hinweis) => hinweis.code === 'RegelwerkVorlaeufig')
 
   return (
     <Section title="Hinweise">
       <div className="grid gap-3">
+        {nichtBezahlt ? <NichtBezahlt jahr={view.jahr} anzahl={nichtBezahlt.anzahl} summe={nichtBezahlt.summe} /> : null}
         {[...wichtig.filter((hinweis) => hinweis.schwere === 'Fehler'), ...wichtig.filter((hinweis) => hinweis.schwere === 'BitteAnsehen')].map((hinweis, index) => (
           <Notice key={`${hinweis.code}-${index}`} kind={hinweis.schwere === 'Fehler' ? 'error' : 'warning'}>
             <span className="block font-semibold">Bitte ansehen</span>
@@ -531,6 +538,25 @@ function Nebeneinkuenfte({ view }: { view: VeranlagungView }) {
           : 'Der Veranlagungsfreibetrag deckt sie; in die L 1 gehören sie nicht.'}
       </p>
     </Section>
+  )
+}
+
+/** Buchungen of the year with a line but without a Zahlungsdatum: they count in no year until it is entered. */
+function NichtBezahlt({ jahr, anzahl, summe }: { jahr: number; anzahl: number; summe: number }) {
+  const mandantId = useMandantId()
+  return (
+    <Notice kind="warning">
+      <span className="block font-semibold">Zahlungsdatum fehlt</span>
+      <span className="block">
+        {anzahl === 1
+          ? `1 Buchung aus ${jahr} hat noch kein Zahlungsdatum und zählt deshalb nicht mit (${formatEuro(summe)}).`
+          : `${anzahl} Buchungen aus ${jahr} haben noch kein Zahlungsdatum und zählen deshalb nicht mit (${formatEuro(summe)}).`}{' '}
+        Bitte das Zahlungsdatum eintragen.{' '}
+        <Link to="/m/$mandantId/buchungen" params={{ mandantId }} search={{ jahr }}>
+          Buchungen {jahr}
+        </Link>
+      </span>
+    </Notice>
   )
 }
 
