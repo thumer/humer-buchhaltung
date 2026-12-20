@@ -11,8 +11,8 @@ public sealed record DoppeltGrund(GeschaeftsfallGrund Grund, string Text);
 /// <summary>
 /// A Buchung in short form, as a counterpart or one side of a pair: who, which document, how much, whether it is paid and
 /// how, its Belege and bank lines, and where it counts (<see cref="Stichtag"/>, <see cref="Zeitraum"/> as the Buchungsliste
-/// says). <see cref="Rechnung"/>: the invoice it belongs to. <see cref="Brutto"/> is the total of its positions with their sign. <see cref="Gesperrt"/>: reported, or in a
-/// reported period.
+/// says). <see cref="Rechnung"/>: the invoice it belongs to. <see cref="Brutto"/> is the total of its positions with their sign. <see cref="Gesperrt"/>: it cannot be
+/// changed (<see cref="BuchungView.Gesperrt"/>).
 /// </summary>
 public sealed record BuchungKurzform(
     Guid Id,
@@ -82,7 +82,10 @@ public enum ZusammenfuehrungHindernis
     /// <summary>One is a Storno or cancelled by one.</summary>
     Storno,
 
-    /// <summary>One is reported or festgeschrieben, or its period is reported.</summary>
+    /// <summary>
+    /// One is festgeschrieben. The name is kept so the values stay stable; a reported Buchung alone no longer stops a merge
+    /// (docs/AENDERN-STATT-STORNO.md).
+    /// </summary>
     Gemeldet,
 
     /// <summary>One counts in a closed year.</summary>

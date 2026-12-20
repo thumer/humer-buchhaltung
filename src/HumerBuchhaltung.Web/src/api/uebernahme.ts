@@ -80,7 +80,10 @@ export type UebernahmeAbschnitt = 'Einnahmen' | 'Ausgaben' | 'Eigenleistung'
  * was deleted or inserted); nothing to do.
  */
 export type UebernahmeZeilenStatus = 'Neu' | 'SchonUebernommen' | 'Verschoben' | 'Geaendert' | 'NichtUebernommen'
-/** `Gemeldet`: confirmed and its period reported. `Entfernt`: rejected in the Eingang or deleted from the Buchungen. */
+/**
+ * `Gemeldet`: confirmed and its period reported (or a year it counts in closed) – information; while its year is open it is
+ * still changed or deleted in the Buchungen. `Entfernt`: rejected in the Eingang or deleted from the Buchungen.
+ */
 export type UebernahmeVorschlagStand = 'Vorschlag' | 'Bestaetigt' | 'Gemeldet' | 'Entfernt'
 
 /** One row of the workbook as the trial run sees it against what was taken over before. */

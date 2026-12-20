@@ -379,11 +379,11 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
     }
 
     /// <summary>
-    /// What is reported stays as it is (AGENTS.md, "Gemeldetes bleibt stehen"): no save changes or
-    /// deletes a UVA report, or a reported Buchung or one of its Positionen. The Buchung refuses
-    /// such changes itself; this holds also for code that goes around it. The steps left for a
-    /// reported Buchung are Gemeldet → Festgeschrieben and, while Gemeldet, its year in the
-    /// Einnahmen-Ausgaben-Rechnung (<see cref="Buchung.EaJahr"/>), which no report contains.
+    /// What is reported stays as it is (AGENTS.md, "Gemeldetes bleibt stehen"): no save changes or deletes a UVA report – its
+    /// snapshot is the record of what was reported; a correction is a Berichtigung of its own. A reported Buchung is no part
+    /// of that record and stays changeable until its year is closed (docs/AENDERN-STATT-STORNO.md); a festgeschriebene Buchung
+    /// and its Positionen are never changed or deleted. The Buchung refuses such changes itself; this holds also for code
+    /// that goes around it. The closed year as such is guarded by <see cref="AbgeschlossenBleibtStehen"/>.
     /// </summary>
     private static async Task EnsureReportedStaysAsync(DbContext context, List<EntityEntry> changed, CancellationToken cancellationToken)
     {
@@ -405,30 +405,7 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
                     throw new InvalidOperationException("A submitted Veranlagung is never changed or deleted; it is only taken back once, and a correction is an Einreichung of its own.");
 
                 case Buchung when entry.State != EntityState.Added && IsLocked(OriginalStatus(entry)):
-                    var festschreiben = entry.State == EntityState.Modified
-                        && OriginalStatus(entry) == BuchungStatus.Gemeldet
-                        && (BuchungStatus)entry.Property(nameof(Buchung.Status)).CurrentValue! == BuchungStatus.Festgeschrieben
-                        && entry.Properties.Where(property => property.IsModified).All(property => property.Metadata.Name is nameof(Buchung.Status) or nameof(Buchung.Version));
-
-                    // The year in the Einnahmen-Ausgaben-Rechnung is no part of a report (the UVA never reads it): it may
-                    // change while the Buchung is Gemeldet, nothing else with it.
-                    var eaJahr = entry.State == EntityState.Modified
-                        && OriginalStatus(entry) == BuchungStatus.Gemeldet
-                        && (BuchungStatus)entry.Property(nameof(Buchung.Status)).CurrentValue! == BuchungStatus.Gemeldet
-                        && entry.Properties.Where(property => property.IsModified).All(property => property.Metadata.Name is nameof(Buchung.EaJahr) or nameof(Buchung.Version));
-                    // Under Sollbesteuerung the period follows the service: the payment of a reported Buchung feeds no reported
-                    // figure, only the Einnahmen-Ausgaben-Rechnung. It may be recorded then, nothing else with it.
-                    var zahlung = entry.State == EntityState.Modified
-                        && OriginalStatus(entry) == BuchungStatus.Gemeldet
-                        && (BuchungStatus)entry.Property(nameof(Buchung.Status)).CurrentValue! == BuchungStatus.Gemeldet
-                        && entry.Properties.Where(property => property.IsModified).All(property => property.Metadata.Name is nameof(Buchung.Zahlungsdatum) or nameof(Buchung.Zahlungsweg) or nameof(Buchung.Version))
-                        && await SollbesteuertAsync(context, (Buchung)entry.Entity, cancellationToken);
-                    if (!festschreiben && !eaJahr && !zahlung)
-                    {
-                        throw new InvalidOperationException("A reported Buchung is never changed or deleted; a correction is a Storno of its own.");
-                    }
-
-                    break;
+                    throw new InvalidOperationException("A festgeschriebene Buchung is never changed or deleted; a correction is a Storno or a Buchung in an open year.");
 
                 case BuchungPosition position:
                     var parent = context.ChangeTracker.Entries<Buchung>().FirstOrDefault(candidate => candidate.Entity.Id == position.BuchungId);
@@ -440,7 +417,7 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
                             .FirstOrDefaultAsync(cancellationToken);
                     if (IsLocked(status))
                     {
-                        throw new InvalidOperationException("The Positionen of a reported Buchung are never changed; a correction is a Storno of its own.");
+                        throw new InvalidOperationException("The Positionen of a festgeschriebene Buchung are never changed; a correction is a Storno or a Buchung in an open year.");
                     }
 
                     break;
@@ -450,14 +427,7 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
         static BuchungStatus? OriginalStatus(EntityEntry entry) =>
             entry.State == EntityState.Added ? null : (BuchungStatus)entry.Property(nameof(Buchung.Status)).OriginalValue!;
 
-        static bool IsLocked(BuchungStatus? status) => status is BuchungStatus.Gemeldet or BuchungStatus.Festgeschrieben;
-    }
-
-    /// <summary>Whether the Versteuerungsart on the day of the service (else the Belegdatum) of the Buchung is the Sollbesteuerung.</summary>
-    private static async Task<bool> SollbesteuertAsync(DbContext context, Buchung buchung, CancellationToken cancellationToken)
-    {
-        var profile = await context.Set<Steuerprofil>().AsNoTracking().Where(profil => profil.MandantId == buchung.MandantId).ToListAsync(cancellationToken);
-        return Steuerprofil.VersteuerungsartOn(profile, buchung.Leistungsdatum ?? buchung.Belegdatum) == Versteuerungsart.Sollbesteuerung;
+        static bool IsLocked(BuchungStatus? status) => status == BuchungStatus.Festgeschrieben;
     }
 
     /// <summary>„Eigenverbrauch 2026, Wohnhaus“: the year with the name of its site.</summary>

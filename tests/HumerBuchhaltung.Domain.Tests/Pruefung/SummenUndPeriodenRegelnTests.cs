@@ -45,7 +45,7 @@ public sealed class SummenUndPeriodenRegelnTests
     }
 
     [TestMethod]
-    public void UvaAbweichung_FindsAReportedPeriodThatDiffersToday_WithTheFigures()
+    public void UvaAbweichung_FindsAReportedPeriodThatDiffersToday_WithTheFigures_AsAHintNotAnError()
     {
         var grundlagen = Grundlagen([]) with
         {
@@ -54,8 +54,8 @@ public sealed class SummenUndPeriodenRegelnTests
 
         var hinweis = Finde(new UvaAbweichungRegel(), grundlagen).Single();
 
-        Assert.AreEqual((PruefSchwere.Fehler, "2026-Q2"), (hinweis.Schwere, hinweis.Verweise.Single().Kennung));
-        StringAssert.Contains(hinweis.Text, "Kennzahl 060: gemeldet 120,00 €, heute 140,00 €");
+        Assert.AreEqual((PruefSchwere.Hinweis, "2026-Q2"), (hinweis.Schwere, hinweis.Verweise.Single().Kennung), "Buchungen stay changeable until the year is closed: a difference is no error.");
+        StringAssert.Contains(hinweis.Text, "Kennzahl 060: gemeldet 120,00 €, laut Büchern 140,00 €");
     }
 
     [TestMethod]

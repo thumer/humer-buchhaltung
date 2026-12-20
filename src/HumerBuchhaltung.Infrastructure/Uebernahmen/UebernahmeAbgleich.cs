@@ -152,8 +152,8 @@ internal static class UebernahmeAbgleich
     public static string Weg(UebernahmeVorschlagStand stand) => stand switch
     {
         UebernahmeVorschlagStand.Vorschlag => "Liegt noch im Eingang: dort ablehnen, wenn die Zeile nicht zählen soll.",
-        UebernahmeVorschlagStand.Bestaetigt => "Ist schon gebucht: in den Buchungen löschen (solange der Zeitraum nicht gemeldet ist) oder stornieren, wenn sie nicht zählen soll.",
-        UebernahmeVorschlagStand.Gemeldet => "Ist gebucht und gemeldet: bleibt stehen; wenn sie nicht zählen soll, im laufenden Zeitraum stornieren.",
+        UebernahmeVorschlagStand.Bestaetigt => "Ist schon gebucht: in den Buchungen löschen, wenn sie nicht zählen soll.",
+        UebernahmeVorschlagStand.Gemeldet => "Ist gebucht und gemeldet: in den Buchungen löschen, wenn sie nicht zählen soll; die Seite UVA zeigt dann den Unterschied zur Meldung. Liegt sie in einem abgeschlossenen Jahr, bleibt sie stehen und wird im offenen Jahr korrigiert.",
         _ => "Ist abgelehnt oder gelöscht: zählt schon nicht, nichts zu tun.",
     };
 
@@ -212,8 +212,8 @@ internal static class UebernahmeTexte
     }
 
     /// <summary>
-    /// What a reported period means for a row to hand in: a row that feeds only Vorsteuer is caught up in the next open period,
-    /// any other only booked there as a Nachtrag with a Berichtigung (BuchungPerioden.Einordnen). Null when its period is open.
+    /// What a reported period means for a row to hand in (BuchungPerioden.Einordnen): confirmed, it counts there like any
+    /// Buchung and shows as a difference to the report until a Berichtigung contains it. Null when its period is open.
     /// </summary>
     public static string? Periode(BuchungPerioden perioden, UebernahmeDateiBuchung buchung)
     {
@@ -224,9 +224,8 @@ internal static class UebernahmeTexte
 
         var positionen = (buchung.Positionen ?? []).Select(position => new BuchungPositionData(position.Bezeichnung, null, position.Steuerschluessel, position.Netto, position.Umsatzsteuer, position.Brutto, null)).ToList();
         var stichtag = perioden.Stichtag(art, belegdatum, buchung.Leistungsdatum, buchung.Zahlungsdatum, positionen.Select(position => position.Steuerschluessel));
-        var einordnung = perioden.Einordnen(stichtag, positionen);
-        return einordnung.Gemeldet is null ? null
-            : einordnung.NachholenIn is { } nachholen ? $"Das Quartal dieser Zeile ist schon gemeldet: Die Vorsteuer wird beim Bestätigen im {nachholen.Label} nachgeholt."
-            : "Das Quartal dieser Zeile ist schon gemeldet: Diese Buchung lässt sich dort nur noch als Nachtrag mit Berichtigung buchen. Darum zuerst alle Vorschläge bestätigen und erst dann melden.";
+        return perioden.Einordnen(stichtag, positionen).Gemeldet is null
+            ? null
+            : "Das Quartal dieser Zeile ist schon gemeldet: Bestätigt zählt sie dort und zeigt sich auf der Seite UVA als Unterschied zur Meldung, bis eine Berichtigung sie enthält.";
     }
 }

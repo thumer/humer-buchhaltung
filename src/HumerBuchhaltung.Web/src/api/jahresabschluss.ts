@@ -1,5 +1,6 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from './client.ts'
+import type { UvaVergleich } from './uva.ts'
 
 // Closing a year as the server sends it. The checklist, what hinders and what closing would festschreiben are
 // calculated by the server; the page only shows them and sends the state it showed back with the closing.
@@ -57,6 +58,19 @@ export interface JahresabschlussStand {
   punkte: Pruefpunkt[]
   /** Identifies exactly this state; the closing sends it back and is refused when anything changed since. */
   stand: string
+  /** While open: each reported period of the year whose books differ from its report – a note, never a hindrance. */
+  uvaDifferenzen?: JahresabschlussUvaDifferenz[]
+  /** The reported periods of the year added up, as reported against the books; null while none is reported. */
+  uvaVergleich?: UvaVergleich | null
+}
+
+/** Kennzahl 095 of a reported period as reported and by the books, signed (positive Zahllast), and the difference. */
+export interface JahresabschlussUvaDifferenz {
+  kennung: string
+  bezeichnung: string
+  gemeldet: number
+  lautBuechern: number
+  differenz: number
 }
 
 export const jahresabschlussKeys = {

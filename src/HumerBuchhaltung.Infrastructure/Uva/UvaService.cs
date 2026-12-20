@@ -22,8 +22,9 @@ namespace HumerBuchhaltung.Infrastructure.Uva;
 /// Buchungen whose Stichtag falls into the period (<see cref="BuchungPerioden"/>); this service only
 /// chooses the Buchungen, hands their positions in and names the items behind each figure. A report
 /// stores the figures as they were (<see cref="UvaMeldung"/>) and marks its Buchungen Gemeldet in the
-/// same save, so the snapshot and the lock never part. A report is never changed; a Berichtigung is
-/// a report of its own that refers to the one it corrects.
+/// same save. A report is never changed; a Berichtigung is a report of its own that refers to the one it
+/// corrects. The Buchungen stay changeable until their year is closed: the page shows what was reported, what
+/// the books give now and the difference (docs/AENDERN-STATT-STORNO.md).
 /// </remarks>
 internal sealed class UvaService(AppDbContext context, MandantScope scope, IActorProvider actors, TimeProvider time, IBuchungService buchungen) : IUvaService
 {
@@ -52,11 +53,50 @@ internal sealed class UvaService(AppDbContext context, MandantScope scope, IActo
         var daten = await LoadAsync(zeitraeume[0].Von, zeitraeume[^1].Bis, perioden, tracked: false, cancellationToken);
         var namen = await NamenAsync(perioden.Meldungen, cancellationToken);
         var gefuehrtAb = jahr < heute.Year ? await BuchungenQuery.GefuehrtAbAsync(context, perioden, zeitraeume[^1].Bis, cancellationToken) : null;
-        return new UvaJahr(
-            jahr,
-            heute,
-            Regelwerke.Exists(jahr),
-            [.. zeitraeume.Select(zeitraum => ZeitraumView(zeitraum, Berechne(zeitraum, daten), perioden.KetteOf(zeitraum), heute, namen, gefuehrtAb))]);
+        var views = new List<UvaZeitraumView>();
+        var vergleiche = new List<UvaMeldungsvergleich>();
+        foreach (var zeitraum in zeitraeume)
+        {
+            var berechnung = Berechne(zeitraum, daten);
+            var kette = perioden.KetteOf(zeitraum);
+            views.Add(ZeitraumView(zeitraum, berechnung, kette, heute, namen, gefuehrtAb));
+            if (kette.Count > 0 && berechnung.Auswertung is { } auswertung)
+            {
+                vergleiche.Add(UvaVergleich.Vergleichen(kette[^1], auswertung));
+            }
+        }
+
+        // The year as the reports of its periods together, against the books now: what the annual declaration has to carry.
+        return new UvaJahr(jahr, heute, Regelwerke.Exists(jahr), views)
+        {
+            Vergleich = vergleiche.Count == 0 ? null : VergleichView(UvaVergleich.Summe(vergleiche), jahr),
+            NichtGemeldet = [.. views.Where(view => view.Status == UvaZeitraumStatus.Offen && !view.VorDerAnwendung).Select(view => view.Kennung)],
+        };
+    }
+
+    /// <summary>Reported against the books in the shape the screens read, with the labels of the form of <paramref name="jahr"/>.</summary>
+    private static UvaVergleichView VergleichView(UvaMeldungsvergleich vergleich, int jahr)
+    {
+        var formular = Regelwerke.ForJahr(jahr).Uva;
+        return new UvaVergleichView(
+            [
+                .. vergleich.Kennzahlen.Select(kennzahl => new UvaVergleichKennzahl(
+                    kennzahl.Kennzahl,
+                    formular.TryGet(kennzahl.Kennzahl, out var definition) ? definition.Label : $"Kennzahl {kennzahl.Kennzahl}",
+                    kennzahl.Gemeldet,
+                    kennzahl.LautBuechern,
+                    kennzahl.Differenz,
+                    kennzahl.GemeldetSteuer,
+                    kennzahl.LautBuechernSteuer,
+                    kennzahl.SteuerDifferenz)),
+            ],
+            new UvaVergleichErgebnis(
+                vergleich.Ergebnis.Gemeldet,
+                vergleich.Ergebnis.LautBuechern,
+                vergleich.Ergebnis.Differenz,
+                UvaErgebnisView.From(UvaErgebnis.FromKennzahl095(vergleich.Ergebnis.Gemeldet)),
+                UvaErgebnisView.From(UvaErgebnis.FromKennzahl095(vergleich.Ergebnis.LautBuechern))),
+            vergleich.HatUnterschied);
     }
 
     public async Task<UvaStand> StandAsync(CancellationToken cancellationToken)
@@ -186,9 +226,9 @@ internal sealed class UvaService(AppDbContext context, MandantScope scope, IActo
 
     /// <summary>
     /// Reports a period as the person <paramref name="recorded"/> says: the figures calculated now
-    /// from the Buchungen of the period, those Buchungen marked Gemeldet with it, in one save.
-    /// With <paramref name="berichtigt"/> it is a Berichtigung of that report, refused when nothing
-    /// differs. Returns null on success, otherwise the refusal. The demo data report this way too.
+    /// from the Buchungen of the period, those Buchungen marked Gemeldet with it (with what the report read of each,
+    /// <see cref="BuchungPerioden.Stand"/>), in one save. With <paramref name="berichtigt"/> it is a Berichtigung of that
+    /// report, refused when nothing differs. Returns null on success, otherwise the refusal. The demo data report this way too.
     /// </summary>
     internal async Task<UvaResult?> ReportAsync(
         Voranmeldungszeitraum zeitraum,
@@ -220,10 +260,12 @@ internal sealed class UvaService(AppDbContext context, MandantScope scope, IActo
         }
 
         context.Add(meldung);
-        // A Buchung that feeds no Kennzahl is part of no figure of the report, so the report does not mark it.
-        foreach (var buchung in berechnung.ImZeitraum.Where(buchung => buchung.Status == BuchungStatus.Geprueft && !berechnung.Daten.Stichtage[buchung.Id].OhneUva))
+        // Every Buchung the report contains is marked with it – also one reported before (a Berichtigung, or moved here from
+        // another period) – together with what the report read of it. A Buchung that feeds no Kennzahl is part of no figure
+        // of the report, so the report does not mark it.
+        foreach (var buchung in berechnung.ImZeitraum.Where(buchung => buchung.IsConfirmedAndOpen && !berechnung.Daten.Stichtage[buchung.Id].OhneUva))
         {
-            buchung.MarkGemeldet(meldung.Id);
+            buchung.MarkGemeldet(meldung.Id, perioden.Stand(buchung));
         }
 
         try
@@ -343,6 +385,14 @@ internal sealed class UvaService(AppDbContext context, MandantScope scope, IActo
                 (buchung.MeldungId is not { } id || !gemeldeteIds.Contains(id)) && !berechnung.Daten.Stichtage[buchung.Id].OhneUva)));
         }
 
+        UvaVergleichView? vergleich = null;
+        List<UvaBuchungAbweichung> abweichende = [];
+        if (kette.Count > 0 && berechnung.Auswertung is { } laut)
+        {
+            vergleich = VergleichView(UvaVergleich.Vergleichen(kette[^1], laut), zeitraum.Jahr);
+            abweichende = await AbweichendeAsync(berechnung, gemeldeteIds, cancellationToken);
+        }
+
         return new UvaAuswertungView(
             view,
             perioden.VersteuerungsartOn(zeitraum.Von),
@@ -355,18 +405,72 @@ internal sealed class UvaService(AppDbContext context, MandantScope scope, IActo
             nachtraege,
             NochOffen(zeitraum, berechnung),
             [.. RegelwerkAuskunft.Vorlaeufig(zeitraum.Jahr, RegelwerkBereich.Uva).Select(punkt => punkt.Text)],
-            UvaHinweise.Fuer(kennzahlen));
+            UvaHinweise.Fuer(kennzahlen))
+        {
+            Vergleich = vergleich,
+            Abweichende = abweichende,
+        };
+    }
+
+    /// <summary>
+    /// The Buchungen behind a difference to the reports of a period (<paramref name="gemeldeteIds"/>): those that count in it
+    /// and differ from what the report read (<see cref="BuchungViews.UvaOf"/>), and those the report contained that count
+    /// elsewhere now. Ordered by their day, then Belegnummer.
+    /// </summary>
+    private async Task<List<UvaBuchungAbweichung>> AbweichendeAsync(Berechnung berechnung, IReadOnlySet<Guid> gemeldeteIds, CancellationToken cancellationToken)
+    {
+        var daten = berechnung.Daten;
+        var liste = new List<(Buchung Buchung, BuchungStichtag Stichtag, UvaAbweichungsgrund Grund, string? JetztIn)>();
+        foreach (var buchung in berechnung.ImZeitraum)
+        {
+            var stichtag = daten.Stichtage[buchung.Id];
+            if (BuchungViews.UvaOf(buchung, stichtag, daten.Perioden) is { WeichtAb: true })
+            {
+                var enthalten = buchung.MeldungId is { } id && gemeldeteIds.Contains(id);
+                liste.Add((buchung, stichtag, enthalten ? UvaAbweichungsgrund.Geaendert : UvaAbweichungsgrund.NichtGemeldet, null));
+            }
+        }
+
+        // Contained in a report of this period, counting elsewhere now (or nowhere yet: unpaid again under Istbesteuerung).
+        var hier = berechnung.ImZeitraum.Select(buchung => buchung.Id).ToHashSet();
+        var ids = gemeldeteIds.ToList();
+        var weg = await context.Set<Buchung>().AsNoTracking()
+            .Where(buchung => buchung.MeldungId != null && ids.Contains(buchung.MeldungId.Value) && buchung.Status == BuchungStatus.Gemeldet)
+            .ToListAsync(cancellationToken);
+        var partnerIds = weg.Select(buchung => buchung.GeschaeftspartnerId).Where(id => !daten.PartnerNamen.ContainsKey(id)).Distinct().ToList();
+        var weitereNamen = partnerIds.Count == 0
+            ? []
+            : await context.Set<Geschaeftspartner>().AsNoTracking().Where(partner => partnerIds.Contains(partner.Id)).ToDictionaryAsync(partner => partner.Id, partner => partner.Name, cancellationToken);
+        foreach (var buchung in weg.Where(buchung => !hier.Contains(buchung.Id)))
+        {
+            var stichtag = daten.Perioden.Stichtag(buchung);
+            var jetzt = stichtag.Vorlaeufig ? null : daten.Perioden.ZeitraumOf(stichtag.PeriodenTag)?.Label;
+            liste.Add((buchung, stichtag, UvaAbweichungsgrund.Verschoben, jetzt));
+        }
+
+        return
+        [
+            .. liste
+                .OrderBy(entry => entry.Stichtag.Tag)
+                .ThenBy(entry => entry.Buchung.Belegnummer, StringComparer.Ordinal)
+                .Select(entry => new UvaBuchungAbweichung(
+                    entry.Buchung.Id,
+                    entry.Buchung.Belegnummer,
+                    daten.PartnerNamen.GetValueOrDefault(entry.Buchung.GeschaeftspartnerId) ?? weitereNamen.GetValueOrDefault(entry.Buchung.GeschaeftspartnerId, string.Empty),
+                    entry.Stichtag.Tag,
+                    entry.Grund,
+                    entry.JetztIn)),
+        ];
     }
 
     private static UvaNochOffen NochOffen(Voranmeldungszeitraum zeitraum, Berechnung berechnung)
     {
         var daten = berechnung.Daten;
-        // A Vorschlag counts where confirming it would put it, an Ausgabe of a reported period in the period it is caught up in;
-        // an unpaid one (Istbesteuerung) in no period yet, so nowhere – its Belegdatum only stands in.
+        // A Vorschlag counts where its dates put it once confirmed; an unpaid one (Istbesteuerung) in no period yet, so
+        // nowhere – its Belegdatum only stands in.
         var vorschlaege = daten.Buchungen.Count(buchung => buchung.Status == BuchungStatus.Vorschlag
                 && !daten.Stichtage[buchung.Id].Vorlaeufig
-                && zeitraum.Contains(daten.Stichtage[buchung.Id].PeriodenTag))
-            + (daten.FruehereVorschlagTage ?? []).Count(zeitraum.Contains);
+                && zeitraum.Contains(daten.Stichtage[buchung.Id].PeriodenTag));
         var belege = daten.OffeneBelege.Count(eingang => zeitraum.Contains(eingang));
         var ohneBeleg = berechnung.ImZeitraum.Where(buchung => !daten.MitBeleg.Contains(buchung.Id));
         var unbezahlt = daten.Buchungen.Where(buchung =>
@@ -381,7 +485,7 @@ internal sealed class UvaService(AppDbContext context, MandantScope scope, IActo
         DateOnly heute,
         IReadOnlyDictionary<Guid, string> namen,
         DateOnly? gefuehrtAb = null) =>
-        new(
+        new UvaZeitraumView(
             zeitraum.Kennung,
             zeitraum.Art,
             zeitraum.Nummer,
@@ -395,7 +499,10 @@ internal sealed class UvaService(AppDbContext context, MandantScope scope, IActo
             berechnung.Auswertung is { } auswertung ? UvaErgebnisView.From(auswertung.Ergebnis) : null,
             kette.Count > 0 && berechnung.Auswertung is { } aktuell && UvaVergleich.Compare(kette[^1], aktuell).Count > 0,
             zeitraum.MeldbarAb,
-            kette.Count == 0 && BuchungPerioden.VorDerAnwendung(zeitraum, heute, gefuehrtAb));
+            kette.Count == 0 && BuchungPerioden.VorDerAnwendung(zeitraum, heute, gefuehrtAb))
+        {
+            Differenz = kette.Count > 0 && berechnung.Auswertung is { } laut ? laut.Ergebnis.SignedAmount - kette[^1].Ergebnis : null,
+        };
 
     private static UvaMeldungView MeldungView(UvaMeldung meldung, IReadOnlyDictionary<Guid, string> namen) =>
         new(
@@ -487,21 +594,6 @@ internal sealed class UvaService(AppDbContext context, MandantScope scope, IActo
         var set = context.Set<Buchung>();
         var query = BuchungenQuery.Kandidaten(tracked ? set : set.AsNoTracking(), von, bis);
         var liste = await query.ToListAsync(cancellationToken);
-
-        // Vorschläge dated earlier in the year may be caught up into this period once confirmed. Only the day they would
-        // count in is kept, apart from the Buchungen of the period: these are tracked when reporting, those never are.
-        var jahresbeginn = new DateOnly(von.Year, 1, 1);
-        var bekannt = liste.Select(buchung => buchung.Id).ToHashSet();
-        var frueher = await set.AsNoTracking()
-            .Where(buchung => buchung.Status == BuchungStatus.Vorschlag && buchung.Art == BuchungArt.Ausgabe)
-            .Where(buchung => (buchung.Zahlungsdatum >= jahresbeginn && buchung.Zahlungsdatum < von) || (buchung.Belegdatum >= jahresbeginn && buchung.Belegdatum < von))
-            .ToListAsync(cancellationToken);
-        var fruehereVorschlagTage = frueher
-            .Where(buchung => !bekannt.Contains(buchung.Id))
-            .Select(perioden.StichtagWieBestaetigt)
-            .Where(stichtag => stichtag is { Vorlaeufig: false, Nachgeholt: true })
-            .Select(stichtag => stichtag.PeriodenTag)
-            .ToList();
         var ids = liste.Select(buchung => buchung.Id).ToList();
         var partnerIds = liste.Select(buchung => buchung.GeschaeftspartnerId).Distinct().ToList();
         var partnerNamen = await context.Set<Geschaeftspartner>().AsNoTracking()
@@ -529,8 +621,7 @@ internal sealed class UvaService(AppDbContext context, MandantScope scope, IActo
             mitBeleg,
             [.. offen.Select(moment => DateOnly.FromDateTime(BuchungenQuery.InAustria(moment).DateTime))],
             await OriginalJahreAsync(liste, perioden, cancellationToken),
-            perioden,
-            fruehereVorschlagTage);
+            perioden);
     }
 
     /// <summary>For each Storno among the Buchungen: the year of the rule set its original was booked with.</summary>
@@ -570,8 +661,7 @@ internal sealed class UvaService(AppDbContext context, MandantScope scope, IActo
         IReadOnlySet<Guid> MitBeleg,
         IReadOnlyList<DateOnly> OffeneBelege,
         IReadOnlyDictionary<Guid, int> OriginalJahre,
-        BuchungPerioden Perioden,
-        IReadOnlyList<DateOnly>? FruehereVorschlagTage = null);
+        BuchungPerioden Perioden);
 
     private sealed record Berechnung(
         Daten Daten,

@@ -258,8 +258,9 @@ public sealed class ZeitraumFalschRegel() : Pruefregel("ZeitraumFalsch", "Im fal
 }
 
 /// <summary>
-/// A Buchung that belongs to a reported period by its dates but came later: an Einnahme or a credit is a Nachtrag that the report
-/// lacks until a Berichtigung, the Vorsteuer of an Ausgabe is caught up in the open period. Only a hint: the books handle both.
+/// A Buchung that belongs to a reported period by its dates but is part of no report of it: it counts there and shows as a
+/// difference to the report until a Berichtigung contains it. An Ausgabe whose Vorsteuer was caught up in a later period under
+/// the earlier rules keeps counting there. Only a hint: the books handle both.
 /// </summary>
 public sealed class ZahlungNachgetragenRegel() : Pruefregel("ZahlungNachgetragen", "In gemeldetem Zeitraum nachgetragen")
 {
@@ -271,7 +272,7 @@ public sealed class ZahlungNachgetragenRegel() : Pruefregel("ZahlungNachgetragen
             {
                 yield return Hinweis(
                     PruefSchwere.Hinweis,
-                    $"{grundlagen.Bezeichnung(buchung)}: gehört nach ihrem Datum in den schon gemeldeten Zeitraum {buchung.NachgeholtAus}; ihre Vorsteuer wird in {nachgeholtIn} nachgeholt. Nur zur Information.",
+                    $"{grundlagen.Bezeichnung(buchung)}: gehört nach ihrem Datum in den schon gemeldeten Zeitraum {buchung.NachgeholtAus}; ihre Vorsteuer ist nach der früheren Regel in {nachgeholtIn} nachgeholt und zählt weiter dort. Nur zur Information.",
                     [grundlagen.Verweis(buchung)],
                     standZusatz: buchung.Termine);
             }
@@ -279,7 +280,7 @@ public sealed class ZahlungNachgetragenRegel() : Pruefregel("ZahlungNachgetragen
             {
                 yield return Hinweis(
                     PruefSchwere.Hinweis,
-                    $"{grundlagen.Bezeichnung(buchung)}: gehört nach ihrem Datum in den schon gemeldeten Zeitraum {gemeldet}, ist dort aber nicht mitgemeldet. Bis eine Berichtigung gemeldet ist, fehlt sie in der Meldung (Seite UVA).",
+                    $"{grundlagen.Bezeichnung(buchung)}: gehört nach ihrem Datum in den schon gemeldeten Zeitraum {gemeldet}, ist dort aber nicht mitgemeldet. Die Seite UVA zeigt sie als Unterschied zur Meldung; eine Berichtigung meldet ihn, sonst gleicht ihn die Jahreserklärung aus.",
                     [grundlagen.Verweis(buchung)],
                     standZusatz: buchung.Termine);
             }

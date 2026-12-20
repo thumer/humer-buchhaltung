@@ -1,3 +1,5 @@
+using HumerBuchhaltung.Application.Uva;
+
 namespace HumerBuchhaltung.Application.Jahresabschluss;
 
 /// <summary>
@@ -82,6 +84,9 @@ public sealed record JahresabschlussView(DateTimeOffset AbgeschlossenAm, string?
 /// hinders, <see cref="Festzuschreiben"/> how many Buchungen closing now would festschreiben and <see cref="BleibenOffen"/>
 /// how many unpaid ones of the year stay open. <see cref="Stand"/> identifies exactly this state: closing sends it back and is
 /// refused when anything changed since it was read. <see cref="Heute"/> is today in Austria.
+/// <see cref="UvaDifferenzen"/>: while the year is open, each reported period of it whose books differ from what was reported
+/// (docs/JAHRESABSCHLUSS.md) – a note, never a hindrance; <see cref="UvaVergleich"/> the reported periods of the year added
+/// up, as reported against the books (null while none is reported or the Mandant has no UVA in the year).
 /// </summary>
 public sealed record JahresabschlussStand(
     int Jahr,
@@ -94,7 +99,19 @@ public sealed record JahresabschlussStand(
     int Festzuschreiben,
     int BleibenOffen,
     IReadOnlyList<Pruefpunkt> Punkte,
-    string Stand);
+    string Stand)
+{
+    public IReadOnlyList<JahresabschlussUvaDifferenz> UvaDifferenzen { get; init; } = [];
+
+    public UvaVergleichView? UvaVergleich { get; init; }
+}
+
+/// <summary>
+/// A reported period of the year whose books differ from its latest report: Kennzahl 095 as reported and by the books, each
+/// signed (positive Zahllast, negative Guthaben), and the difference (by the books minus reported). <see cref="Differenz"/>
+/// is zero when only Kennzahlen moved and 095 stays the same.
+/// </summary>
+public sealed record JahresabschlussUvaDifferenz(string Kennung, string Bezeichnung, decimal Gemeldet, decimal LautBuechern, decimal Differenz);
 
 /// <summary>
 /// Closing a year: <see cref="Bestaetigt"/> must be true (the person read that it cannot be taken back), <see cref="Stand"/>

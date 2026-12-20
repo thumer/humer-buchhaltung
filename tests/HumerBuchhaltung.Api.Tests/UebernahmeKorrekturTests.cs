@@ -117,7 +117,7 @@ public sealed partial class UebernahmeTests
     }
 
     [TestMethod]
-    public async Task ReportedQuarter_LateVorsteuerAndOpenEinnahmenAreExplained()
+    public async Task ReportedQuarter_ARepairConfirmedLateCountsInIt_AsADifferenceToTheReport_AndOpenOnesAreExplained()
     {
         using var books = await NewBooksAsync();
         Assert.AreEqual(HttpStatusCode.OK, (await EinreichenAsync(books, Datei(Einfach(1, Gutschrift(7), Gutschrift(8, 99.99m), Reparatur(23)), Einfach(2, Gutschrift(7, 310.05m, new DateOnly(2026, 4, 28)))))).StatusCode);
@@ -129,22 +129,23 @@ public sealed partial class UebernahmeTests
             Assert.AreEqual(HttpStatusCode.OK, melden.StatusCode, await melden.Content.ReadAsStringAsync());
         }
 
-        // The repair confirmed afterwards: its Vorsteuer is caught up in Q2, where the UVA counts it.
+        // The repair confirmed afterwards counts in Q1 by its dates (docs/AENDERN-STATT-STORNO.md: nothing is caught up).
         await ConfirmAsync(books, belegnummer => belegnummer == "Übernahme 1/2026 Z23");
         var vergleich = await VergleichAsync(books);
         var q1 = vergleich.GetProperty("quartale")[0];
         var q2 = vergleich.GetProperty("quartale")[1];
-        Assert.AreEqual(1, q1.GetProperty("offenImGemeldeten").GetInt32());
+        var uvaQ1 = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/uva/2026-Q1");
+        Assert.AreEqual(0, q1.GetProperty("offenImGemeldeten").GetInt32(), "Nothing is refused because its quarter is reported.");
         var texte = q1.GetProperty("erklaerungen").EnumerateArray().ToDictionary(entry => entry.GetProperty("quelle").GetString()!, entry => entry.GetProperty("text").GetString()!);
-        StringAssert.Contains(texte["Tabelle1!8"], "nur noch als Nachtrag");
-        StringAssert.StartsWith(texte["Tabelle1!23"], "Vorsteuer nachgeholt im 2. Quartal 2026");
-        Assert.AreEqual(ReparaturBetrag.Ust, Wert(q1, "Vorsteuer").GetProperty("differenz").GetDecimal());
+        StringAssert.Contains(texte["Tabelle1!8"], "schon gemeldeten Quartal");
+        Assert.IsFalse(texte.ContainsKey("Tabelle1!23"), "The repair counts in its own quarter, as the workbook has it.");
+        var vorsteuer = Wert(q1, "Vorsteuer");
+        Assert.AreEqual((ReparaturBetrag.Ust, true), (vorsteuer.GetProperty("buchungen").GetDecimal(), vorsteuer.GetProperty("stimmt").GetBoolean()));
+        Assert.IsTrue(uvaQ1.GetProperty("zeitraum").GetProperty("abweichung").GetBoolean(), "The UVA page shows the difference to the report.");
+        Assert.AreEqual(ReparaturBetrag.Ust, uvaQ1.GetProperty("vergleich").GetProperty("kennzahlen").EnumerateArray().Single(kennzahl => kennzahl.GetProperty("nummer").GetString() == "060").GetProperty("differenz").GetDecimal());
 
-        // In Q2 the books and the UVA agree, and the extra Vorsteuer is named.
-        var vorsteuer = Wert(q2, "Vorsteuer");
-        Assert.AreEqual(vorsteuer.GetProperty("uva").GetDecimal(), vorsteuer.GetProperty("buchungen").GetDecimal());
-        Assert.AreEqual(ReparaturBetrag.Ust, vorsteuer.GetProperty("buchungen").GetDecimal());
-        Assert.IsTrue(q2.GetProperty("erklaerungen").EnumerateArray().Any(entry => entry.GetProperty("text").GetString()!.Contains("Vorsteuer ist hier nachgeholt", StringComparison.Ordinal)));
+        // Q2 has no Vorsteuer of Q1.
+        Assert.AreEqual(0m, Wert(q2, "Vorsteuer").GetProperty("buchungen").GetDecimal());
     }
 
     [TestMethod]

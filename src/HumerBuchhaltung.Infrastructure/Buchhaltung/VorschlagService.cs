@@ -242,16 +242,7 @@ internal sealed class VorschlagService(AppDbContext context, MandantScope scope,
                 continue;
             }
 
-            // As when entered by hand: an Ausgabe of a reported period catches its Vorsteuer up in the open period.
-            var (sperre, eingeordnet) = BuchungChecks.Einordnen(data, stichtag!, stichtag!.Field, perioden);
-            if (sperre is not null)
-            {
-                problems.Add(new VorschlagProblem(bestaetigung.Id, BuchungResult.Locked(sperre)));
-                continue;
-            }
-
-            stichtag = eingeordnet;
-
+            // As when entered by hand: it counts in the period its dates say, a reported one included (docs/AENDERN-STATT-STORNO.md).
             var kurz = kurzformen[vorschlag!.Id];
             var seite = Geschaeftsfaelle.Seite(data, kurz.HatBeleg, kurz.HatBankzeile || kurz.Herkunft == Herkunft.Bank, [.. kurz.Bankzeilen.Select(zeile => zeile.Text)]);
             if (!bestaetigung.TrotzdemSpeichern)
@@ -282,16 +273,16 @@ internal sealed class VorschlagService(AppDbContext context, MandantScope scope,
             return VorschlaegeResult<BuchungView>.Refused(problems);
         }
 
-        foreach (var (buchung, version, geaendert, eingeordnet) in plan)
+        foreach (var (buchung, version, geaendert, _) in plan)
         {
             context.Entry(buchung).Property(entity => entity.Version).OriginalValue = version;
             if (geaendert is null)
             {
-                buchung.Confirm(confirmation, eingeordnet.NachgeholtAb);
+                buchung.Confirm(confirmation);
             }
             else
             {
-                buchung.Change(geaendert, confirmation, eingeordnet.NachgeholtAb);
+                buchung.Change(geaendert, confirmation);
             }
         }
 
@@ -376,14 +367,13 @@ internal sealed class VorschlagService(AppDbContext context, MandantScope scope,
                 null => BuchungResult.Failed(BuchungFailure.NotFound),
                 { IsLocked: true } locked => BuchungResult.Locked(new BuchungSperre(null, null, locked.Status)),
 
-                // Only a confirmation from the Eingang, by this person and just now, is taken back here;
-                // anything else is corrected with a Storno, so that nothing leaves the books unnoticed.
+                // Only a confirmation from the Eingang, by this person and just now, is taken back here; anything else is
+                // changed or deleted in the Buchungsliste while its year is open, so that nothing leaves the books unnoticed.
                 { Status: not BuchungStatus.Geprueft } or { IsStorno: true } or { Herkunft: Herkunft.Manuell } => BuchungResult.Failed(BuchungFailure.NotPossible),
                 { } buchung when buchung.ConfirmedBy != person.UserId || buchung.ConfirmedAt < person.At - IVorschlagService.UndoWindow => BuchungResult.Failed(BuchungFailure.NotPossible),
                 _ when entry.Version is null => BuchungResult.Invalid([new FieldError("version", FieldErrorCode.Required)], []),
                 { } buchung when buchung.Version != entry.Version => BuchungResult.Failed(BuchungFailure.Stale),
                 _ when referenziert.Contains(entry.Id) => BuchungResult.Failed(BuchungFailure.InUse),
-                { } buchung when BuchungChecks.Sperre(perioden.Stichtag(buchung), null, perioden) is { } sperre => BuchungResult.Locked(sperre),
                 _ => null,
             };
             if (refusal is null && await _checks.AbgeschlossenAsync(geladen[entry.Id], perioden, cancellationToken) is { } jahrSperre)

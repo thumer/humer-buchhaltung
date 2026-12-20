@@ -10,7 +10,10 @@ public enum BuchungFailure
     /// <summary>The input has errors; see <see cref="BuchungResult.Errors"/> and <see cref="BuchungResult.RuleErrors"/>.</summary>
     Invalid,
 
-    /// <summary>The Buchung, or the period it would land in, is reported; see <see cref="BuchungResult.Sperre"/>.</summary>
+    /// <summary>
+    /// A year the Buchung counts or would count in is closed, or it is festgeschrieben; see <see cref="BuchungResult.Sperre"/>.
+    /// A reported period locks nothing (docs/AENDERN-STATT-STORNO.md).
+    /// </summary>
     Locked,
 
     /// <summary>Someone else changed the Buchung since it was read.</summary>
@@ -28,7 +31,7 @@ public enum BuchungFailure
     /// <summary>The step does not apply to this Buchung (a Storno is not changed or cancelled, a Vorschlag is not changed here).</summary>
     NotPossible,
 
-    /// <summary>A Beleg, a Storno or a Wirtschaftsgut refers to the Buchung, so it cannot be taken back.</summary>
+    /// <summary>A Storno or a Wirtschaftsgut refers to the Buchung, so it cannot be taken back (its Belege only wait again).</summary>
     InUse,
 
     /// <summary>
@@ -42,6 +45,12 @@ public enum BuchungFailure
     /// with a Stornorechnung, only on the invoice, so that it never differs from what the invoice says.
     /// </summary>
     AusRechnung,
+
+    /// <summary>
+    /// A Storno was asked for a Buchung whose year is open: it is changed or deleted instead, also once reported
+    /// (docs/AENDERN-STATT-STORNO.md). A Storno is only for a Buchung its closed year keeps.
+    /// </summary>
+    Aenderbar,
 }
 
 /// <summary>The invoice a Buchung belongs to: an issued invoice or a Stornorechnung, by its number.</summary>
@@ -60,19 +69,22 @@ public sealed record BuchungJahresuebernahme(JahresuebernahmeArt Art, int Jahr);
 /// <summary>What „take the transfer back“ does now, by the state of its Buchung; the screens say it in words.</summary>
 public enum UebernahmeRuecknahme
 {
-    /// <summary>The Buchung is neither reported nor cancelled: taking back deletes it and opens the year again.</summary>
+    /// <summary>
+    /// The year of the Buchung is open (reported or not) and it is not cancelled: taking back deletes it and opens the year
+    /// again; a reported one then shows as a difference to its report.
+    /// </summary>
     Zuruecknehmen,
 
     /// <summary>
-    /// The Buchung was reported and is cancelled by a Storno: the transfer lets go of it without deleting anything
-    /// (Buchung, Storno and annex stay), and the year can be taken over anew.
+    /// The Buchung is cancelled by a Storno (from before docs/AENDERN-STATT-STORNO.md, or after its year was closed): the
+    /// transfer lets go of it without deleting anything (Buchung, Storno and annex stay), and the year can be taken over anew.
     /// </summary>
     Freigeben,
 
-    /// <summary>The Buchung is reported (or its period): it is corrected with a Storno in the Buchungsliste first.</summary>
+    /// <summary>No longer given: a reported Buchung is taken back like any other while its year is open. Kept so that the values stay stable.</summary>
     Gemeldet,
 
-    /// <summary>The Buchung is festgeschrieben with the annual declaration: it stays.</summary>
+    /// <summary>The Buchung is festgeschrieben, or a year it counts in is closed: it stays.</summary>
     Festgeschrieben,
 }
 
@@ -83,8 +95,7 @@ public static class Jahresuebernahme
     public static UebernahmeRuecknahme Ruecknahme(BuchungView? buchung) => buchung switch
     {
         null or { StorniertDurch: not null } => UebernahmeRuecknahme.Freigeben,
-        { Status: BuchungStatus.Festgeschrieben } => UebernahmeRuecknahme.Festgeschrieben,
-        { Gesperrt: true } => UebernahmeRuecknahme.Gemeldet,
+        { Status: BuchungStatus.Festgeschrieben } or { AbgeschlossenIn: not null } => UebernahmeRuecknahme.Festgeschrieben,
         _ => UebernahmeRuecknahme.Zuruecknehmen,
     };
 
@@ -198,8 +209,9 @@ public enum BuchungRule
 public sealed record BuchungRuleError(string Field, BuchungRule Rule, string? Name = null, string? Hinweis = null, int? Jahr = null, BuchungArt? Art = null);
 
 /// <summary>
-/// Why a Buchung is locked: its period was reported (<see cref="Zeitraum"/>), it is reported itself (<see cref="Status"/>), or a
-/// year it counts or would count in is closed (<see cref="Jahr"/>, S1-14). <see cref="Field"/> is the date that put it there.
+/// Why a Buchung is locked: a year it counts or would count in is closed (<see cref="Jahr"/>, S1-14), or it is festgeschrieben
+/// (<see cref="Status"/>). <see cref="Zeitraum"/> is no longer set: a reported period locks nothing; kept so the shape stays.
+/// <see cref="Field"/> is the date that put it there.
 /// </summary>
 public sealed record BuchungSperre(string? Zeitraum, string? Field, BuchungStatus? Status, int? Jahr = null);
 

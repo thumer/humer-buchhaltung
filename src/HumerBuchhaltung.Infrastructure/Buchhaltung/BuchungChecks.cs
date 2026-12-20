@@ -157,25 +157,30 @@ internal sealed class BuchungChecks(AppDbContext context)
             : await AbgeschlossenAsync(perioden.Stichtag(buchung), perioden, buchung.EaJahr, buchung.Zahlungsdatum, null, cancellationToken);
     }
 
-    /// <summary>The report that locks the day that decides, or null while its period is open (or it belongs to none yet).</summary>
-    public static BuchungSperre? Sperre(BuchungStichtag stichtag, string? field, BuchungPerioden perioden) =>
-        perioden.GemeldetIn(stichtag) is { } meldung ? new BuchungSperre(meldung.Bezeichnung, field, null) : null;
-
     /// <summary>
-    /// Where a Buchung entered or changed with this Stichtag (its own dates) goes (<see cref="BuchungPerioden.Einordnen"/>):
-    /// its own open period; for positions of a reported period that feed only Vorsteuer the open period it is caught up in
-    /// (the Stichtag returned carries it); otherwise the lock of the reported period, which takes it only as a Nachtrag.
+    /// What a changed Buchung keeps of an earlier catching-up of its Vorsteuer (<see cref="Buchung.VorsteuerNachgeholtAb"/>,
+    /// <see cref="BuchungPerioden.Einordnen"/>): the day it was caught up from, as long as the change leaves the Buchung in its
+    /// own period (<paramref name="vorher"/> and <paramref name="nachher"/> by its own dates) and it can still be caught up;
+    /// otherwise null – it then counts where its dates say. A reported period locks nothing.
     /// </summary>
-    public static (BuchungSperre? Sperre, BuchungStichtag Stichtag) Einordnen(BuchungData data, BuchungStichtag stichtag, string? field, BuchungPerioden perioden, DateOnly? bisherNachgeholtAb = null)
+    public static DateOnly? NachgeholtBleibt(Buchung buchung, BuchungData data, BuchungStichtag vorher, BuchungStichtag nachher, BuchungPerioden perioden)
     {
+        ArgumentNullException.ThrowIfNull(buchung);
         ArgumentNullException.ThrowIfNull(data);
-        var einordnung = perioden.Einordnen(stichtag, data.Positionen ?? [], bisherNachgeholtAb);
-        return einordnung switch
+        ArgumentNullException.ThrowIfNull(vorher);
+        ArgumentNullException.ThrowIfNull(nachher);
+        ArgumentNullException.ThrowIfNull(perioden);
+        if (buchung.VorsteuerNachgeholtAb is not { } bisher
+            || data.Art != BuchungArt.Ausgabe
+            || vorher.Vorlaeufig
+            || nachher.Vorlaeufig
+            || perioden.ZeitraumOf(vorher.Tag) is not { } alt
+            || !Equals(alt, perioden.ZeitraumOf(nachher.Tag)))
         {
-            { NachholenIn: { } zeitraum } => (null, stichtag with { NachgeholtAb = zeitraum.Von }),
-            { Gemeldet: { } meldung } => (new BuchungSperre(meldung.Bezeichnung, field, null), stichtag),
-            _ => (null, stichtag),
-        };
+            return null;
+        }
+
+        return perioden.Einordnen(nachher, data.Positionen ?? [], bisher).NachholenIn?.Von;
     }
 
     /// <summary>Whether every Kategorie named is regelmäßig wiederkehrend: only then a Buchung may count in a neighbouring year.</summary>

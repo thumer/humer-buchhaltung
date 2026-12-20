@@ -25,7 +25,8 @@ namespace HumerBuchhaltung.Infrastructure.Buchhaltung;
 /// Merging is one save, one transaction: the staying Buchung (its payment where it changes, by the same checks as a change in
 /// the Buchungsliste, <see cref="BuchungService.AendernAsync"/>), the Belege laid over, every assignment of a bank line moved
 /// as a new assignment, a line whose confirmed Vorschlag was the deleted Buchung turned into an assigned line, and the other
-/// Buchung deleted like <see cref="BuchungService.DeleteAsync"/> – no Storno, nothing reported is touched. Both versions are
+/// Buchung deleted like <see cref="BuchungService.DeleteAsync"/> – no Storno; a report keeps its figures, a reported side
+/// shows as a difference on the UVA page. Both versions are
 /// checked; the change log records every record of the step. The bank files are not touched: the rows of the bank are changed
 /// here directly, under the rules of docs/BANKIMPORT.md (an assignment is created by a person, taken back on the bank page).
 /// </para>
@@ -539,9 +540,10 @@ internal sealed class DoppelteService(
             return Nein(ZusammenfuehrungHindernis.BetragVerschieden, bleibt, entfaellt);
         }
 
-        if (beide.FirstOrDefault(lage => lage.Kurz.Gesperrt) is { } gemeldet)
+        // Reported is no hindrance: both sides change while their year is open, and the UVA shows the difference to the report.
+        if (beide.FirstOrDefault(lage => lage.Kurz.Status == BuchungStatus.Festgeschrieben) is { } festgeschrieben)
         {
-            return Nein(ZusammenfuehrungHindernis.Gemeldet, gemeldet);
+            return Nein(ZusammenfuehrungHindernis.Gemeldet, festgeschrieben);
         }
 
         if (beide.FirstOrDefault(lage => lage.AbgeschlossenesJahr is not null) is { } abgeschlossen)

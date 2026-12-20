@@ -41,7 +41,7 @@ Stornierte Buchungen und ihre Stornos zählen nirgends mit.
 
 ## Zusammenführen
 
-`POST …/buchungen/{id}/zusammenfuehren` mit `andereBuchungId`, `version` und `andereVersion` (wie gelesen); `…/zusammenfuehren/vorschau` zeigt dasselbe, ohne etwas zu ändern. Die Buchung `{id}` bleibt mit ihrem Inhalt stehen, die andere wird gelöscht – ohne Storno, denn sie war nie richtig. Empfohlen bleibt die mit dem Beleg (bzw. die einer Rechnung), sonst die ohne Bankzeile.
+`POST …/buchungen/{id}/zusammenfuehren` mit `andereBuchungId`, `version` und `andereVersion` (wie gelesen); `…/zusammenfuehren/vorschau` zeigt dasselbe, ohne etwas zu ändern. Die Buchung `{id}` bleibt mit ihrem Inhalt stehen, die andere wird gelöscht – ohne Storno, denn sie war nie richtig. Das gilt auch, wenn eine Seite gemeldet ist: Die Meldung behält ihre Werte, die Seite „UVA“ zeigt den Unterschied (`docs/AENDERN-STATT-STORNO.md`). Empfohlen bleibt die mit dem Beleg (bzw. die einer Rechnung), sonst die ohne Bankzeile.
 
 In einem Speichern geht über:
 
@@ -50,7 +50,7 @@ In einem Speichern geht über:
 - die Zahlung, wenn die bleibende unbezahlt ist oder nur die andere eine Bankzeile hat: Zahlungsdatum und Zahlungsweg der anderen. Eine Rücknahme der Zeile stellt die Zahlung davor wieder her. Die Zahlung einer Rechnung wird nur auf der Rechnung bestätigt;
 - eine Entscheidung „ist nicht doppelt“, die die andere Buchung nennt, entfällt.
 
-Abgelehnt (409 „Nicht zusammenführbar“ mit `ablehnung.grund` und einem Satz, was stattdessen geht): dieselbe Buchung, ein Vorschlag, ein Storno-Paar oder eine stornierte Buchung, verschiedene Art oder verschiedener Betrag, Gemeldetes oder Festgeschriebenes (dann Storno), ein abgeschlossenes Jahr, eine Buchung aus der Jahresübernahme, das Löschen der Buchung einer Rechnung oder eines Wirtschaftsguts, Bankzeilen auf beiden Seiten, eine unbezahlte Rechnung, deren Zahlung übernommen würde. Eine Version, die nicht mehr stimmt, ergibt 409 „Inzwischen geändert“; eine Buchung, die es (im geöffneten Mandanten) nicht gibt, 404 – auch beim zweiten Zusammenführen desselben Paars.
+Abgelehnt (409 „Nicht zusammenführbar“ mit `ablehnung.grund` und einem Satz, was stattdessen geht): dieselbe Buchung, ein Vorschlag, ein Storno-Paar oder eine stornierte Buchung, verschiedene Art oder verschiedener Betrag, Festgeschriebenes oder ein abgeschlossenes Jahr (dann wird im offenen Jahr korrigiert), eine Buchung aus der Jahresübernahme, das Löschen der Buchung einer Rechnung oder eines Wirtschaftsguts, Bankzeilen auf beiden Seiten, eine unbezahlte Rechnung, deren Zahlung übernommen würde. Eine Version, die nicht mehr stimmt, ergibt 409 „Inzwischen geändert“; eine Buchung, die es (im geöffneten Mandanten) nicht gibt, 404 – auch beim zweiten Zusammenführen desselben Paars.
 
 ## Ist nicht doppelt
 

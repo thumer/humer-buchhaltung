@@ -131,7 +131,8 @@ internal sealed class BuchungLesenWerkzeug(IBuchungService buchungen) : IAssiste
 {
     public string Name => "buchung_lesen";
 
-    public string Beschreibung => "Liest eine Buchung oder einen Vorschlag im Detail: Positionen mit Kategorie, Steuerschlüssel und Beträgen, Belege, Storno, ob gesperrt (gemeldet).";
+    public string Beschreibung => "Liest eine Buchung oder einen Vorschlag im Detail: Positionen mit Kategorie, Steuerschlüssel und Beträgen, Belege, Storno, " +
+        "in welchem UVA-Zeitraum sie zählt, ob er gemeldet ist und ob die Buchung von der Meldung abweicht, und ob sie gesperrt ist (abgeschlossenes Jahr) mit dem Grund.";
 
     public string ParameterSchema => """
         {
@@ -158,6 +159,8 @@ internal sealed class BuchungLesenWerkzeug(IBuchungService buchungen) : IAssiste
             herkunft = buchung.Herkunft.ToString(),
             begruendung = buchung.Begruendung,
             gemeldetIn = buchung.GemeldetIn,
+            sperrgrund = buchung.Sperrgrund,
+            uva = buchung.Uva is { } uva ? new { zeitraum = uva.Bezeichnung, uva.Jahr, uva.Gemeldet, uva.GemeldetAm, enthaltenIn = uva.EnthaltenInBezeichnung, weichtVonMeldungAb = uva.WeichtAb, uva.OhneKennzahl } : null,
             version = buchung.Version,
             positionen = buchung.Positionen.Select(position => new
             {

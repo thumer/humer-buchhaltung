@@ -38,11 +38,13 @@ public sealed record BuchungVerweis(Guid Id, string Belegnummer, DateOnly Datum)
 /// A Buchung as the Buchungsliste and the form read it. <see cref="Stichtag"/> is the day that
 /// decides period and year by the rule set; while it belongs to no period yet (unpaid under
 /// Istbesteuerung) it is the Belegdatum and <see cref="StichtagVorlaeufig"/> says so.
-/// <see cref="Gesperrt"/> is true when the Buchung is reported or festgeschrieben, or its period
-/// was reported: then it is no longer changed, only cancelled. <see cref="Jahresuebernahme"/> names the
-/// yearly transfer that created the Buchung; such a Buchung is changed or taken back only there.
-/// <see cref="NachgeholtIn"/> names the open period an Ausgabe's Vorsteuer is caught up in because its own period
-/// (<see cref="NachgeholtAus"/>) was reported already; the Stichtag stays its own date. <see cref="EaJahr"/> is the
+/// <see cref="Gesperrt"/> means exactly „cannot be changed here“ and <see cref="Sperrgrund"/> says why and what works
+/// instead: a year it counts in is closed (<see cref="AbgeschlossenIn"/>) or it is festgeschrieben, it is a Storno, it
+/// belongs to an issued invoice (<see cref="Rechnung"/>) or to a yearly transfer (<see cref="Jahresuebernahme"/>). Being
+/// reported locks nothing: <see cref="Uva"/> says where it counts in the UVA and how that relates to the report.
+/// <see cref="GemeldetIn"/> names the reported period it counts in (information, not a lock).
+/// <see cref="NachgeholtIn"/> names the period an Ausgabe's Vorsteuer was caught up in under the earlier rules because its own
+/// period (<see cref="NachgeholtAus"/>) was reported already; the Stichtag stays its own date. <see cref="EaJahr"/> is the
 /// neighbouring year a person assigned it to in the Einnahmen-Ausgaben-Rechnung. <see cref="PeriodenTag"/> is the day whose
 /// period it counts in (the start of the catching-up period, else the Stichtag; null while it counts nowhere yet) and
 /// <see cref="Zeitraum"/> that period („2026-Q4“): lists filter and sum periods by these, never by the Stichtag.
@@ -82,9 +84,39 @@ public sealed record BuchungView(
     BuchungRechnung? Rechnung = null)
 {
     public IReadOnlyList<BuchungBankzeile> Bankzeilen { get; init; } = [];
+
+    /// <summary>Why <see cref="Gesperrt"/> is true, as a sentence that says what works instead; null while it can be changed.</summary>
+    public string? Sperrgrund { get; init; }
+
+    /// <summary>The closed year that keeps the Buchung as it is (S1-14); null while every year it counts in is open.</summary>
+    public int? AbgeschlossenIn { get; init; }
+
+    /// <summary>Where the Buchung counts in the UVA and how that relates to what was reported; null for a Vorschlag.</summary>
+    public BuchungUva? Uva { get; init; }
 }
 
-/// <summary>A Meldezeitraum with a UVA report: nothing is booked into it or changed in it any more.</summary>
+/// <summary>
+/// A Buchung in the UVA, for the screens to say it in words. <see cref="Zeitraum"/> and <see cref="Bezeichnung"/>: the period
+/// it counts in now (null while it counts nowhere yet: unpaid under Istbesteuerung, or no UVA), <see cref="Jahr"/> the UVA
+/// year. <see cref="Gemeldet"/>: that period is reported (<see cref="GemeldetAm"/> the day of its latest report).
+/// <see cref="EnthaltenIn"/> (<see cref="EnthaltenInBezeichnung"/>): the period of the report the Buchung was last part of,
+/// when it was; another one than <see cref="Zeitraum"/> means it moved since. <see cref="WeichtAb"/>: the Buchung differs from what that report read of it
+/// (changed after it, moved out of it, or entered into a reported period after its report) – the UVA page shows the
+/// difference; no error, a Berichtigung or the annual declaration settles it. <see cref="OhneKennzahl"/>: it feeds no
+/// Kennzahl, so no report contains it.
+/// </summary>
+public sealed record BuchungUva(
+    string? Zeitraum,
+    string? Bezeichnung,
+    int? Jahr,
+    bool Gemeldet,
+    DateOnly? GemeldetAm,
+    string? EnthaltenIn,
+    string? EnthaltenInBezeichnung,
+    bool WeichtAb,
+    bool OhneKennzahl);
+
+/// <summary>A Meldezeitraum with a UVA report. Information: Buchungen in it stay changeable until the year is closed.</summary>
 public sealed record GemeldeterZeitraum(string Bezeichnung, DateOnly Von, DateOnly Bis, DateOnly GemeldetAm);
 
 /// <summary>The Buchungen of one year of the open Mandant, oldest first, and the periods of that year that are reported.</summary>
@@ -170,8 +202,9 @@ public sealed record EinordnungGwg(int Index, string KategorieName, decimal Gren
 
 /// <summary>
 /// What the Buchung form says while typing, decided here and nowhere else: whether its period is reported
-/// (<see cref="Gemeldet"/>), the period its Vorsteuer would be caught up in (<see cref="NachgeholtIn"/>, an Ausgabe), or
-/// that it would be a Nachtrag (<see cref="NurNachtrag"/>); a possible assignment to another year
+/// (<see cref="Gemeldet"/>: information – the Buchung counts there and shows as a difference to the report), the period an
+/// Ausgabe caught up under the earlier rules keeps counting in (<see cref="NachgeholtIn"/>); <see cref="NurNachtrag"/> is
+/// always false now (nothing is a Nachtrag any more) and kept so the shape stays; a possible assignment to another year
 /// (<see cref="Jahreswechsel"/>); positions that probably belong into the Anlagenverzeichnis (<see cref="Gwg"/>);
 /// <see cref="ErwerbAus"/> the country code of a supplier in another EU state when no position is booked as
 /// innergemeinschaftlicher Erwerb yet; <see cref="ErwerbGemischt"/> an Erwerb shares the Buchung with a position whose key
@@ -194,8 +227,9 @@ public sealed record BuchungEinordnung(
 
 /// <summary>
 /// Reads and writes the Buchungen of the Mandant that is open in the current request. Every
-/// Buchung entered here is confirmed by the signed-in person at once (status Geprueft); what
-/// lies in a reported period stays as it is, a correction is a Storno.
+/// Buchung entered here is confirmed by the signed-in person at once (status Geprueft). A Buchung is
+/// changed and deleted until its year is closed, also once reported (docs/AENDERN-STATT-STORNO.md);
+/// the report keeps its own figures and the UVA shows the difference.
 /// </summary>
 public interface IBuchungService
 {
@@ -208,32 +242,39 @@ public interface IBuchungService
     /// Enters the Buchung and lays the Belege of <see cref="BuchungEingabe.BelegIds"/> to it in one
     /// transaction: either the Buchung is saved with all of them, or nothing is. A Beleg that is not in
     /// the open Mandant, discarded or laid to another Buchung refuses the whole input.
-    /// An Ausgabe whose period is reported catches its Vorsteuer up in the next open period of the year
-    /// (<see cref="BuchungPerioden.Einordnen"/>); an Einnahme there, or an Ausgabe of a year without one, is refused.
+    /// It counts in the period its dates say, a reported one included (there it shows as a difference to the report);
+    /// refused only for a closed year.
     /// </summary>
     Task<BuchungResult> CreateAsync(BuchungEingabe eingabe, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Enters a Buchung into the reported <paramref name="zeitraum"/> as a Nachtrag: a receipt that
-    /// belongs there but was missing from the report. It is confirmed, but reported only with the
-    /// Berichtigung of that period; until then it is the difference the UVA shows. Refused when the
-    /// Buchung does not fall into that period or the period is not reported.
+    /// Enters a Buchung for the reported <paramref name="zeitraum"/> from the UVA page: an ordinary Buchung that must fall
+    /// into exactly that period (refused otherwise). Kept for the older way of entering it; <see cref="CreateAsync"/> does the same.
     /// </summary>
     Task<BuchungResult> CreateNachtragAsync(BuchungEingabe eingabe, Voranmeldungszeitraum zeitraum, CancellationToken cancellationToken);
 
-    /// <summary>Only while the Buchung is Geprueft, no Storno and not in a reported period; refused when <see cref="BuchungEingabe.Version"/> is not the stored one.</summary>
+    /// <summary>
+    /// While the Buchung is confirmed (Geprueft or Gemeldet), no Storno, and no year it counts in before or after is closed;
+    /// refused when <see cref="BuchungEingabe.Version"/> is not the stored one. A reported one stays Gemeldet.
+    /// </summary>
     Task<BuchungResult> UpdateAsync(Guid id, BuchungEingabe eingabe, CancellationToken cancellationToken);
 
-    /// <summary>Allowed also for a reported Buchung: the Storno lands in its own, open period.</summary>
+    /// <summary>
+    /// Only for a Buchung its closed year keeps (festgeschrieben or counting in a closed year): the Storno is dated in an open
+    /// year. While its year is open the Buchung is changed or deleted instead (<see cref="BuchungFailure.Aenderbar"/>).
+    /// </summary>
     Task<BuchungResult> StornoAsync(Guid id, StornoEingabe eingabe, CancellationToken cancellationToken);
 
-    /// <summary>Takes a fresh entry back. Refused once locked, in a reported period, or when a Beleg, Storno or Wirtschaftsgut refers to it.</summary>
+    /// <summary>
+    /// Deletes a Buchung, also a reported one, while no year it counts in is closed. Its Belege wait for a Buchung again, its
+    /// bank lines are ungeklärt again. Refused when a Storno or a Wirtschaftsgut refers to it.
+    /// </summary>
     Task<BuchungResult> DeleteAsync(Guid id, int? version, CancellationToken cancellationToken);
 
     /// <summary>
     /// Assigns a Buchung to the neighbouring year in the Einnahmen-Ausgaben-Rechnung, or back to the year of payment. Only
-    /// when every Kategorie is regelmäßig wiederkehrend and its dates allow it; also once reported (the UVA does not read it),
-    /// never once festgeschrieben. Recorded in the change log like every change.
+    /// when every Kategorie is regelmäßig wiederkehrend and its dates allow it (the UVA does not read it), never into or
+    /// out of a closed year. Recorded in the change log like every change.
     /// </summary>
     Task<BuchungResult> ZuordnenEaJahrAsync(Guid id, EaJahrEingabe eingabe, CancellationToken cancellationToken);
 

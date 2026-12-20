@@ -462,10 +462,9 @@ public sealed class EinnahmenAusgabenTests
     [TestMethod]
     public async Task Jahreswechsel_StornoOfAnAssignedBuchung_CountsInTheYearOfItsOwnPayment_TheOriginalStaysInItsYear()
     {
-        // Arrange: the December credit of 2025 (paid 5.1.2026) is assigned to 2025; it is cancelled in February 2026.
+        // Arrange: the December credit of 2025 (paid 5.1.2026) is assigned to 2025; it was cancelled in February 2026 under the earlier rule (an existing pair stays valid).
         using var books = await NewBooksAsync();
-        using var storno = await books.Client.PostAsJsonAsync($"{books.Path}/buchungen/{books.Ids["GS-WIESE-DEZ25"]}/storno", new { datum = "2026-02-10", begruendung = "Doppelt erhalten" });
-        Assert.AreEqual(HttpStatusCode.OK, storno.StatusCode, await storno.Content.ReadAsStringAsync());
+        await Bestandsdaten.StornoAsync(s_factory, books.MandantId, books.Ids["GS-WIESE-DEZ25"], new DateOnly(2026, 2, 10), "Doppelt erhalten");
 
         // Act
         var rechnung2025 = await RechnungAsync(books, 2025);
@@ -480,10 +479,9 @@ public sealed class EinnahmenAusgabenTests
     [TestMethod]
     public async Task Jahreswechsel_OfAnOriginalWithAStorno_MovesOnlyTheOriginal_BothYearsStayInBalance()
     {
-        // Arrange: the December credit of 2025 (paid 5.1.2026, assigned to 2025) is cancelled on 10.2.2026.
+        // Arrange: the December credit of 2025 (paid 5.1.2026, assigned to 2025) was cancelled on 10.2.2026 under the earlier rule.
         using var books = await NewBooksAsync();
-        using var storno = await books.Client.PostAsJsonAsync($"{books.Path}/buchungen/{books.Ids["GS-WIESE-DEZ25"]}/storno", new { datum = "2026-02-10", begruendung = "Doppelt erhalten" });
-        Assert.AreEqual(HttpStatusCode.OK, storno.StatusCode, await storno.Content.ReadAsStringAsync());
+        await Bestandsdaten.StornoAsync(s_factory, books.MandantId, books.Ids["GS-WIESE-DEZ25"], new DateOnly(2026, 2, 10), "Doppelt erhalten");
 
         // Act: the original goes back to the year of its payment, then to 2025 again.
         using var zurueck = await SetEaJahrAsync(books, "GS-WIESE-DEZ25", null, await VersionAsync(books, "GS-WIESE-DEZ25"));

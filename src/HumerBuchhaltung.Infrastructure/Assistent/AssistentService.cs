@@ -557,7 +557,7 @@ internal sealed partial class AssistentService(
     {
         BuchungFailure.NotFound => "Die Buchung gibt es nicht mehr.",
         BuchungFailure.Stale => "Die Buchung wurde inzwischen geändert. Bitte den Assistenten noch einmal fragen.",
-        BuchungFailure.Locked => "Die Buchung ist inzwischen gemeldet oder festgeschrieben; korrigiert wird mit einem Storno.",
+        BuchungFailure.Locked => "Die Buchung gehört inzwischen zu einem abgeschlossenen Jahr; korrigiert wird im offenen Jahr.",
         BuchungFailure.Duplicate => "Diesen Beleg gibt es schon als Buchung.",
         BuchungFailure.Invalid => "Die Angaben bestehen die Prüfung nicht (mehr).",
         _ => "Das lässt sich nicht mehr übernehmen.",

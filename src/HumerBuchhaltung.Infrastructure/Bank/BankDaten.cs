@@ -343,7 +343,7 @@ internal sealed class BankDaten
         {
             return AenderungGesperrt(bestaetigt) is { } sperre
                 ? (false, $"Der Vorschlag aus dieser Zeile ist im Eingang bestätigt worden. {sperre} Die Zeile bleibt deshalb zugeordnet.")
-                : (true, $"Der Vorschlag aus dieser Zeile ist im Eingang bestätigt worden. Zurücknehmen löst nur die Zuordnung: Die Buchung {bestaetigt.Belegnummer} bleibt stehen und ist weiter bezahlt; gelöscht oder storniert wird sie in der Buchungsliste.");
+                : (true, $"Der Vorschlag aus dieser Zeile ist im Eingang bestätigt worden. Zurücknehmen löst nur die Zuordnung: Die Buchung {bestaetigt.Belegnummer} bleibt stehen und ist weiter bezahlt; geändert oder gelöscht wird sie in der Buchungsliste.");
         }
 
         foreach (var zuordnung in eigene)
@@ -354,11 +354,10 @@ internal sealed class BankDaten
                 continue;
             }
 
-            if (zuordnung.ZahlungGesetzt && buchung.Status is BuchungStatus.Gemeldet or BuchungStatus.Festgeschrieben)
+            // The payment this line set stays only where the closed year keeps the Buchung; a reported one changes like any.
+            if (zuordnung.ZahlungGesetzt && AenderungGesperrt(buchung) is { } gesperrt)
             {
-                return (false, buchung.Status == BuchungStatus.Festgeschrieben
-                    ? $"Die Zahlung von {buchung.Belegnummer} ist festgeschrieben und bleibt stehen."
-                    : $"Die Zahlung von {buchung.Belegnummer} ist gemeldet und bleibt stehen. Korrigiert wird mit einem Storno.");
+                return (false, $"Die Zahlung von {buchung.Belegnummer} bleibt stehen: {gesperrt}");
             }
 
             if ((ZuordnungenJeBuchung.GetValueOrDefault(buchung.Id) ?? []).Any(andere => andere.BankbewegungId != zeile.Id && andere.ZahlungGesetzt))
@@ -381,7 +380,7 @@ internal sealed class BankDaten
             .FirstOrDefault(buchung => buchung is { Herkunft: Herkunft.Bank } && buchung.Zahlungsdatum == zeile.Buchungsdatum && eigene.Any(zuordnung => zuordnung.BuchungId == buchung.Id && !zuordnung.ZahlungGesetzt));
         if (erfasst is not null)
         {
-            hinweise.Add($"Zurücknehmen löst nur die Zuordnung. Die Buchung {erfasst.Belegnummer} bleibt stehen und ist weiter bezahlt; gelöscht oder storniert wird sie in der Buchungsliste.");
+            hinweise.Add($"Zurücknehmen löst nur die Zuordnung. Die Buchung {erfasst.Belegnummer} bleibt stehen und ist weiter bezahlt; geändert oder gelöscht wird sie in der Buchungsliste.");
         }
 
         // A Buchung paid by this line alone that kept another day: the bank line is the proof, the books say otherwise.
@@ -400,8 +399,8 @@ internal sealed class BankDaten
 
     /// <summary>
     /// Why the day of payment of a Buchung paid already cannot become <paramref name="tag"/> (the day of a bank line): an
-    /// invoice confirmed as paid (changed there), reported, festgeschrieben, cancelled, or a closed year on either day. Null
-    /// when it may change; the books still check everything when it does.
+    /// invoice confirmed as paid (changed there), festgeschrieben, cancelled, or a closed year on either day. Null when it may
+    /// change – also once reported; the books still check everything when it does.
     /// </summary>
     public string? ZahlungstagSperre(BuchungKurz buchung, DateOnly tag)
     {
@@ -419,13 +418,15 @@ internal sealed class BankDaten
         return AenderungGesperrt(buchung) ?? (Abgeschlossen.Contains(tag.Year) ? $"Das Jahr {tag.Year} ist abgeschlossen." : null);
     }
 
-    /// <summary>Why a Buchung may no longer be changed: reported, festgeschrieben, or the year it counts in closed. Null when it may.</summary>
+    /// <summary>
+    /// Why a Buchung may no longer be changed: festgeschrieben, or the year it counts in closed – the one lock
+    /// (docs/AENDERN-STATT-STORNO.md). Null when it may, also once reported.
+    /// </summary>
     private string? AenderungGesperrt(BuchungKurz buchung) =>
         buchung.Status switch
         {
-            BuchungStatus.Festgeschrieben => $"Die Buchung {buchung.Belegnummer} ist festgeschrieben.",
-            BuchungStatus.Gemeldet => $"Die Buchung {buchung.Belegnummer} ist gemeldet; korrigiert wird mit einem Storno.",
-            _ when (buchung.EaJahr ?? buchung.Zahlungsdatum?.Year ?? buchung.Belegdatum.Year) is var jahr && Abgeschlossen.Contains(jahr) => $"Das Jahr {jahr} ist abgeschlossen.",
+            BuchungStatus.Festgeschrieben => $"Die Buchung {buchung.Belegnummer} ist mit ihrem Jahr festgeschrieben.",
+            _ when (buchung.EaJahr ?? buchung.Zahlungsdatum?.Year ?? buchung.Belegdatum.Year) is var jahr && Abgeschlossen.Contains(jahr) => $"Das Jahr {jahr} ist abgeschlossen; korrigiert wird im offenen Jahr.",
             _ => null,
         };
 
@@ -471,8 +472,8 @@ internal sealed class BankDaten
     /// <summary>
     /// Whether a line could pay the Buchung: confirmed; paid through the bank already (whatever else happened to it since, unless
     /// it is <see cref="BuchungKurz.Aufgehoben"/>: cancelled by a Storno that no line pays), or
-    /// unpaid with a way of payment that can become the bank – then neither a Storno nor cancelled nor reported, and an
-    /// invoice still open. A Buchung paid in cash, from private money or by withdrawal is never one (C-15).
+    /// unpaid with a way of payment that can become the bank – then neither a Storno nor cancelled nor festgeschrieben (reported is
+    /// no reason; the books refuse a payment into a closed year), and an invoice still open. A Buchung paid in cash, from private money or by withdrawal is never one (C-15).
     /// </summary>
     public bool KannBezahltWerden(BuchungKurz buchung)
     {
@@ -487,7 +488,9 @@ internal sealed class BankDaten
             return buchung.Zahlungsweg == Zahlungsweg.Bank && !buchung.Aufgehoben;
         }
 
-        if (buchung.Zahlungsweg == Zahlungsweg.Entnahme || buchung.IstStorno || buchung.Storniert || buchung.Status != BuchungStatus.Geprueft)
+        // Reported unpaid (an invoice under Sollbesteuerung) may get its payment like any while its year is open.
+        if (buchung.Zahlungsweg == Zahlungsweg.Entnahme || buchung.IstStorno || buchung.Storniert
+            || buchung.Status is not (BuchungStatus.Geprueft or BuchungStatus.Gemeldet))
         {
             return false;
         }

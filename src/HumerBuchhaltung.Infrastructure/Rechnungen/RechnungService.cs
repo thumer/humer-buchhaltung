@@ -1028,7 +1028,9 @@ internal sealed class RechnungService(
                     && (other.AusgestelltAm > rechnung.AusgestelltAm || (rechnung.NummerLaufend != null && other.NummerLaufend > rechnung.NummerLaufend)),
                 cancellationToken);
         var buchung = await context.Set<Buchung>().AsNoTracking().SingleAsync(entry => entry.Id == rechnung.BuchungId, cancellationToken);
-        if (spaeter || buchung.IsLocked)
+        // An issued invoice whose Buchung went into a report stays issued: it is cancelled by a Stornorechnung
+        // (docs/RECHNUNGEN.md), the one place where the Storno remains the way – the invoice was sent out.
+        if (spaeter || buchung.Status is BuchungStatus.Gemeldet or BuchungStatus.Festgeschrieben)
         {
             return RechnungResult<RechnungView>.Failed(RechnungFailure.NichtZurueckzunehmen);
         }
@@ -1548,7 +1550,8 @@ internal sealed class RechnungService(
         var userIds = rechnungen.Select(rechnung => rechnung.AusgestelltVon).OfType<Guid>().Distinct().ToList();
         var namen = await context.Users.AsNoTracking().Where(user => userIds.Contains(user.Id)).ToDictionaryAsync(user => user.Id, user => user.DisplayName, cancellationToken);
 
-        // What the books say about the Buchung: a Nachtrag waiting for its Berichtigung, whether the payment can be taken back.
+        // What the books say about the Buchung: in a reported period without being in its report (shown as a difference until a
+        // Berichtigung contains it), and whether the payment can be taken back – while its year is open, reported or not.
         var buchungIds = rechnungen.Select(rechnung => rechnung.BuchungId).OfType<Guid>().ToList();
         var zusatz = new Zusatz([], [], [], []);
         if (buchungIds.Count > 0)
@@ -1562,16 +1565,16 @@ internal sealed class RechnungService(
                     zusatz.Nachtrag[view.Id] = zeitraum;
                 }
 
-                var soll = perioden.VersteuerungsartFor(view.Belegdatum, view.Leistungsdatum) == Versteuerungsart.Sollbesteuerung;
-                if (view.Status == BuchungStatus.Geprueft || (view.Status == BuchungStatus.Gemeldet && soll))
+                var festgeschrieben = view.Status == BuchungStatus.Festgeschrieben || view.AbgeschlossenIn is not null;
+                if (view.Status is BuchungStatus.Geprueft or BuchungStatus.Gemeldet && !festgeschrieben)
                 {
                     zusatz.ZahlungAenderbar.Add(view.Id);
                 }
 
-                zusatz.Ruecknahme[view.Id] = view.Status == BuchungStatus.Festgeschrieben ? ZahlungRuecknahme.Festgeschrieben
-                    : !zusatz.ZahlungAenderbar.Contains(view.Id) ? ZahlungRuecknahme.Gemeldet
-                    : zusatz.Nachtrag.ContainsKey(view.Id) ? ZahlungRuecknahme.BisZurBerichtigung
-                    : ZahlungRuecknahme.Moeglich;
+                // Gemeldet and BisZurBerichtigung are no longer given (docs/AENDERN-STATT-STORNO.md); the values stay stable.
+                zusatz.Ruecknahme[view.Id] = festgeschrieben ? ZahlungRuecknahme.Festgeschrieben
+                    : zusatz.ZahlungAenderbar.Contains(view.Id) ? ZahlungRuecknahme.Moeglich
+                    : ZahlungRuecknahme.Gemeldet;
             }
         }
 

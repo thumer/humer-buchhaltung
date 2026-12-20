@@ -123,7 +123,7 @@ public sealed class BankController(IBankService bank, IOptions<JsonOptions> json
         BankAnswers.From(await bank.RueckbuchungAsync(id, eingabe, cancellationToken));
 
     [HttpDelete("zeilen/{id:guid}/klaerung", Name = "UndoBankzeile")]
-    [EndpointSummary("Takes back what cleared the line, while nothing reported or festgeschrieben hangs on it; the line is open again.")]
+    [EndpointSummary("Takes back what cleared the line, while nothing of a closed year hangs on it (also when reported); the line is open again.")]
     public async Task<Results<Ok<BankbewegungView>, ValidationProblem, ProblemHttpResult>> ZuruecknehmenAsync(Guid id, [FromQuery] int? version, CancellationToken cancellationToken) =>
         BankAnswers.From(await bank.ZuruecknehmenAsync(id, version, cancellationToken));
 

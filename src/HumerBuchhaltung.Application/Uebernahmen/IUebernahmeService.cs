@@ -37,7 +37,10 @@ public enum UebernahmeVorschlagStand
     /// <summary>Confirmed by a person, its period not reported.</summary>
     Bestaetigt,
 
-    /// <summary>Confirmed, and its period reported: it stays, a correction is a Storno.</summary>
+    /// <summary>
+    /// Confirmed, and its period reported or a year it counts in closed: information – while its year is open it is still
+    /// changed or deleted in the Buchungen; in a closed year it stays.
+    /// </summary>
     Gemeldet,
 
     /// <summary>Rejected in the Eingang or deleted from the Buchungen: it counts nowhere.</summary>
@@ -245,7 +248,7 @@ public sealed record UebernahmeVergleichsZeile(
 public sealed record UebernahmeErklaerung(string Quelle, string Text, decimal Netto, decimal Umsatzsteuer);
 
 /// <param name="Offen">Rows of this quarter's workbook whose Vorschlag is still in the Eingang: confirm them before the quarter is reported.</param>
-/// <param name="OffenImGemeldeten">Of those, Einnahmen whose period is reported already: they can only be booked as a Nachtrag with a Berichtigung.</param>
+/// <param name="OffenImGemeldeten">Always 0 now: a Vorschlag of a reported period is confirmed like any other and shows as a difference to the report (docs/AENDERN-STATT-STORNO.md). Kept so the shape stays.</param>
 /// <param name="Entfernt">Rows whose Vorschlag was rejected or whose Buchung was deleted.</param>
 public sealed record UebernahmeVergleichQuartal(
     int Quartal,

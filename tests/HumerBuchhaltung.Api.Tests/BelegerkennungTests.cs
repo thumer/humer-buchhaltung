@@ -546,7 +546,7 @@ public sealed class BelegerkennungTests
     }
 
     [TestMethod]
-    public async Task Erkennen_AusgabePaidInAReportedQuarter_IsCaughtUpInTheEingang_AndAsksForALook()
+    public async Task Erkennen_AusgabePaidInAReportedQuarter_CountsInThatQuarterInTheEingang_AndAsksForALook()
     {
         var erkennung = new FakeErkennung();
         await using var factory = new ApiFactory(("App:Mode", "Demo"))
@@ -582,7 +582,7 @@ public sealed class BelegerkennungTests
         Assert.IsNotNull(erkannt.VorschlagId, string.Join(", ", erkannt.FehltFuerVorschlag));
         var vorschlag = (await demo.GetFromJsonAsync<JsonElement[]>($"{path}/vorschlaege"))!
             .Single(entry => entry.GetProperty("buchung").GetProperty("id").GetGuid() == erkannt.VorschlagId);
-        Assert.AreEqual("4. Quartal 2026", vorschlag.GetProperty("buchung").GetProperty("nachgeholtIn").GetString(), "Q3 is reported: its Vorsteuer counts in the next open quarter.");
+        Assert.AreEqual((JsonValueKind.Null, "3. Quartal 2026"), (vorschlag.GetProperty("buchung").GetProperty("nachgeholtIn").ValueKind, vorschlag.GetProperty("buchung").GetProperty("gemeldetIn").GetString()), "Q3 is reported: it counts there by its dates, as a difference to the report; nothing is caught up.");
         Assert.AreEqual(0, vorschlag.GetProperty("regelverstoesse").GetArrayLength());
         Assert.IsTrue(vorschlag.GetProperty("hinweise").EnumerateArray().Any(hinweis => hinweis.GetString()!.Contains("Zahlungsdatum", StringComparison.Ordinal)), "The assumed day of payment decides the period: a look before confirming.");
     }

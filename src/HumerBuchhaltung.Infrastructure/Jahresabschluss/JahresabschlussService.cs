@@ -14,6 +14,7 @@ using HumerBuchhaltung.Domain.Eigenverbrauch;
 using HumerBuchhaltung.Domain.Fahrten;
 using HumerBuchhaltung.Domain.Jahresabschluss;
 using HumerBuchhaltung.Domain.Mandanten;
+using HumerBuchhaltung.Domain.Regelwerk;
 using HumerBuchhaltung.Domain.Stammdaten;
 using HumerBuchhaltung.Infrastructure.Buchhaltung;
 using HumerBuchhaltung.Infrastructure.Persistence;
@@ -176,12 +177,13 @@ internal sealed class JahresabschlussService(
         var liste = (await buchungen.ListAsync(jahr, cancellationToken))!.Buchungen;
         var unbezahlt = liste.Where(buchung => buchung.Zahlungsdatum is null && buchung.StornoVonId is null && buchung.StorniertDurch is null).ToList();
         var ohneBeleg = liste.Where(BelegPflicht.FehltBeleg).ToList();
+        var uvaLage = await UvaAsync(jahr, cancellationToken);
 
         List<Pruefpunkt> punkte =
         [
             JahresabschlussTexte.JahrVorbei(jahr, AbgeschlossenesJahr.IstVorbei(jahr, heute)),
             JahresabschlussTexte.Eingang(jahr, await VorschlaegeImJahrAsync(jahr, perioden, cancellationToken)),
-            .. await UvaAsync(jahr, cancellationToken),
+            .. uvaLage.Punkte,
             JahresabschlussTexte.Belege(jahr, await OffeneBelegeAsync(jahr, cancellationToken)),
             .. await BankAsync(jahr, cancellationToken),
             JahresabschlussTexte.OhneBeleg(jahr, ohneBeleg.Count, Brutto(ohneBeleg)),
@@ -206,7 +208,11 @@ internal sealed class JahresabschlussService(
             festzuschreiben.Count,
             unbezahlt.Count,
             punkte,
-            StandVon(jahr, punkte, festzuschreiben, unbezahlt.Count));
+            StandVon(jahr, punkte, festzuschreiben, unbezahlt.Count))
+        {
+            UvaDifferenzen = uvaLage.Differenzen,
+            UvaVergleich = uvaLage.Vergleich,
+        };
         return new Lage(stand, festzuschreiben);
     }
 
@@ -243,19 +249,33 @@ internal sealed class JahresabschlussService(
     }
 
     /// <summary>
-    /// The periods of the year: each reported (those before the books of the application were filed outside) and none changed
-    /// since. Nothing for a Mandant without UVA in the year.
+    /// The UVA of the year: each period reported (those before the books of the application were filed outside) hinders until
+    /// done; a reported period whose books differ from the report is a note with the differences (never a hindrance – the
+    /// Buchungen stay changeable until the year is closed, a Berichtigung or the annual declaration settles it). Nothing for a
+    /// Mandant without UVA in the year.
     /// </summary>
-    private async Task<List<Pruefpunkt>> UvaAsync(int jahr, CancellationToken cancellationToken)
+    private async Task<UvaPruefung> UvaAsync(int jahr, CancellationToken cancellationToken)
     {
-        var zeitraeume = (await uva.ListAsync(jahr, cancellationToken))?.Zeitraeume ?? [];
+        var liste = await uva.ListAsync(jahr, cancellationToken);
+        var zeitraeume = liste?.Zeitraeume ?? [];
         if (zeitraeume.Count == 0)
         {
-            return [];
+            return new UvaPruefung([], [], null);
         }
 
         var offen = zeitraeume.Where(zeitraum => zeitraum.Status == UvaZeitraumStatus.Offen && !zeitraum.VorDerAnwendung).ToList();
         var abweichend = zeitraeume.Where(zeitraum => zeitraum.Status != UvaZeitraumStatus.Offen && zeitraum.Abweichung).ToList();
+        List<JahresabschlussUvaDifferenz> differenzen =
+        [
+            .. abweichend
+                .Where(zeitraum => zeitraum.Gemeldet is not null && zeitraum.Ergebnis is not null)
+                .Select(zeitraum => new JahresabschlussUvaDifferenz(
+                    zeitraum.Kennung,
+                    zeitraum.Bezeichnung,
+                    Signed(zeitraum.Gemeldet!.Ergebnis),
+                    Signed(zeitraum.Ergebnis!),
+                    zeitraum.Differenz ?? Signed(zeitraum.Ergebnis!) - Signed(zeitraum.Gemeldet!.Ergebnis))),
+        ];
         List<Pruefpunkt> punkte = [];
         if (offen.Count > 0)
         {
@@ -264,11 +284,16 @@ internal sealed class JahresabschlussService(
 
         if (abweichend.Count > 0)
         {
-            punkte.Add(JahresabschlussTexte.UvaAbweichung([.. abweichend.Select(zeitraum => zeitraum.Bezeichnung)], abweichend[0].Kennung));
+            punkte.Add(JahresabschlussTexte.UvaAbweichung([.. abweichend.Select(zeitraum => zeitraum.Bezeichnung)], abweichend[0].Kennung, differenzen.Sum(differenz => differenz.Differenz)));
         }
 
-        return punkte.Count > 0 ? punkte : [JahresabschlussTexte.UvaGemeldet(jahr)];
+        return new UvaPruefung(punkte.Count > 0 ? punkte : [JahresabschlussTexte.UvaGemeldet(jahr)], differenzen, liste?.Vergleich);
+
+        static decimal Signed(UvaErgebnisView ergebnis) => ergebnis.Art == UvaErgebnisArt.Guthaben ? -ergebnis.Betrag : ergebnis.Betrag;
     }
+
+    /// <summary>The points of the UVA for the checklist, the reported periods that differ, and the year as reported against the books.</summary>
+    private sealed record UvaPruefung(List<Pruefpunkt> Punkte, IReadOnlyList<JahresabschlussUvaDifferenz> Differenzen, UvaVergleichView? Vergleich);
 
     /// <summary>Belege waiting for the Belegprüfung that came in up to the end of the year (a day in Austria).</summary>
     private async Task<int> OffeneBelegeAsync(int jahr, CancellationToken cancellationToken)
