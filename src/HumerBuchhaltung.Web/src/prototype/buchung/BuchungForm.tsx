@@ -164,7 +164,8 @@ function Formular({
 }: Bearbeiten) {
   const schluessel = stammdaten.steuerschluessel
   const schema = useMemo(() => buchungSchema(stammdaten.partner, stammdaten.steuerschluessel), [stammdaten.partner, stammdaten.steuerschluessel])
-  const [startwerte] = useState(() => entwurf?.werte ?? zuWerte(initial, stammdaten, betraegeLautBeleg))
+  // A stored Buchung (changed only when something changed) keeps its private shares; a new one may take the Kategorie's usual one.
+  const [startwerte] = useState(() => entwurf?.werte ?? zuWerte(initial, stammdaten, betraegeLautBeleg, nurWennGeaendert === true))
   // The focus goes to the first error on the page (fokusAufErstenFehler), not in the order fields registered.
   const form = useForm<BuchungWerte>({ defaultValues: startwerte, resolver: zodResolver(schema), shouldFocusError: false })
   const formular = useRef<HTMLFormElement>(null)

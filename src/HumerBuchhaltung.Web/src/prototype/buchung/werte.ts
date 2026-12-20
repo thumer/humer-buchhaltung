@@ -33,7 +33,14 @@ export interface PositionWerte {
   /** The tax as printed on the Beleg; only counts while `ustManuell`, otherwise it is calculated. */
   ust: number | null
   ustManuell: boolean
+  /** The private share in percent; null for none. Only counts for an Ausgabe. */
   privatanteilProzent: number | null
+  /**
+   * The private share follows the usual one of the chosen Kategorie (see `privatanteilDerKategorie`):
+   * true while nobody typed or cleared it by hand and nothing was given when the form started. A
+   * stored Buchung, a share prepared by a Vorlage or a recognition, or a hand edit make it false.
+   */
+  privatanteilFolgtKategorie: boolean
   /** Index of the position in the values the form started with, for its recognition marks; null for added ones. */
   ursprung: number | null
 }
@@ -189,16 +196,35 @@ export function leerePosition(
     ust: null,
     ustManuell: false,
     privatanteilProzent: null,
+    privatanteilFolgtKategorie: true,
     ursprung: null,
   }
 }
 
 /**
+ * The private share a position takes from its Kategorie while it follows it (`privatanteilFolgtKategorie`):
+ * the usual share of an Ausgabe-Kategorie, null for a Kategorie without one or none chosen. undefined: the
+ * position keeps what it has – it does not follow, or it is no Ausgabe.
+ */
+export function privatanteilDerKategorie(
+  position: Pick<PositionWerte, 'kategorieId' | 'privatanteilFolgtKategorie'>,
+  art: BuchungArt,
+  kategorien: readonly Kategorie[],
+): number | null | undefined {
+  if (!position.privatanteilFolgtKategorie || art !== 'Ausgabe') return undefined
+  const kategorie = kategorieVon(kategorien, position.kategorieId)
+  return kategorie?.art === 'Ausgabe' ? (kategorie.ueblicherPrivatanteilProzent ?? null) : null
+}
+
+/**
  * What the form shows for a Buchung: amounts as gross. With `ustLautBeleg` (a stored Buchung) the tax
  * counts as typed from the Beleg and stays when the amount changes; otherwise (a proposal from a
- * Vorlage) the server calculates it again from every new amount.
+ * Vorlage) the server calculates it again from every new amount. With `gespeichert` (a stored Buchung
+ * opened to change it) every private share stays as stored, also an empty one; otherwise an empty
+ * share follows the usual one of the Kategorie, and a share that was given (by a Vorlage or a
+ * recognition) stays.
  */
-export function zuWerte(eingabe: BuchungEingabe, stammdaten: PrototypStammdaten, ustLautBeleg = true): BuchungWerte {
+export function zuWerte(eingabe: BuchungEingabe, stammdaten: PrototypStammdaten, ustLautBeleg = true, gespeichert = false): BuchungWerte {
   const partner = stammdaten.partner.find((entry) => entry.id === eingabe.partnerId)
   const positionen = eingabe.positionen.map(
     (position, index): PositionWerte => ({
@@ -209,6 +235,7 @@ export function zuWerte(eingabe: BuchungEingabe, stammdaten: PrototypStammdaten,
       ust: ustLautBeleg ? position.ust : null,
       ustManuell: ustLautBeleg,
       privatanteilProzent: position.privatanteilProzent ?? null,
+      privatanteilFolgtKategorie: !gespeichert && position.privatanteilProzent == null,
       ursprung: index,
     }),
   )
@@ -311,7 +338,8 @@ export function buchungSchema(partner: readonly Partner[], schluessel: readonly 
     privatanteilProzent: z
       .number()
       .nullable()
-      .refine((anteil) => anteil === null || (anteil >= 0 && anteil <= 100), 'Der Privatanteil liegt zwischen 0 und 100 %.'),
+      .refine((anteil) => anteil === null || (anteil >= 0 && anteil <= 100), 'Der Privatanteil liegt zwischen 0 und 100 %. Leer, wenn alles betrieblich ist.'),
+    privatanteilFolgtKategorie: z.boolean(),
     ursprung: z.number().nullable(),
   })
 
