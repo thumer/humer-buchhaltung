@@ -97,18 +97,19 @@ public sealed class DurchsichtTests
     }
 
     [TestMethod]
-    public void ZahlungSetzen_OnAReportedBuchung_OnlyWhenNoReportedFigureDependsOnIt()
+    public void ZahlungSetzen_OnAReportedBuchung_IsAllowed_StaysReported_AndKeepsItsConfirmationWhereNoFigureDependsOnIt()
     {
         var buchung = Einnahme(null, new DateOnly(2026, 9, 28));
         buchung.MarkGemeldet(Guid.CreateVersion7());
-        var version = buchung.Version;
         var bestaetigt = buchung.ConfirmedAt;
+        var spaeter = new Confirmation(Person.UserId, Person.At.AddDays(3));
 
-        Assert.AreEqual(RuleViolation.BuchungLocked, Assert.ThrowsExactly<RuleViolationException>(() => buchung.ZahlungSetzen(new DateOnly(2026, 10, 15), Zahlungsweg.Bank, Person, true)).Violation);
         buchung.ZahlungSetzen(new DateOnly(2026, 10, 15), Zahlungsweg.Bank, Person, true, gemeldetOhneKennzahl: true);
+        var ohneKennzahl = (buchung.Status, buchung.Zahlungsdatum, buchung.ConfirmedAt);
+        buchung.ZahlungSetzen(new DateOnly(2026, 10, 16), Zahlungsweg.Bank, spaeter, true);
 
-        Assert.AreEqual((BuchungStatus.Gemeldet, (DateOnly?)new DateOnly(2026, 10, 15), version + 1), (buchung.Status, buchung.Zahlungsdatum, buchung.Version));
-        Assert.AreEqual(bestaetigt, buchung.ConfirmedAt, "Nothing but the payment changes on a reported Buchung.");
+        Assert.AreEqual((BuchungStatus.Gemeldet, (DateOnly?)new DateOnly(2026, 10, 15), bestaetigt), ohneKennzahl, "Under Sollbesteuerung the payment feeds no reported figure: nothing else changes.");
+        Assert.AreEqual((BuchungStatus.Gemeldet, (DateOnly?)new DateOnly(2026, 10, 16), (DateTimeOffset?)spaeter.At), (buchung.Status, buchung.Zahlungsdatum, buchung.ConfirmedAt), "Otherwise confirmed anew, still reported – the UVA shows the difference.");
         buchung.Festschreiben();
         Assert.ThrowsExactly<RuleViolationException>(() => buchung.ZahlungSetzen(null, Zahlungsweg.Bank, Person, true, gemeldetOhneKennzahl: true), "Never once festgeschrieben.");
     }

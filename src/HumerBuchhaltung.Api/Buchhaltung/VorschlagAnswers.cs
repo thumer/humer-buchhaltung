@@ -59,8 +59,8 @@ internal static class VorschlagAnswers
         Stale: "Dieser Vorschlag wurde inzwischen an anderer Stelle geändert. Bitte die Seite neu laden und noch einmal versuchen.");
 
     public static readonly RefusalTexts Zuruecknehmen = new(
-        "Diese Bestätigung lässt sich hier nicht mehr zurücknehmen. Rückgängig geht nur bald nach dem Bestätigen im Eingang und nur für die Person, die bestätigt hat; jetzt wird mit einem Storno korrigiert.",
-        InUse: "Zu dieser Buchung gibt es schon ein Storno oder ein Wirtschaftsgut. Deshalb lässt sich die Bestätigung nicht mehr zurücknehmen; korrigiert wird mit einem Storno.",
+        "Diese Bestätigung lässt sich hier nicht mehr zurücknehmen. Rückgängig geht nur bald nach dem Bestätigen im Eingang und nur für die Person, die bestätigt hat; jetzt wird die Buchung in der Buchungsliste geändert oder gelöscht.",
+        InUse: "Zu dieser Buchung gibt es schon ein Storno oder ein Wirtschaftsgut. Deshalb lässt sich die Bestätigung nicht mehr zurücknehmen; korrigiert wird in der Buchungsliste.",
         Stale: "Diese Buchung wurde inzwischen an anderer Stelle geändert. Rückgängig geht deshalb nicht mehr; korrigiert wird im Buchungsformular.");
 
     public static readonly RefusalTexts Wiederherstellen = new(

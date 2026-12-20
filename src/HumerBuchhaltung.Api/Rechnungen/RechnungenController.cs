@@ -67,7 +67,7 @@ public sealed class RechnungenController(IRechnungService rechnungen) : MandantS
         RechnungAnswers.From(await rechnungen.ZahlungAsync(id, eingabe, cancellationToken));
 
     [HttpDelete("{id:guid}/zahlung", Name = "DeleteRechnungZahlung")]
-    [EndpointSummary("Takes a confirmed payment back, while its period is not reported and nothing is festgeschrieben.")]
+    [EndpointSummary("Takes a confirmed payment back while its year is not closed, also when its period is reported.")]
     public async Task<Results<Ok<RechnungView>, ValidationProblem, ProblemHttpResult>> ZahlungZuruecknehmenAsync(Guid id, [FromQuery] int? version, CancellationToken cancellationToken) =>
         RechnungAnswers.From(await rechnungen.ZahlungZuruecknehmenAsync(id, version, cancellationToken));
 
@@ -96,7 +96,7 @@ public sealed class RechnungenController(IRechnungService rechnungen) : MandantS
         RechnungAnswers.From(await rechnungen.UebernehmenAsync(eingabe, cancellationToken));
 
     [HttpDelete("{id:guid}/uebernahme", Name = "WithdrawRechnungUebernahme")]
-    [EndpointSummary("Withdraws a taken-over invoice with its own Buchung while nothing was issued after it and nothing of it is reported.")]
+    [EndpointSummary("Withdraws a taken-over invoice with its own Buchung while nothing was issued after it and its Buchung went into no report; otherwise it is cancelled with a Stornorechnung.")]
     public async Task<Results<Ok<RechnungView>, ValidationProblem, ProblemHttpResult>> UebernahmeZuruecknehmenAsync(Guid id, [FromQuery] int? version, CancellationToken cancellationToken) =>
         RechnungAnswers.From(await rechnungen.UebernahmeZuruecknehmenAsync(id, version, cancellationToken));
 

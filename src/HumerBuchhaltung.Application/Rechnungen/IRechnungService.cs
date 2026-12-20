@@ -103,16 +103,16 @@ public sealed record RechnungView(
 /// <summary>Whether and how the confirmed payment of a paid invoice can be taken back, so that the page words it truthfully.</summary>
 public enum ZahlungRuecknahme
 {
-    /// <summary>It can be taken back; its period is open (or, under Sollbesteuerung, the payment touches no reported figure).</summary>
+    /// <summary>
+    /// It can be taken back: its year is open, also when its period is reported (the UVA page then shows the difference to
+    /// the report).
+    /// </summary>
     Moeglich,
 
-    /// <summary>
-    /// It was recorded as a Nachtrag of a reported period and can be taken back until the Berichtigung of that period is
-    /// reported (<see cref="RechnungView.NachtragIn"/> names the period).
-    /// </summary>
+    /// <summary>No longer given: a payment in a reported period is taken back like any while its year is open. Kept so the values stay stable.</summary>
     BisZurBerichtigung,
 
-    /// <summary>The payment is part of a reported period (Istbesteuerung): it stays; a mistake needs the Steuerberatung.</summary>
+    /// <summary>No longer given for a payment of a reported period; only when the Buchung cannot be read. Kept so the values stay stable.</summary>
     Gemeldet,
 
     /// <summary>The year is closed (festgeschrieben): nothing of it changes any more.</summary>

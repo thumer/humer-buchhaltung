@@ -133,6 +133,19 @@ public sealed class BuchungenTests
         return new Dictionary<string, string[]>((await response.Content.ReadFromJsonAsync<ValidationProblemDetails>())!.Errors);
     }
 
+    private static async Task<JsonElement> PutOkAsync(HttpClient client, string path, object body)
+    {
+        using var response = await client.PutAsJsonAsync(path, body);
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, await response.Content.ReadAsStringAsync());
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    private static async Task<ProblemDetails> ProblemOfAsync(HttpResponseMessage response, HttpStatusCode expected)
+    {
+        Assert.AreEqual(expected, response.StatusCode, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<ProblemDetails>())!;
+    }
+
     private static async Task<JsonElement> ListAsync(Books books, int jahr) =>
         await books.Client.GetFromJsonAsync<JsonElement>($"{books.Buchungen}?jahr={jahr}");
 
@@ -361,7 +374,7 @@ public sealed class BuchungenTests
     {
         using var books = await NewBooksAsync();
         var first = await PostOkAsync(books.Client, books.Buchungen, Ausgabe(books));
-        await PostOkAsync(books.Client, $"{books.Buchungen}/{first.GetProperty("id").GetGuid()}/storno", new { datum = "2026-11-02", begruendung = "Falscher Stundensatz" });
+        await Bestandsdaten.StornoAsync(s_factory, books.MandantId, first.GetProperty("id").GetGuid(), new DateOnly(2026, 11, 2), "Falscher Stundensatz");
 
         var anew = await PostOkAsync(books.Client, books.Buchungen, Ausgabe(books));
 
@@ -413,17 +426,19 @@ public sealed class BuchungenTests
     }
 
     [TestMethod]
-    public async Task Storno_NegatesTheOriginal_AndBothPointAtEachOther()
+    public async Task Storno_OfABuchungOfAClosedYear_NegatesTheOriginalInTheOpenYear_AndBothPointAtEachOther()
     {
+        // Arrange: a Buchung of 2025, and 2025 closed – the one case the books still cancel.
         using var books = await NewBooksAsync();
-        var original = await PostOkAsync(books.Client, books.Buchungen, Ausgabe(books));
+        var original = await PostOkAsync(books.Client, books.Buchungen, Ausgabe(books, "RE-2025-0262", belegdatum: "2025-10-14", zahlungsdatum: "2025-10-20"));
         var id = original.GetProperty("id").GetGuid();
+        await JahresabschlussSamples.SchliessenAsync(s_factory.ConnectionString, books.MandantId, 2025);
 
         var storno = await PostOkAsync(books.Client, $"{books.Buchungen}/{id}/storno", new { datum = "2026-11-02", begruendung = "Falscher Stundensatz verrechnet" });
         var reread = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Buchungen}/{id}");
         using var twice = await books.Client.PostAsJsonAsync($"{books.Buchungen}/{id}/storno", new { datum = "2026-11-03" });
         using var ofStorno = await books.Client.PostAsJsonAsync($"{books.Buchungen}/{storno.GetProperty("id").GetGuid()}/storno", new { datum = "2026-11-03" });
-        var changeStorno = Ausgabe(books);
+        var changeStorno = Ausgabe(books, "RE-2025-0262");
         changeStorno["version"] = storno.GetProperty("version").GetInt32();
         using var changed = await books.Client.PutAsJsonAsync($"{books.Buchungen}/{storno.GetProperty("id").GetGuid()}", changeStorno);
 
@@ -439,40 +454,72 @@ public sealed class BuchungenTests
     }
 
     [TestMethod]
-    public async Task ReportedPeriod_RefusesNewChangedAndDeletedBuchungen_ButAllowsTheStorno()
+    public async Task ReportedPeriod_TakesNewChangedAndDeletedBuchungen_AndRefusesTheStornoWhileTheYearIsOpen()
     {
-        // Without a Steuerprofil the year has no open period after the reported quarter: an Ausgabe cannot be caught up either.
+        // Arrange: Q3 reported, one Buchung in it and one in Q4.
         using var books = await NewBooksAsync();
         var inQ3 = await PostOkAsync(books.Client, books.Buchungen, Ausgabe(books, "RE-2026-0231", belegdatum: "2026-09-24", zahlungsdatum: "2026-09-30"));
         var inQ4 = await PostOkAsync(books.Client, books.Buchungen, Ausgabe(books, "RE-2026-0300", belegdatum: "2026-10-24", zahlungsdatum: "2026-10-30"));
         await ReportAsync(books, 3);
         var q3Id = inQ3.GetProperty("id").GetGuid();
+        var reported = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Buchungen}/{q3Id}");
 
-        using var create = await books.Client.PostAsJsonAsync(books.Buchungen, Ausgabe(books, "RE-2026-0232", belegdatum: "2026-09-01", zahlungsdatum: "2026-09-02"));
+        // Act
+        using var storno = await books.Client.PostAsJsonAsync($"{books.Buchungen}/{q3Id}/storno", new { datum = "2026-11-05" });
+        var created = await PostOkAsync(books.Client, books.Buchungen, Ausgabe(books, "RE-2026-0232", belegdatum: "2026-09-01", zahlungsdatum: "2026-09-02"));
         var change = Ausgabe(books, "RE-2026-0231", belegdatum: "2026-09-24", zahlungsdatum: "2026-09-29");
-        change["version"] = inQ3.GetProperty("version").GetInt32();
+        change["version"] = reported.GetProperty("version").GetInt32();
         using var changeInside = await books.Client.PutAsJsonAsync($"{books.Buchungen}/{q3Id}", change);
         var moveInto = Ausgabe(books, "RE-2026-0300", belegdatum: "2026-09-24", zahlungsdatum: "2026-09-29");
         moveInto["version"] = inQ4.GetProperty("version").GetInt32();
         using var changeInto = await books.Client.PutAsJsonAsync($"{books.Buchungen}/{inQ4.GetProperty("id").GetGuid()}", moveInto);
-        using var delete = await books.Client.DeleteAsync($"{books.Buchungen}/{q3Id}");
-        var storno = await PostOkAsync(books.Client, $"{books.Buchungen}/{q3Id}/storno", new { datum = "2026-11-05" });
-        using var stornoIntoQ3 = await books.Client.PostAsJsonAsync($"{books.Buchungen}/{inQ4.GetProperty("id").GetGuid()}/storno", new { datum = "2026-09-15" });
         var list = await ListAsync(books, 2026);
+        var changedVersion = (await books.Client.GetFromJsonAsync<JsonElement>($"{books.Buchungen}/{q3Id}")).GetProperty("version").GetInt32();
+        using var delete = await books.Client.DeleteAsync($"{books.Buchungen}/{q3Id}?version={changedVersion}");
 
-        var createErrors = await ErrorsAsync(create, HttpStatusCode.Conflict);
-        Assert.AreEqual(
-            "Der Zeitraum „3. Quartal 2026“ ist bereits gemeldet. Dort wird nichts mehr gebucht oder geändert; Korrekturen laufen als Storno im laufenden Zeitraum. Fehlt dort eine Einnahme, wird sie auf der Seite „UVA“ als Nachtrag erfasst.",
-            createErrors["zahlungsdatum"][0]);
-        Assert.AreEqual(HttpStatusCode.Conflict, changeInside.StatusCode);
-        Assert.IsTrue((await ErrorsAsync(changeInto, HttpStatusCode.Conflict)).ContainsKey("zahlungsdatum"));
-        Assert.AreEqual(HttpStatusCode.Conflict, delete.StatusCode);
-        Assert.AreEqual("2026-11-05", storno.GetProperty("stichtag").GetString());
-        Assert.IsTrue((await ErrorsAsync(stornoIntoQ3, HttpStatusCode.Conflict)).ContainsKey("datum"));
+        // Assert: „Gemeldet“ is an information, no lock; the Storno is no longer the way while the year is open.
+        Assert.AreEqual("Ändern statt stornieren", (await ProblemOfAsync(storno, HttpStatusCode.Conflict)).Title);
+        Assert.AreEqual("3. Quartal 2026", created.GetProperty("gemeldetIn").GetString(), "Counts in Q3 by its dates – a difference to the report.");
+        Assert.AreEqual(HttpStatusCode.OK, changeInside.StatusCode, await changeInside.Content.ReadAsStringAsync());
+        Assert.AreEqual(HttpStatusCode.OK, changeInto.StatusCode, await changeInto.Content.ReadAsStringAsync());
+        Assert.AreEqual(HttpStatusCode.OK, delete.StatusCode, await delete.Content.ReadAsStringAsync());
         var q3Row = list.GetProperty("buchungen").EnumerateArray().Single(row => row.GetProperty("id").GetGuid() == q3Id);
-        Assert.IsTrue(q3Row.GetProperty("gesperrt").GetBoolean());
-        Assert.AreEqual("3. Quartal 2026", q3Row.GetProperty("gemeldetIn").GetString());
+        Assert.IsFalse(q3Row.GetProperty("gesperrt").GetBoolean());
+        Assert.AreEqual(JsonValueKind.Null, q3Row.GetProperty("sperrgrund").ValueKind);
+        Assert.AreEqual(("Gemeldet", "3. Quartal 2026"), (q3Row.GetProperty("status").GetString(), q3Row.GetProperty("gemeldetIn").GetString()));
         Assert.AreEqual("3. Quartal 2026", list.GetProperty("gemeldeteZeitraeume")[0].GetProperty("bezeichnung").GetString());
+    }
+
+    [TestMethod]
+    public async Task ClosedYear_RefusesNewChangedDeletedAndCancelledInTheOpenYear_WithASentenceSayingWhatWorksInstead()
+    {
+        // Arrange: a reported Buchung of 2025, then 2025 closed.
+        using var books = await NewBooksAsync();
+        var in2025 = await PostOkAsync(books.Client, books.Buchungen, Ausgabe(books, "RE-2025-0231", belegdatum: "2025-09-24", zahlungsdatum: "2025-09-30"));
+        await ReportAsync(books, 3, 2025);
+        await JahresabschlussSamples.SchliessenAsync(s_factory.ConnectionString, books.MandantId, 2025);
+        var id = in2025.GetProperty("id").GetGuid();
+        var stored = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Buchungen}/{id}");
+
+        // Act
+        using var create = await books.Client.PostAsJsonAsync(books.Buchungen, Ausgabe(books, "RE-2025-0232", belegdatum: "2025-09-01", zahlungsdatum: "2025-09-02"));
+        var change = Ausgabe(books, "RE-2025-0231", belegdatum: "2025-09-24", zahlungsdatum: "2025-09-29");
+        change["version"] = stored.GetProperty("version").GetInt32();
+        using var changed = await books.Client.PutAsJsonAsync($"{books.Buchungen}/{id}", change);
+        using var delete = await books.Client.DeleteAsync($"{books.Buchungen}/{id}?version={stored.GetProperty("version").GetInt32()}");
+        var unchanged = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Buchungen}/{id}");
+
+        // Assert
+        foreach (var refused in new[] { create, changed, delete })
+        {
+            Assert.AreEqual(HttpStatusCode.Conflict, refused.StatusCode, refused.RequestMessage?.Method.ToString());
+            StringAssert.Contains(await refused.Content.ReadAsStringAsync(), "Das Jahr 2025 ist abgeschlossen. Dort wird nichts mehr gebucht, geändert oder gelöscht.");
+        }
+
+        Assert.IsTrue(stored.GetProperty("gesperrt").GetBoolean());
+        StringAssert.Contains(stored.GetProperty("sperrgrund").GetString(), "2025");
+        Assert.AreEqual(2025, stored.GetProperty("abgeschlossenIn").GetInt32());
+        Assert.AreEqual("2025-09-30", unchanged.GetProperty("zahlungsdatum").GetString());
     }
 
     [TestMethod]
@@ -482,21 +529,23 @@ public sealed class BuchungenTests
         var fresh = await PostOkAsync(books.Client, books.Buchungen, Ausgabe(books, "RE-2026-0401"));
         var cancelled = await PostOkAsync(books.Client, books.Buchungen, Ausgabe(books, "RE-2026-0402"));
         var cancelledId = cancelled.GetProperty("id").GetGuid();
-        var storno = await PostOkAsync(books.Client, $"{books.Buchungen}/{cancelledId}/storno", new { datum = "2026-11-02" });
+        var stornoId = await Bestandsdaten.StornoAsync(s_factory, books.MandantId, cancelledId, new DateOnly(2026, 11, 2));
         var freshId = fresh.GetProperty("id").GetGuid();
 
         using var stale = await books.Client.DeleteAsync($"{books.Buchungen}/{freshId}?version=99");
         using var delete = await books.Client.DeleteAsync($"{books.Buchungen}/{freshId}?version={fresh.GetProperty("version").GetInt32()}");
         using var gone = await books.Client.GetAsync($"{books.Buchungen}/{freshId}");
         using var deleteCancelled = await books.Client.DeleteAsync($"{books.Buchungen}/{cancelledId}");
-        using var deleteStorno = await books.Client.DeleteAsync($"{books.Buchungen}/{storno.GetProperty("id").GetGuid()}");
+        using var deleteStorno = await books.Client.DeleteAsync($"{books.Buchungen}/{stornoId}");
 
         Assert.AreEqual(HttpStatusCode.Conflict, stale.StatusCode);
         Assert.AreEqual(HttpStatusCode.OK, delete.StatusCode);
         Assert.AreEqual(HttpStatusCode.NotFound, gone.StatusCode);
         Assert.AreEqual(HttpStatusCode.Conflict, deleteCancelled.StatusCode);
-        Assert.AreEqual("Nicht mehr zurückzunehmen", (await deleteCancelled.Content.ReadFromJsonAsync<ProblemDetails>())!.Title);
-        Assert.AreEqual(HttpStatusCode.OK, deleteStorno.StatusCode, "An open Storno can be removed and the cancelling done again.");
+        var problem = (await deleteCancelled.Content.ReadFromJsonAsync<ProblemDetails>())!;
+        Assert.AreEqual("Nicht zu löschen", problem.Title, "Its Storno is deleted first.");
+        StringAssert.Contains(problem.Detail, "Storno");
+        Assert.AreEqual(HttpStatusCode.OK, deleteStorno.StatusCode, "An existing Storno of an open year can be removed; the original is then changed or deleted instead.");
     }
 
     [TestMethod]
@@ -596,23 +645,30 @@ public sealed class BuchungenTests
         }
     }
     [TestMethod]
-    public async Task ChangeLog_RecordsEnteringChangingCancellingAndTakingBack()
+    public async Task ChangeLog_RecordsEnteringChangingAndDeleting_AlsoOfAReportedBuchung()
     {
+        // Arrange: one Buchung changed after its quarter was reported and then deleted, one taken back fresh.
         using var books = await NewBooksAsync();
-        var created = await PostOkAsync(books.Client, books.Buchungen, Ausgabe(books, "RE-2026-0501"));
+        var created = await PostOkAsync(books.Client, books.Buchungen, Ausgabe(books, "RE-2026-0501", belegdatum: "2026-09-14", zahlungsdatum: "2026-09-20"));
         var id = created.GetProperty("id").GetGuid();
-        var change = Ausgabe(books, "RE-2026-0501", belegdatum: "2026-10-15");
-        change["version"] = created.GetProperty("version").GetInt32();
-        using var update = await books.Client.PutAsJsonAsync($"{books.Buchungen}/{id}", change);
-        await PostOkAsync(books.Client, $"{books.Buchungen}/{id}/storno", new { datum = "2026-11-02" });
+        await ReportAsync(books, 3);
+        var reported = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Buchungen}/{id}");
+
+        // Act
+        var change = Ausgabe(books, "RE-2026-0501", belegdatum: "2026-09-15", zahlungsdatum: "2026-09-20");
+        change["version"] = reported.GetProperty("version").GetInt32();
+        var changed = await PutOkAsync(books.Client, $"{books.Buchungen}/{id}", change);
+        using var deleteReported = await books.Client.DeleteAsync($"{books.Buchungen}/{id}?version={changed.GetProperty("version").GetInt32()}");
         var fresh = await PostOkAsync(books.Client, books.Buchungen, Ausgabe(books, "RE-2026-0502"));
         using var delete = await books.Client.DeleteAsync($"{books.Buchungen}/{fresh.GetProperty("id").GetGuid()}");
 
+        // Assert: the change log is the trace of what changed after the report.
+        Assert.AreEqual(HttpStatusCode.OK, deleteReported.StatusCode, await deleteReported.Content.ReadAsStringAsync());
         var log = await books.Client.GetFromJsonAsync<AuditPageBody>($"{books.Path}/audit?take=200");
-
         var buchungen = log!.Entries.Where(entry => entry.EntityType == nameof(Buchung)).ToList();
-        Assert.AreEqual(3, buchungen.Count(entry => entry.Action == "Created"), "Two entries and one Storno.");
-        Assert.IsTrue(buchungen.Any(entry => entry.Action == "Changed" && entry.EntityLabel == "RE-2026-0501 vom 15.10.2026"));
+        Assert.AreEqual(2, buchungen.Count(entry => entry.Action == "Created"));
+        Assert.IsTrue(buchungen.Any(entry => entry.Action == "Changed" && entry.EntityLabel == "RE-2026-0501 vom 15.09.2026"));
+        Assert.IsTrue(buchungen.Any(entry => entry.Action == "Deleted" && entry.EntityLabel == "RE-2026-0501 vom 15.09.2026"));
         Assert.IsTrue(buchungen.Any(entry => entry.Action == "Deleted" && entry.EntityLabel.StartsWith("RE-2026-0502", StringComparison.Ordinal)));
     }
 
@@ -628,15 +684,16 @@ public sealed class BuchungenTests
         var list = await demo.GetFromJsonAsync<JsonElement>($"/api/mandanten/{sonnenstrom.Id}/buchungen?jahr=2026");
         var rows = list.GetProperty("buchungen").EnumerateArray().ToList();
 
-        Assert.HasCount(57, rows, "With the credit for December 2025 paid in January, a geringwertiges Wirtschaftsgut, an Ausgabe caught up in Q4, an innergemeinschaftlicher Erwerb, own work kept for information, the Einnahme of the open invoice 202601 and the repair booked twice (docs/DOPPELTE.md).");
+        Assert.HasCount(56, rows, "With the credit for December 2025 paid in January, a geringwertiges Wirtschaftsgut, an innergemeinschaftlicher Erwerb, own work kept for information, the Einnahme of the open invoice 202601 and the repair booked twice (docs/DOPPELTE.md).");
         Assert.IsTrue(rows.All(row => row.GetProperty("status").GetString() is "Geprueft" or "Gemeldet"));
         Assert.IsTrue(rows.Where(row => row.GetProperty("status").GetString() == "Gemeldet").All(row => string.CompareOrdinal(row.GetProperty("stichtag").GetString(), "2026-10-01") < 0), "Q1 to Q3 are reported.");
         var storno = rows.Single(row => row.GetProperty("stornoVonId").ValueKind == JsonValueKind.String);
         Assert.AreEqual("RE-2026-0231", storno.GetProperty("original").GetProperty("belegnummer").GetString());
         Assert.AreEqual(3, rows.Count(row => row.GetProperty("stichtagVorlaeufig").GetBoolean()), "One phone bill, the invoice 202601 and the repair booked again from its invoice are still unpaid.");
         Assert.IsTrue(rows.Any(row => row.GetProperty("positionen").GetArrayLength() == 2 && row.GetProperty("belegnummer").GetString() == "Bon 2026-1008-17"));
-        var nachgeholt = rows.Single(row => row.GetProperty("nachgeholtIn").ValueKind == JsonValueKind.String);
-        Assert.AreEqual(("RE-2026-0219", "4. Quartal 2026", "3. Quartal 2026", "Geprueft"), (nachgeholt.GetProperty("belegnummer").GetString(), nachgeholt.GetProperty("nachgeholtIn").GetString(), nachgeholt.GetProperty("nachgeholtAus").GetString(), nachgeholt.GetProperty("status").GetString()));
+        Assert.IsFalse(rows.Any(row => row.GetProperty("nachgeholtIn").ValueKind == JsonValueKind.String), "No Vorsteuer is caught up any more (docs/AENDERN-STATT-STORNO.md).");
+        var geaendert = rows.Single(row => row.GetProperty("belegnummer").GetString() == "MR-26-014");
+        Assert.AreEqual(("Gemeldet", false, true), (geaendert.GetProperty("status").GetString(), geaendert.GetProperty("gesperrt").GetBoolean(), geaendert.GetProperty("uva").GetProperty("weichtAb").GetBoolean()), "Changed after the report of Q2: still reported, changeable, and it says it differs.");
     }
 
     private static async Task<Guid> UploadBelegAsync(Books books, string marker)
@@ -670,6 +727,31 @@ public sealed class BuchungenTests
         Assert.AreEqual(id, (await BelegAsync(books, rechnung)).BuchungId);
         Assert.AreEqual("Zugeordnet", (await BelegAsync(books, lieferschein)).Zustand);
         Assert.IsEmpty(offen!, "Both left the Belegprüfung.");
+    }
+
+    [TestMethod]
+    public async Task Delete_OfAReportedBuchung_LetsItsBelegWaitAgain_AndKeepsItFromBeingDeletedForGood()
+    {
+        // Arrange: an invoice of August with its Beleg, Q3 reported.
+        using var books = await NewBooksAsync();
+        var beleg = await UploadBelegAsync(books, "Rechnung RE-2026-0810");
+        var created = await PostOkAsync(books.Client, books.Buchungen, MitBelegen(Ausgabe(books, "RE-2026-0810", "2026-08-10", "2026-08-14"), beleg));
+        var id = created.GetProperty("id").GetGuid();
+        await ReportAsync(books, 3);
+        var reported = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Buchungen}/{id}");
+
+        // Act
+        using var delete = await books.Client.DeleteAsync($"{books.Buchungen}/{id}?version={reported.GetProperty("version").GetInt32()}");
+        var danach = await BelegAsync(books, beleg);
+        var offen = await books.Client.GetFromJsonAsync<BelegeTests.BelegBody[]>($"{books.Path}/belege?filter=Offen");
+        using var endgueltig = await books.Client.DeleteAsync($"{books.Path}/belege/{beleg}");
+
+        // Assert
+        Assert.AreEqual("Gemeldet", reported.GetProperty("status").GetString());
+        Assert.AreEqual(HttpStatusCode.OK, delete.StatusCode, await delete.Content.ReadAsStringAsync());
+        Assert.AreEqual(("Offen", (Guid?)null), (danach.Zustand, danach.BuchungId), "The Beleg waits for a Buchung again.");
+        Assert.IsTrue(offen!.Any(entry => entry.Id == beleg));
+        Assert.AreEqual(HttpStatusCode.Conflict, endgueltig.StatusCode, "It once proved a reported Buchung: never deleted for good.");
     }
 
     [TestMethod]

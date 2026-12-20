@@ -59,11 +59,11 @@ internal static class BankAnswers
                 "Teilzahlungen in verschiedenen Zeiträumen",
                 "Die Teilzahlungen dieser Buchung fallen in verschiedene Voranmeldungszeiträume oder Jahre. Ein einziger Zahlungstag würde einen Teil im falschen Zeitraum zählen. Bitte die Buchung in eine Buchung je Zahlung aufteilen und die Zeilen dann einzeln zuordnen."),
             BankFailure.Gemeldet => Conflict(
-                "Gemeldet",
-                "An dieser Zeile hängt eine gemeldete oder festgeschriebene Zahlung. Sie bleibt stehen; korrigiert wird mit einem Storno in der Buchungsliste."),
+                "Festgeschrieben",
+                "An dieser Zeile hängt eine Zahlung, die mit ihrem abgeschlossenen Jahr festgeschrieben ist. Sie bleibt stehen; korrigiert wird mit einem Storno oder einer neuen Buchung im offenen Jahr."),
             BankFailure.Bestaetigt => Conflict(
                 "Schon gebucht",
-                "Der Vorschlag aus dieser Zeile ist im Eingang bestätigt worden, und die Buchung liegt in einem abgeschlossenen Jahr. Die Zeile bleibt zugeordnet; korrigiert wird mit einem Storno in der Buchungsliste."),
+                "Der Vorschlag aus dieser Zeile ist im Eingang bestätigt worden, und die Buchung liegt in einem abgeschlossenen Jahr. Die Zeile bleibt zugeordnet; korrigiert wird mit einem Storno oder einer neuen Buchung im offenen Jahr."),
             BankFailure.KontoInaktiv => Conflict(
                 "Konto nicht aktiv",
                 "Dieses Konto ist in den Stammdaten nicht aktiv. Bitte es dort aktivieren, um Auszüge zu importieren."),

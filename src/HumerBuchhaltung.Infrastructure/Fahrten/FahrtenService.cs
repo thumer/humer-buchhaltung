@@ -390,8 +390,9 @@ internal sealed class FahrtenService(AppDbContext context, MandantScope scope, I
     }
 
     /// <summary>
-    /// Transfer and Buchung go in one transaction; returns the refusal, or null when both are gone. A transfer whose Buchung
-    /// was reported and then cancelled is only released: Buchung, Storno and PDF stay as they are, the year is open again.
+    /// Transfer and Buchung go in one transaction; returns the refusal, or null when both are gone (a reported Buchung too,
+    /// while its year is open). A transfer whose Buchung was cancelled by a Storno is only released: Buchung, Storno and PDF
+    /// stay as they are, the year is open again.
     /// </summary>
     private async Task<FahrtenResult<FahrtenJahr>?> UndoAsync(int jahr, CancellationToken cancellationToken)
     {
@@ -445,7 +446,7 @@ internal sealed class FahrtenService(AppDbContext context, MandantScope scope, I
             }
         }
 
-        // The books decide whether their Buchung can still be taken back: not once its period is reported.
+        // The books decide whether their Buchung can still be taken back: not once its year is closed.
         var buchung = await buchungen.DeleteAsync(uebernahme.BuchungId, null, cancellationToken);
         if (buchung.Value is null)
         {

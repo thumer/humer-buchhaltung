@@ -34,17 +34,29 @@ public static class JahresabschlussTexte
             zeitraeume.Count,
             Zeitraum: erster);
 
-    public static Pruefpunkt UvaAbweichung(IReadOnlyList<string> zeitraeume, string erster) =>
+    /// <summary>
+    /// Reported periods whose books differ from the report: a note, never a hindrance (docs/AENDERN-STATT-STORNO.md). Said with
+    /// the difference of Kennzahl 095 for the year (<paramref name="differenz"/>: by the books minus reported).
+    /// </summary>
+    public static Pruefpunkt UvaAbweichung(IReadOnlyList<string> zeitraeume, string erster, decimal differenz) =>
         new(
             PruefpunktArt.Uva,
-            PruefpunktStand.Hindert,
-            "Berichtigung offen",
-            F($"Seit der Meldung hat sich in {Liste(zeitraeume)} etwas geändert. Bitte die Berichtigung melden oder die Änderung mit einem Storno zurücknehmen."),
+            PruefpunktStand.Hinweis,
+            "Unterschied zur Meldung",
+            F($"In {Liste(zeitraeume)} weichen die Bücher von der Meldung ab{Unterschied(differenz)}. Das hindert den Abschluss nicht; die Seite „UVA“ zeigt gemeldet, laut Büchern und den Unterschied. Eine Berichtigung meldet ihn, sonst gleicht ihn die Jahreserklärung aus. Nach dem Abschluss bleiben die Buchungen so, wie sie sind."),
             zeitraeume.Count,
+            differenz == 0m ? null : differenz,
             Zeitraum: erster);
 
     public static Pruefpunkt UvaGemeldet(int jahr) =>
-        new(PruefpunktArt.Uva, PruefpunktStand.Erledigt, "UVA", F($"Alle Voranmeldungszeiträume von {jahr} sind gemeldet, ohne offene Berichtigung."));
+        new(PruefpunktArt.Uva, PruefpunktStand.Erledigt, "UVA", F($"Alle Voranmeldungszeiträume von {jahr} sind gemeldet, und die Bücher stimmen mit den Meldungen überein."));
+
+    private static string Unterschied(decimal differenz) => differenz switch
+    {
+        > 0m => F($", über das Jahr {Betrag(differenz)} mehr Zahllast (oder weniger Guthaben)"),
+        < 0m => F($", über das Jahr {Betrag(-differenz)} weniger Zahllast (oder mehr Guthaben)"),
+        _ => " (in einzelnen Kennzahlen; die Zahllast bleibt gleich)",
+    };
 
     public static Pruefpunkt Belege(int jahr, int anzahl) =>
         anzahl == 0
@@ -154,6 +166,8 @@ public static class JahresabschlussTexte
 
     private static string Liste(IReadOnlyList<string> teile) =>
         teile.Count <= 1 ? string.Join(string.Empty, teile) : $"{string.Join(", ", teile.Take(teile.Count - 1))} und {teile[^1]}";
+
+    private static string Betrag(decimal betrag) => string.Create(Deutsch, $"{betrag:#,##0.00} €");
 
     private static string F(FormattableString text) => text.ToString(Deutsch);
 }

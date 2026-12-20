@@ -309,7 +309,7 @@ public sealed class VorschlaegeTests
     }
 
     [TestMethod]
-    public async Task Confirm_AnAusgabeOfAReportedQuarter_CatchesItsVorsteuerUpInTheOpenQuarter()
+    public async Task Confirm_AnAusgabeOfAReportedQuarter_CountsInIt_AsADifferenceToTheReport()
     {
         using var books = await NewBooksAsync();
         var id = await ProposeOneAsync(books, Rechnung(books, "EP-2026-118") with { Belegdatum = new DateOnly(2026, 8, 14), Zahlungsdatum = new DateOnly(2026, 8, 20) });
@@ -321,30 +321,26 @@ public sealed class VorschlaegeTests
 
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, await response.Content.ReadAsStringAsync());
         var confirmed = (await response.Content.ReadFromJsonAsync<JsonElement>())[0];
-        Assert.AreEqual("4. Quartal 2026", confirmed.GetProperty("nachgeholtIn").GetString(), "As when entered by hand: the next open quarter.");
-        Assert.AreEqual("3. Quartal 2026", confirmed.GetProperty("nachgeholtAus").GetString());
-        Assert.AreEqual("2026-08-20", confirmed.GetProperty("stichtag").GetString());
+        Assert.AreEqual((JsonValueKind.Null, "3. Quartal 2026"), (confirmed.GetProperty("nachgeholtIn").ValueKind, confirmed.GetProperty("gemeldetIn").GetString()), "As when entered by hand: in the period its dates say, nothing caught up.");
+        Assert.AreEqual(("Geprueft", "2026-08-20"), (confirmed.GetProperty("status").GetString(), confirmed.GetProperty("stichtag").GetString()));
         Assert.IsFalse(confirmed.GetProperty("gesperrt").GetBoolean());
     }
 
     [TestMethod]
-    public async Task Confirm_AnEinnahmeIntoAReportedQuarter_IsRefusedWithTheSameSentence()
+    public async Task Confirm_AnEinnahmeIntoAReportedQuarter_IsBookedThere_AndTheEingangSaysSoBeforehand()
     {
         using var books = await NewBooksAsync();
         var id = await ProposeOneAsync(books, Gutschrift(books, "GS-2026-0801", 98.40m) with { Belegdatum = new DateOnly(2026, 8, 5), Leistungsdatum = new DateOnly(2026, 7, 31), Zahlungsdatum = new DateOnly(2026, 8, 20) });
         await ReportAsync(books, 3);
         var eingang = await ListAsync(books);
 
-        var (status, problem, errors) = await ProblemAsync(await ConfirmAsync(books, new { id, version = Version(eingang, id) }));
+        var confirmed = (await OkAsync(await ConfirmAsync(books, new { id, version = Version(eingang, id) })))[0];
 
         var buchung = Find(eingang, id).GetProperty("buchung");
-        Assert.IsTrue(buchung.GetProperty("gesperrt").GetBoolean(), "The Eingang shows beforehand that its period is reported.");
-        Assert.AreEqual("3. Quartal 2026", buchung.GetProperty("gemeldetIn").GetString());
-        Assert.AreEqual(HttpStatusCode.Conflict, status);
-        Assert.AreEqual("Zeitraum gesperrt", problem.Title);
-        StringAssert.Contains(problem.Detail, "„3. Quartal 2026“ ist bereits gemeldet");
-        Assert.IsTrue(errors.ContainsKey("zahlungsdatum"));
-        Assert.HasCount(1, await ListAsync(books));
+        Assert.IsFalse(buchung.GetProperty("gesperrt").GetBoolean(), "A reported period locks nothing until the year is closed.");
+        Assert.AreEqual("3. Quartal 2026", buchung.GetProperty("gemeldetIn").GetString(), "The Eingang shows beforehand that its period is reported.");
+        Assert.AreEqual(("Geprueft", "3. Quartal 2026"), (confirmed.GetProperty("status").GetString(), confirmed.GetProperty("gemeldetIn").GetString()));
+        Assert.IsEmpty(await ListAsync(books));
     }
 
     [TestMethod]
@@ -445,7 +441,7 @@ public sealed class VorschlaegeTests
             new { vorschlaege = new[] { new { id = manuell.GetProperty("id").GetGuid(), version = manuell.GetProperty("version").GetInt32() } } }));
         var undone = await OkAsync(await books.Client.PostAsJsonAsync($"{books.Vorschlaege}/unconfirm", new { vorschlaege = new[] { new { id = ids[0], version = versions[ids[0]] } } }));
 
-        // Long ago: the window for undo is over, a correction is a Storno now.
+        // Long ago: the window for undo is over, the Buchung is changed or deleted in the Buchungen now.
         await using (var context = StandaloneAppDbContext.Create(s_factory.ConnectionString))
         {
             await context.Database.ExecuteSqlAsync($"UPDATE core.Buchungen SET ConfirmedAt = {DateTimeOffset.UtcNow.AddDays(-1)} WHERE Id = {ids[1]}");
@@ -460,7 +456,7 @@ public sealed class VorschlaegeTests
         Assert.AreEqual(Uebernahme, undone[0].GetProperty("bezeichnung").GetString());
         CollectionAssert.AreEqual(new[] { ids[0] }, (await ListAsync(books)).Select(entry => entry.GetProperty("buchung").GetProperty("id").GetGuid()).ToArray());
         Assert.AreEqual(HttpStatusCode.Conflict, late);
-        StringAssert.Contains(lateProblem.Detail, "Storno");
+        StringAssert.Contains(lateProblem.Detail, "in der Buchungsliste geändert oder gelöscht");
     }
 
     [TestMethod]
@@ -643,10 +639,10 @@ public sealed class VorschlaegeTests
         Assert.IsEmpty(Mit("GS-2026-10-0078").GetProperty("dubletten").EnumerateArray().ToList());
         Assert.IsNotEmpty(Mit("RE-2026-0262").GetProperty("dubletten").EnumerateArray().ToList(), "Booked already in October.");
         var spaet = Mit("EP-2026-117");
-        Assert.IsFalse(spaet.GetProperty("buchung").GetProperty("gesperrt").GetBoolean(), "An Ausgabe of the reported third quarter is not locked: its Vorsteuer is caught up.");
-        Assert.AreEqual("4. Quartal 2026", spaet.GetProperty("zeitraum").GetString());
-        Assert.AreEqual("4. Quartal 2026", spaet.GetProperty("buchung").GetProperty("nachgeholtIn").GetString());
-        Assert.AreEqual("3. Quartal 2026", spaet.GetProperty("buchung").GetProperty("nachgeholtAus").GetString());
+        Assert.IsFalse(spaet.GetProperty("buchung").GetProperty("gesperrt").GetBoolean(), "An Ausgabe of the reported third quarter is not locked: it counts there, as a difference to the report.");
+        Assert.AreEqual("3. Quartal 2026", spaet.GetProperty("zeitraum").GetString());
+        Assert.AreEqual("3. Quartal 2026", spaet.GetProperty("buchung").GetProperty("gemeldetIn").GetString());
+        Assert.AreEqual(JsonValueKind.Null, spaet.GetProperty("buchung").GetProperty("nachgeholtIn").ValueKind);
         Assert.IsFalse(Mit("NB-2026-30418").GetProperty("buchung").GetProperty("gesperrt").GetBoolean());
     }
 

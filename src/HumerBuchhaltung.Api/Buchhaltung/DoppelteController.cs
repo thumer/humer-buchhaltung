@@ -46,7 +46,7 @@ public sealed class DoppelteController(IDoppelteService doppelte) : MandantScope
     }
 
     [HttpPost("{id:guid}/zusammenfuehren", Name = "ZusammenfuehrenBuchungen")]
-    [EndpointSummary("Makes one Buchung of two, based on the versions read: this one stays with its content and receives the Belege, bank lines and – where it was unpaid or only the other's payment has a bank line – the payment of the other one, which is deleted without a Storno. Refused for anything reported, in a closed year, a Storno pair, a Vorschlag, different Art or amount, or an issued invoice to delete.")]
+    [EndpointSummary("Makes one Buchung of two, based on the versions read: this one stays with its content and receives the Belege, bank lines and – where it was unpaid or only the other's payment has a bank line – the payment of the other one, which is deleted without a Storno, also when reported (the report keeps its figures). Refused for anything in a closed year or festgeschrieben, a Storno pair, a Vorschlag, different Art or amount, or an issued invoice to delete.")]
     public async Task<Results<Ok<Zusammengefuehrt>, ValidationProblem, ProblemHttpResult>> ZusammenfuehrenAsync(
         Guid id,
         [FromBody] ZusammenfuehrungEingabe eingabe,

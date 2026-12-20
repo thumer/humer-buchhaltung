@@ -49,10 +49,11 @@ internal static class BuchungAnswers
                 "Diese Buchung ist bereits storniert. Ein zweites Storno würde sie doppelt aufheben."),
             BuchungFailure.NotPossible => Conflict("Nicht möglich", texts.NotPossible),
             BuchungFailure.InUse => Conflict(
-                "Nicht mehr zurückzunehmen",
-                texts.InUse ?? "Zu dieser Buchung gehören schon ein Beleg, ein Storno oder ein Wirtschaftsgut. Deshalb lässt sie sich nicht mehr löschen; korrigiert wird mit einem Storno."),
+                "Nicht zu löschen",
+                texts.InUse ?? "Zu dieser Buchung gehören ein Storno oder ein Wirtschaftsgut. Deshalb lässt sie sich nicht löschen: Ein Storno wird zuerst gelöscht, ein Wirtschaftsgut zuerst im Anlagenverzeichnis gelöst."),
             BuchungFailure.AusJahresuebernahme => AusJahresuebernahme(result.Jahresuebernahme!),
             BuchungFailure.AusRechnung => AusRechnung(result.Rechnung!),
+            BuchungFailure.Aenderbar => Conflict("Ändern statt stornieren", BuchungTexte.AenderbarStattStorno),
             _ => throw UnexpectedOutcome.Of(result.Failure),
         };
     }
@@ -80,7 +81,7 @@ internal static class BuchungAnswers
         BuchungRule.KeinRegelwerk =>
             $"Für das Jahr {error.Jahr} gibt es kein Regelwerk; gebucht werden kann für {Stammdaten.FieldErrorMessages.JahreMitRegelwerk()}. Bitte das Datum prüfen.",
         BuchungRule.NachtragNichtImZeitraum =>
-            $"Mit diesen Daten gehört die Buchung nicht in den gemeldeten Zeitraum „{error.Name}“. Als Nachtrag kommt nur, was bezahlt ist und in diesen Zeitraum fällt; alles andere wird wie gewohnt gebucht.",
+            $"Mit diesen Daten gehört die Buchung nicht in den Zeitraum „{error.Name}“. Hier kommt nur, was bezahlt ist und in diesen Zeitraum fällt; alles andere wird wie gewohnt in der Buchungsliste erfasst.",
         BuchungRule.JahreswechselNichtMoeglich =>
             $"Dem Jahr {error.Jahr} lässt sich diese Buchung nicht zuordnen. Das geht nur für regelmäßig wiederkehrende Zahlungen (so markierte Kategorien), die innerhalb von 15 Tagen um den Jahreswechsel bezahlt wurden und deren Leistung in {error.Jahr} liegt.",
         BuchungRule.SteuerschluesselNurFuerZeile =>
@@ -114,30 +115,23 @@ internal static class BuchungAnswers
             .GroupBy(entry => entry.Field)
             .ToDictionary(group => group.Key, group => group.Select(entry => entry.Message).Distinct().ToArray());
 
+    /// <summary>The one lock: a closed year, or a Buchung festgeschrieben with it (docs/AENDERN-STATT-STORNO.md).</summary>
     private static Refusal Locked(BuchungSperre sperre)
     {
         var detail = sperre switch
         {
             { Jahr: { } jahr } => JahrAbgeschlossen(jahr),
-            { Zeitraum: { } zeitraum } =>
-                $"Der Zeitraum „{zeitraum}“ ist bereits gemeldet. Dort wird nichts mehr gebucht oder geändert; Korrekturen laufen als Storno im laufenden Zeitraum. Fehlt dort eine Einnahme, wird sie auf der Seite „UVA“ als Nachtrag erfasst.",
-            { Status: BuchungStatus.Festgeschrieben } =>
-                "Diese Buchung ist mit der Jahreserklärung festgeschrieben und lässt sich nicht mehr ändern oder löschen. Korrekturen laufen als Storno.",
-            _ =>
-                "Diese Buchung ist in einer abgegebenen UVA enthalten und lässt sich nicht mehr ändern oder löschen. Korrekturen laufen als Storno.",
+            _ => BuchungTexte.Festgeschrieben,
         };
         return new Refusal(
             StatusCodes.Status409Conflict,
-            sperre.Jahr is null ? "Zeitraum gesperrt" : "Jahr abgeschlossen",
+            sperre.Jahr is null ? "Festgeschrieben" : "Jahr abgeschlossen",
             detail,
             sperre.Field is { } field ? new Dictionary<string, string[]> { [field] = [detail] } : []);
     }
 
     /// <summary>The sentence for anything refused because a year is closed (S1-14): what stays, and what to do instead.</summary>
-    public static string JahrAbgeschlossen(int jahr) =>
-        string.Create(
-            CultureInfo.InvariantCulture,
-            $"Das Jahr {jahr} ist abgeschlossen. Dort wird nichts mehr gebucht, geändert oder gelöscht. Korrekturen laufen als Storno oder als neue Buchung mit einem Datum im offenen Jahr.");
+    public static string JahrAbgeschlossen(int jahr) => BuchungTexte.JahrAbgeschlossen(jahr);
 
     /// <summary>
     /// The same business case seems booked already (docs/DOPPELTE.md). The answer names the best Buchung found as
@@ -174,7 +168,7 @@ internal static class BuchungAnswers
         };
         return Conflict(
             "Aus einer Jahresübernahme",
-            $"Diese Buchung stammt aus {woher} und lässt sich hier weder ändern, löschen noch stornieren, damit sie zur übernommenen Berechnung passt. Zum Korrigieren auf der Seite {seite} die Übernahme zurücknehmen, ändern und neu übernehmen. Erst wenn die Buchung gemeldet ist, wird sie hier storniert; danach lässt sich die Übernahme auf der Seite {seite} freigeben und neu machen.");
+            $"Diese Buchung stammt aus {woher} und lässt sich hier weder ändern, löschen noch stornieren, damit sie zur übernommenen Berechnung passt. Zum Korrigieren auf der Seite {seite} die Übernahme zurücknehmen, ändern und neu übernehmen – das geht, solange das Jahr nicht abgeschlossen ist, auch wenn der Zeitraum schon gemeldet ist.");
     }
 
     /// <summary>The Buchung belongs to an issued invoice and changes only there.</summary>

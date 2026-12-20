@@ -51,10 +51,13 @@ public sealed record UvaMeldungView(
 /// A Voranmeldungszeitraum of the open Mandant. <see cref="Kennung"/> („2026-Q3“, „2026-07“) names it
 /// in addresses. <see cref="Ergebnis"/> is what today's data give (null for a year without rule set);
 /// for a reported period <see cref="Gemeldet"/> is what counts now (the last report of the chain) and
-/// <see cref="Abweichung"/> says whether today's data differ from it. <see cref="FaelligAm"/> is the due date moved past
-/// weekends and holidays; <see cref="MeldbarAb"/> the first day it can be marked as reported (the day after it ended).
+/// <see cref="Abweichung"/> says whether the books now differ from it – no error: Buchungen stay changeable until the year
+/// is closed, and a Berichtigung or the annual declaration settles the difference. <see cref="FaelligAm"/> is the due date
+/// moved past weekends and holidays; <see cref="MeldbarAb"/> the first day it can be marked as reported (the day after it ended).
 /// <see cref="VorDerAnwendung"/>: a period of a past year before the books of the application begin
 /// (<see cref="Buchhaltung.BuchungPerioden.VorDerAnwendung"/>); its UVA was filed outside, it is never due here.
+/// <see cref="Differenz"/>: for a reported period, Kennzahl 095 by the books minus as reported (signed: positive is more to
+/// pay or less credit); null while not reported or without rule set.
 /// </summary>
 public sealed record UvaZeitraumView(
     string Kennung,
@@ -70,10 +73,68 @@ public sealed record UvaZeitraumView(
     UvaErgebnisView? Ergebnis,
     bool Abweichung,
     DateOnly MeldbarAb,
-    bool VorDerAnwendung = false);
+    bool VorDerAnwendung = false)
+{
+    public decimal? Differenz { get; init; }
+}
 
-/// <summary>The periods of a year in order. <see cref="Heute"/> is today in Austria, which decides <see cref="UvaLage"/>.</summary>
-public sealed record UvaJahr(int Jahr, DateOnly Heute, bool Regelwerk, IReadOnlyList<UvaZeitraumView> Zeitraeume);
+/// <summary>
+/// One Kennzahl as reported (the snapshot of the latest report), as the books give it now (<see cref="LautBuechern"/>,
+/// calculated by the rule set) and the difference (by the books minus reported); the same for the tax column where the form
+/// has one. A Kennzahl the report or today's form does not have counts as zero there.
+/// </summary>
+public sealed record UvaVergleichKennzahl(
+    string Nummer,
+    string Label,
+    decimal Gemeldet,
+    decimal LautBuechern,
+    decimal Differenz,
+    decimal? GemeldetSteuer,
+    decimal? LautBuechernSteuer,
+    decimal? SteuerDifferenz);
+
+/// <summary>Kennzahl 095 as reported, by the books and the difference, each signed (positive Zahllast, negative Guthaben) and said in words.</summary>
+public sealed record UvaVergleichErgebnis(decimal Gemeldet, decimal LautBuechern, decimal Differenz, UvaErgebnisView GemeldetView, UvaErgebnisView LautBuechernView);
+
+/// <summary>
+/// Reported against the books for a period or a year (<see cref="UvaJahr.Vergleich"/>: the reported periods added up):
+/// every Kennzahl in the order of the form, and Kennzahl 095. <see cref="HatUnterschied"/>: some figure differs. No error –
+/// a Berichtigung (a report of its own that names the one it corrects) or the annual declaration settles it.
+/// </summary>
+public sealed record UvaVergleichView(IReadOnlyList<UvaVergleichKennzahl> Kennzahlen, UvaVergleichErgebnis Ergebnis, bool HatUnterschied);
+
+/// <summary>Why a Buchung differs from the report of the period (<see cref="UvaBuchungAbweichung"/>).</summary>
+public enum UvaAbweichungsgrund
+{
+    /// <summary>Counts in the period but was part of no report of it: entered (or moved in) after the report.</summary>
+    NichtGemeldet,
+
+    /// <summary>Was part of the report and was changed since (what the UVA reads of it differs).</summary>
+    Geaendert,
+
+    /// <summary>Was part of the report and counts in another period now (<see cref="UvaBuchungAbweichung.JetztIn"/>).</summary>
+    Verschoben,
+}
+
+/// <summary>
+/// A Buchung that makes the books differ from the report of a period, so a person sees what happened since. A Buchung
+/// deleted since is not listed (the change log keeps it); its share shows in the difference of the figures.
+/// </summary>
+public sealed record UvaBuchungAbweichung(Guid BuchungId, string Belegnummer, string PartnerName, DateOnly Datum, UvaAbweichungsgrund Grund, string? JetztIn);
+
+/// <summary>
+/// The periods of a year in order. <see cref="Heute"/> is today in Austria, which decides <see cref="UvaLage"/>.
+/// <see cref="Vergleich"/>: the reported periods of the year added up, as reported against the books now (null while none is
+/// reported or the year has no rule set); <see cref="NichtGemeldet"/> names the periods of the year (by
+/// <see cref="UvaZeitraumView.Kennung"/>) that have no report and are not before the books of the application, so that a
+/// year total is never mistaken for complete.
+/// </summary>
+public sealed record UvaJahr(int Jahr, DateOnly Heute, bool Regelwerk, IReadOnlyList<UvaZeitraumView> Zeitraeume)
+{
+    public UvaVergleichView? Vergleich { get; init; }
+
+    public IReadOnlyList<string> NichtGemeldet { get; init; } = [];
+}
 
 /// <summary>A period that has begun and is not reported, with the day its UVA is due.</summary>
 public sealed record UvaOffenerZeitraum(string Kennung, string Bezeichnung, DateOnly Von, DateOnly Bis, DateOnly FaelligAm);
@@ -145,7 +206,9 @@ public sealed record UvaNochOffen(
 /// <see cref="Meldungen"/> holds the chain of reports (first report, then Berichtigungen),
 /// <see cref="Gemeldet"/> the figures that count now with the items of the reported Buchungen, and
 /// <see cref="Abweichungen"/> where today's data differ; <see cref="Nachtraege"/> are Buchungen of the
-/// period that are part of no report yet. <see cref="Vorlaeufig"/> says calmly what of the rule set of the year is still
+/// period that are part of no report yet. <see cref="Vergleich"/> is the same as three columns for every Kennzahl and 095 –
+/// gemeldet, laut Büchern, Differenz – and <see cref="Abweichende"/> the Buchungen behind a difference (null and empty
+/// while the period is not reported). <see cref="Vorlaeufig"/> says calmly what of the rule set of the year is still
 /// provisional for the UVA (the form of the year not published yet); empty when nothing is. <see cref="Hinweise"/> says
 /// where a negative figure is reported differently or needs to be clarified (<see cref="UvaHinweise"/>).
 /// </summary>
@@ -161,7 +224,12 @@ public sealed record UvaAuswertungView(
     IReadOnlyList<UvaPostenView> Nachtraege,
     UvaNochOffen NochOffen,
     IReadOnlyList<string>? Vorlaeufig = null,
-    IReadOnlyList<string>? Hinweise = null);
+    IReadOnlyList<string>? Hinweise = null)
+{
+    public UvaVergleichView? Vergleich { get; init; }
+
+    public IReadOnlyList<UvaBuchungAbweichung> Abweichende { get; init; } = [];
+}
 
 /// <summary>
 /// Marking a period as reported. <see cref="GemeldetAm"/> is the day it was filed in FinanzOnline, at the earliest the day
@@ -247,21 +315,23 @@ public interface IUvaService
     Task<UvaAuswertungView?> GetAsync(string kennung, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Stores the figures as reported and marks every Buchung of the period Gemeldet, together.
+    /// Stores the figures as reported (the snapshot, never changed afterwards) and marks every Buchung of the period Gemeldet
+    /// with what the report read of it, together.
     /// Refused before the day after the period ended (<see cref="Voranmeldungszeitraum.MeldbarAb"/>), a second time, and while
     /// Vorschläge for the period wait in the Eingang unless confirmed (<see cref="UvaMeldenEingabe.TrotzOffenerVorschlaege"/>).
     /// </summary>
     Task<UvaResult> MeldenAsync(string kennung, UvaMeldenEingabe eingabe, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Stores a Berichtigung of a reported period whose data differ from what counts now, and marks
-    /// the Buchungen not reported so far Gemeldet with it, together.
+    /// Stores a Berichtigung of a reported period whose books differ from what was reported: a report of its own that names
+    /// the one it corrects, which stays as it is. Every Buchung of the period is marked Gemeldet with it, together.
     /// </summary>
     Task<UvaResult> BerichtigenAsync(string kennung, UvaBerichtigungEingabe eingabe, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Enters a Buchung that belongs into the reported period but was missing (<see cref="IBuchungService.CreateNachtragAsync"/>).
-    /// Null when the Mandant has no such period; refused (Locked) while the period is not reported.
+    /// Enters a Buchung for the reported period from the UVA page (<see cref="IBuchungService.CreateNachtragAsync"/>): an
+    /// ordinary Buchung that must fall into that period. Null when the Mandant has no such period; refused while the period
+    /// is not reported. Kept for the older screens; entering it in the Buchungsliste does the same.
     /// </summary>
     Task<BuchungResult?> NachtragAsync(string kennung, BuchungEingabe eingabe, CancellationToken cancellationToken);
 }

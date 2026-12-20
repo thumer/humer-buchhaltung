@@ -396,23 +396,34 @@ public sealed class DoppelteTests
     }
 
     [TestMethod]
-    public async Task Merge_ReportedOrInAClosedYear_IsRefusedAndNothingChanges()
+    public async Task Merge_WithTheReportedSideGoing_BecomesOne_WhileTheYearIsOpen_AndIsRefusedOnceItIsClosed()
     {
+        // Arrange: the Buchung from the bank line is reported with Q3, the one with the Beleg came later.
         using var books = await NewBooksAsync();
         var zeile = await ImportAsync(books, "12.08.2026", -129.90m, AnNetz("RE 482915"));
         var bank = await AusBankzeileAsync(books, zeile);
         var dokument = await PostOkAsync(books.Client, books.Buchungen, Buchung(books, "0000482915", "2026-08-02", null, belegIds: [await BelegAsync(books, "gemeldet")], trotzdem: true));
         await ReportAsync(books, 3);
+        var gemeldet = await BuchungLesenAsync(books, Id(bank));
 
-        var gemeldet = await ProblemAsync(await ZusammenfuehrenAsync(books, await BuchungLesenAsync(books, Id(dokument)), await BuchungLesenAsync(books, Id(bank))));
+        // Act
+        using var zusammen = await ZusammenfuehrenAsync(books, await BuchungLesenAsync(books, Id(dokument)), gemeldet);
+
+        // Assert: one Buchung with the Beleg of one and the payment of the reported other.
+        Assert.AreEqual("Gemeldet", gemeldet.GetProperty("status").GetString());
+        Assert.AreEqual(HttpStatusCode.OK, zusammen.StatusCode, await zusammen.Content.ReadAsStringAsync());
+        var buchung = (await zusammen.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("buchung");
+        Assert.AreEqual((Id(dokument), "2026-08-12"), (Id(buchung), buchung.GetProperty("zahlungsdatum").GetString()));
+        Assert.AreEqual(Id(dokument), Id((await JahrAsync(books)).Single()));
+
+        // A closed year refuses, with its sentence.
+        var zweite = await ImportAsync(books, "14.08.2026", -60.00m, AnNetz("RE 482999"));
+        var zweiteBank = await AusBankzeileAsync(books, zweite, "Lastschrift August", 50.00m);
+        var zweitesDokument = await PostOkAsync(books.Client, books.Buchungen, Buchung(books, "0000482999", "2026-08-03", null, netto: 50.00m, trotzdem: true));
         await JahresabschlussSamples.SchliessenAsync(s_factory.ConnectionString, books.MandantId, 2026);
-        var vorschau = await PostOkAsync(books.Client, $"{books.Buchungen}/{Id(dokument)}/zusammenfuehren/vorschau", new { andereBuchungId = Id(bank) });
-
-        Assert.AreEqual("Gemeldet", gemeldet.GetProperty("ablehnung").GetProperty("grund").GetString());
-        StringAssert.Contains(gemeldet.GetProperty("detail").GetString(), "Storno");
-        Assert.AreEqual("Gemeldet", vorschau.GetProperty("ablehnung").GetProperty("grund").GetString(), "Reported comes first, the closed year after.");
+        var vorschau = await PostOkAsync(books.Client, $"{books.Buchungen}/{Id(zweitesDokument)}/zusammenfuehren/vorschau", new { andereBuchungId = Id(zweiteBank) });
+        Assert.AreEqual("JahrAbgeschlossen", vorschau.GetProperty("ablehnung").GetProperty("grund").GetString());
         Assert.AreEqual(JsonValueKind.Null, vorschau.GetProperty("ergebnis").ValueKind);
-        Assert.HasCount(2, await JahrAsync(books));
     }
 
     [TestMethod]
@@ -437,7 +448,7 @@ public sealed class DoppelteTests
         using var books = await NewBooksAsync();
         var eine = await DokumentAsync(books);
         var andere = await DokumentAsync(books);
-        await PostOkAsync(books.Client, $"{books.Buchungen}/{Id(andere)}/storno", new { begruendung = "Doppelt erfasst" });
+        await Bestandsdaten.StornoAsync(s_factory, books.MandantId, Id(andere), new DateOnly(2026, 11, 2), "Doppelt erfasst");
 
         var problem = await ProblemAsync(await ZusammenfuehrenAsync(books, eine, await BuchungLesenAsync(books, Id(andere))));
 

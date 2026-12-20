@@ -193,15 +193,36 @@ public sealed class BuchungTests
     }
 
     [TestMethod]
-    public void Change_ReportedBuchung_IsRefused_AndChangesNothing()
+    public void Change_ReportedBuchung_IsAllowed_StaysReported_AndKnowsItDiffersFromItsReport()
+    {
+        // Arrange: reported with what the report read of it.
+        var buchung = Recorded();
+        var gelesen = new string('a', Buchung.GemeldetStandLength);
+        buchung.MarkGemeldet(Meldung, gelesen);
+
+        // Act
+        buchung.Change(Wartung(Line(1m, 0.2m, 1.2m)), ByBernd);
+
+        // Assert: changed, still reported with the same report; it differs once what the UVA reads of it differs.
+        Assert.AreEqual(BuchungStatus.Gemeldet, buchung.Status);
+        Assert.AreEqual(Meldung, buchung.MeldungId);
+        Assert.AreEqual(1.2m, buchung.Positionen.Single().Brutto);
+        Assert.IsFalse(buchung.WeichtVonMeldungAb(gelesen, null));
+        Assert.IsTrue(buchung.WeichtVonMeldungAb(new string('b', Buchung.GemeldetStandLength), null));
+    }
+
+    [TestMethod]
+    public void WeichtVonMeldungAb_ReportedBeforeFingerprints_GoesByAConfirmationAfterTheReport()
     {
         var buchung = Reported();
+        var gemeldetUm = ByAnna.At.AddHours(1);
 
-        var refused = Assert.ThrowsExactly<RuleViolationException>(() => buchung.Change(Wartung(Line(1m, 0.2m, 1.2m)), ByBernd));
+        var vorher = buchung.WeichtVonMeldungAb("egal", gemeldetUm);
+        buchung.Change(Wartung(Line(1m, 0.2m, 1.2m)), ByBernd);
 
-        Assert.AreEqual(RuleViolation.BuchungLocked, refused.Violation);
-        Assert.HasCount(2, buchung.Positionen);
-        Assert.AreEqual(300.00m, buchung.Positionen[0].Brutto);
+        Assert.IsFalse(vorher, "Confirmed before the report: as reported.");
+        Assert.IsTrue(buchung.WeichtVonMeldungAb("egal", gemeldetUm), "Confirmed again after the report.");
+        Assert.IsFalse(Recorded().WeichtVonMeldungAb("egal", gemeldetUm), "Not reported: nothing to differ from.");
     }
 
     [TestMethod]
@@ -216,10 +237,14 @@ public sealed class BuchungTests
     }
 
     [TestMethod]
-    public void EnsureDeletable_ReportedBuchung_IsRefused_OpenOneIsAllowed()
+    public void EnsureDeletable_ReportedBuchung_IsAllowed_FestgeschriebeneIsRefused()
     {
+        var festgeschrieben = Reported();
+        festgeschrieben.Festschreiben();
+
         Recorded().EnsureDeletable();
-        var refused = Assert.ThrowsExactly<RuleViolationException>(() => Reported().EnsureDeletable());
+        Reported().EnsureDeletable();
+        var refused = Assert.ThrowsExactly<RuleViolationException>(festgeschrieben.EnsureDeletable);
 
         Assert.AreEqual(RuleViolation.BuchungLocked, refused.Violation);
     }
@@ -234,13 +259,29 @@ public sealed class BuchungTests
     }
 
     [TestMethod]
-    public void MarkGemeldet_Twice_IsRefused()
+    public void MarkGemeldet_Again_MovesToTheLaterReport_WithWhatItRead_AndTheSameReportChangesNothing()
     {
         var buchung = Reported();
+        var berichtigung = Guid.NewGuid();
+        var stand = new string('c', Buchung.GemeldetStandLength);
 
-        var refused = Assert.ThrowsExactly<RuleViolationException>(() => buchung.MarkGemeldet(Guid.NewGuid()));
+        buchung.MarkGemeldet(berichtigung, stand);
+        var version = buchung.Version;
+        buchung.MarkGemeldet(berichtigung, stand);
 
-        Assert.AreEqual(RuleViolation.BuchungLocked, refused.Violation);
+        Assert.AreEqual(berichtigung, buchung.MeldungId);
+        Assert.AreEqual(stand, buchung.GemeldetStand);
+        Assert.AreEqual(version, buchung.Version, "The same report again changes nothing.");
+        Assert.ThrowsExactly<ArgumentException>(() => buchung.MarkGemeldet(berichtigung, "kurz"));
+    }
+
+    [TestMethod]
+    public void MarkGemeldet_Festgeschrieben_IsRefused()
+    {
+        var buchung = Reported();
+        buchung.Festschreiben();
+
+        Assert.ThrowsExactly<RuleViolationException>(() => buchung.MarkGemeldet(Guid.NewGuid()));
         Assert.AreEqual(Meldung, buchung.MeldungId);
     }
 

@@ -76,7 +76,7 @@ public static class DoppelteTexte
         ZusammenfuehrungHindernis.Storno =>
             $"{Name(betroffen)} ist storniert oder selbst ein Storno. Buchung und Storno bleiben als Paar stehen; zusammengeführt wird nur, was zählt.",
         ZusammenfuehrungHindernis.Gemeldet =>
-            $"{Name(betroffen)} ist gemeldet oder liegt in einem gemeldeten Zeitraum und bleibt stehen. Ist sie doppelt, wird mit einem Storno im laufenden Zeitraum korrigiert; Beleg oder Bankzeile lassen sich der bleibenden Buchung zuordnen.",
+            $"{Name(betroffen)} ist mit ihrem abgeschlossenen Jahr festgeschrieben und bleibt stehen. Ist sie doppelt, wird mit einem Storno oder einer neuen Buchung im offenen Jahr korrigiert.",
         ZusammenfuehrungHindernis.JahrAbgeschlossen =>
             string.Create(Austrian, $"{Name(betroffen)} zählt im abgeschlossenen Jahr {jahr}. Dort wird nichts mehr geändert oder gelöscht; korrigiert wird mit einem Storno oder einer neuen Buchung im offenen Jahr."),
         ZusammenfuehrungHindernis.AusRechnung =>

@@ -665,7 +665,9 @@ public sealed class EigenverbrauchTests
         var buchung = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/buchungen/{buchungId}");
         using var undo = await books.Client.DeleteAsync(books.Uebernahme());
 
-        Assert.AreEqual(("Geprueft", false), (buchung.GetProperty("status").GetString(), buchung.GetProperty("gesperrt").GetBoolean()), "It feeds no Kennzahl: no report contains or locks it.");
+        Assert.AreEqual("Geprueft", buchung.GetProperty("status").GetString(), "It feeds no Kennzahl: no report contains it.");
+        Assert.IsTrue(buchung.GetProperty("gesperrt").GetBoolean(), "Not changed in the Buchungen but where it came from.");
+        Assert.Contains("Eigenverbrauch", buchung.GetProperty("sperrgrund").GetString()!);
         Assert.AreEqual(0, q4.GetProperty("nachtraege").GetArrayLength(), "Not a Nachtrag: nothing differs from the report.");
         Assert.AreEqual(HttpStatusCode.OK, undo.StatusCode, await undo.Content.ReadAsStringAsync());
     }
@@ -688,35 +690,53 @@ public sealed class EigenverbrauchTests
     }
 
     [TestMethod]
-    public async Task StornoOfTheTransferBuchung_IsRefusedWhileItCanBeTakenBack_AndOnceReportedReleasesTheYear()
+    public async Task StornoOfTheTransferBuchung_IsRefused_ItIsTakenBack_AlsoOnceReported()
     {
-        // 2025, so that the Storno can be dated in the following year, which has a rule set.
+        // Arrange: the Eigenverbrauch 2025 taken over, its fourth quarter reported.
+        using var books = await NewBooksAsync();
+        var jahr = await SteuerpflichtigAsync(books, await WorkedYearAsync(books, 2025), 2025);
+        jahr = await PostOkAsync(books.Client, books.Uebernahme(2025), new { geschaeftspartnerId = books.Beteiligte, version = Version(jahr) });
+        var buchungId = jahr.GetProperty("uebernahme").GetProperty("buchungId").GetGuid();
+        await ReportAsync(books, 4, 2025);
+
+        // Act
+        using var storno = await books.Client.PostAsJsonAsync($"{books.Path}/buchungen/{buchungId}/storno", new { datum = "2026-02-20" });
+        var gemeldet = await JahrAsync(books, 2025);
+        using var undo = await books.Client.DeleteAsync(books.Uebernahme(2025));
+
+        // Assert: until the year is closed the transfer is taken back where it came from, reported or not.
+        var problem = await ProblemAsync(storno);
+        Assert.AreEqual("Aus einer Jahresübernahme", problem.Title);
+        Assert.Contains("„Eigenverbrauch“", problem.Detail!);
+        Assert.AreEqual(("Zuruecknehmen", true, "4. Quartal 2025"), (
+            gemeldet.GetProperty("uebernahme").GetProperty("ruecknahme").GetString(),
+            gemeldet.GetProperty("uebernahme").GetProperty("zuruecknehmbar").GetBoolean(),
+            gemeldet.GetProperty("uebernahme").GetProperty("gemeldetIn").GetString()));
+        Assert.AreEqual(JsonValueKind.Null, (await OkAsync(undo)).GetProperty("uebernahme").ValueKind);
+        using var gone = await books.Client.GetAsync($"{books.Path}/buchungen/{buchungId}");
+        Assert.AreEqual(HttpStatusCode.NotFound, gone.StatusCode);
+    }
+
+    [TestMethod]
+    public async Task ExistingStornoOfTheTransferBuchung_ReleasesTheYear_BuchungStornoAndAnnexStay()
+    {
+        // Arrange: a transfer of 2025 cancelled under the earlier rule (docs/AENDERN-STATT-STORNO.md: existing pairs stay valid).
         using var books = await NewBooksAsync();
         var jahr = await SteuerpflichtigAsync(books, await WorkedYearAsync(books, 2025), 2025);
         jahr = await PostOkAsync(books.Client, books.Uebernahme(2025), new { geschaeftspartnerId = books.Beteiligte, version = Version(jahr) });
         var buchungId = jahr.GetProperty("uebernahme").GetProperty("buchungId").GetGuid();
         var anhangId = jahr.GetProperty("uebernahme").GetProperty("anhangBelegId").GetGuid();
-
-        using var zuFrueh = await books.Client.PostAsJsonAsync($"{books.Path}/buchungen/{buchungId}/storno", new { datum = "2026-02-20" });
-        var problem = await ProblemAsync(zuFrueh);
-        Assert.AreEqual("Aus einer Jahresübernahme", problem.Title);
-        Assert.Contains("„Eigenverbrauch“", problem.Detail!);
-
         await ReportAsync(books, 4, 2025);
-        var gemeldet = await JahrAsync(books, 2025);
-        using var undoGemeldet = await books.Client.DeleteAsync(books.Uebernahme(2025));
-        await PostOkAsync(books.Client, $"{books.Path}/buchungen/{buchungId}/storno", new { datum = "2026-02-20" });
+        await Bestandsdaten.StornoAsync(s_factory, books.MandantId, buchungId, new DateOnly(2026, 2, 20));
+
+        // Act
         var storniert = await JahrAsync(books, 2025);
         using var freigeben = await books.Client.DeleteAsync(books.Uebernahme(2025));
         var offen = await OkAsync(freigeben);
         var neu = await PostOkAsync(books.Client, books.Uebernahme(2025), new { geschaeftspartnerId = books.Beteiligte, version = Version(offen) });
         var alte = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/buchungen/{buchungId}");
 
-        Assert.AreEqual(("Gemeldet", false, "4. Quartal 2025"), (
-            gemeldet.GetProperty("uebernahme").GetProperty("ruecknahme").GetString(),
-            gemeldet.GetProperty("uebernahme").GetProperty("zuruecknehmbar").GetBoolean(),
-            gemeldet.GetProperty("uebernahme").GetProperty("gemeldetIn").GetString()));
-        Assert.AreEqual("Zeitraum gesperrt", (await ProblemAsync(undoGemeldet)).Title);
+        // Assert
         Assert.AreEqual("Freigeben", storniert.GetProperty("uebernahme").GetProperty("ruecknahme").GetString());
         Assert.AreEqual(JsonValueKind.Null, offen.GetProperty("uebernahme").ValueKind, "Released: the year is open again.");
         Assert.AreEqual(JsonValueKind.Object, alte.GetProperty("storniertDurch").ValueKind, "Buchung and Storno stay.");

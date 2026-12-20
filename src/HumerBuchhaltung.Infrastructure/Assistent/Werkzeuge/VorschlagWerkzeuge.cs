@@ -209,7 +209,8 @@ internal sealed class KategorieAendernWerkzeug(IBuchungService buchungen, IStamm
 
     public string Beschreibung =>
         "Bereitet als Karte vor, die Kategorie einer bestätigten Buchung zu ändern (alt → neu). Ändert nichts: Ein Mensch übernimmt die Karte. " +
-        "Ohne positionNr gilt die neue Kategorie für alle Positionen. Gemeldete oder festgeschriebene Buchungen werden nicht geändert.";
+        "Ohne positionNr gilt die neue Kategorie für alle Positionen. Auch eine gemeldete Buchung lässt sich ändern, solange ihr Jahr nicht abgeschlossen ist; " +
+        "die UVA zeigt dann den Unterschied zur Meldung. Buchungen eines abgeschlossenen Jahres werden nicht geändert.";
 
     public string ParameterSchema => """
         {
@@ -232,16 +233,20 @@ internal sealed class KategorieAendernWerkzeug(IBuchungService buchungen, IStamm
             return WerkzeugErgebnis.Fehler("Diese Buchung gibt es in diesem Mandanten nicht. Kennungen bitte nur aus Ergebnissen übernehmen.");
         }
 
-        if (buchung.Status != BuchungStatus.Geprueft || buchung.Gesperrt)
+        if (buchung.Status == BuchungStatus.Vorschlag)
         {
-            return WerkzeugErgebnis.Fehler(buchung.Status == BuchungStatus.Vorschlag
-                ? "Das ist ein Vorschlag im Eingang; er wird dort geändert und bestätigt."
-                : "Die Buchung ist gemeldet oder festgeschrieben; sie wird nicht mehr geändert, korrigiert wird mit einem Storno.");
+            return WerkzeugErgebnis.Fehler("Das ist ein Vorschlag im Eingang; er wird dort geändert und bestätigt.");
         }
 
         if (buchung.StornoVonId is not null || buchung.StorniertDurch is not null || buchung.Jahresuebernahme is not null || buchung.Rechnung is not null)
         {
             return WerkzeugErgebnis.Fehler("Diese Buchung ändert sich nur dort, wo sie entstanden ist (Storno, Jahresübernahme oder Rechnung).");
+        }
+
+        // A reported Buchung changes like any while its year is open; only the closed year keeps it.
+        if (buchung.Gesperrt)
+        {
+            return WerkzeugErgebnis.Fehler(buchung.Sperrgrund ?? "Die Buchung lässt sich nicht mehr ändern.");
         }
 
         var neu = Argumente.Kennung(argumente, "kategorieId") is { } kategorieId

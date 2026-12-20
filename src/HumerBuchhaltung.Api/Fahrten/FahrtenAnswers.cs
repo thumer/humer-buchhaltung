@@ -84,7 +84,7 @@ internal static class FahrtenAnswers
     {
         var answer = BuchungAnswers.From(
             result.Buchung!,
-            "Die Buchung der Fahrtenliste lässt sich so nicht mehr ändern. Korrigiert wird mit einem Storno in der Buchungsliste.").Result;
+            "Die Buchung der Fahrtenliste lässt sich so nicht mehr ändern. Bitte die Übernahme zurücknehmen und neu übernehmen, solange das Jahr nicht abgeschlossen ist.").Result;
         return answer switch
         {
             ValidationProblem problem => InvalidInput.Fields(

@@ -1,6 +1,8 @@
 using System.Globalization;
 using HumerBuchhaltung.Application.Buchhaltung;
+using HumerBuchhaltung.Application.Jahresabschluss;
 using HumerBuchhaltung.Domain.Buchhaltung;
+using HumerBuchhaltung.Domain.Meldungen;
 using HumerBuchhaltung.Domain.Stammdaten;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -14,8 +16,46 @@ internal static class BuchungViews
         new(buchung.Id, buchung.Belegnummer, perioden.Stichtag(buchung).Tag);
 
     /// <summary>
-    /// The shape the screens read, oldest first: names of partner and Kategorien, Belege, the
-    /// Storno pair (also across years) and whether a reported period locks the Buchung.
+    /// Where a Buchung counts in the UVA and how that relates to the report it was last part of (<see cref="BuchungUva"/>);
+    /// null for a Vorschlag. One rule for the Buchung view and the UVA page.
+    /// </summary>
+    public static BuchungUva? UvaOf(Buchung buchung, BuchungStichtag stichtag, BuchungPerioden perioden)
+    {
+        ArgumentNullException.ThrowIfNull(buchung);
+        ArgumentNullException.ThrowIfNull(stichtag);
+        ArgumentNullException.ThrowIfNull(perioden);
+        if (buchung.Status == BuchungStatus.Vorschlag)
+        {
+            return null;
+        }
+
+        var zeitraum = stichtag.Vorlaeufig ? null : perioden.ZeitraumOf(stichtag.PeriodenTag);
+        var kette = zeitraum is null || stichtag.OhneUva ? [] : perioden.KetteOf(zeitraum);
+        var enthalten = buchung.MeldungId is { } meldungId ? perioden.Meldungen.FirstOrDefault(meldung => meldung.Id == meldungId) : null;
+        var enthaltenIn = enthalten is null ? null : UvaVergleich.ZeitraumOf(enthalten);
+        var weichtAb = !stichtag.OhneUva && buchung.Status switch
+        {
+            BuchungStatus.Gemeldet => enthaltenIn is null
+                || enthaltenIn != zeitraum
+                || buchung.WeichtVonMeldungAb(perioden.Stand(buchung), enthalten!.RecordedAt),
+            BuchungStatus.Geprueft => kette.Count > 0,
+            _ => false,
+        };
+        return new BuchungUva(
+            zeitraum?.Kennung,
+            zeitraum?.Label,
+            zeitraum?.Jahr,
+            kette.Count > 0,
+            kette.Count > 0 ? kette[^1].GemeldetAm : null,
+            enthaltenIn?.Kennung,
+            enthaltenIn?.Label,
+            weichtAb,
+            stichtag.OhneUva);
+    }
+
+    /// <summary>
+    /// The shape the screens read, oldest first: names of partner and Kategorien, Belege, the Storno pair (also across years),
+    /// where it counts in the UVA, and whether it can be changed here – and if not, why (<see cref="BuchungView.Sperrgrund"/>).
     /// </summary>
     public static async Task<List<BuchungView>> ToViewsAsync(
         AppDbContext context,
@@ -43,11 +83,11 @@ internal static class BuchungViews
         var originalIds = buchungen.Where(buchung => buchung.StornoVonId is not null).Select(buchung => buchung.StornoVonId!.Value).Distinct().ToList();
         var originale = await buchungenSet.Where(original => originalIds.Contains(original.Id)).ToDictionaryAsync(original => original.Id, cancellationToken);
 
-        // A Vorschlag is shown as confirming it would book it: an Ausgabe of a reported period caught up in the open one.
         var stichtage = buchungen.ToDictionary(buchung => buchung.Id, perioden.StichtagWieBestaetigt);
         var jahresuebernahmen = await Jahresuebernahmen.FuerBuchungenAsync(context, ids, cancellationToken);
         var rechnungen = await Rechnungsbuchungen.FuerBuchungenAsync(context, ids, cancellationToken);
         var bankzeilen = await Bank.BuchungBankzeilen.FuerBuchungenAsync(context, ids, cancellationToken);
+        var abgeschlossen = await Jahresabschluss.Jahresabschluesse.JahreAsync(context, cancellationToken);
 
         return
         [
@@ -56,6 +96,24 @@ internal static class BuchungViews
                 {
                     var stichtag = stichtage[buchung.Id];
                     var meldung = perioden.GemeldetIn(stichtag);
+
+                    // The one lock is a closed year; a Vorschlag counts nowhere, so none keeps it.
+                    var abgeschlossenIn = buchung.Status == BuchungStatus.Vorschlag
+                        ? null
+                        : JahresabschlussRegel.ErstesAbgeschlossenes(JahresabschlussRegel.Jahre(stichtag, perioden, buchung.EaJahr, buchung.Zahlungsdatum), abgeschlossen);
+                    var rechnung = rechnungen.GetValueOrDefault(buchung.Id);
+                    var uebernahme = jahresuebernahmen.GetValueOrDefault(buchung.Id);
+                    var storno = stornos.GetValueOrDefault(buchung.Id);
+                    var sperrgrund = (abgeschlossenIn, buchung.Status) switch
+                    {
+                        ({ } jahr, _) => BuchungTexte.JahrAbgeschlossen(jahr),
+                        (_, BuchungStatus.Festgeschrieben) => BuchungTexte.Festgeschrieben,
+                        _ when buchung.IsStorno => BuchungTexte.Storno,
+                        _ when storno is not null => BuchungTexte.Storniert(perioden.Stichtag(storno).Tag),
+                        _ when rechnung is not null => BuchungTexte.AusRechnung(rechnung),
+                        _ when uebernahme is not null => BuchungTexte.AusJahresuebernahme(uebernahme),
+                        _ => null,
+                    };
                     return new BuchungView(
                         buchung.Id,
                         buchung.Art,
@@ -72,12 +130,12 @@ internal static class BuchungViews
                         buchung.Herkunft,
                         stichtag.Tag,
                         stichtag.Vorlaeufig,
-                        buchung.IsLocked || meldung is not null,
+                        sperrgrund is not null,
                         meldung?.Bezeichnung,
                         [.. belege[buchung.Id].OrderBy(beleg => beleg.EingegangenAm).Select(beleg => beleg.Id)],
                         buchung.StornoVonId,
                         buchung.StornoVonId is { } originalId && originale.TryGetValue(originalId, out var original) ? Verweis(original, perioden) : null,
-                        stornos.TryGetValue(buchung.Id, out var storno) ? Verweis(storno, perioden) : null,
+                        storno is null ? null : Verweis(storno, perioden),
                         buchung.ConfirmedAt,
                         buchung.Version,
                         [
@@ -92,15 +150,18 @@ internal static class BuchungViews
                                 position.Brutto,
                                 position.PrivatanteilProzent)),
                         ],
-                        jahresuebernahmen.GetValueOrDefault(buchung.Id),
+                        uebernahme,
                         stichtag.NachgeholtAb is { } ab ? perioden.ZeitraumOf(ab)?.Label : null,
                         stichtag.Nachgeholt ? perioden.ZeitraumOf(stichtag.Tag)?.Label : null,
                         buchung.EaJahr,
                         stichtag.Vorlaeufig ? null : stichtag.PeriodenTag,
                         stichtag.Vorlaeufig ? null : perioden.ZeitraumOf(stichtag.PeriodenTag)?.Kennung,
-                        rechnungen.GetValueOrDefault(buchung.Id))
+                        rechnung)
                     {
                         Bankzeilen = [.. bankzeilen[buchung.Id]],
+                        Sperrgrund = sperrgrund,
+                        AbgeschlossenIn = abgeschlossenIn,
+                        Uva = UvaOf(buchung, stichtag, perioden),
                     };
                 })
                 .OrderBy(view => view.Stichtag)
