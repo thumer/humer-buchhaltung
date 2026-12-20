@@ -79,7 +79,7 @@ public sealed class RechnungenTests
                  {
                      "Rechnung 2026-001", "Bernd Beispiel", "Anlagenbau Muster GmbH", "z. Hd. Buchhaltung", "Industriestraße 3", "UID: ATU11223344",
                      "Vermittlungsprovision PV-Dach", "(Erika Muster,", "Auftrag AB-118", "Auftragssumme 20.000,00 €", "Provision 3 %", "600,00",
-                     "Provision 2,5 %", "250,00", "Gesamtbetrag", "850,00 €", "Umsatzsteuerfrei aufgrund der Kleinunternehmerregelung gemäß § 6 Abs. 1 Z 27 UStG.",
+                     "Provision 2,5 %", "250,00", "Gesamtbetrag", "850,00 €", "Umsatzsteuerbefreit – Kleinunternehmer gemäß § 6 Abs. 1 Z 27 UStG 1994",
                      "Leistungszeitraum", "01.11.2026 –", "30.11.2026", "Rechnungsdatum", "15.12.2026", "Zahlbar bis", "29.12.2026",
                      "IBAN AT61 1904 3002 3457 3201", "Steuernummer 00 000/0099",
                  })
@@ -547,7 +547,7 @@ public sealed class RechnungenTests
         Assert.AreEqual(("Entwurf", "2026-001"), (vorschau.GetProperty("status").GetString(), vorschau.GetProperty("naechsteNummer").GetString()));
         Assert.AreEqual((600.00m, "AB-118", 151.00m), (zeilen[0].GetProperty("netto").GetDecimal(), zeilen[0].GetProperty("auftragsnummer").GetString(), zeilen[1].GetProperty("netto").GetDecimal()));
         Assert.AreEqual(751.00m, vorschau.GetProperty("summeBrutto").GetDecimal());
-        Assert.AreEqual("Umsatzsteuerfrei aufgrund der Kleinunternehmerregelung gemäß § 6 Abs. 1 Z 27 UStG.", vorschau.GetProperty("befreiungshinweis").GetString(), "The note as it will print.");
+        Assert.AreEqual("Umsatzsteuerbefreit – Kleinunternehmer gemäß § 6 Abs. 1 Z 27 UStG 1994", vorschau.GetProperty("befreiungshinweis").GetString(), "The note as it will print.");
         Assert.AreEqual("Leistungszeitraum", vorschau.GetProperty("pflichtangaben").EnumerateArray().Single().GetProperty("code").GetString(), "Only the service period is missing.");
 
         // Nothing was stored: no draft in the list, the case named by no draft.

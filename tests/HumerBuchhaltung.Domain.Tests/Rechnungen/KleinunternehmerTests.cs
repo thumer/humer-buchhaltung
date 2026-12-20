@@ -28,6 +28,18 @@ public sealed class KleinunternehmerTests
     }
 
     [TestMethod]
+    public void Befreiungshinweis_EveryYearWithTheRule_IsTheWordingTheOwnersChose()
+    {
+        var jahre = Regelwerke.Jahre.Where(jahr => Regelwerke.ForJahr(jahr).Rechnungen.Kleinunternehmer is not null).ToList();
+
+        Assert.IsNotEmpty(jahre);
+        foreach (var jahr in jahre)
+        {
+            Assert.AreEqual("Umsatzsteuerbefreit – Kleinunternehmer gemäß § 6 Abs. 1 Z 27 UStG 1994", Regelwerke.ForJahr(jahr).Rechnungen.Kleinunternehmer!.Befreiungshinweis, $"{jahr}");
+        }
+    }
+
+    [TestMethod]
     public void Regel_2024_IsNotModelled_TheInvoiceLimitsAre()
     {
         var regeln = Regelwerke.ForJahr(2024).Rechnungen;

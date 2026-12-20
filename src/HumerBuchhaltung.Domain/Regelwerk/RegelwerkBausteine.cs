@@ -102,7 +102,7 @@ internal static class RegelwerkBausteine
             Umsatzgrenze: 55_000m,
             ToleranzProzent: 10m,
             NaehertSichAbProzent: 80m,
-            Befreiungshinweis: "Umsatzsteuerfrei aufgrund der Kleinunternehmerregelung gemäß § 6 Abs. 1 Z 27 UStG."));
+            Befreiungshinweis: "Umsatzsteuerbefreit – Kleinunternehmer gemäß § 6 Abs. 1 Z 27 UStG 1994"));
 
     /// <summary>
     /// Outgoing invoices in 2024 (§ 11 UStG in the version of BGBl. I Nr. 110/2023, valid 22 July 2023 to 31 December 2024; RIS,

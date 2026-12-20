@@ -84,7 +84,7 @@ public sealed class RechnungenJahreswechselTests
 
         Assert.AreEqual(("2027-001", "Bezahlt", "Kleinunternehmer"), (januar.GetProperty("nummer").GetString(), bezahlt.GetProperty("status").GetString(), januar.GetProperty("umsatzsteuer").GetString()));
         Assert.AreEqual(("KU", "2027-01-12"), (buchung.GetProperty("positionen")[0].GetProperty("steuerschluessel").GetString(), buchung.GetProperty("zahlungsdatum").GetString()));
-        Assert.Contains("Umsatzsteuerfrei aufgrund der Kleinunternehmerregelung", string.Join(' ', januar.GetProperty("befreiungshinweis").GetString()));
+        Assert.Contains("Umsatzsteuerbefreit – Kleinunternehmer gemäß § 6 Abs. 1 Z 27 UStG 1994", string.Join(' ', januar.GetProperty("befreiungshinweis").GetString()));
         Assert.AreEqual((450m, 300m), (zaehler.GetProperty("umsatz").GetDecimal(), zaehler.GetProperty("umsatzVorjahr").GetDecimal()), "December counts for 2026 by its service, though paid in January.");
     }
 }
