@@ -197,7 +197,7 @@ function MandantNavItems({ mandantId, onNavigate }: { mandantId: string; onNavig
               <span className="ml-auto">
                 <Badge tone="accent">
                   {waiting}
-                  <span className="sr-only"> offen</span>
+                  <span className="sr-only"> zu bestätigen</span>
                 </Badge>
               </span>
             ) : null}
