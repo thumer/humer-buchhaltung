@@ -52,7 +52,9 @@ export interface BuchungVerweis {
 /**
  * A Buchung as the server shows it. `stichtag` is the day that decides period and year by the rule
  * set; while unpaid (Istbesteuerung) it is the Belegdatum and `stichtagVorlaeufig` is true.
- * `gesperrt`: reported, or in a reported period – then it is only cancelled, never changed.
+ * `gesperrt` means exactly „cannot be changed here“ (closed year, festgeschrieben, a Storno pair, an invoice or a transfer);
+ * `sperrgrund` says why and what works instead. A reported Buchung is not gesperrt: it changes and is deleted while its
+ * year is open, and the UVA shows the difference to the report (docs/AENDERN-STATT-STORNO.md).
  */
 export interface BuchungView {
   id: string
@@ -71,6 +73,13 @@ export interface BuchungView {
   stichtag: string
   stichtagVorlaeufig: boolean
   gesperrt: boolean
+  /** Why `gesperrt`, as a sentence that says what works instead; null while it can be changed. */
+  sperrgrund?: string | null
+  /** The closed year that keeps it; null while its years are open (and for a Vorschlag). */
+  abgeschlossenIn?: number | null
+  /** Where it stands in the UVA; null for a Vorschlag. */
+  uva?: BuchungUva | null
+  /** The reported period it counts in by its dates, „3. Quartal 2026“ (information, not a lock); null while not reported. */
   gemeldetIn: string | null
   belegIds: string[]
   stornoVonId: string | null
@@ -82,7 +91,10 @@ export interface BuchungView {
   jahresuebernahme: BuchungJahresuebernahme | null
   /** The invoice the Buchung belongs to; it is changed or cancelled only there (Stornorechnung). */
   rechnung?: { id: string; nummer: string | null; stornorechnung: boolean } | null
-  /** An Ausgabe of a reported period: the open period its Vorsteuer is caught up in, „4. Quartal 2026“. */
+  /**
+   * Only for Buchungen stored under the earlier rule: the later period its Vorsteuer was caught up in, „4. Quartal 2026“.
+   * New Buchungen count in the period of their dates; this stays null for them.
+   */
   nachgeholtIn: string | null
   /** The reported period it belongs to by its own dates, when caught up. */
   nachgeholtAus: string | null
@@ -109,6 +121,24 @@ export interface BuchungBankzeile {
   betrag: number
   text: string
   zuruecknehmbar: boolean
+}
+
+/**
+ * Where a confirmed Buchung stands in the UVA. `zeitraum`/`bezeichnung`/`jahr`: the period it counts in now (null without a
+ * Kennzahl or while unpaid under Istbesteuerung). `gemeldet`: it went into a report (`gemeldetAm`: of the report it is part
+ * of, `enthaltenIn`/`enthaltenInBezeichnung` its period). `weichtAb`: it makes the books differ from the report of its period
+ * (changed since, moved, or added after the report). `ohneKennzahl`: it feeds no Kennzahl.
+ */
+export interface BuchungUva {
+  zeitraum: string | null
+  bezeichnung: string | null
+  jahr: number | null
+  gemeldet: boolean
+  gemeldetAm: string | null
+  enthaltenIn: string | null
+  enthaltenInBezeichnung: string | null
+  weichtAb: boolean
+  ohneKennzahl: boolean
 }
 
 export interface GemeldeterZeitraum {
@@ -185,7 +215,10 @@ export const createBuchung = (mandantId: string, eingabe: BuchungEingabe) => api
 export const updateBuchung = (mandantId: string, id: string, eingabe: BuchungEingabe) =>
   api<BuchungView>(`${base(mandantId)}/${id}`, { method: 'PUT', body: eingabe })
 
-/** Without `datum` the server dates the Storno today. */
+/**
+ * Only for a Buchung of a closed year (or a festgeschriebene): while its year is open the server refuses with 409 „Ändern
+ * statt stornieren“ – such a Buchung is changed or deleted instead. Without `datum` the server dates the Storno today.
+ */
 export const stornoBuchung = (mandantId: string, id: string, storno: { datum?: string; zahlungsdatum?: string; begruendung?: string }) =>
   api<BuchungView>(`${base(mandantId)}/${id}/storno`, { body: storno })
 
@@ -213,13 +246,15 @@ export interface EinordnungFrage {
 }
 
 /**
- * What the form says while typing, decided by the server: the reported period the Buchung would fall into, the open
- * period an Ausgabe's Vorsteuer is caught up in instead, or that only a Nachtrag remains; a possible assignment to the
- * neighbouring year of the Einnahmen-Ausgaben-Rechnung; positions that probably belong into the Anlagenverzeichnis.
+ * What the form says while typing, decided by the server: the reported period the Buchung would fall into (it counts there
+ * and shows as a difference to the report); a possible assignment to the neighbouring year of the Einnahmen-Ausgaben-Rechnung;
+ * positions that probably belong into the Anlagenverzeichnis.
  */
 export interface BuchungEinordnung {
   gemeldet: { bezeichnung: string; gemeldetAm: string } | null
+  /** Only for a Buchung changed that was caught up under the earlier rule and still counts there; else null. */
   nachgeholtIn: string | null
+  /** No longer given: always false. Kept so older screens keep working. @deprecated */
   nurNachtrag: boolean
   jahreswechsel: { zahlungsjahr: number; zieljahr: number; zugeordnet: boolean } | null
   gwg: { index: number; kategorieName: string; grenze: number }[]
@@ -281,7 +316,7 @@ export interface DoppeltGrund {
 
 /**
  * A Buchung in short form: `brutto` is the total of its positions with their sign; `stichtag` and `zeitraum` as the
- * Buchungsliste says; `gesperrt`: reported or in a reported period. `hatBeleg`/`hatBankzeile` follow from the lists.
+ * Buchungsliste says; `gesperrt`: it cannot be changed (as `BuchungView.gesperrt`). `hatBeleg`/`hatBankzeile` follow from the lists.
  */
 export interface BuchungKurzform {
   id: string
@@ -341,6 +376,7 @@ export type ZusammenfuehrungHindernis =
   | 'BetragVerschieden'
   | 'Vorschlag'
   | 'Storno'
+  /** Since docs/AENDERN-STATT-STORNO.md only for a festgeschriebene Buchung; a reported one is merged like any. */
   | 'Gemeldet'
   | 'JahrAbgeschlossen'
   | 'AusRechnung'
