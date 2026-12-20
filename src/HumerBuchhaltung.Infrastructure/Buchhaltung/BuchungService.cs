@@ -514,6 +514,40 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
         return BuchungResult.Ok((await BuchungViews.ToViewsAsync(context, [buchung], perioden, cancellationToken))[0]);
     }
 
+    public async Task<JahreswechselOffen?> JahreswechselOffenAsync(int jahr, CancellationToken cancellationToken)
+    {
+        _ = MandantId;
+        if (jahr is < 2000 or > 2100)
+        {
+            return null;
+        }
+
+        // A coarse filter in the database – paid within 15 days of either turn of the year, with a Leistungsdatum, nobody
+        // assigned it yet –, the exact one is the Buchung's own Zaehlauskunft, so that list and Buchung never disagree.
+        var kurz = Periodenzuordnung.KurzeZeitTage;
+        var vorherVon = new DateOnly(jahr - 1, 12, 31).AddDays(1 - kurz);
+        var vorherBis = new DateOnly(jahr, 1, kurz);
+        var nachherVon = new DateOnly(jahr, 12, 31).AddDays(1 - kurz);
+        var nachherBis = new DateOnly(jahr + 1, 1, kurz);
+        var kandidaten = await context.Set<Buchung>().AsNoTracking()
+            .Where(buchung => buchung.Status != BuchungStatus.Vorschlag
+                && buchung.StornoVonId == null
+                && buchung.EaJahr == null
+                && buchung.Leistungsdatum != null
+                && ((buchung.Zahlungsdatum >= vorherVon && buchung.Zahlungsdatum <= vorherBis) || (buchung.Zahlungsdatum >= nachherVon && buchung.Zahlungsdatum <= nachherBis)))
+            .ToListAsync(cancellationToken);
+        var perioden = await BuchungenQuery.PeriodenAsync(context, cancellationToken);
+        var views = await BuchungViews.ToViewsAsync(context, kandidaten, perioden, cancellationToken);
+        return new JahreswechselOffen(
+            jahr,
+            [
+                .. views
+                    .Where(view => view.Zaehlt?.Jahreswechsel is { Entscheidung: JahreswechselEntscheidung.Offen } fall && (fall.Zahlungsjahr == jahr || fall.Zieljahr == jahr))
+                    .OrderBy(view => view.Zahlungsdatum)
+                    .ThenBy(view => view.Belegnummer, StringComparer.CurrentCultureIgnoreCase),
+            ]);
+    }
+
     public async Task<BuchungEinordnung> EinordnenAsync(EinordnungFrage frage, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(frage);
@@ -548,14 +582,17 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
         var kategorien = await _checks.KategorienLesenAsync(cancellationToken);
         var kategorieIds = positionen.Select(position => position.KategorieId).ToList();
 
+        var alleWiederkehrend = kategorieIds.Count > 0
+            && kategorieIds.All(kategorieId => kategorieId is { } known && kategorien.TryGetValue(known, out var kategorie) && kategorie.RegelmaessigWiederkehrend);
         EinordnungJahreswechsel? jahreswechsel = null;
         if (frage.Zahlungsdatum is { } zahlung
             && Periodenzuordnung.JahreswechselJahr(zahlung, frage.Leistungsdatum) is { } ziel
-            && kategorieIds.Count > 0
-            && kategorieIds.All(kategorieId => kategorieId is { } known && kategorien.TryGetValue(known, out var kategorie) && kategorie.RegelmaessigWiederkehrend))
+            && alleWiederkehrend)
         {
             jahreswechsel = new EinordnungJahreswechsel(zahlung.Year, ziel, bisher?.EaJahr == ziel);
         }
+
+        var zaehlt = await ZaehltWieGetipptAsync(frage, art, belegdatum, einordnung.NachholenIn is { } nachgeholt ? stichtag with { NachgeholtAb = nachgeholt.Von } : stichtag, schluessel, bisher, alleWiederkehrend, perioden, cancellationToken);
 
         // Purchases above the limit for geringwertige Wirtschaftsgüter, in the year they count in by their payment.
         // Without Vorsteuerabzug (the one rule of the Fachkern) the limit is compared with the gross amount (§ 6 Z 11 EStG, EStR 2000 Rz 740).
@@ -594,7 +631,50 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
             gwg,
             erwerbAus,
             erwerbGemischt,
-            ohneVorsteuerabzug);
+            ohneVorsteuerabzug,
+            zaehlt);
+    }
+
+    /// <summary>
+    /// Where a Buchung being typed would count (<see cref="BuchungPerioden.Zaehlt"/>), with the circumstances of the Buchung being
+    /// changed: its assignment to the neighbouring year stays only while every Kategorie is regelmäßig wiederkehrend and the
+    /// dates allow it (as saving keeps it, <see cref="Buchung.VerliertEaJahr"/>), and a decision „bewusst so“ about it holds.
+    /// </summary>
+    private async Task<Zaehlauskunft> ZaehltWieGetipptAsync(
+        EinordnungFrage frage,
+        BuchungArt art,
+        DateOnly belegdatum,
+        BuchungStichtag stichtag,
+        IReadOnlyList<string?> schluessel,
+        Buchung? bisher,
+        bool alleWiederkehrend,
+        BuchungPerioden perioden,
+        CancellationToken cancellationToken)
+    {
+        var betrieb = perioden.HatSteuerprofil || await BuchungViews.BetriebOhneSteuerprofilAsync(context, MandantId, cancellationToken);
+        var amJahreswechsel = bisher is not null && Periodenzuordnung.JahreswechselJahr(frage.Zahlungsdatum, frage.Leistungsdatum) is not null;
+        var bewusst = false;
+        if (amJahreswechsel)
+        {
+            var key = Domain.Pruefung.JahreswechselRegel.SchluesselFuer(bisher!.Id);
+            bewusst = await context.Set<Domain.Pruefung.Pruefentscheidung>().AnyAsync(entscheidung => entscheidung.Schluessel == key, cancellationToken);
+        }
+
+        var abgeschlossen = await BuchungenQuery.AbgeschlosseneJahreAsync(context, cancellationToken);
+        return perioden.Zaehlt(
+            art,
+            belegdatum,
+            frage.Leistungsdatum,
+            frage.Zahlungsdatum,
+            stichtag,
+            schluessel,
+            new ZaehlUmstaende(
+                betrieb,
+                alleWiederkehrend ? bisher?.EaJahr : null,
+                bisher?.IsStorno ?? false,
+                alleWiederkehrend,
+                bewusst,
+                bisher?.Status == BuchungStatus.Festgeschrieben ? _ => false : jahr => !abgeschlossen.Contains(jahr) && Regelwerke.Exists(jahr)));
     }
 
     // --- For the owner of a Buchung: the invoices ------------------------------------------------------------------------

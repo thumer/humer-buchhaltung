@@ -193,6 +193,51 @@ public sealed class BuchungPerioden
         return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text.ToString())));
     }
 
+    /// <summary>Whether the Mandant has any Steuerprofil; without one the kind of Mandant decides about the Gewinnermittlung.</summary>
+    public bool HatSteuerprofil => _profile.Count > 0;
+
+    /// <summary>
+    /// Whether the Mandant determines a profit in <paramref name="jahr"/> (<see cref="Steuerprofil.GewinnermittlungImJahr"/>);
+    /// <paramref name="betriebOhneSteuerprofil"/> answers for a Mandant without any profile (everything but a Privatperson).
+    /// </summary>
+    public bool GewinnermittlungImJahr(int jahr, bool betriebOhneSteuerprofil) =>
+        Steuerprofil.GewinnermittlungImJahr(_profile, jahr) ?? betriebOhneSteuerprofil;
+
+    /// <summary>
+    /// Where a Buchung with these dates counts in the UVA and in the Einnahmen-Ausgaben-Rechnung, which day decided it and the
+    /// sentence that says so (<see cref="Zaehlauskunft"/>), by the same rules as <see cref="Stichtag(BuchungArt, DateOnly, DateOnly?, DateOnly?, IEnumerable{string?}?)"/>.
+    /// </summary>
+    /// <param name="stichtag">The Stichtag of the Buchung: whether it touches no Kennzahl and where its Vorsteuer was caught up.</param>
+    /// <param name="steuerschluessel">The keys of its positions: an innergemeinschaftlicher Erwerb has its own tax point.</param>
+    public Zaehlauskunft Zaehlt(
+        BuchungArt art,
+        DateOnly belegdatum,
+        DateOnly? leistungsdatum,
+        DateOnly? zahlungsdatum,
+        BuchungStichtag stichtag,
+        IEnumerable<string?>? steuerschluessel,
+        ZaehlUmstaende umstaende)
+    {
+        ArgumentNullException.ThrowIfNull(stichtag);
+        ArgumentNullException.ThrowIfNull(umstaende);
+        var kind = art == BuchungArt.Einnahme ? KategorieKind.Einnahme : KategorieKind.Ausgabe;
+        var daten = new Vorgangsdaten(kind, belegdatum, leistungsdatum, zahlungsdatum, IstErwerb(steuerschluessel, belegdatum));
+        return Zaehlauskunft.Bestimmen(new ZaehlGrundlagen(
+            VersteuerungsartFor(belegdatum, leistungsdatum),
+            daten,
+            ZeitraumOf,
+            jahr => GewinnermittlungImJahr(jahr, umstaende.BetriebOhneSteuerprofil))
+        {
+            OhneKennzahl = stichtag.OhneUva,
+            NachgeholtAb = stichtag.NachgeholtAb,
+            ZugeordnetesJahr = umstaende.ZugeordnetesJahr,
+            Storno = umstaende.Storno,
+            AlleWiederkehrend = umstaende.AlleWiederkehrend,
+            BewusstImZahlungsjahr = umstaende.BewusstImZahlungsjahr,
+            JahrEntscheidbar = umstaende.JahrEntscheidbar ?? (_ => true),
+        });
+    }
+
     /// <summary>The Voranmeldungszeitraum of the Mandant a day falls into; null for a day without UVA.</summary>
     public Voranmeldungszeitraum? ZeitraumOf(DateOnly day) => ZeitraeumeOf(day.Year).FirstOrDefault(zeitraum => zeitraum.Contains(day));
 
@@ -296,3 +341,17 @@ public sealed class BuchungPerioden
 /// reported (information); <see cref="NachholenIn"/> the period an Ausgabe caught up under the earlier rules keeps counting in.
 /// </summary>
 public sealed record Einordnung(UvaMeldung? Gemeldet, Voranmeldungszeitraum? NachholenIn);
+
+/// <summary>
+/// What <see cref="BuchungPerioden.Zaehlt"/> needs beyond the dates: whether a Mandant without Steuerprofil runs a business,
+/// the year a person assigned the Buchung to, whether it is a Storno, whether every Kategorie is regelmäßig wiederkehrend,
+/// whether a person keeps it in the year of payment („bewusst so“ on the Prüfhinweis), and which years a person may still
+/// decide about (not closed, with a rule set; null: every year).
+/// </summary>
+public sealed record ZaehlUmstaende(
+    bool BetriebOhneSteuerprofil,
+    int? ZugeordnetesJahr = null,
+    bool Storno = false,
+    bool AlleWiederkehrend = false,
+    bool BewusstImZahlungsjahr = false,
+    Func<int, bool>? JahrEntscheidbar = null);
