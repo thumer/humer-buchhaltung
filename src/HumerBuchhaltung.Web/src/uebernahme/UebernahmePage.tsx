@@ -89,16 +89,16 @@ function Uebernahme({ mandantId }: { mandantId: string }) {
           <ul className="grid max-w-prose list-disc gap-2 pl-5 text-[0.9375rem]">
             <li>Die Datei wählen, den Probelauf ansehen, Partner und Anlagen zuordnen, übernehmen. Dieselbe Mappe lässt sich nach Änderungen jederzeit wieder übernehmen; schon Übernommenes kommt nicht doppelt.</li>
             <li>
-              Zuerst alle Vorschläge eines Quartals im Eingang bestätigen, dann das Quartal melden. Eine Einnahme in einem schon gemeldeten Quartal lässt sich nur noch als Nachtrag mit
-              Berichtigung buchen.
+              Zuerst alle Vorschläge eines Quartals im Eingang bestätigen, dann das Quartal melden. Eine Zeile, die erst danach bestätigt wird, zählt trotzdem dort; die Seite „UVA“
+              zeigt sie als Unterschied zur Meldung, bis eine Berichtigung sie enthält.
             </li>
             <li>
               Soll eine Zeile in der Mappe nicht mehr zählen, die Zeile besser leeren als löschen. Löschen verschiebt alle Zeilen darunter; das Werkzeug erkennt das, aber Leeren ist
               sicherer.
             </li>
             <li>
-              Stand eine Zeile im falschen Quartal und wurde sie erst danach in der Mappe berichtigt: im betroffenen Quartal von Hand als eigene Buchung erfassen und, sobald das Quartal als
-              gemeldet markiert ist, mit Storno aufheben. Der Vergleich führt sie dann als „Von Hand gebucht … nicht aus der Mappe“.
+              Stand eine Zeile im falschen Quartal und wurde sie erst danach in der Mappe berichtigt: die Buchung auf ihr richtiges Datum ändern. Die Meldung behält ihre Werte; die Seite
+              „UVA“ zeigt in beiden Quartalen den Unterschied, den eine Berichtigung meldet.
             </li>
           </ul>
         </Disclosure>

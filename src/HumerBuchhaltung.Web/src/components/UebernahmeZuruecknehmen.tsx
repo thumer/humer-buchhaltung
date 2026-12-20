@@ -2,16 +2,20 @@ import type { Ruecknahme } from '../api/buchungen.ts'
 import { Button } from '../ui/Button.tsx'
 import { Dialog, DialogActions } from '../ui/Dialog.tsx'
 
-/** The sentence beside a transfer that cannot be taken back here, or null when it can; `gemeldetIn` is the period whose report contains its Buchung. */
-export function ruecknahmeSatz(ruecknahme: Ruecknahme, belegnummer: string, gemeldetIn: string | null): string | null {
+/**
+ * The sentence beside a transfer that cannot be taken back here, or null when it can. While its year is open it can be
+ * taken back, also when its Buchung is reported (docs/AENDERN-STATT-STORNO.md); only a closed year keeps it.
+ */
+export function ruecknahmeSatz(ruecknahme: Ruecknahme): string | null {
   switch (ruecknahme) {
     case 'Zuruecknehmen':
     case 'Freigeben':
       return null
+    // No longer sent by the server; kept for older answers.
     case 'Gemeldet':
-      return ` Die Buchung ist mit der UVA ${gemeldetIn ? `für das ${gemeldetIn} ` : ''}gemeldet. Korrigiert wird mit einem Storno der Buchung „${belegnummer}“; danach lässt sich das Jahr hier freigeben und neu übernehmen.`
+      return ' Die Übernahme lässt sich hier gerade nicht zurücknehmen.'
     case 'Festgeschrieben':
-      return ' Das Jahr ist festgeschrieben; die Übernahme bleibt, wie sie ist.'
+      return ' Das Jahr ist abgeschlossen; die Übernahme bleibt, wie sie ist.'
   }
 }
 

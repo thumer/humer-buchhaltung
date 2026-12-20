@@ -93,21 +93,20 @@ export function standText(rechnung: RechnungView): {
   }
 }
 
-/** Whether the confirmed payment can be taken back, in the server's words (`zahlungRuecknahme`). */
+/**
+ * Whether the confirmed payment can be taken back, in the server's words (`zahlungRuecknahme`): until its year is closed,
+ * also when its period is reported (docs/AENDERN-STATT-STORNO.md). Older values the server no longer decides by fall back
+ * to whether it says the payment can be taken back.
+ */
 export function ruecknahmeText(rechnung: RechnungView): string {
   const uebertragen = rechnung.zahlungUebertragenVon
     ? ` Die Zahlung wurde von ${rechnung.zahlungUebertragenVon.nummer ?? 'der stornierten Rechnung'} übertragen; es ist kein Geld geflossen.`
     : ''
-  switch (rechnung.zahlungRuecknahme) {
-    case 'BisZurBerichtigung':
-      return `Falsch bestätigt? Die Zahlung ist als Nachtrag für ${rechnung.nachtragIn ?? 'einen gemeldeten Zeitraum'} erfasst und lässt sich zurücknehmen, bis dessen Berichtigung gemeldet ist.${uebertragen}`
-    case 'Gemeldet':
-      return `Die Zahlung lässt sich nicht mehr zurücknehmen: Ihr Zeitraum ist gemeldet. War sie falsch, bitte mit der Steuerberatung klären.${uebertragen}`
-    case 'Festgeschrieben':
-      return `Die Zahlung lässt sich nicht mehr zurücknehmen: Das Jahr ist festgeschrieben.${uebertragen}`
-    default:
-      return `Falsch bestätigt? Die Zahlung lässt sich zurücknehmen, solange ihr Zeitraum nicht gemeldet ist.${uebertragen}`
-  }
+  if (rechnung.zahlungRuecknahme === 'Festgeschrieben')
+    return `Die Zahlung lässt sich nicht mehr zurücknehmen: Das Jahr ist abgeschlossen.${uebertragen}`
+  return rechnung.zahlungZuruecknehmbar
+    ? `Falsch bestätigt? Die Zahlung lässt sich zurücknehmen, solange das Jahr nicht abgeschlossen ist – auch wenn ihr Zeitraum schon gemeldet ist; die UVA zeigt dann den Unterschied.${uebertragen}`
+    : `Die Zahlung lässt sich hier nicht zurücknehmen.${uebertragen}`
 }
 
 /** „Rechnung 2026-003“, „Stornorechnung 2026-005“, „Entwurf“. */

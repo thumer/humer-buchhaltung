@@ -113,20 +113,14 @@ function Quartal({ mandantId, jahr, quartal }: { mandantId: string; jahr: number
         {quartal.offen > 0 ? ` · ${quartal.offen} offen` : ''}
       </p>
 
-      {quartal.offenImGemeldeten > 0 ? (
-        <Notice kind="error">
-          {quartal.offenImGemeldeten === 1 ? 'Eine offene Einnahme gehört' : `${quartal.offenImGemeldeten} offene Einnahmen gehören`} in diesen schon gemeldeten Zeitraum. Im Eingang
-          lässt sich {quartal.offenImGemeldeten === 1 ? 'sie' : 'keine davon'} mehr bestätigen; nur noch als Nachtrag auf der Seite UVA mit einer Berichtigung buchen oder ablehnen.
-        </Notice>
-      ) : null}
-
+      {/* `offenImGemeldeten` is always 0 now: a Vorschlag of a reported period is confirmed like any other (docs/AENDERN-STATT-STORNO.md). */}
       {quartal.offen > 0 ? (
         <Notice kind="warning">
           Erst {quartal.offen === 1 ? 'den offenen Vorschlag' : `die ${quartal.offen} offenen Vorschläge`} im{' '}
           <Link to="/m/$mandantId/eingang" params={{ mandantId }}>
             Eingang
           </Link>{' '}
-          bestätigen, dann melden – eine Einnahme in einem schon gemeldeten Quartal lässt sich nur noch als Nachtrag buchen.
+          bestätigen, dann melden – was erst nach der Meldung bestätigt wird, zeigt die UVA als Unterschied zur Meldung.
         </Notice>
       ) : null}
 

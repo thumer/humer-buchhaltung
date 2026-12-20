@@ -138,8 +138,8 @@ export function RechnungAnsicht({ mandantId, rechnung, geradeAusgestellt }: { ma
 
       {rechnung.nachtragIn ? (
         <Notice className="mt-4">
-          Die Zahlung liegt im schon gemeldeten Zeitraum {rechnung.nachtragIn} und ist dort als Nachtrag erfasst. Die UVA dieses Zeitraums braucht deshalb eine
-          Berichtigung:{' '}
+          Die Zahlung liegt im schon gemeldeten {rechnung.nachtragIn} und zählt dort, ist in dessen Meldung aber nicht enthalten. Die UVA zeigt den Unterschied;
+          gemeldet wird er mit einer Berichtigung:{' '}
           <Link to="/m/$mandantId/uva" params={{ mandantId }}>
             zur UVA
           </Link>
