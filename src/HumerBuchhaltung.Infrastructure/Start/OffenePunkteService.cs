@@ -42,7 +42,8 @@ internal sealed class OffenePunkteService(
     IGsvgAusnahmeService gsvgAusnahme,
     Application.Bank.IBankService bank,
     Application.Jahresabschluss.IJahresabschlussService jahresabschluss,
-    Application.Veranlagung.IVeranlagungService veranlagungen) : IOffenePunkteService
+    Application.Veranlagung.IVeranlagungService veranlagungen,
+    Application.Buchhaltung.IDoppelteService doppelte) : IOffenePunkteService
 {
     public async Task<OffenePunkteView?> GetAsync(int jahr, CancellationToken cancellationToken)
     {
@@ -99,6 +100,9 @@ internal sealed class OffenePunkteService(
         // The Arbeitnehmerveranlagung of the year before, only for a Privatperson and only while something is open.
         var veranlagung = await veranlagungen.OffenAsync(heute, cancellationToken);
 
+        // The same business case booked twice in the year (docs/DOPPELTE.md), only while there is such a pair.
+        var moeglicheDoppelte = await doppelte.AnzahlAsync(jahr, cancellationToken);
+
         return new OffenePunkteView(
             jahr,
             heute,
@@ -127,7 +131,8 @@ internal sealed class OffenePunkteService(
                 veranlagung),
             bankzeilen,
             await jahresabschluss.AbschliessbaresVorjahrAsync(cancellationToken),
-            veranlagung);
+            veranlagung,
+            moeglicheDoppelte > 0 ? moeglicheDoppelte : null);
     }
 
     /// <summary>The open invoices as their list shows them, with the one overdue longest.</summary>

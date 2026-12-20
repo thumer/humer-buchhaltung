@@ -147,6 +147,15 @@ internal static class BuchhaltungModel
             Refers<Vorlage, Kategorie>(entity, nameof(Vorlage.KategorieId));
             Refers<Vorlage, TechnischeAnlage>(entity, nameof(Vorlage.TechnischeAnlageId));
         });
+
+        // „Ist nicht doppelt“ (docs/DOPPELTE.md): one decision per pair, stored in a fixed order. No foreign keys to the
+        // Buchungen, like the decisions of the Prüflauf: it outlives a Buchung deleted later and then matches nothing.
+        builder.Entity<NichtDoppelt>(entity =>
+        {
+            Table(entity, "NichtDoppelt", nameof(NichtDoppelt.Id));
+            entity.HasIndex(e => new { e.MandantId, e.BuchungId, e.AndereBuchungId }).IsUnique();
+            entity.HasIndex(e => new { e.MandantId, e.AndereBuchungId });
+        });
     }
 
     /// <summary>The table, a key chosen by the application, and the tie to the Mandant.</summary>

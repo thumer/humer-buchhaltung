@@ -20,7 +20,7 @@ public sealed record LinkBelegRequest(Guid? BuchungId);
 /// it to a Buchung, discarding and taking that back. Nothing here deletes a file.
 /// </summary>
 [Route(MandantRoute + "/belege")]
-public sealed class BelegeController(IBelegService belege) : MandantScopedController
+public sealed class BelegeController(IBelegService belege, IDoppelteService doppelte) : MandantScopedController
 {
     [HttpGet(Name = "ListBelege")]
     [EndpointSummary("Lists Belege by state (default: waiting for the Belegprüfung, oldest first), or those of one Buchung.")]
@@ -146,9 +146,16 @@ public sealed class BelegeController(IBelegService belege) : MandantScopedContro
 
     /// <remarks>A POST because the question carries contents of a Beleg, which never belong in an address.</remarks>
     [HttpPost("duplicate-hints", Name = "FindDuplicateHints")]
-    [EndpointSummary("Lists existing Buchungen that may stand for the same document: same partner and Belegnummer, or same total and date. Hints, not refusals.")]
+    [EndpointSummary("Lists existing Buchungen that may stand for the same business case, by the rule of docs/DOPPELTE.md (possible at least), best first. Hints, not refusals.")]
     public async Task<Ok<IReadOnlyList<DuplicateHint>>> FindDuplicateHintsAsync(DuplicateHintQuery query, CancellationToken cancellationToken) =>
         TypedResults.Ok(await belege.FindDuplicateHintsAsync(query, cancellationToken));
+
+    [HttpGet("{belegId:guid}/passende-buchungen", Name = "ListPassendeBuchungen")]
+    [EndpointSummary("Lists the confirmed Buchungen of any year the Beleg could be the document of, by what its recognition read and the rule of docs/DOPPELTE.md: those without a Beleg first, then the most certain. Empty for a Beleg never read.")]
+    public async Task<Results<Ok<IReadOnlyList<GeschaeftsfallTreffer>>, ProblemHttpResult>> PassendeBuchungenAsync(
+        Guid belegId,
+        CancellationToken cancellationToken) =>
+        await doppelte.PassendeBuchungenAsync(belegId, cancellationToken) is { } treffer ? TypedResults.Ok(treffer) : BelegNotFound();
 
     private static string DefaultFileName(BelegInfo beleg) =>
         $"beleg-{beleg.EingegangenAm:yyyy-MM-dd}{beleg.MediaType switch

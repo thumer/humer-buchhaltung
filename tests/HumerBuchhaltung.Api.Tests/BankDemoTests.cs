@@ -46,7 +46,7 @@ public sealed class BankDemoTests
         {
             var liste = await client.GetFromJsonAsync<JsonElement>($"{path}/bank/konten/{konto}/zeilen?filter=Alle");
 
-            Assert.AreEqual(2, liste.GetProperty("geklaert").GetInt32(), "The grid invoice of September and the repair are cleared.");
+            Assert.AreEqual(3, liste.GetProperty("geklaert").GetInt32(), "The grid invoice of September, the repair and the line of the duplicate pair (docs/DOPPELTE.md) are cleared.");
             Assert.AreEqual("Zugeordnet", Zeile(liste, "2026-10-17", -12.19m).GetProperty("stand").GetString());
 
             var sammel = Zeile(liste, "2026-10-12", 201.20m);

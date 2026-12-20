@@ -645,7 +645,7 @@ public sealed class EinnahmenAusgabenTests
         Assert.IsTrue(rechnung.Vollstaendig, string.Join(", ", rechnung.NichtZugeordnet.Select(posten => posten.Posten.Text)));
         Assert.AreEqual(register.GetProperty("summen").GetProperty("abschreibung").GetDecimal(), rechnung.SummeAbschreibung);
         Assert.AreEqual("SM-2026-1088", rechnung.Anlagenzugaenge.Single().Belegnummer, "The new inverter is depreciated, not an expense.");
-        Assert.HasCount(2, rechnung.NichtBezahlt, "The last phone bill and the invoice 202601 are still open.");
+        Assert.HasCount(3, rechnung.NichtBezahlt, "The last phone bill, the invoice 202601 and the repair booked again from its invoice (docs/DOPPELTE.md) are still open.");
         Assert.AreEqual(rechnung.SummeEinnahmen - rechnung.SummeAusgaben - rechnung.SummeAbschreibung, rechnung.Ergebnis);
         Assert.AreEqual(rechnung.Ergebnis, rechnung.Verteilung.Anteile.Sum(anteil => anteil.Betrag));
         CollectionAssert.AreEqual(new[] { "Anna Muster", "Bernd Beispiel" }, rechnung.Verteilung.Anteile.Select(anteil => anteil.Name).ToArray());
