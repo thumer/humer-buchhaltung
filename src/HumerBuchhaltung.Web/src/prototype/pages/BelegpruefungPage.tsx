@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileText, ListChecks } from 'lucide-react'
+import { Link } from '@tanstack/react-router'
+import { Archive, ArrowLeft, FileText, Link2, ListChecks, Upload } from 'lucide-react'
 import { useEffect, useRef, useState, type Ref } from 'react'
 import { belegeQuery, useDiscardBeleg, useRestoreBeleg, useUnlinkBeleg, type Beleg } from '../../api/belege.ts'
 import { belegErkennungQuery, belegerkennungKeys, belegerkennungStatusQuery, istErsetzbar, useBelegErkennen } from '../../api/belegerkennung.ts'
@@ -9,7 +10,7 @@ import { useRejectVorschlaege, vorschlagQuery } from '../../api/vorschlaege.ts'
 import { useJahr, useMandantId } from '../../app/mandantContext.ts'
 import { BelegHochladen } from '../../belege/BelegHochladen.tsx'
 import { belegName } from '../../belege/belegTexte.ts'
-import { Button, TextButton } from '../../ui/Button.tsx'
+import { Button } from '../../ui/Button.tsx'
 import { Loading, Notice } from '../../ui/Feedback.tsx'
 import { formatEuro } from '../../ui/format.ts'
 import { Kbd, useHotkey } from '../../ui/Keyboard.tsx'
@@ -30,6 +31,7 @@ import { NichtOffen } from './belege/NichtOffen.tsx'
 import { StapelKopf } from './belege/StapelKopf.tsx'
 import { naechster, startVon, tastenWeiter, tastenZurueck, type Zuletzt } from './belege/stapel.ts'
 import { VerworfeneBelege } from './belege/VerworfeneBelege.tsx'
+import { WartendeBelege } from './belege/WartendeBelege.tsx'
 import { ZuordnenDialog } from './belege/ZuordnenDialog.tsx'
 
 /** The Beleg being booked, laid to a Buchung or discarded, kept on screen with its place until the next one is chosen. */
@@ -41,7 +43,9 @@ interface Laufend {
 
 /**
  * The Belegprüfung: stored Belege that prove no Buchung yet and are not discarded wait here, oldest
- * first. The original stands large on the left, the Buchung form on the right; „Buchen und weiter“
+ * first. Without a Beleg in the address the page lists them all („noch nicht gebucht“) with what the
+ * Belegerkennung read and the actions „Prüfen“, „Verwerfen“ and „Löschen …“; „Der Reihe nach prüfen“
+ * opens the oldest. A Beleg opened by itself shows the original stands large on the left, the Buchung form on the right; „Buchen und weiter“
  * (Mod+Enter) books it with the Beleg and brings up the next one, J and K move through the pile
  * without booking. On a phone the original comes first and the fields below. The Beleg shown lives
  * in the address (`?beleg=`), so that reload and back work. What was typed into the form of a Beleg
@@ -86,7 +90,8 @@ function Belegpruefung() {
 
   const order = pruefung.data ?? []
   const erledigt = erledigtIds.length
-  const imStapel = gewaehltId ? order.find((beleg) => beleg.id === gewaehltId) : order[0]
+  // Without a Beleg in the address the page lists all that wait; a Beleg named there is shown alone.
+  const imStapel = gewaehltId ? order.find((beleg) => beleg.id === gewaehltId) : undefined
   const aktuell =
     imStapel ??
     (laufend && laufend.beleg.id === gewaehltId ? laufend.beleg : undefined) ??
@@ -102,14 +107,15 @@ function Belegpruefung() {
 
   // --- Focus --------------------------------------------------------------------------------------
 
-  // Whichever heading leads the page right now: the Beleg, „Alles geprüft“ or the sentence about a Beleg that does not wait.
+  // Whichever heading leads the page right now: the list, the Beleg, „Alles geprüft“ or the sentence about a Beleg that does not wait.
   const hauptHeading = useRef<HTMLHeadingElement>(null)
   const originalHeading = useRef<HTMLHeadingElement>(null)
   const angabenHeading = useRef<HTMLHeadingElement>(null)
   // On arrival the heading takes the focus without moving the page; after a change the page also scrolls to it.
   const fokus = useRef<'ankunft' | 'wechsel' | null>('ankunft')
   // What the page shows; when back or forward replaces it, the focus must not be left on nothing.
-  const ansicht = pruefung.data === undefined ? 'laden' : nichtOffen ? `nicht-offen-${gewaehltId}` : aktuell ? `beleg-${aktuell.id}` : 'fertig'
+  const ansicht =
+    pruefung.data === undefined ? 'laden' : nichtOffen ? `nicht-offen-${gewaehltId}` : aktuell ? `beleg-${aktuell.id}` : order.length > 0 ? 'liste' : 'fertig'
   const vorherigeAnsicht = useRef(ansicht)
   const gemountet = useRef(false)
 
@@ -150,10 +156,18 @@ function Belegpruefung() {
     void navigate({ search: (previous) => ({ ...previous, beleg: ziel.id }) })
   }
 
-  function zumStapel() {
+  function zurListe() {
     fokus.current = 'wechsel'
     void navigate({ search: (previous) => ({ ...previous, beleg: undefined }) })
   }
+
+  /** Opens one Beleg by itself; back in the browser returns to the list. */
+  function pruefen(beleg: Beleg) {
+    fokus.current = 'wechsel'
+    void navigate({ search: (previous) => ({ ...previous, beleg: beleg.id }) })
+  }
+
+  const neueBelegeHeading = useRef<HTMLHeadingElement>(null)
 
   function partnerName(eingabe: Pick<BuchungEingabe, 'partnerId'>) {
     return stammdaten.data?.partner.find((entry) => entry.id === eingabe.partnerId)?.name ?? ''
@@ -279,10 +293,27 @@ function Belegpruefung() {
       <PageHeader
         title="Belegprüfung"
         lead={
-          <>
-            {pruefung.data ? (order.length === 1 ? 'Ein Beleg wartet. ' : order.length > 1 ? `${order.length} Belege warten. ` : '') : ''}
-            Das Original ansehen, die Angaben eintragen und buchen – der nächste Beleg kommt von selbst.
-          </>
+          gewaehltId ? (
+            <>
+              {pruefung.data ? (order.length === 1 ? 'Ein Beleg wartet. ' : order.length > 1 ? `${order.length} Belege warten. ` : '') : ''}
+              Das Original ansehen, die Angaben eintragen und buchen – der nächste Beleg kommt von selbst.
+            </>
+          ) : (
+            'Hier liegen die Belege, die noch nicht gebucht sind. Sie zählen nirgends – weder in der UVA noch in der Einnahmen-Ausgaben-Rechnung –, bis sie gebucht sind.'
+          )
+        }
+        actions={
+          !gewaehltId && geladen && order.length > 0 ? (
+            <>
+              <Button onClick={() => zuAbschnitt(neueBelegeHeading.current)}>
+                <Upload aria-hidden="true" className="size-4" />
+                Hochladen
+              </Button>
+              <Button variant="primary" onClick={() => order[0] && pruefen(order[0])}>
+                Der Reihe nach prüfen
+              </Button>
+            </>
+          ) : undefined
         }
       />
 
@@ -299,15 +330,31 @@ function Belegpruefung() {
           belegId={gewaehltId}
           offen={order.length}
           headingRef={hauptHeading}
-          onZumStapel={zumStapel}
+          onZumStapel={zurListe}
           onWiederhergestellt={() => {
             fokus.current = 'wechsel'
           }}
         />
       ) : !aktuell ? (
-        <AllesGeprueft erledigt={erledigt} headingRef={hauptHeading} />
+        order.length === 0 ? (
+          <AllesGeprueft erledigt={erledigt} headingRef={hauptHeading} />
+        ) : (
+          <WartendeBelege belege={order} headingRef={hauptHeading} onPruefen={pruefen} />
+        )
       ) : (
         <section aria-label="Beleg prüfen" className="mt-8">
+          <Link
+            to="/m/$mandantId/belege"
+            params={{ mandantId }}
+            search={(previous) => ({ ...previous, beleg: undefined })}
+            onClick={() => {
+              fokus.current = 'wechsel'
+            }}
+            className="mb-4 inline-flex items-center gap-1.5"
+          >
+            <ArrowLeft aria-hidden="true" className="size-4" />
+            Zur Liste
+          </Link>
           <StapelKopf
             beleg={aktuell}
             nummer={nummer}
@@ -318,6 +365,37 @@ function Belegpruefung() {
             headingRef={hauptHeading}
             onBlaettern={blaettern}
           />
+
+          {/* The other ways with this Beleg, above the form, so that they need no scrolling also on a phone. */}
+          <div className="mt-5 grid gap-2">
+            <div role="group" aria-label="Statt buchen" className="flex flex-wrap gap-2 max-sm:grid max-sm:grid-cols-2 max-sm:[&>button:first-child]:col-span-2">
+              {imEingang ? null : (
+                <>
+                  <Button disabled={beschaeftigt} onClick={() => setZuordnen(true)}>
+                    <Link2 aria-hidden="true" className="size-4" />
+                    Zu bestehender Buchung legen
+                  </Button>
+                  <Button variant="ghost" disabled={beschaeftigt} onClick={() => void verwerfen(aktuell)}>
+                    <Archive aria-hidden="true" className="size-4" />
+                    Verwerfen
+                  </Button>
+                </>
+              )}
+              <BelegLoeschen
+                mandantId={mandantId}
+                beleg={aktuell}
+                knopf={{ size: 'md' }}
+                disabled={beschaeftigt}
+                onGeloescht={(beleg) => void geloescht(beleg)}
+              />
+            </div>
+            {imEingang ? null : (
+              <p className="max-w-prose text-sm text-ink-muted">
+                Schon als Buchung erfasst, etwa von der Bank? Dann zur bestehenden Buchung legen. Privat, doppelt oder nicht von diesem Betrieb? Verwerfen – er
+                bleibt aufbewahrt und lässt sich wiederherstellen. Löschen nur für Testscans und Versehen.
+              </p>
+            )}
+          </div>
 
           {/* On a phone the original comes first; this bar keeps both parts one tap away. */}
           <nav
@@ -361,29 +439,6 @@ function Belegpruefung() {
                     onHierBearbeiten={(vorschlagId) => void hierBearbeiten(aktuell, vorschlagId)}
                     onBuchen={(eingabe, trotzdemSpeichern) => buchen(aktuell, eingabe, trotzdemSpeichern)}
                   />
-
-                  <div className={imEingang ? 'hidden' : 'grid gap-2 border-t border-line pt-5 text-ink-muted'}>
-                    <h3 className="text-base text-ink">Kein Beleg zum Buchen?</h3>
-                    <p>
-                      Gehört er zu einer Buchung, die schon ohne Beleg erfasst ist, etwa weil die Rechnung später kam:{' '}
-                      <TextButton disabled={beschaeftigt} onClick={() => setZuordnen(true)}>
-                        zu dieser Buchung legen
-                      </TextButton>
-                      .
-                    </p>
-                    <p>
-                      Privat, doppelt oder gar nicht von diesem Betrieb?{' '}
-                      <TextButton disabled={beschaeftigt} onClick={() => void verwerfen(aktuell)}>
-                        Kein Beleg für diese Firma – verwerfen
-                      </TextButton>
-                      . Er wird nicht gebucht; gleich danach lässt sich das rückgängig machen.
-                    </p>
-                  </div>
-
-                  <p className="text-sm text-ink-muted">
-                    Ein Testscan oder versehentlich geschickt?{' '}
-                    <BelegLoeschen mandantId={mandantId} beleg={aktuell} disabled={beschaeftigt} onGeloescht={(beleg) => void geloescht(beleg)} />
-                  </p>
                 </div>
               }
             />
@@ -430,20 +485,20 @@ function Belegpruefung() {
         />
       ) : null}
 
-      {geladen ? <NeueBelege mandantId={mandantId} /> : null}
+      {geladen ? <NeueBelege mandantId={mandantId} headingRef={neueBelegeHeading} /> : null}
     </WidePage>
   )
 }
 
 /** Uploading or scanning right here: new Belege join the end of the pile. On a phone scanning comes first. */
-function NeueBelege({ mandantId }: { mandantId: string }) {
+function NeueBelege({ mandantId, headingRef }: { mandantId: string; headingRef: Ref<HTMLHeadingElement> }) {
   return (
     <section aria-labelledby="neue-belege" className="mt-12 grid gap-4 border-t border-line pt-8">
       <div className="grid gap-1">
-        <h2 id="neue-belege" className="text-xl">
+        <h2 id="neue-belege" ref={headingRef} tabIndex={-1} className="scroll-mt-24 text-xl">
           Neue Belege
         </h2>
-        <p className="text-ink-muted">Was hier hochgeladen oder gescannt wird, kommt hinten in den Stapel.</p>
+        <p className="text-ink-muted">Was hier hochgeladen oder gescannt wird, kommt hinten in die Liste.</p>
       </div>
       <BelegHochladen mandantId={mandantId} scanZweck="belegpruefung" />
     </section>
