@@ -1252,7 +1252,7 @@ internal sealed class BankService(
                         .Select(vorschlag => Vorschlagsansicht(vorschlag, zeile, daten, partnerNamen, zeilenNachId, kategorien, vorlagen, quelle))
                         .ToList()
                     : [];
-                var (zuruecknehmbar, hinweis) = Ruecknahme(zeile, stand, daten);
+                var (zuruecknehmbar, hinweis) = daten.Ruecknahme(zeile);
                 var abweichung = daten.Abweichung(zeile);
                 return new BankbewegungView(
                     zeile.Id,
@@ -1277,60 +1277,6 @@ internal sealed class BankService(
                     abweichung is not null);
             }),
         ];
-    }
-
-    /// <summary>Whether the step that cleared the line can be taken back now, and if not, why – in a sentence.</summary>
-    private static (bool Zuruecknehmbar, string? Hinweis) Ruecknahme(Bankbewegung zeile, BankbewegungStand stand, BankDaten daten)
-    {
-        if (daten.Verwaist(zeile))
-        {
-            return (false, zeile.Stand == BankbewegungStand.ImEingang
-                ? "Der Vorschlag aus dieser Zeile wurde im Eingang abgelehnt; die Zeile ist wieder offen."
-                : "Die zugeordnete Buchung gibt es nicht mehr; die Zeile ist wieder offen.");
-        }
-
-        switch (stand)
-        {
-            case BankbewegungStand.Offen:
-                return (false, null);
-            case BankbewegungStand.ImEingang:
-                return (true, "Der Vorschlag wartet im Eingang. Zurücknehmen lehnt ihn ab.");
-            case BankbewegungStand.KeinGeschaeftsfall:
-                return (true, null);
-        }
-
-        if (zeile.Stand == BankbewegungStand.ImEingang)
-        {
-            return (false, "Der Vorschlag aus dieser Zeile ist im Eingang bestätigt worden. Die Buchung wird in der Buchungsliste geändert oder gelöscht.");
-        }
-
-        var eigene = daten.ZuordnungenJeZeile.GetValueOrDefault(zeile.Id) ?? [];
-        foreach (var zuordnung in eigene)
-        {
-            if (!daten.Buchungen.TryGetValue(zuordnung.BuchungId, out var buchung))
-            {
-                continue;
-            }
-
-            if (zuordnung.ZahlungGesetzt && buchung.Status is BuchungStatus.Gemeldet or BuchungStatus.Festgeschrieben)
-            {
-                return (false, buchung.Status == BuchungStatus.Festgeschrieben
-                    ? $"Die Zahlung von {buchung.Belegnummer} ist festgeschrieben und bleibt stehen."
-                    : $"Die Zahlung von {buchung.Belegnummer} ist gemeldet und bleibt stehen. Korrigiert wird mit einem Storno.");
-            }
-
-            if ((daten.ZuordnungenJeBuchung.GetValueOrDefault(buchung.Id) ?? []).Any(andere => andere.BankbewegungId != zeile.Id && andere.ZahlungGesetzt))
-            {
-                return (false, $"Eine andere Zeile hat die Zahlung von {buchung.Belegnummer} vervollständigt; zuerst jene zurücknehmen.");
-            }
-        }
-
-        // A Buchung entered for this very line: taking back lets go of the line, the Buchung stays.
-        var erfasst = eigene.Select(zuordnung => daten.Buchungen.GetValueOrDefault(zuordnung.BuchungId))
-            .FirstOrDefault(buchung => buchung is { Herkunft: Herkunft.Bank } && buchung.Zahlungsdatum == zeile.Buchungsdatum && eigene.Any(zuordnung => zuordnung.BuchungId == buchung.Id && !zuordnung.ZahlungGesetzt));
-        return erfasst is null
-            ? (true, null)
-            : (true, $"Zurücknehmen löst nur die Zuordnung. Die Buchung {erfasst.Belegnummer} bleibt stehen und ist weiter bezahlt; gelöscht oder storniert wird sie in der Buchungsliste.");
     }
 
     private BankVorschlagView Vorschlagsansicht(

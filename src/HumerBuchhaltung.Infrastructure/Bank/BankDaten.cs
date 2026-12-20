@@ -159,6 +159,42 @@ internal sealed class BankDaten
             zeilenTage);
     }
 
+    /// <summary>
+    /// Reads the lines that belong to <paramref name="buchungIds"/> – assigned to one of them, or stored as gone to the Eingang
+    /// as one of them – with what <see cref="Stand"/> and <see cref="Ruecknahme"/> need of them: every assignment of those
+    /// lines, the Buchungen these name and every assignment of those Buchungen. No candidates, invoices, partners or rules:
+    /// what is read here serves no proposal. A constant number of queries for any number of Buchungen; just one when no line
+    /// belongs to them.
+    /// </summary>
+    public static async Task<BankDaten> FuerBuchungenAsync(AppDbContext context, IReadOnlyCollection<Guid> buchungIds, CancellationToken cancellationToken)
+    {
+        var ids = buchungIds.Distinct().ToList();
+        var zeilen = ids.Count == 0
+            ? []
+            : await context.Set<Bankbewegung>().AsNoTracking()
+                .Where(zeile => context.Set<Bankzuordnung>().Any(zuordnung => zuordnung.BankbewegungId == zeile.Id && ids.Contains(zuordnung.BuchungId))
+                    || (zeile.Stand == BankbewegungStand.ImEingang && zeile.VorschlagBuchungId != null && ids.Contains(zeile.VorschlagBuchungId.Value)))
+                .OrderByDescending(zeile => zeile.Buchungsdatum).ThenByDescending(zeile => zeile.Id)
+                .ToListAsync(cancellationToken);
+        if (zeilen.Count == 0)
+        {
+            return new BankDaten([], [], [], [], [], [], []);
+        }
+
+        // The assignments of these lines, and those other lines brought to the same Buchungen (a part paid by another line).
+        var zeilenIds = zeilen.Select(zeile => zeile.Id).ToList();
+        var zuordnungen = await context.Set<Bankzuordnung>().AsNoTracking()
+            .Where(zuordnung => zeilenIds.Contains(zuordnung.BankbewegungId)
+                || context.Set<Bankzuordnung>().Any(eigene => zeilenIds.Contains(eigene.BankbewegungId) && eigene.BuchungId == zuordnung.BuchungId))
+            .ToListAsync(cancellationToken);
+        var genannt = zuordnungen.Where(zuordnung => zeilenIds.Contains(zuordnung.BankbewegungId)).Select(zuordnung => zuordnung.BuchungId)
+            .Concat(zeilen.Where(zeile => zeile.VorschlagBuchungId is not null).Select(zeile => zeile.VorschlagBuchungId!.Value))
+            .Distinct()
+            .ToList();
+        var buchungen = await BuchungenAsync(context, DateOnly.MaxValue, genannt, cancellationToken);
+        return new BankDaten(zeilen, zuordnungen, buchungen, [], [], [], zeilen.ToDictionary(zeile => zeile.Id, zeile => zeile.Buchungsdatum));
+    }
+
     /// <summary>Confirmed Buchungen from <paramref name="ab"/> on (by Belegdatum or payment, or unpaid), and those named, with their gross amount.</summary>
     public static async Task<Dictionary<Guid, BuchungKurz>> BuchungenAsync(AppDbContext context, DateOnly ab, IReadOnlyCollection<Guid> genannt, CancellationToken cancellationToken)
     {
@@ -219,6 +255,64 @@ internal sealed class BankDaten
 
     /// <summary>A line stored as cleared that counts as open again, because what cleared it is gone.</summary>
     public bool Verwaist(Bankbewegung zeile) => zeile.Stand != BankbewegungStand.Offen && Stand(zeile) == BankbewegungStand.Offen;
+
+    /// <summary>
+    /// Whether the bank page offers to take back the step that cleared the line now, and if not, why – in a sentence. The one
+    /// rule for „Zurücknehmen“; it needs the line, its assignments, the Buchungen they name and every assignment of those.
+    /// </summary>
+    public (bool Zuruecknehmbar, string? Hinweis) Ruecknahme(Bankbewegung zeile)
+    {
+        ArgumentNullException.ThrowIfNull(zeile);
+        if (Verwaist(zeile))
+        {
+            return (false, zeile.Stand == BankbewegungStand.ImEingang
+                ? "Der Vorschlag aus dieser Zeile wurde im Eingang abgelehnt; die Zeile ist wieder offen."
+                : "Die zugeordnete Buchung gibt es nicht mehr; die Zeile ist wieder offen.");
+        }
+
+        switch (Stand(zeile))
+        {
+            case BankbewegungStand.Offen:
+                return (false, null);
+            case BankbewegungStand.ImEingang:
+                return (true, "Der Vorschlag wartet im Eingang. Zurücknehmen lehnt ihn ab.");
+            case BankbewegungStand.KeinGeschaeftsfall:
+                return (true, null);
+        }
+
+        if (zeile.Stand == BankbewegungStand.ImEingang)
+        {
+            return (false, "Der Vorschlag aus dieser Zeile ist im Eingang bestätigt worden. Die Buchung wird in der Buchungsliste geändert oder gelöscht.");
+        }
+
+        var eigene = ZuordnungenJeZeile.GetValueOrDefault(zeile.Id) ?? [];
+        foreach (var zuordnung in eigene)
+        {
+            if (!Buchungen.TryGetValue(zuordnung.BuchungId, out var buchung))
+            {
+                continue;
+            }
+
+            if (zuordnung.ZahlungGesetzt && buchung.Status is BuchungStatus.Gemeldet or BuchungStatus.Festgeschrieben)
+            {
+                return (false, buchung.Status == BuchungStatus.Festgeschrieben
+                    ? $"Die Zahlung von {buchung.Belegnummer} ist festgeschrieben und bleibt stehen."
+                    : $"Die Zahlung von {buchung.Belegnummer} ist gemeldet und bleibt stehen. Korrigiert wird mit einem Storno.");
+            }
+
+            if ((ZuordnungenJeBuchung.GetValueOrDefault(buchung.Id) ?? []).Any(andere => andere.BankbewegungId != zeile.Id && andere.ZahlungGesetzt))
+            {
+                return (false, $"Eine andere Zeile hat die Zahlung von {buchung.Belegnummer} vervollständigt; zuerst jene zurücknehmen.");
+            }
+        }
+
+        // A Buchung entered for this very line: taking back lets go of the line, the Buchung stays.
+        var erfasst = eigene.Select(zuordnung => Buchungen.GetValueOrDefault(zuordnung.BuchungId))
+            .FirstOrDefault(buchung => buchung is { Herkunft: Herkunft.Bank } && buchung.Zahlungsdatum == zeile.Buchungsdatum && eigene.Any(zuordnung => zuordnung.BuchungId == buchung.Id && !zuordnung.ZahlungGesetzt));
+        return erfasst is null
+            ? (true, null)
+            : (true, $"Zurücknehmen löst nur die Zuordnung. Die Buchung {erfasst.Belegnummer} bleibt stehen und ist weiter bezahlt; gelöscht oder storniert wird sie in der Buchungsliste.");
+    }
 
     /// <summary>
     /// Why a line that counts as assigned should be looked at: its Vorschlag was confirmed in the Eingang with another amount,

@@ -71,6 +71,7 @@ Alle Felder dieses Abschnitts sind freiwillig. Eine Datei ohne sie wird genau so
 | `kategorien[].data` | `nichtAnsetzbar`, `hinweis` | Kosten, die nicht angesetzt werden (nur zur Information, ohne Vorsteuer), mit dem Grund. Nur für Ausgaben. | `false` |
 | `kategorien[].data` | `nichtAnsetzbareKostenart` | Die allgemeine Kostenart aus dem Regelwerk, für die die Kategorie steht; ihr Hinweis gilt, wenn `hinweis` leer ist. Ohne sie braucht eine nicht ansetzbare Kategorie einen eigenen `hinweis`. | keine |
 | `kategorien[].data` | `veranlagungZeile` | Die Zeile der Arbeitnehmerveranlagung, genau wie der Wert von `VeranlagungZeile` heißt (`"Fachliteratur"`, siehe `docs/VERANLAGUNG.md`). Nicht bei einer nicht ansetzbaren Kategorie. | keine (zählt in der Veranlagung nicht) |
+| `kategorien[].data` | `ueblicherPrivatanteilProzent` | Der übliche Privatanteil einer Position in Prozent (0 bis 100, höchstens zwei Nachkommastellen), zum Beispiel `40` für Büromaterial, das auch privat genutzt wird. Nur für Ausgaben. Nur ein Vorschlag, den das Buchungsformular einträgt; er ändert keine Berechnung und keine Buchung. | keiner |
 | `geschaeftspartner[]` | `key` | Schlüssel, über den eine Vorlage auf den Partner verweist. | keiner |
 | `geschaeftspartner[].data` | `defaultSteuerschluessel` | Steuerschlüssel, der bei neuen Buchungen vorgeschlagen wird. | keiner |
 | Mandant | `vorlagen` | Regelmäßig erwartete Buchungen; daraus entsteht die Liste „Fehlt noch“. | keine |

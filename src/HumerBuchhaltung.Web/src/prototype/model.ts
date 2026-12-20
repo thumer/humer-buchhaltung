@@ -73,6 +73,8 @@ export interface Kategorie {
    */
   nichtAnsetzbar: boolean
   hinweis?: string
+  /** For an Ausgabe: the private share in percent a position with this Kategorie usually has; the form proposes it. */
+  ueblicherPrivatanteilProzent?: number
 }
 
 export interface TechnischeAnlage {

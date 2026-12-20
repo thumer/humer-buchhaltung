@@ -271,6 +271,14 @@ export const kategorien: ResourceDef = {
   fields: [
     { name: 'name', label: 'Name', kind: 'text', required: true, maxLength: 100 },
     { name: 'kind', label: 'Art', kind: 'select', required: true, options: artOptions },
+    {
+      name: 'ueblicherPrivatanteilProzent',
+      label: 'Üblicher Privatanteil',
+      kind: 'percent',
+      hint: 'Wird bei neuen Ausgaben dieser Kategorie vorgeschlagen und lässt sich dort ändern.',
+      // Only an Ausgabe has a private share; a value set earlier stays visible, so that it can be removed.
+      showWhen: (values) => values['kind'] === 'Ausgabe' || typeof values['ueblicherPrivatanteilProzent'] === 'number',
+    },
     { name: 'sortOrder', label: 'Reihenfolge', kind: 'integer', hint: 'Kleinere Zahlen stehen weiter oben.', initial: '0' },
     { name: 'isActive', label: 'In Verwendung', kind: 'checkbox', initial: true },
     {
@@ -339,6 +347,7 @@ export const kategorien: ResourceDef = {
       // A Kategorie of the Veranlagung needs no line of the Einnahmen-Ausgaben-Rechnung, so its absence is not named.
       data['nichtAnsetzbar'] ? '' : latest ? `${latest.jahr}: ${regeln.zeile(latest.jahr, latest.zeile)}` : fehlend,
       veranlagung ? `L 1: ${zeileName(veranlagung)}` : '',
+      typeof data['ueblicherPrivatanteilProzent'] === 'number' ? `üblich ${formatPercent(data['ueblicherPrivatanteilProzent'])} privat` : '',
       ...kennzahlen.map((entry) => `${entry.jahr}: ${entry.formular} ${entry.kennzahl}`),
     )
   },

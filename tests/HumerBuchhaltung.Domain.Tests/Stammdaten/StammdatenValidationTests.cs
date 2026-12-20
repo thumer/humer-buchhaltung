@@ -195,6 +195,26 @@ public sealed class StammdatenValidationTests
         Assert.AreEqual(data with { Hinweis = "Wird nicht angesetzt." }, category.ToData() with { Kennzahlen = data.Kennzahlen, Auswertungszeilen = data.Auswertungszeilen });
     }
 
+    [TestMethod]
+    public void Kategorie_UsualPrivateShare_IsAPercentWithTwoDecimals_OnlyForAnAusgabe()
+    {
+        var buero = new KategorieData("Büromaterial", KategorieKind.Ausgabe, true, 50, [], null, UeblicherPrivatanteilProzent: 40m);
+
+        var category = Kategorie.Create(Guid.NewGuid(), Guid.NewGuid(), buero);
+
+        Assert.IsEmpty(Kategorie.Validate(buero));
+        Assert.IsEmpty(Kategorie.Validate(buero with { UeblicherPrivatanteilProzent = 0m }));
+        Assert.IsEmpty(Kategorie.Validate(buero with { UeblicherPrivatanteilProzent = 100m }));
+        Assert.IsEmpty(Kategorie.Validate(buero with { UeblicherPrivatanteilProzent = 33.33m }));
+        Assert.IsEmpty(Kategorie.Validate(buero with { UeblicherPrivatanteilProzent = null }));
+        Assert.AreEqual(40m, category.UeblicherPrivatanteilProzent);
+        Assert.AreEqual(40m, category.ToData().UeblicherPrivatanteilProzent);
+        CollectionAssert.Contains(Codes(Kategorie.Validate(buero with { UeblicherPrivatanteilProzent = 100.01m }), "ueblicherPrivatanteilProzent"), FieldErrorCode.OutOfRange);
+        CollectionAssert.Contains(Codes(Kategorie.Validate(buero with { UeblicherPrivatanteilProzent = -1m }), "ueblicherPrivatanteilProzent"), FieldErrorCode.OutOfRange);
+        CollectionAssert.Contains(Codes(Kategorie.Validate(buero with { UeblicherPrivatanteilProzent = 33.333m }), "ueblicherPrivatanteilProzent"), FieldErrorCode.OutOfRange);
+        CollectionAssert.Contains(Codes(Kategorie.Validate(buero with { Kind = KategorieKind.Einnahme }), "ueblicherPrivatanteilProzent"), FieldErrorCode.Inconsistent);
+    }
+
     private static KategorieData Einspeisung(params AuswertungszeileZuordnung[] zeilen) =>
         new("Einspeisung", KategorieKind.Einnahme, true, 10, [], null, Auswertungszeilen: zeilen);
 

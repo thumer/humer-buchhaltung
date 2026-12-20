@@ -29,6 +29,15 @@ public enum BelegFilter
 }
 
 /// <summary>
+/// The gist of the last stored recognition of a Beleg (<see cref="IBelegerkennungService"/>), as the Buchung was prepared
+/// from it; each part null when it was not read. <see cref="PartnerName"/> is the other side of the business: the
+/// Geschäftspartner found (as named in the master data), otherwise what was read of it (the name, with the UID when one
+/// was read) – the Aussteller of a bill, the Empfänger of an own invoice. <see cref="Brutto"/> is the total of the prepared positions (negative for a credit of a
+/// supplier); null when an amount is missing. <see cref="Art"/> as prepared, Einnahme or Ausgabe.
+/// </summary>
+public sealed record BelegErkannt(string? PartnerName, string? Belegnummer, DateOnly? Belegdatum, decimal? Brutto, BuchungArt? Art);
+
+/// <summary>
 /// What the application knows about a stored Beleg. The file itself comes separately. A Beleg that goes only with what wrote
 /// it names it, as its Buchung does: <see cref="Jahresuebernahme"/> for the annex of a yearly transfer (Fahrtenliste,
 /// Eigenverbrauch), <see cref="Rechnung"/> for the PDF of an issued invoice or Stornorechnung. Such a Beleg is neither laid off
@@ -37,8 +46,9 @@ public enum BelegFilter
 /// (<see cref="BelegFailure.Festgeschrieben"/>) and is kept at least until that day (§ 132 BAO: seven years from the end of the
 /// latest year the Buchung counts in). <see cref="Lohnzettel"/> names the Lohnzettel whose PDF the Beleg is: it is zugeordnet
 /// without a Buchung and is neither laid to one, discarded nor deleted while the Lohnzettel names it
-/// (<see cref="BelegFailure.BeimLohnzettel"/>). Lists, single reads and the answer to an upload of a file that is there
-/// already fill all of these; the answers of a change do not.
+/// (<see cref="BelegFailure.BeimLohnzettel"/>). <see cref="Erkannt"/> is what the last stored recognition read, so that
+/// lists can tell scans apart; null when it was never read (reading the Beleg never starts a recognition). Lists, single
+/// reads and the answer to an upload of a file that is there already fill all of these; the answers of a change do not.
 /// </summary>
 public sealed record BelegInfo(
     Guid Id,
@@ -55,7 +65,8 @@ public sealed record BelegInfo(
     Buchhaltung.BuchungJahresuebernahme? Jahresuebernahme = null,
     Buchhaltung.BuchungRechnung? Rechnung = null,
     DateOnly? AufbewahrenBis = null,
-    Veranlagung.LohnzettelVerweis? Lohnzettel = null)
+    Veranlagung.LohnzettelVerweis? Lohnzettel = null,
+    BelegErkannt? Erkannt = null)
 {
     public static BelegInfo From(Beleg beleg)
     {

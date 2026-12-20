@@ -7,11 +7,11 @@ import { useJahr, useMandantId } from '../../app/mandantContext.ts'
 import { Button, TextButton } from '../../ui/Button.tsx'
 import { Loading, Notice } from '../../ui/Feedback.tsx'
 import { Stat } from '../../ui/Figures.tsx'
-import { formatCount } from '../../ui/format.ts'
+import { formatCount, formatDate } from '../../ui/format.ts'
 import { Kbd, keyShortcuts, useHotkey } from '../../ui/Keyboard.tsx'
 import { Amount, PageHeader } from '../../ui/Layout.tsx'
 import type { TableSort } from '../../ui/Table.tsx'
-import { zuBuchung, type EchteBuchung } from '../buchung/echteDaten.ts'
+import type { EchteBuchung } from '../buchung/echteDaten.ts'
 import { inZeitraum, meldezeitraeumeDesJahres, summeEinzelposten } from '../calc.ts'
 import { EinzelpostenDialog } from '../components/EinzelpostenDialog.tsx'
 import { statusText } from '../components/StatusBadge.tsx'
@@ -25,7 +25,7 @@ import { buildRows, filterRows, nachDatum, postenDerZeilen, signed, sortAus, sor
 
 type StatKey = 'einnahmen' | 'ausgaben' | 'differenz'
 
-const filterKeys = ['zeitraum', 'art', 'status', 'partner', 'kategorie', 'suche', 'ohneBeleg'] as const satisfies readonly (keyof BuchungenSuche)[]
+const filterKeys = ['zeitraum', 'art', 'status', 'partner', 'kategorie', 'suche', 'ohneBeleg', 'unbezahlt', 'ohneBankzeile', 'doppelt'] as const satisfies readonly (keyof BuchungenSuche)[]
 
 /** Partners and Kategorien that occur in the year, named as the server sent them with the Buchungen. */
 function namenAus(buchungen: readonly EchteBuchung[]): { partner: Partner[]; kategorien: Kategorie[] } {
@@ -60,8 +60,8 @@ export function BuchungenPage() {
   const navigateList = prototypRoutes.buchungen.useNavigate()
   const navigate = useNavigate()
   const jahresliste = useQuery(buchungenJahrQuery(mandantId, jahr))
-  const buchungen = useMemo(() => (jahresliste.data ? jahresliste.data.buchungen.map(zuBuchung) : undefined), [jahresliste.data])
-  const namen = useMemo(() => namenAus(buchungen ?? []), [buchungen])
+  const allRows = useMemo(() => (jahresliste.data ? buildRows(jahresliste.data.buchungen) : []), [jahresliste.data])
+  const namen = useMemo(() => namenAus(allRows.map((row) => row.buchung)), [allRows])
 
   const [openSum, setOpenSum] = useState<SumKey | StatKey | null>(null)
   const searchField = useRef<HTMLInputElement>(null)
@@ -75,8 +75,11 @@ export function BuchungenPage() {
       kategorie: search.kategorie,
       suche: search.suche,
       ohneBeleg: search.ohneBeleg,
+      unbezahlt: search.unbezahlt,
+      ohneBankzeile: search.ohneBankzeile,
+      doppelt: search.doppelt,
     }),
-    [search.zeitraum, search.art, search.status, search.partner, search.kategorie, search.suche, search.ohneBeleg],
+    [search.zeitraum, search.art, search.status, search.partner, search.kategorie, search.suche, search.ohneBeleg, search.unbezahlt, search.ohneBankzeile, search.doppelt],
   )
   // Typing in the search stays smooth with long lists: the rows follow a moment later.
   const shownFilter = useDeferredValue(filter)
@@ -87,7 +90,6 @@ export function BuchungenPage() {
   const shownZeitraum = zeitraeume.find((entry) => entry.id === shownFilter.zeitraum)
   const zeitraumLabel = zeitraum?.bezeichnung ?? `Jahr ${jahr}`
 
-  const allRows = useMemo(() => (buchungen ? buildRows(buchungen) : []), [buchungen])
   const kategorieNamen = useMemo(() => new Map(namen.kategorien.map((kategorie) => [kategorie.id, kategorie.name])), [namen])
   const context: FilterContext = useMemo(() => ({ zeitraum: shownZeitraum }), [shownZeitraum])
 
@@ -153,6 +155,8 @@ export function BuchungenPage() {
 
   const partnerName = namen.partner.find((partner) => partner.id === filter.partner)?.name
   const kategorieName = filter.kategorie ? kategorieNamen.get(filter.kategorie) : undefined
+  const doppeltZeile = filter.doppelt ? allRows.find((row) => row.buchung.id === filter.doppelt) : undefined
+  const doppeltName = doppeltZeile ? `${doppeltZeile.buchung.belegnummer || 'ohne Beleg-Nr.'} vom ${formatDate(doppeltZeile.buchung.stichtag)}` : undefined
   const filtered = filterKeys.some((key) => filter[key] !== undefined && !(key === 'zeitraum' && !zeitraum))
 
   /** The active filters in words, for the empty list and the sum dialogs. */
@@ -164,6 +168,9 @@ export function BuchungenPage() {
     filter.kategorie ? `Kategorie ${kategorieName ?? 'unbekannt'}` : undefined,
     filter.suche ? `Suche „${filter.suche.trim()}“` : undefined,
     filter.ohneBeleg ? 'nur ohne Beleg' : undefined,
+    filter.unbezahlt ? 'nur unbezahlte' : undefined,
+    filter.ohneBankzeile ? 'nur über die Bank bezahlte ohne Bankzeile' : undefined,
+    filter.doppelt ? `möglicherweise doppelt mit ${doppeltName ?? 'einer Buchung'}` : undefined,
   ].filter((word) => word !== undefined)
 
   // A new choice of filters ends the marking of the Buchung just saved.
@@ -173,6 +180,11 @@ export function BuchungenPage() {
 
   function resetFilters() {
     void navigateList({ to: '.', search: (previous) => ({ jahr: previous.jahr, sortierung: previous.sortierung }), replace: true })
+  }
+
+  /** A possible duplicate: only the row and the rows it may double, whatever was filtered before. */
+  function showDoppelt(row: BuchungRow) {
+    void navigateList({ to: '.', search: (previous) => ({ jahr: previous.jahr, sortierung: previous.sortierung, doppelt: row.buchung.id }), replace: true })
   }
 
   function changeSort(next: TableSort) {
@@ -271,6 +283,7 @@ export function BuchungenPage() {
             options={options}
             partnerName={partnerName}
             kategorieName={kategorieName}
+            doppeltName={doppeltName}
             searchRef={searchField}
             onChange={changeFilter}
           />
@@ -292,6 +305,12 @@ export function BuchungenPage() {
                 nachreichen.
               </p>
             ) : null}
+            {filter.doppelt && shown.length > 1 ? (
+              <p className="text-ink-muted">
+                Gleicher Betrag, gleicher Partner oder gleiche Beleg-Nr.; einer Buchung fehlt der Beleg, der anderen die Bankzeile. Ist es derselbe
+                Geschäftsfall, soll nur eine Buchung bleiben – mit Beleg und Bankzeile.
+              </p>
+            ) : null}
             <BuchungenTable
               ohneUva={ohneUva}
               rows={shown}
@@ -301,6 +320,7 @@ export function BuchungenPage() {
               markiert={search.markiert}
               onOpen={openBuchung}
               onOpenSum={setOpenSum}
+              onShowDoppelt={showDoppelt}
               empty={
                 allRows.length === 0 ? (
                   <>Im Jahr {jahr} gibt es noch keine Buchungen. Mit „Neue Buchung“ legen Sie die erste an.</>

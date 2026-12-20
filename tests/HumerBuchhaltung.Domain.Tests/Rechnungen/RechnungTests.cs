@@ -34,7 +34,7 @@ public sealed class RechnungTests
             new DateOnly(2026, 12, 17),
             new RechnungEmpfaenger("Anlagenbau Muster GmbH", null, "Industriestraße 3", "4600", "Wels", "AT", "ATU11223344"),
             UmsatzsteuerStatus.Kleinunternehmer,
-            "Umsatzsteuerfrei aufgrund der Kleinunternehmerregelung gemäß § 6 Abs. 1 Z 27 UStG.",
+            "Umsatzsteuerbefreit – Kleinunternehmer gemäß § 6 Abs. 1 Z 27 UStG 1994",
             Rechnungsbetraege.Berechnen(rechnung.Positionen.Select(position => new RechnungsPositionWerte(position.Menge, position.Einzelpreis, 0m))),
             Guid.CreateVersion7(),
             Guid.CreateVersion7(),

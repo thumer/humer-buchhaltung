@@ -1,5 +1,5 @@
 import { Trash2 } from 'lucide-react'
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId } from 'react'
 import { Controller, useFormContext, useWatch } from 'react-hook-form'
 import type { PositionsBetraege } from '../../api/regelwerke.ts'
 import { TextButton } from '../../ui/Button.tsx'
@@ -10,15 +10,15 @@ import { formatEuro, formatPercent } from '../../ui/format.ts'
 import { Amount } from '../../ui/Layout.tsx'
 import type { PrototypStammdaten, Sicherheit } from '../model.ts'
 import { mitMarke } from './Teile.tsx'
-import { useFokusDanach } from './useFokusDanach.ts'
-import { kategorieVon, schluesselVon, ustWeichtAb, type BuchungWerte, type FeldSicherheit } from './werte.ts'
+import { kategorieVon, privatanteilDerKategorie, schluesselVon, ustWeichtAb, type BuchungWerte, type FeldSicherheit } from './werte.ts'
 
 type MarkierbaresFeld = 'bezeichnung' | 'kategorieId' | 'steuerschluessel' | 'betrag' | 'ust'
 
 /**
  * One position: what it is (Bezeichnung, Kategorie), its tax key and its amounts. The amount is
  * typed as on the Beleg; the tax comes from the server by the key until the tax printed on the
- * Beleg is typed.
+ * Beleg is typed. An Ausgabe always shows its private share, with what it means in euro by the server's
+ * amounts; while nobody typed one, it takes the usual share of the chosen Kategorie.
  */
 export function PositionFelder({
   index,
@@ -47,15 +47,11 @@ export function PositionFelder({
   onBearbeitet: (key: string) => void
   onEntfernen: (index: number) => void
 }) {
-  const { control, register, setValue, getFieldState, formState } = useFormContext<BuchungWerte>()
+  const { control, register, setValue, getValues, getFieldState, formState } = useFormContext<BuchungWerte>()
   const art = useWatch({ control, name: 'art' })
   const betragsart = useWatch({ control, name: 'betragsart' })
   const position = useWatch({ control, name: `positionen.${index}` })
   const id = useId()
-  const fokusDanach = useFokusDanach()
-  const privatKnopf = useRef<HTMLButtonElement>(null)
-  const [privatOffen, setPrivatOffen] = useState(position.privatanteilProzent !== null)
-  const [privatFokus, setPrivatFokus] = useState(false)
 
   const name = <F extends keyof BuchungWerte['positionen'][number]>(feld: F) => `positionen.${index}.${feld}` as const
   const fehler = (feld: MarkierbaresFeld | 'privatanteilProzent') => getFieldState(name(feld), formState).error?.message
@@ -88,6 +84,17 @@ export function PositionFelder({
   const erklaerungId = `${id}-erklaerung`
   const schluesselFeldId = `${id}-schluessel`
   const schluesselFehler = fehler('steuerschluessel')
+  const privatFeldId = `${id}-privat`
+  const privatTextId = `${id}-privat-text`
+
+  // While the share follows the Kategorie (nobody typed it, nothing was given), it is the Kategorie's usual one.
+  const anteilDerKategorie = privatanteilDerKategorie(position, art, stammdaten.kategorien)
+  useEffect(() => {
+    if (anteilDerKategorie === undefined || getValues(`positionen.${index}.privatanteilProzent`) === anteilDerKategorie) return
+    setValue(`positionen.${index}.privatanteilProzent`, anteilDerKategorie)
+  }, [anteilDerKategorie, getValues, setValue, index])
+  const vonKategorie = anteilDerKategorie != null && position.privatanteilProzent === anteilDerKategorie
+  const anteil = anteilText({ prozent: position.privatanteilProzent, betraege, ohneVorsteuerabzug: ohneVorsteuerabzug === true, ohneBetrieb, ohneSteuer, mitSchluessel: gewaehlterSchluessel !== undefined })
 
   return (
     <fieldset className={cx('relative grid gap-4', index > 0 && 'border-t border-line pt-6')}>
@@ -246,18 +253,52 @@ export function PositionFelder({
         ) : null}
       </div>
 
+      {art === 'Ausgabe' ? (
+        // Always there, so that nobody has to find it: empty means all of it is business. On the grid of the amounts above.
+        <div className="grid items-start gap-x-4 gap-y-1.5 sm:grid-cols-3">
+          <Controller
+            control={control}
+            name={name('privatanteilProzent')}
+            render={({ field, fieldState }) => (
+              <PercentField
+                id={privatFeldId}
+                label="Privatanteil"
+                value={field.value}
+                onValueChange={(value) => {
+                  field.onChange(value)
+                  // Typed or cleared by hand: from now on the Kategorie no longer changes it.
+                  setValue(name('privatanteilFolgtKategorie'), false)
+                }}
+                onBlur={field.onBlur}
+                ref={field.ref}
+                name={field.name}
+                error={fieldState.error?.message}
+                aria-describedby={[`${privatFeldId}-unit`, fieldState.error ? `${privatFeldId}-error` : null, privatTextId].filter(Boolean).join(' ')}
+              />
+            )}
+          />
+          <div id={privatTextId} className="grid gap-1 text-sm sm:col-span-2 sm:pt-8">
+            <p className="text-ink-muted">
+              {vonKategorie ? 'Üblich für diese Kategorie – änderbar.' : 'Wenn etwas auch privat genutzt wird, etwa Toner oder das Handy.'}
+            </p>
+            {anteil ? <p>{anteil}</p> : null}
+          </div>
+        </div>
+      ) : null}
+
       {ohneVorsteuerabzug && gewaehlterSchluessel && !ohneSteuer ? (
+        // With a private share only its business part counts; the sentence at the Privatanteil says how much.
         ohneBetrieb ? (
           <Notice>
             <span className="font-semibold">Der Bruttobetrag zählt.</span> Ohne Unternehmen gibt es keine Vorsteuer: Die Umsatzsteuer auf dem Beleg ist Teil der Ausgabe
-            und zählt mit{betraege ? <> (brutto <Amount value={betraege.brutto} className="text-ink" />)</> : null}. Den Steuerschlüssel trotzdem wie auf dem Beleg wählen;
-            er hält fest, wie viel Steuer darauf steht.
+            und zählt mit{betraege && !anteil ? <> (brutto <Amount value={betraege.brutto} className="text-ink" />)</> : null}. Den Steuerschlüssel trotzdem wie auf dem
+            Beleg wählen; er hält fest, wie viel Steuer darauf steht.
           </Notice>
         ) : (
           <Notice>
             <span className="font-semibold">Keine Vorsteuer.</span> Als Kleinunternehmer wird keine Vorsteuer abgezogen: Die Umsatzsteuer auf dem Beleg ist Teil der
-            Ausgabe und zählt mit{betraege ? <> (brutto <Amount value={betraege.brutto} className="text-ink" />)</> : null}. Den Steuerschlüssel trotzdem wie auf dem
-            Beleg wählen; er hält fest, wie viel Steuer darauf steht.
+            Ausgabe und zählt mit{betraege && !anteil ? <> (brutto <Amount value={betraege.brutto} className="text-ink" />)</> : null}. Den Steuerschlüssel trotzdem wie
+            auf dem Beleg wählen; er hält fest, wie viel Steuer darauf steht.
           </Notice>
         )
       ) : null}
@@ -274,81 +315,55 @@ export function PositionFelder({
         </Notice>
       ) : null}
 
-      {art === 'Ausgabe' ? (
-        privatOffen ? (
-          <div className="grid gap-2 sm:grid-cols-[minmax(0,12rem)_1fr] sm:items-start sm:gap-4">
-            <Controller
-              control={control}
-              name={name('privatanteilProzent')}
-              render={({ field, fieldState }) => (
-                <PercentField
-                  label="Privatanteil"
-                  value={field.value}
-                  onValueChange={field.onChange}
-                  onBlur={field.onBlur}
-                  ref={field.ref}
-                  name={field.name}
-                  autoFocus={privatFokus}
-                  error={fieldState.error?.message}
-                />
-              )}
-            />
-            <div className="grid gap-1 text-sm text-ink-muted sm:pt-8">
-              <p>
-                {ohneBetrieb
-                  ? beruflichText(position.privatanteilProzent, betraege)
-                  : privatText(position.privatanteilProzent, betraege)}
-              </p>
-              <p>
-                <TextButton
-                  onClick={() => {
-                    setValue(name('privatanteilProzent'), null, { shouldDirty: true })
-                    setPrivatOffen(false)
-                    setPrivatFokus(false)
-                    fokusDanach(() => privatKnopf.current?.focus())
-                  }}
-                >
-                  Privatanteil entfernen
-                </TextButton>
-              </p>
-            </div>
-          </div>
-        ) : (
-          <p className="text-sm">
-            <TextButton
-              ref={privatKnopf}
-              onClick={() => {
-                setPrivatOffen(true)
-                setPrivatFokus(true)
-              }}
-            >
-              Privatanteil angeben
-            </TextButton>
-            <span className="text-ink-muted"> – wenn etwas auch privat genutzt wird, etwa das Handy.</span>
-          </p>
-        )
-      ) : null}
     </fieldset>
   )
 }
 
-/** What a private share means in euro, as the server calculated it per position: only the business part counts. */
-function privatText(prozent: number | null, betraege: PositionsBetraege | null | undefined): string {
-  if (prozent === null || prozent <= 0 || prozent > 100) return 'Nur der betriebliche Teil zählt als Ausgabe und für die Vorsteuer.'
-  const betrieblich = `${formatPercent(100 - prozent)}`
-  if (betraege?.betrieblichNetto == null) return `Betrieblich zählen ${betrieblich}.`
+/**
+ * What a private share means in euro, in the server's amounts for the position: only the business part
+ * counts. Where Vorsteuer is deducted, the business part of the net amount and of the Vorsteuer; for a
+ * Kleinunternehmer (no Vorsteuerabzug) the business part of the gross amount; for a private person without
+ * a business the same, called beruflich. null without a share. Before the server has amounts (no key or
+ * amount yet), it says the split in percent and when the amounts appear.
+ */
+function anteilText({
+  prozent,
+  betraege,
+  ohneVorsteuerabzug,
+  ohneBetrieb,
+  ohneSteuer,
+  mitSchluessel,
+}: {
+  prozent: number | null
+  betraege: PositionsBetraege | null | undefined
+  ohneVorsteuerabzug: boolean
+  ohneBetrieb: boolean
+  ohneSteuer: boolean
+  /** A Steuerschlüssel is chosen: only the amount is missing for the server's answer. */
+  mitSchluessel: boolean
+}): string | null {
+  if (prozent === null || prozent <= 0 || prozent > 100) return null
+  if (prozent === 100) {
+    return ohneBetrieb
+      ? 'Ganz privat: Die Position zählt in der Arbeitnehmerveranlagung nicht.'
+      : ohneVorsteuerabzug
+        ? 'Ganz privat: Die Position zählt nicht als Ausgabe.'
+        : 'Ganz privat: Die Position zählt weder als Ausgabe noch für die Vorsteuer.'
+  }
+  const teil = `${formatPercent(100 - prozent)} ${ohneBetrieb ? 'beruflich' : 'betrieblich'}`
+  const privat = `Die privaten ${formatPercent(prozent)} zählen nicht.`
+  const spaeter = `${teil}, ${formatPercent(prozent)} privat. Was das in Euro heißt, steht hier, sobald ${mitSchluessel ? 'der Betrag eingetragen ist' : 'Steuerschlüssel und Betrag eingetragen sind'}.`
+
+  if (ohneBetrieb || ohneVorsteuerabzug) {
+    if (betraege?.betrieblichBrutto == null) return spaeter
+    const brutto = formatEuro(betraege.betrieblichBrutto)
+    if (ohneBetrieb) return `${teil}: Es zählen ${brutto}${ohneSteuer ? '' : ' samt Umsatzsteuer'}. ${privat}`
+    return `${teil}: ${brutto} Ausgabe${ohneSteuer ? '' : ', samt Umsatzsteuer (keine Vorsteuer)'}. ${privat}`
+  }
+
+  if (betraege?.betrieblichNetto == null) return spaeter
   const netto = formatEuro(betraege.betrieblichNetto)
   return betraege.abziehbareVorsteuer
-    ? `Betrieblich zählen ${betrieblich}: ${netto} als Ausgabe und ${formatEuro(betraege.abziehbareVorsteuer)} Vorsteuer.`
-    : `Betrieblich zählen ${betrieblich}: ${netto} als Ausgabe.`
-}
-
-/**
- * The same for a private person without a business: without Vorsteuer the share of the gross amount
- * counts, as the server rounds it once – the amount the Arbeitnehmerveranlagung takes.
- */
-function beruflichText(prozent: number | null, betraege: PositionsBetraege | null | undefined): string {
-  if (prozent === null || prozent <= 0 || prozent > 100) return 'Nur der berufliche Teil zählt.'
-  const beruflich = `${formatPercent(100 - prozent)}`
-  return betraege?.betrieblichBrutto == null ? `Beruflich zählen ${beruflich}.` : `Beruflich zählen ${beruflich}: ${formatEuro(betraege.betrieblichBrutto)}.`
+    ? `${teil}: ${netto} Ausgabe (netto) und ${formatEuro(betraege.abziehbareVorsteuer)} Vorsteuer. ${privat}`
+    : `${teil}: ${netto} Ausgabe (netto), keine Vorsteuer. ${privat}`
 }

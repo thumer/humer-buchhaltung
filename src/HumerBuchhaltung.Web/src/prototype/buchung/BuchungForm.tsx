@@ -119,6 +119,8 @@ interface Bearbeiten extends Gemeinsam {
   entwurf?: BuchungEntwurf
   /** Called with every change, with what `entwurf` takes to bring the form back as it is now. */
   onEntwurfChange?: (entwurf: BuchungEntwurf) => void
+  /** Raised by the page („Zahlungsdatum eintragen“): opens the dates and puts the focus into the Zahlungsdatum. */
+  zahlungsdatumZeigen?: number
 }
 
 interface Lesen extends Gemeinsam {
@@ -161,10 +163,12 @@ function Formular({
   entwurf,
   onEntwurfChange,
   dublettenHinweise,
+  zahlungsdatumZeigen = 0,
 }: Bearbeiten) {
   const schluessel = stammdaten.steuerschluessel
   const schema = useMemo(() => buchungSchema(stammdaten.partner, stammdaten.steuerschluessel), [stammdaten.partner, stammdaten.steuerschluessel])
-  const [startwerte] = useState(() => entwurf?.werte ?? zuWerte(initial, stammdaten, betraegeLautBeleg))
+  // A stored Buchung (changed only when something changed) keeps its private shares; a new one may take the Kategorie's usual one.
+  const [startwerte] = useState(() => entwurf?.werte ?? zuWerte(initial, stammdaten, betraegeLautBeleg, nurWennGeaendert === true))
   // The focus goes to the first error on the page (fokusAufErstenFehler), not in the order fields registered.
   const form = useForm<BuchungWerte>({ defaultValues: startwerte, resolver: zodResolver(schema), shouldFocusError: false })
   const formular = useRef<HTMLFormElement>(null)
@@ -178,6 +182,12 @@ function Formular({
 
   const [fehlschlag, setFehlschlag] = useState<string | null>(null)
   const [datenOffen, setDatenOffen] = useState(Boolean(startwerte.leistungsdatum || startwerte.zahlungsdatum))
+  // „Zahlungsdatum eintragen“ of the page: the dates open while rendering, the focus follows once the field is there.
+  const [zahlungsdatumGezeigt, setZahlungsdatumGezeigt] = useState(zahlungsdatumZeigen)
+  if (zahlungsdatumZeigen !== zahlungsdatumGezeigt) {
+    setZahlungsdatumGezeigt(zahlungsdatumZeigen)
+    setDatenOffen(true)
+  }
   const [begruendungOffen, setBegruendungOffen] = useState(Boolean(startwerte.begruendung))
   const [begruendungFokus, setBegruendungFokus] = useState(false)
   const [bearbeitet, setBearbeitet] = useState<ReadonlySet<string>>(() => new Set(entwurf?.bearbeitet))
@@ -204,6 +214,9 @@ function Formular({
   const ohneBetrieb = bereiche.veranlagung && !bereiche.betrieb
   // There the payment decides the year an Ausgabe counts in, and without one it does not count: a new
   // Buchung proposes the Belegdatum as Zahlungsdatum and follows it until the person types another one.
+  useEffect(() => {
+    if (zahlungsdatumZeigen > 0) setFocus('zahlungsdatum')
+  }, [zahlungsdatumZeigen, setFocus])
   const zahlungFolgtBeleg = useRef(!nurWennGeaendert && !entwurf && startwerte.zahlungsdatum === '')
   useEffect(() => {
     if (!ohneBetrieb || !zahlungFolgtBeleg.current || !/^\d{4}-\d{2}-\d{2}$/.test(belegdatum)) return

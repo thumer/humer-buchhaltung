@@ -248,6 +248,69 @@ public sealed class BelegerkennungTests
         await ErkennenOkAsync(work, belegId, ersetzen: true);
     }
 
+    private static async Task<JsonElement> BelegInListeAsync(Workspace work, Guid belegId, string filter = "Alle") =>
+        (await work.Client.GetFromJsonAsync<JsonElement[]>($"{work.Path}/belege?filter={filter}"))!.Single(beleg => beleg.GetProperty("id").GetGuid() == belegId);
+
+    [TestMethod]
+    public async Task Belege_ListAndSingleRead_ShowWhatTheRecognitionRead_AndNullWithoutOne()
+    {
+        using var work = await NewWorkspaceAsync();
+        var gelesen = await BelegAsync(work);
+        var unbekannt = await BelegAsync(work, beleg => beleg with { AusstellerName = E("Unbekannte Energie GmbH"), AusstellerUid = null });
+        var (ungelesen, sha) = await BelegMitPruefsummeAsync(work);
+        await ErkennenOkAsync(work, gelesen);
+        await ErkennenOkAsync(work, unbekannt);
+
+        var liste = await BelegInListeAsync(work, gelesen);
+        var einzeln = await work.Client.GetFromJsonAsync<JsonElement>($"{work.Path}/belege/{gelesen}");
+        var wartend = (await BelegInListeAsync(work, unbekannt, "Offen")).GetProperty("erkannt");
+        var ohne = await BelegInListeAsync(work, ungelesen);
+        var ohneEinzeln = await work.Client.GetFromJsonAsync<JsonElement>($"{work.Path}/belege/{ungelesen}");
+
+        var erkannt = liste.GetProperty("erkannt");
+        Assert.AreEqual(
+            ("Stromabnehmer Muster AG", "GS-2026-11-0042", "2026-11-03", 168.56m, "Einnahme"),
+            (erkannt.GetProperty("partnerName").GetString(), erkannt.GetProperty("belegnummer").GetString(), erkannt.GetProperty("belegdatum").GetString(), erkannt.GetProperty("brutto").GetDecimal(), erkannt.GetProperty("art").GetString()));
+        Assert.AreEqual(erkannt.ToString(), einzeln.GetProperty("erkannt").ToString(), "The single read shows the same.");
+        Assert.AreEqual("Unbekannte Energie GmbH", wartend.GetProperty("partnerName").GetString(), "Not matched: the name as read.");
+        Assert.AreEqual("GS-2026-11-0042", wartend.GetProperty("belegnummer").GetString());
+        Assert.AreEqual(JsonValueKind.Null, ohne.GetProperty("erkannt").ValueKind);
+        Assert.AreEqual(JsonValueKind.Null, ohneEinzeln.GetProperty("erkannt").ValueKind);
+        Assert.AreEqual(0, s_erkennung.CallsFor(sha), "Reading a Beleg never starts a recognition.");
+    }
+
+    [TestMethod]
+    public async Task Belege_NeverShowTheRecognitionOfAnotherMandant()
+    {
+        using var eigene = await NewWorkspaceAsync("Eigener Mandant");
+        using var andere = await NewWorkspaceAsync("Anderer Mandant");
+        var belegId = await BelegAsync(eigene);
+        var fremderBeleg = await BelegAsync(andere);
+        await ErkennenOkAsync(andere, fremderBeleg);
+        var json = new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
+        var ergebnis = new BelegErkennungVorbereitung(
+            new BuchungData(BuchungArt.Ausgabe, null, "FREMD-1", new DateOnly(2026, 11, 1), null, null, Zahlungsweg.Bank, null, null, [new BuchungPositionData(null, null, null, 10m, 2m, 12m, null)]),
+            [],
+            [new NichtGefundenesFeld("partnerId", "Geschäftspartner", "Fremde Muster GmbH")],
+            [],
+            ["Geschäftspartner"]);
+
+        // A result kept in the other Mandant naming this Beleg: the database refuses it (the Beleg is named with its Mandant).
+        await using (var books = StandaloneAppDbContext.Create(s_factory.ConnectionString))
+        {
+            var fremd = BelegErkennung.Create(Guid.CreateVersion7(), andere.MandantId, belegId);
+            fremd.Record(DateTimeOffset.UtcNow, "Stand-in der Tests", 1, null, JsonSerializer.Serialize(ergebnis, json));
+            books.Add(fremd);
+            await Assert.ThrowsExactlyAsync<DbUpdateException>(() => books.SaveChangesAsync());
+        }
+
+        var eigeneListe = await eigene.Client.GetFromJsonAsync<JsonElement[]>($"{eigene.Path}/belege?filter=Alle");
+        Assert.AreEqual(belegId, eigeneListe!.Single().GetProperty("id").GetGuid(), "Only the own Beleg.");
+        Assert.AreEqual(JsonValueKind.Null, eigeneListe!.Single().GetProperty("erkannt").ValueKind, "The other Mandant's recognition stays there.");
+        Assert.AreEqual(JsonValueKind.Object, (await BelegInListeAsync(andere, fremderBeleg)).GetProperty("erkannt").ValueKind);
+        Assert.AreEqual(JsonValueKind.Null, (await eigene.Client.GetFromJsonAsync<JsonElement>($"{eigene.Path}/belege/{belegId}")).GetProperty("erkannt").ValueKind);
+    }
+
     [TestMethod]
     public async Task Erkennen_AmountsThatDoNotAddUp_ShowTheirHintInTheEingang()
     {

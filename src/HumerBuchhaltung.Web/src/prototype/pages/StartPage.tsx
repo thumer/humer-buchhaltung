@@ -38,7 +38,7 @@ export function StartPage() {
       </Button>
 
       {punkte.isPending ? (
-        <Loading className="mt-8">Offene Punkte werden zusammengestellt …</Loading>
+        <Loading className="mt-8">Was zu erledigen ist, wird zusammengestellt …</Loading>
       ) : punkte.error ? (
         <Notice kind="error" className="mt-8">
           {errorText(punkte.error)}
@@ -108,7 +108,7 @@ function AusserdemOffen({ punkte, schritt }: { punkte: OffenePunkte; schritt: Sc
   }
 
   return (
-    <Section title="Außerdem offen">
+    <Section title="Außerdem zu erledigen">
       <RowList>
         {zeigeEingang ? (
           <RowButton onClick={() => gehe({ seite: 'eingang' })}>

@@ -61,7 +61,8 @@ export function PostenZeile({ posten, mitBetrag = true }: { posten: BankVorschla
       </div>
       <span className="text-sm text-ink-muted">
         {posten.art} vom {formatDate(posten.belegdatum)} · brutto {formatEuro(posten.brutto)}
-        {posten.offen !== posten.brutto ? ` · offen ${formatEuro(posten.offen)}` : ''}
+        {/* `offen` carries the sign of the account; only a part already covered by a bank line makes it worth a word. */}
+        {Math.abs(posten.offen) !== Math.abs(posten.brutto) ? ` · davon noch ohne Bankzeile ${formatEuro(Math.abs(posten.offen))}` : ''}
         {posten.rechnungNummer ? ` · Rechnung ${posten.rechnungNummer}` : ''}
       </span>
       {posten.hinweis ? <span className="text-sm">{posten.hinweis}</span> : null}
@@ -114,7 +115,7 @@ export function ZuordnenDialog({
     vorschlag.art === 'Sammelzahlung'
       ? `Die Zeile bezahlt ${formatCount(vorschlag.posten.length, 'Buchung', 'Buchungen')} auf einmal.`
       : vorschlag.art === 'Teilzahlung'
-        ? 'Die Zeile bezahlt einen Teil der Buchung; der Rest bleibt offen, bis die nächste Zahlung kommt.'
+        ? 'Die Zeile bezahlt einen Teil der Buchung; den Rest deckt eine spätere Zahlung.'
         : 'Die Zeile bezahlt diese Buchung.'
 
   return (
@@ -273,7 +274,7 @@ export function AndereBuchungDialog({
               <MoneyField
                 key={eintrag.treffer.buchung.buchungId}
                 label={`${eintrag.treffer.buchung.belegnummer} · ${eintrag.treffer.buchung.partnerName}`}
-                hint={`Offen ${formatEuro(eintrag.treffer.buchung.offen)}; mit dem Vorzeichen der Bankzeile.`}
+                hint={`Noch ohne Bankzeile: ${formatEuro(eintrag.treffer.buchung.offen)}; mit dem Vorzeichen der Bankzeile.`}
                 value={eintrag.betrag}
                 onValueChange={(betrag) => setGewaehlt((bisher) => bisher.map((vorhanden, stelle) => (stelle === index ? { ...vorhanden, betrag } : vorhanden)))}
               />
@@ -286,7 +287,7 @@ export function AndereBuchungDialog({
         ) : einzeln ? (
           <p className="text-ink-muted">
             {Math.abs(einzeln.offen) > Math.abs(zeile.betrag)
-              ? `Teilzahlung: Die Zeile bezahlt ${formatEuro(Math.abs(zeile.betrag))} der offenen ${formatEuro(Math.abs(einzeln.offen))}; der Rest bleibt offen.`
+              ? `Teilzahlung: Die Zeile bezahlt ${formatEuro(Math.abs(zeile.betrag))} von ${formatEuro(Math.abs(einzeln.offen))}, die noch ohne Bankzeile sind; den Rest deckt eine spätere Zahlung.`
               : `Die Zeile bezahlt ${einzeln.belegnummer}.`}
           </p>
         ) : null}

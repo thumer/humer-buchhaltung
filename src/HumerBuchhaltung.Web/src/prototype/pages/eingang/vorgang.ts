@@ -23,6 +23,7 @@ export const herkuenfte: Record<Herkunft, { label: string; kurz: string; icon: L
   Upload: { label: 'hochgeladen', kurz: 'Hochgeladen', icon: Upload },
   Foto: { label: 'als Foto vom Handy', kurz: 'Foto', icon: Camera },
   Manuell: { label: 'von Hand', kurz: 'Von Hand', icon: PenLine },
+  Erzeugt: { label: 'von der Anwendung erstellt', kurz: 'Anwendung', icon: FileSpreadsheet },
 }
 
 /** How the Eingang names a Vorschlag: what its first position is for, and how many more there are. */

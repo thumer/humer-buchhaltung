@@ -123,6 +123,7 @@ public sealed class StammdatenImportTests
         Assert.IsFalse(category.GetProperty("regelmaessigWiederkehrend").GetBoolean());
         Assert.IsFalse(category.GetProperty("nichtAnsetzbar").GetBoolean());
         Assert.AreEqual(JsonValueKind.Null, category.GetProperty("nichtAnsetzbareKostenart").ValueKind);
+        Assert.AreEqual(JsonValueKind.Null, category.GetProperty("ueblicherPrivatanteilProzent").ValueKind);
         Assert.AreEqual(JsonValueKind.Null, partner.GetProperty("defaultSteuerschluessel").ValueKind);
         Assert.IsEmpty(vorlagen!);
     }
@@ -292,6 +293,7 @@ public sealed class StammdatenImportTests
         Assert.AreEqual("Einspeisung", categories![0].Data.GetProperty("name").GetString(), "Einnahmen come before Ausgaben.");
         Assert.HasCount(6, vorlagen!, "The Vorlagen of the prototype.");
         Assert.AreEqual(2, categories!.Count(category => category.Data.GetProperty("nichtAnsetzbar").GetBoolean()));
+        Assert.AreEqual(40m, categories!.Single(category => category.Data.GetProperty("name").GetString() == "Telefon und Internet").Data.GetProperty("ueblicherPrivatanteilProzent").GetDecimal(), "A usual Privatanteil the Buchung form proposes.");
         Assert.IsTrue(DemoSeed.Load().Mandanten!.All(mandant => mandant.Users!.All(email => email.EndsWith("@example.invalid", StringComparison.Ordinal))));
     }
 }

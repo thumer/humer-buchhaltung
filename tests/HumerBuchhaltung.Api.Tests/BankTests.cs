@@ -873,6 +873,118 @@ public sealed class BankTests
         StringAssert.Contains(geklaert.GetProperty("hinweis").GetString(), "Buchungsliste");
     }
 
+    // --- The lines at the Buchung -------------------------------------------------------------------------------------------
+
+    private static JsonElement[] Bankzeilen(JsonElement buchung) => [.. buchung.GetProperty("bankzeilen").EnumerateArray()];
+
+    private static async Task<JsonElement> ImJahrAsync(Books books, Guid id) =>
+        (await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/buchungen?jahr=2026")).GetProperty("buchungen").EnumerateArray().Single(buchung => Id(buchung) == id);
+
+    [TestMethod]
+    public async Task Buchung_ShowsTheLineThatPaidIt_InTheListAndAlone_AndNotOnceTakenBack()
+    {
+        using var books = await NewBooksAsync();
+        var buchung = await AusgabeAsync(books, "RE-2026-0711", "2026-10-14", null, 280m);
+        var ohne = await AusgabeAsync(books, "RE-2026-0712", "2026-10-15", null, 10m);
+        await ImportOkAsync(books, Datei(Zeile("20.10.2026", -336m, AnElektro("RE-2026-0711"))));
+        var zeile = (await ZeilenAsync(books, "Offen")).Single();
+        Assert.IsEmpty(Bankzeilen(await BuchungAsync(books, Id(buchung))), "Nothing assigned yet.");
+
+        var zugeordnet = await ZuordnenOkAsync(books, zeile);
+        var einzeln = Bankzeilen(await BuchungAsync(books, Id(buchung))).Single();
+        var inListe = Bankzeilen(await ImJahrAsync(books, Id(buchung))).Single();
+
+        Assert.AreEqual(Id(zeile), Id(einzeln));
+        Assert.AreEqual(books.Konto, einzeln.GetProperty("bankkontoId").GetGuid());
+        Assert.AreEqual("Firmenkonto", einzeln.GetProperty("bankkontoLabel").GetString(), "Named as the bank page names the account.");
+        Assert.AreEqual("2026-10-20", einzeln.GetProperty("buchungsdatum").GetString());
+        Assert.AreEqual(-336m, einzeln.GetProperty("betrag").GetDecimal(), "With the sign of the account.");
+        Assert.AreEqual(zeile.GetProperty("text").GetString(), einzeln.GetProperty("text").GetString());
+        Assert.AreEqual(zugeordnet.GetProperty("zuruecknehmbar").GetBoolean(), einzeln.GetProperty("zuruecknehmbar").GetBoolean(), "The rule of the bank page.");
+        Assert.IsTrue(einzeln.GetProperty("zuruecknehmbar").GetBoolean());
+        Assert.AreEqual(einzeln.ToString(), inListe.ToString(), "The year list shows the same as the single read.");
+        Assert.IsEmpty(Bankzeilen(await ImJahrAsync(books, Id(ohne))));
+
+        using var zurueck = await books.Client.DeleteAsync($"{books.Bank}/zeilen/{Id(zeile)}/klaerung?version={Version(zugeordnet)}");
+        Assert.AreEqual(HttpStatusCode.OK, zurueck.StatusCode, await zurueck.Content.ReadAsStringAsync());
+        Assert.IsEmpty(Bankzeilen(await BuchungAsync(books, Id(buchung))), "Taken back: gone.");
+        Assert.IsEmpty(Bankzeilen(await ImJahrAsync(books, Id(buchung))));
+    }
+
+    [TestMethod]
+    public async Task Sammelzahlung_EachBuchungShowsTheLine_WithItsOwnPart()
+    {
+        using var books = await NewBooksAsync();
+        var erste = await AusgabeAsync(books, "RE-2026-0721", "2026-10-01", null, 100m);
+        var zweite = await AusgabeAsync(books, "RE-2026-0722", "2026-10-03", null, 50m);
+        await ImportOkAsync(books, Datei(Zeile("10.10.2026", -180m, AnElektro("RE-2026-0721 RE-2026-0722"))));
+        var zeile = (await ZeilenAsync(books, "Offen")).Single();
+
+        await ZuordnenOkAsync(books, zeile);
+
+        var beiErster = Bankzeilen(await ImJahrAsync(books, Id(erste))).Single();
+        var beiZweiter = Bankzeilen(await ImJahrAsync(books, Id(zweite))).Single();
+        Assert.AreEqual((Id(zeile), -120m), (Id(beiErster), beiErster.GetProperty("betrag").GetDecimal()));
+        Assert.AreEqual((Id(zeile), -60m), (Id(beiZweiter), beiZweiter.GetProperty("betrag").GetDecimal()));
+    }
+
+    [TestMethod]
+    public async Task Teilzahlung_TheBuchungShowsBothLines_AndOnlyTheLastCanBeTakenBack()
+    {
+        using var books = await NewBooksAsync();
+        var buchung = await AusgabeAsync(books, "RE-2026-0731", "2026-10-01", null, 400m);
+        await ImportOkAsync(books, Datei(
+            Zeile("05.10.2026", -100m, AnElektro("RE-2026-0731 Anzahlung")),
+            Zeile("20.11.2026", -380m, AnElektro("RE-2026-0731 Rest"))));
+        await ZuordnenOkAsync(books, await ZeileAsync(books, -100m, "2026-10-05"), new[] { new { buchungId = Id(buchung), betrag = -100m } });
+        await ZuordnenOkAsync(books, await ZeileAsync(books, -380m, "2026-11-20"));
+
+        var zeilen = Bankzeilen(await BuchungAsync(books, Id(buchung)));
+
+        CollectionAssert.AreEqual(new[] { "2026-10-05", "2026-11-20" }, zeilen.Select(zeile => zeile.GetProperty("buchungsdatum").GetString()).ToArray(), "Oldest first.");
+        CollectionAssert.AreEqual(new[] { -100m, -380m }, zeilen.Select(zeile => zeile.GetProperty("betrag").GetDecimal()).ToArray());
+        CollectionAssert.AreEqual(new[] { false, true }, zeilen.Select(zeile => zeile.GetProperty("zuruecknehmbar").GetBoolean()).ToArray(), "The first part goes back only after the one that completed the payment.");
+        CollectionAssert.AreEqual(zeilen.Select(zeile => zeile.ToString()).ToArray(), Bankzeilen(await ImJahrAsync(books, Id(buchung))).Select(zeile => zeile.ToString()).ToArray());
+    }
+
+    [TestMethod]
+    public async Task Vorschlag_FromALine_ShowsItsLine_InTheEingangAndOnceConfirmed()
+    {
+        using var books = await NewBooksAsync();
+        await ImportOkAsync(books, Datei(Zeile("16.11.2026", -12.48m, AnElektro("Ersatzteil"))));
+        var zeile = (await ZeilenAsync(books, "Offen")).Single();
+        var imEingang = await PostOkAsync(books.Client, $"{books.Bank}/zeilen/{Id(zeile)}/vorschlag", new { version = Version(zeile) });
+        var vorschlagId = imEingang.GetProperty("vorschlagBuchungId").GetGuid();
+
+        var vorschlag = (await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/vorschlaege/{vorschlagId}")).GetProperty("buchung");
+        var wartend = Bankzeilen(vorschlag).Single();
+        await PostOkAsync(books.Client, $"{books.Path}/vorschlaege/confirm", new { vorschlaege = new[] { new { id = vorschlagId, version = vorschlag.GetProperty("version").GetInt32() } } });
+        var bestaetigt = Bankzeilen(await BuchungAsync(books, vorschlagId)).Single();
+
+        Assert.AreEqual((Id(zeile), -12.48m, true), (Id(wartend), wartend.GetProperty("betrag").GetDecimal(), wartend.GetProperty("zuruecknehmbar").GetBoolean()), "Zurücknehmen rejects the waiting Vorschlag.");
+        Assert.AreEqual((Id(zeile), false), (Id(bestaetigt), bestaetigt.GetProperty("zuruecknehmbar").GetBoolean()), "Once confirmed, the Buchung is changed in the Buchungsliste.");
+    }
+
+    [TestMethod]
+    public async Task Buchung_NeverShowsALineOfAnotherMandant()
+    {
+        using var eigene = await NewBooksAsync();
+        using var andere = await NewBooksAsync();
+        var buchung = await AusgabeAsync(eigene, "RE-2026-0741", "2026-10-14", null, 280m);
+        await ImportOkAsync(andere, Datei(Zeile("20.10.2026", -336m, AnElektro("RE-2026-0741"))));
+        var fremdeZeile = (await ZeilenAsync(andere)).Single();
+
+        // An assignment in the other Mandant naming this Buchung, as no step of the application would ever store it.
+        await using (var context = StandaloneAppDbContext.Create(s_factory.ConnectionString))
+        {
+            context.Add(Domain.Bank.Bankzuordnung.Create(Guid.CreateVersion7(), andere.MandantId, Id(fremdeZeile), Id(buchung), null, -336m, false, null, null, new Confirmation(andere.User.Id, DateTimeOffset.UtcNow)));
+            await context.SaveChangesAsync();
+        }
+
+        Assert.IsEmpty(Bankzeilen(await BuchungAsync(eigene, Id(buchung))));
+        Assert.IsEmpty(Bankzeilen(await ImJahrAsync(eigene, Id(buchung))));
+    }
+
     // --- Access -----------------------------------------------------------------------------------------------------------------
 
     [TestMethod]

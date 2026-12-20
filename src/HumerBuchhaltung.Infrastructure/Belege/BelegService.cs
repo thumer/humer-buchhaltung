@@ -169,7 +169,8 @@ internal sealed partial class BelegService(
 
     /// <summary>
     /// The Belege as the screens read them, each naming what it goes with by the same rules that refuse laying it off: the
-    /// invoice whose PDF it is, the yearly transfer whose annex it is, the Lohnzettel whose PDF it is (then it is zugeordnet).
+    /// invoice whose PDF it is, the yearly transfer whose annex it is, the Lohnzettel whose PDF it is (then it is zugeordnet);
+    /// and what its last recognition read.
     /// </summary>
     private async Task<List<BelegInfo>> InfosAsync(IReadOnlyList<Beleg> belege, CancellationToken cancellationToken)
     {
@@ -185,10 +186,12 @@ internal sealed partial class BelegService(
         var erzeugt = belege.Where(beleg => beleg is { Herkunft: Herkunft.Erzeugt, BuchungId: not null }).Select(beleg => beleg.BuchungId!.Value).ToList();
         var uebernahmen = await Buchhaltung.Jahresuebernahmen.FuerBuchungenAsync(context, erzeugt, cancellationToken);
         var aufbewahren = await AufbewahrenBisAsync([.. belege.Select(beleg => beleg.BuchungId).OfType<Guid>().Distinct()], cancellationToken);
+        var erkannt = await ErkanntJeBeleg.LesenAsync(context, ids, cancellationToken);
         return
         [
             .. belege.Select(beleg => BelegInfo.From(beleg) with
             {
+                Erkannt = erkannt.GetValueOrDefault(beleg.Id),
                 Rechnung = rechnungFuer.GetValueOrDefault(beleg.Id),
                 Jahresuebernahme = beleg is { Herkunft: Herkunft.Erzeugt, BuchungId: { } buchungId } ? uebernahmen.GetValueOrDefault(buchungId) : null,
                 AufbewahrenBis = beleg.BuchungId is { } id && aufbewahren.TryGetValue(id, out var bis) ? bis : null,
