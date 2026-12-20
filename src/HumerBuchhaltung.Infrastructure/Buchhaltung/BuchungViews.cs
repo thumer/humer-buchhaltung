@@ -47,6 +47,7 @@ internal static class BuchungViews
         var stichtage = buchungen.ToDictionary(buchung => buchung.Id, perioden.StichtagWieBestaetigt);
         var jahresuebernahmen = await Jahresuebernahmen.FuerBuchungenAsync(context, ids, cancellationToken);
         var rechnungen = await Rechnungsbuchungen.FuerBuchungenAsync(context, ids, cancellationToken);
+        var bankzeilen = await Bank.BuchungBankzeilen.FuerBuchungenAsync(context, ids, cancellationToken);
 
         return
         [
@@ -97,7 +98,10 @@ internal static class BuchungViews
                         buchung.EaJahr,
                         stichtag.Vorlaeufig ? null : stichtag.PeriodenTag,
                         stichtag.Vorlaeufig ? null : perioden.ZeitraumOf(stichtag.PeriodenTag)?.Kennung,
-                        rechnungen.GetValueOrDefault(buchung.Id));
+                        rechnungen.GetValueOrDefault(buchung.Id))
+                    {
+                        Bankzeilen = [.. bankzeilen[buchung.Id]],
+                    };
                 })
                 .OrderBy(view => view.Stichtag)
                 .ThenBy(view => view.Belegnummer, StringComparer.Create(CultureInfo.GetCultureInfo("de-AT"), CompareOptions.NumericOrdering | CompareOptions.IgnoreCase))

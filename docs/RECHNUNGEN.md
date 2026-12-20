@@ -138,7 +138,7 @@ Kleinunternehmer dürfen seit 2025 immer die vereinfachte Rechnung nach § 11 Ab
 
 - Steuerschlüssel je Position nach dem Steuerprofil am Tag der Leistung (`leistungBis`, sonst Rechnungsdatum): Kleinunternehmer nur `KU` (keine Umsatzsteuer, geht in keine UVA-Kennzahl), Regelbesteuerung `USt20` (Vorgabe) oder `USt10`.
 - Netto je Position = Menge × Einzelpreis, auf den Cent; Umsatzsteuer je Position auf den Cent; Summen aus den gerundeten Positionen, je Steuersatz.
-- Kleinunternehmer-Hinweis auf jeder Rechnung: „Umsatzsteuerfrei aufgrund der Kleinunternehmerregelung gemäß § 6 Abs. 1 Z 27 UStG.“ (aus dem Regelwerk des Jahres).
+- Kleinunternehmer-Hinweis auf jeder Rechnung: „Umsatzsteuerbefreit – Kleinunternehmer gemäß § 6 Abs. 1 Z 27 UStG 1994“ (aus dem Regelwerk des Jahres, unter den Summen; bereits ausgestellte Rechnungen behalten ihr gespeichertes PDF mit dem früheren Wortlaut).
 - Kategorie je Position: Vorgabe aus den Einstellungen; muss eine Einnahmen-Kategorie mit Zeile im Jahr sein (prüft die Buchhaltung).
 
 ### Buchung

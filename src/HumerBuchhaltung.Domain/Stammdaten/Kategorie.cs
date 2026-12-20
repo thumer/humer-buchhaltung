@@ -37,7 +37,8 @@ public sealed record KategorieData(
     IReadOnlyList<AuswertungszeileZuordnung>? Auswertungszeilen = null,
     bool RegelmaessigWiederkehrend = false,
     string? NichtAnsetzbareKostenart = null,
-    string? VeranlagungZeile = null);
+    string? VeranlagungZeile = null,
+    decimal? UeblicherPrivatanteilProzent = null);
 
 /// <summary>
 /// What an Einnahme or Ausgabe is about ("Netzkosten", "Einspeisung"). Buchungen are sorted
@@ -113,6 +114,14 @@ public sealed class Kategorie : IStammdaten<Kategorie, KategorieData>
     /// </summary>
     public Regelwerk.VeranlagungZeile? VeranlagungZeile { get; private set; }
 
+    /// <summary>
+    /// The private share in percent a position of an Ausgabe with this Kategorie usually has (office supplies also used
+    /// privately, for example 40 %); null when there is none. Only a proposal the Buchung form fills in: it changes no
+    /// calculation and no stored Buchung, whose positions carry their own share. Only for a Kategorie of kind Ausgabe,
+    /// because an Einnahme has no private share.
+    /// </summary>
+    public decimal? UeblicherPrivatanteilProzent { get; private set; }
+
     public string DisplayLabel => Name;
 
     /// <summary>Einnahmen before Ausgaben, then by the chosen order, then by name.</summary>
@@ -145,7 +154,24 @@ public sealed class Kategorie : IStammdaten<Kategorie, KategorieData>
         CheckAuswertungszeilen(data, check);
         CheckNichtAnsetzbar(data, check);
         CheckVeranlagungZeile(data, check);
+        CheckUeblicherPrivatanteil(data, check);
         return check.Errors;
+    }
+
+    /// <summary>0 to 100 with at most two decimals, and only for an Ausgabe: an Einnahme has no private share.</summary>
+    private static void CheckUeblicherPrivatanteil(KategorieData data, Checker check)
+    {
+        const string Field = "ueblicherPrivatanteilProzent";
+        if (data.UeblicherPrivatanteilProzent is null)
+        {
+            return;
+        }
+
+        check.Percent(Field, data.UeblicherPrivatanteilProzent);
+        if (data.Kind is KategorieKind.Einnahme)
+        {
+            check.Add(Field, FieldErrorCode.Inconsistent);
+        }
     }
 
     /// <summary>The code of a line of the Veranlagung, exactly as the enum names it; a Kategorie that is not entered feeds none.</summary>
@@ -270,11 +296,12 @@ public sealed class Kategorie : IStammdaten<Kategorie, KategorieData>
         RegelmaessigWiederkehrend = data.RegelmaessigWiederkehrend;
         NichtAnsetzbareKostenart = Checker.Clean(data.NichtAnsetzbareKostenart);
         VeranlagungZeile = Regelwerk.VeranlagungZeilen.TryParse(data.VeranlagungZeile, out var zeile) ? zeile : null;
+        UeblicherPrivatanteilProzent = data.UeblicherPrivatanteilProzent;
     }
 
     /// <summary>The line this Kategorie feeds in <paramref name="jahr"/>, or null when it is not assigned for that year.</summary>
     public string? AuswertungszeileFor(int jahr) => Auswertungszeilen.FirstOrDefault(entry => entry.Jahr == jahr)?.Zeile;
 
     public KategorieData ToData() =>
-        new(Name, Kind, IsActive, SortOrder, Kennzahlen, Note, NichtAnsetzbar, Hinweis, Auswertungszeilen, RegelmaessigWiederkehrend, NichtAnsetzbareKostenart, VeranlagungZeile?.ToString());
+        new(Name, Kind, IsActive, SortOrder, Kennzahlen, Note, NichtAnsetzbar, Hinweis, Auswertungszeilen, RegelmaessigWiederkehrend, NichtAnsetzbareKostenart, VeranlagungZeile?.ToString(), UeblicherPrivatanteilProzent);
 }

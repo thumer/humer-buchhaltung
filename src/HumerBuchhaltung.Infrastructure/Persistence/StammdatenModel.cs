@@ -85,6 +85,7 @@ internal static class StammdatenModel
             JsonList(entity.Property(e => e.Auswertungszeilen));
             entity.Property(e => e.NichtAnsetzbareKostenart).HasMaxLength(Kategorie.KostenartCodeMaxLength);
             entity.Property(e => e.VeranlagungZeile).HasConversion<string>().HasMaxLength(VeranlagungModel.ZeileMaxLength);
+            entity.Property(e => e.UeblicherPrivatanteilProzent).HasPrecision(5, 2);
         });
 
         builder.Entity<Geschaeftspartner>(entity =>

@@ -41,6 +41,26 @@ export interface Beleg {
    * neither laid to a Buchung, discarded nor deleted until it is taken out there. Filled like `rechnung`.
    */
   lohnzettel?: BelegLohnzettel | null
+  /**
+   * What the last stored recognition read, so that lists can tell scans apart; null when the Beleg was never read (reading
+   * a Beleg never starts a recognition). Filled like `rechnung`.
+   */
+  erkannt?: BelegErkannt | null
+}
+
+/**
+ * The gist of the last recognition of a Beleg, each part null when not read. `partnerName`: the Geschäftspartner found (as in
+ * the master data), else what was read of it („Muster GmbH, UID ATU12345678“) – the Aussteller of a bill, the Empfänger of an
+ * own invoice. `brutto`: the total
+ * as prepared (negative for a credit of a supplier). `art` as prepared.
+ */
+export interface BelegErkannt {
+  partnerName: string | null
+  belegnummer: string | null
+  /** ISO date, "2026-08-14". */
+  belegdatum: string | null
+  brutto: number | null
+  art: BuchungArt | null
 }
 
 /** The Lohnzettel whose PDF a Beleg is. */
