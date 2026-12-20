@@ -1,15 +1,13 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { buchungenJahrQuery, type BuchungEingabe as ApiEingabe, type BuchungView, type GemeldeterZeitraum } from '../../api/buchungen.ts'
+import type { BuchungEingabe as ApiEingabe, BuchungUva, BuchungView } from '../../api/buchungen.ts'
 import { regelwerkDesJahres, regelwerkeQuery } from '../../api/regelwerke.ts'
 import { stammdatenQuery, type StoredRecord } from '../../api/stammdaten.ts'
 import type { BuchungAusVorlage } from '../../api/vorlagen.ts'
-import { uvaFaelligkeit } from '../calc.ts'
-import type { Buchung, BuchungArt, BuchungEingabe, IsoDate, Meldezeitraum, PrototypStammdaten, SteuerschluesselKey, TechnischeAnlage } from '../model.ts'
+import type { Buchung, BuchungEingabe, IsoDate, PrototypStammdaten, SteuerschluesselKey, TechnischeAnlage } from '../model.ts'
 
 // The server's answers in the shapes of prototype/model.ts, which the Buchungsliste, the Buchung
 // form and the Belegprüfung were written against: Buchungen, Stammdaten with the Steuerschlüssel of
-// the year, reported periods, a Buchung prepared from a Vorlage. Nothing here reads the prototype
-// store; only the Eingang still books there (BuchungFormPage, NeueBuchungAusEingang).
+// the year, a Buchung prepared from a Vorlage. Nothing here reads the prototype store.
 
 /** A Buchung of the server in the shape of the prototype, with what only the server knows. */
 export interface EchteBuchung extends Buchung {
@@ -21,12 +19,18 @@ export interface EchteBuchung extends Buchung {
   stichtagVorlaeufig: boolean
   /** The day whose period it counts in: the start of the period its Vorsteuer is caught up in, else the Stichtag. */
   periodenTag: IsoDate
-  /** An Ausgabe caught up from a reported period: the period it counts in and the one it comes from. */
+  /** Only for an Ausgabe caught up under the earlier rule: the later period it counts in and the one it comes from. */
   nachgeholtIn?: string
   nachgeholtAus?: string
-  /** Reported, or in a reported period: only cancelled, never changed. */
+  /** Cannot be changed here (closed year, festgeschrieben, a Storno pair, an invoice or a transfer); `sperrgrund` says why. */
   gesperrt: boolean
-  /** The reported period it lies in, „3. Quartal 2026“. */
+  /** The server's sentence why it is gesperrt and what works instead; none while it can be changed. */
+  sperrgrund?: string
+  /** The closed year that keeps it; none while its years are open. */
+  abgeschlossenIn?: number
+  /** Where it stands in the UVA (reported, differs from the report); none for a Vorschlag. */
+  uva?: BuchungUva
+  /** The reported period it lies in, „3. Quartal 2026“ – information, not a lock. */
   gemeldetIn?: string
   /** All Belege of the Buchung; `belegId` is the first. */
   belegIds: string[]
@@ -81,6 +85,9 @@ export function zuBuchung(view: BuchungView): EchteBuchung {
     nachgeholtIn: view.nachgeholtIn ?? undefined,
     nachgeholtAus: view.nachgeholtAus ?? undefined,
     gesperrt: view.gesperrt,
+    sperrgrund: view.sperrgrund ?? undefined,
+    abgeschlossenIn: view.abgeschlossenIn ?? undefined,
+    uva: view.uva ?? undefined,
     gemeldetIn: view.gemeldetIn ?? undefined,
     belegIds: view.belegIds,
     jahresuebernahme: view.jahresuebernahme,
@@ -115,47 +122,10 @@ export function zuApiEingabe(eingabe: BuchungEingabe, extra: { version?: number;
   }
 }
 
-/** The reported periods of a year in the shape the form warns with. */
-export function meldezeitraeumeAus(gemeldet: readonly GemeldeterZeitraum[]): Meldezeitraum[] {
-  return gemeldet.map((zeitraum) => {
-    const [jahr = 0, monat = 1] = zeitraum.von.split('-').map(Number)
-    return {
-      id: zeitraum.von,
-      jahr,
-      quartal: (Math.floor((monat - 1) / 3) + 1) as 1 | 2 | 3 | 4,
-      bezeichnung: zeitraum.bezeichnung,
-      von: zeitraum.von,
-      bis: zeitraum.bis,
-      status: 'Gemeldet',
-      gemeldetAm: zeitraum.gemeldetAm,
-      faelligAm: uvaFaelligkeit(zeitraum.bis),
-    }
-  })
-}
-
-/** The reported periods of the given years, from the year lists (cached for the list page). */
-export function useGemeldeteZeitraeume(mandantId: string, jahre: readonly number[]): Meldezeitraum[] {
-  return useQueries({
-    queries: [...new Set(jahre)].map((jahr) => buchungenJahrQuery(mandantId, jahr)),
-    combine: (results) => meldezeitraeumeAus(results.flatMap((result) => result.data?.gemeldeteZeitraeume ?? [])),
-  })
-}
-
 /** Today in this browser, as an ISO day. */
 export function heuteEcht(): IsoDate {
   const now = new Date()
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-}
-
-/**
- * The day that decides the period under Istbesteuerung, for the early warning while typing: an
- * Einnahme when paid, an Ausgabe when paid but not before the invoice. Unpaid: none yet. Only a
- * hint – the server decides by the rule set and refuses what lands in a reported period.
- */
-export function istStichtag(art: BuchungArt, belegdatum: IsoDate, zahlungsdatum: IsoDate | undefined): IsoDate | undefined {
-  if (!zahlungsdatum) return undefined
-  if (art === 'Einnahme') return zahlungsdatum
-  return zahlungsdatum > belegdatum ? zahlungsdatum : belegdatum
 }
 
 function text(record: StoredRecord, field: string): string | undefined {

@@ -1,4 +1,4 @@
-import { Landmark, Undo2 } from 'lucide-react'
+import { GitCompareArrows, Landmark, Undo2 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Badge } from '../../../ui/Feedback.tsx'
 import { Kbd } from '../../../ui/Keyboard.tsx'
@@ -71,17 +71,32 @@ export function BuchungenLegend({ ohneUva }: { ohneUva?: boolean }) {
         </Entry>
         <Entry term="von Hand · aus Beleg · aus Bankzeile">Woher die Buchung stammt, klein bei der Beleg-Nr.</Entry>
         <Entry term="40 % privat">Ein Teil der Ausgabe ist privat; bei verschiedenen Anteilen je Position steht „Privatanteil“.</Entry>
+        {ohneUva ? null : (
+          <>
+            <Entry term={<StatusBadge status="Gemeldet" />}>
+              In einer UVA gemeldet. Die Buchung bleibt änderbar und löschbar bis zum Jahresabschluss; die Meldung bleibt, wie sie ist.
+            </Entry>
+            <Entry
+              term={
+                <span className="inline-flex items-center gap-1 text-sm">
+                  <GitCompareArrows aria-hidden="true" className="size-3.5" /> seit Meldung geändert
+                </span>
+              }
+            >
+              Die Buchung ist anders, als sie gemeldet wurde, oder zählt jetzt in einem anderen Zeitraum; „nach Meldung dazugekommen“: erst nach der Meldung ihres
+              Zeitraums erfasst. Die Seite „UVA“ zeigt den Unterschied.
+            </Entry>
+          </>
+        )}
         <Entry
           term={
             <>
-              {ohneUva ? null : <StatusBadge status="Gemeldet" />}
               <StatusBadge status="Festgeschrieben" />
+              <Badge>Jahr abgeschlossen</Badge>
             </>
           }
         >
-          {ohneUva
-            ? 'Festgeschrieben heißt: in einer abgegebenen Erklärung enthalten und gesperrt – korrigiert wird mit einem Storno. Eine bestätigte Buchung ohne solches Zeichen ist noch änderbar.'
-            : 'Gemeldet heißt: in einer abgegebenen UVA enthalten, Festgeschrieben: in einer abgegebenen Erklärung. Beides ist gesperrt – korrigiert wird mit einem Storno. Eine bestätigte Buchung ohne solches Zeichen ist noch änderbar.'}
+          Das Jahr ist abgeschlossen: Die Buchung bleibt, wie sie ist. Korrigiert wird nur noch mit einem Storno im offenen Jahr.
         </Entry>
         <Entry
           term={
@@ -90,8 +105,8 @@ export function BuchungenLegend({ ohneUva }: { ohneUva?: boolean }) {
             </>
           }
         >
-          Hebt eine Buchung mit umgekehrten Beträgen auf. Das Original bleibt unverändert stehen; beide tragen dieselbe Beleg-Nr. und verweisen
-          aufeinander.
+          Hebt eine Buchung mit umgekehrten Beträgen auf. Das Original bleibt unverändert stehen; beide tragen dieselbe Beleg-Nr. und verweisen aufeinander.
+          Neu storniert wird nur noch eine Buchung eines abgeschlossenen Jahres; im offenen Jahr wird stattdessen geändert oder gelöscht.
         </Entry>
       </dl>
       <p className="flex flex-wrap items-center gap-x-5 gap-y-2 pointer-coarse:hidden">

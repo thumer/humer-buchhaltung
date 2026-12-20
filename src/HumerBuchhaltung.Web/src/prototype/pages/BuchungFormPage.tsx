@@ -29,27 +29,30 @@ import { Amount, PageHeader, SplitView, WidePage } from '../../ui/Layout.tsx'
 import { useToast } from '../../ui/Toast.tsx'
 import { BelegeDerBuchung } from '../buchung/BelegeDerBuchung.tsx'
 import { BuchungForm, type SpeicherWeise } from '../buchung/BuchungForm.tsx'
-import { eingabeAusVorlage, heuteEcht, useEchteStammdaten, useGemeldeteZeitraeume, zuApiEingabe, zuBuchung, type EchteBuchung } from '../buchung/echteDaten.ts'
+import { eingabeAusVorlage, heuteEcht, useEchteStammdaten, zuApiEingabe, zuBuchung, type EchteBuchung } from '../buchung/echteDaten.ts'
 import { buchungHerkunft } from '../buchung/herkunftTexte.ts'
 import { LoeschenDialog, loeschTitel } from '../buchung/LoeschenDialog.tsx'
 import { betragSatz, zurBestehendenBuchung, type Zusammenlegen } from '../buchung/SchonGebucht.tsx'
 import { StornoDialog } from '../buchung/StornoDialog.tsx'
+import { UvaHinweis } from '../buchung/UvaHinweis.tsx'
 import { Zahlung } from '../buchung/Zahlung.tsx'
 import { bruttoVon } from '../buchung/zahlungRegeln.ts'
 import { useBuchungZuruecknehmen } from '../buchung/useBuchungZuruecknehmen.ts'
 import { useFokusDanach } from '../buchung/useFokusDanach.ts'
 import { jahrVon, meldezeitraumIdVon, summeBuchung } from '../calc.ts'
 import { StatusBadge } from '../components/StatusBadge.tsx'
-import { gesperrtText, herkuenfte, titelVon } from './eingang/vorgang.ts'
+import { herkuenfte, titelVon } from './eingang/vorgang.ts'
 import { useVorschlagZusammenlegen, zusammenMeldung, zusammenSatz } from './eingang/zusammenlegen.ts'
 import type { BuchungArt, BuchungEingabe } from '../model.ts'
 import { prototypRoutes } from '../routes.ts'
 
 /**
  * Entering a Buchung by hand (buchungen/neu: empty, as Einnahme, from a Vorlage, also for a missing
- * period, or with a Beleg that waits in the Belegprüfung) and looking at, changing or cancelling an
- * existing one (buchungen/<ID>), each with its Belege beside the form. Everything is read and
- * written through the server, also a Vorschlag of the Eingang (`?vorgang=`): saving confirms it.
+ * period, or with a Beleg that waits in the Belegprüfung) and looking at, changing or deleting an
+ * existing one (buchungen/<ID>) – also a reported one while its year is open; a Storno only for one
+ * its closed year keeps (docs/AENDERN-STATT-STORNO.md) –, each with its Belege beside the form.
+ * Everything is read and written through the server, also a Vorschlag of the Eingang (`?vorgang=`):
+ * saving confirms it.
  */
 export function BuchungFormPage() {
   const { buchungId } = useParams({ strict: false })
@@ -242,7 +245,6 @@ function NeueBuchungFormular({
   const navigate = useNavigate()
   const toast = useToast()
   const zurListe = useZurListe()
-  const meldezeitraeume = useGemeldeteZeitraeume(mandantId, [jahrVon(heuteEcht()), regelJahr])
   const create = useCreateBuchung(mandantId)
   const zuruecknehmen = useBuchungZuruecknehmen(mandantId)
   const link = useLinkBeleg(mandantId)
@@ -331,7 +333,6 @@ function NeueBuchungFormular({
               stammdaten={stammdaten}
               regelwerkJahr={regelJahr}
               betraegeLautBeleg={!ausVorlage || folge !== null}
-              meldezeitraeume={meldezeitraeume}
               istbesteuerung
               autoFocus
               dublettenHinweise={{ mandantId, hatBeleg: belegIds.length > 0, herkunft: 'von Hand' }}
@@ -385,7 +386,6 @@ function VorschlagBestaetigen({ vorschlag }: { vorschlag: VorschlagView }) {
   const start = zuBuchung(buchung)
   const regelJahr = jahrVon(buchung.stichtag)
   const stammdaten = useEchteStammdaten(mandantId, regelJahr)
-  const meldezeitraeume = useGemeldeteZeitraeume(mandantId, [jahrVon(heuteEcht()), regelJahr])
   const belege = useQuery(belegeDerBuchungQuery(mandantId, buchung.id))
   const confirm = useConfirmVorschlaege(mandantId)
   const unconfirm = useUnconfirmVorschlaege(mandantId)
@@ -455,7 +455,7 @@ function VorschlagBestaetigen({ vorschlag }: { vorschlag: VorschlagView }) {
       <Kopf lead={lead} eingang={buchung.id} />
       {buchung.gesperrt ? (
         <Notice kind="warning" className="mt-6">
-          {gesperrtText(buchung)} Bitte das Datum prüfen, oder den Beleg auf der Seite „UVA“ als Nachtrag erfassen.
+          {buchung.sperrgrund ?? 'Dieser Vorschlag lässt sich so nicht bestätigen.'}
         </Notice>
       ) : null}
       <div className="mt-8">
@@ -467,7 +467,6 @@ function VorschlagBestaetigen({ vorschlag }: { vorschlag: VorschlagView }) {
               initial={start}
               stammdaten={stammdaten.data}
               regelwerkJahr={regelJahr}
-              meldezeitraeume={meldezeitraeume}
               istbesteuerung
               autoFocus
               dublettenHinweise={{
@@ -511,7 +510,6 @@ function BestehendeBuchung({ buchungId }: { buchungId: string }) {
   const buchung = ansicht ? zuBuchung(ansicht) : undefined
   const jahrDerBuchung = buchung ? jahrVon(buchung.stichtag) : jahr
   const stammdaten = useEchteStammdaten(mandantId, jahrDerBuchung)
-  const meldezeitraeume = useGemeldeteZeitraeume(mandantId, [jahrDerBuchung, jahrVon(heuteEcht())])
   const update = useUpdateBuchung(mandantId)
   const storno = useStornoBuchung(mandantId)
   const zuruecknehmen = useBuchungZuruecknehmen(mandantId)
@@ -554,20 +552,24 @@ function BestehendeBuchung({ buchungId }: { buchungId: string }) {
   }
 
   const { storniertDurch, original } = buchung
-  const gemeldet = meldezeitraeume.find((entry) => entry.bezeichnung === buchung.gemeldetIn)
-  // A Buchung of a yearly transfer is changed or taken back where it came from; once reported, a Storno corrects it.
+  // A Buchung of a yearly transfer is changed or taken back where it came from (Fahrten, Eigenverbrauch).
   const uebernahme = buchung.jahresuebernahme
   // A Buchung of an invoice follows the invoice: it is corrected there, with a Stornorechnung.
   const rechnung = buchung.rechnung ?? null
-  const nurAnsehen = buchung.gesperrt || Boolean(buchung.stornoVonId) || Boolean(storniertDurch) || Boolean(uebernahme) || rechnung !== null
-  const stornierbar = !buchung.stornoVonId && !storniertDurch && buchung.status !== 'Vorschlag' && (!uebernahme || buchung.gesperrt) && rechnung === null
+  const imStornoPaar = Boolean(buchung.stornoVonId) || Boolean(storniertDurch)
+  // What the server says (docs/AENDERN-STATT-STORNO.md): `gesperrt` is exactly „cannot be changed here“; a reported Buchung
+  // is not gesperrt. The other conditions only repeat what `gesperrt` already covers.
+  const nurAnsehen = buchung.gesperrt || imStornoPaar || Boolean(uebernahme) || rechnung !== null
+  // The one lock is a closed year (or a Buchung festgeschrieben with it): only then a Storno, dated in the open year.
+  const abgeschlossen = buchung.abgeschlossenIn !== undefined || buchung.status === 'Festgeschrieben'
+  const stornierbar = abgeschlossen && !imStornoPaar && buchung.status !== 'Vorschlag' && !uebernahme && rechnung === null
   const titel = buchung.stornoVonId ? `Storno ${buchung.belegnummer}` : `${buchung.art} ${buchung.belegnummer}`
   const version = gespeicherteVersion !== null && gespeicherteVersion > buchung.version ? gespeicherteVersion : buchung.version
   const mitBeleg = (belege.data?.length ?? 0) > 0
-  // Deleting as the server allows it (BuchungService.DeleteAsync): confirmed and not reported, not from an invoice or a
-  // yearly transfer, not cancelled by a Storno, and without a Beleg. Year closed or an Anlage on it: the server says so.
-  const loeschbarAusserBeleg = buchung.status === 'Geprueft' && !uebernahme && rechnung === null && !storniertDurch
-  const loeschbar = loeschbarAusserBeleg && belege.data !== undefined && belege.data.length === 0
+  // Deleting as the server allows it (BuchungService.DeleteAsync): confirmed – reported too – while its year is open, not
+  // from an invoice or a yearly transfer, not cancelled by a Storno (a Storno itself goes). Its Belege go back to „noch
+  // nicht gebucht“. An Anlage on it: the server says so.
+  const loeschbar = (buchung.status === 'Geprueft' || buchung.status === 'Gemeldet') && !abgeschlossen && !uebernahme && rechnung === null && !storniertDurch
   const ersteBankzeile = ansicht.bankzeilen[0]
   const herkunftSatz =
     ansicht.herkunft === 'Bank' && ersteBankzeile
@@ -609,11 +611,6 @@ function BestehendeBuchung({ buchungId }: { buchungId: string }) {
     fokusDanach(() => statusHinweis.current?.focus())
   }
 
-  const sperrText =
-    buchung.status === 'Festgeschrieben'
-      ? 'Mit der Jahreserklärung festgeschrieben. Deshalb lässt sie sich nicht mehr ändern; Korrekturen laufen als Storno.'
-      : `In der UVA für das ${buchung.gemeldetIn ?? 'Quartal'} gemeldet${gemeldet?.gemeldetAm ? ` (am ${formatDate(gemeldet.gemeldetAm)})` : ''}. Deshalb lässt sie sich nicht mehr ändern; Korrekturen laufen als Storno. Belege lassen sich weiter zuordnen.`
-
   return (
     <WidePage wide={mitBeleg}>
       <ZurueckZu />
@@ -641,31 +638,33 @@ function BestehendeBuchung({ buchungId }: { buchungId: string }) {
       />
 
       <div ref={statusHinweis} tabIndex={-1} className="mt-6 grid gap-2 empty:hidden">
-        {buchung.gesperrt ? <Notice>{sperrText}</Notice> : null}
-        {uebernahme && !buchung.gesperrt ? (
-          <Notice>
-            Aus {uebernahme.art === 'Fahrtenliste' ? `der Fahrtenliste ${uebernahme.jahr}` : `der Berechnung „Eigenverbrauch ${uebernahme.jahr}“`} übernommen. Deshalb lässt sie sich
-            hier nicht ändern;{' '}
-            {uebernahme.art === 'Fahrtenliste' ? (
-              <Link to="/m/$mandantId/fahrten" params={{ mandantId }} search={{ jahr: uebernahme.jahr }}>
-                auf der Seite „Fahrten“
-              </Link>
-            ) : (
-              <Link to="/m/$mandantId/eigenverbrauch" params={{ mandantId }} search={{ jahr: uebernahme.jahr }}>
-                auf der Seite „Eigenverbrauch“
-              </Link>
-            )}{' '}
-            lässt sich die Übernahme zurücknehmen, solange die Buchung nicht gemeldet ist.
+        {/* Why it cannot be changed here and what works instead: the server's sentence, nothing made up on this side. */}
+        {nurAnsehen ? (
+          <Notice kind={abgeschlossen ? 'warning' : 'info'}>
+            <span className="font-medium">{buchung.sperrgrund ?? 'Diese Buchung lässt sich hier nicht ändern.'}</span>
+            {uebernahme ? (
+              <span className="mt-1 block">
+                {uebernahme.art === 'Fahrtenliste' ? (
+                  <Link to="/m/$mandantId/fahrten" params={{ mandantId }} search={{ jahr: uebernahme.jahr }}>
+                    Zur Seite „Fahrten“ {uebernahme.jahr}
+                  </Link>
+                ) : (
+                  <Link to="/m/$mandantId/eigenverbrauch" params={{ mandantId }} search={{ jahr: uebernahme.jahr }}>
+                    Zur Seite „Eigenverbrauch“ {uebernahme.jahr}
+                  </Link>
+                )}
+              </span>
+            ) : null}
+            {rechnung ? (
+              <span className="mt-1 block">
+                <Link to="/m/$mandantId/rechnungen/$rechnungId" params={{ mandantId, rechnungId: rechnung.id }}>
+                  Zur {rechnung.stornorechnung ? 'Stornorechnung' : 'Rechnung'} {rechnung.nummer}
+                </Link>
+              </span>
+            ) : null}
           </Notice>
-        ) : null}
-        {rechnung ? (
-          <Notice>
-            Gebucht aus der{' '}
-            <Link to="/m/$mandantId/rechnungen/$rechnungId" params={{ mandantId, rechnungId: rechnung.id }}>
-              {rechnung.stornorechnung ? 'Stornorechnung' : 'Rechnung'} {rechnung.nummer}
-            </Link>
-            . Sie folgt der Rechnung: Bezahlt wird dort bestätigt, korrigiert mit einer Stornorechnung.
-          </Notice>
+        ) : ansicht.uva ? (
+          <UvaHinweis mandantId={mandantId} uva={ansicht.uva} />
         ) : null}
         {original ? (
           <Notice>
@@ -673,7 +672,7 @@ function BestehendeBuchung({ buchungId }: { buchungId: string }) {
             <Link to="/m/$mandantId/buchungen/$buchungId" params={{ mandantId, buchungId: original.id }}>
               {original.belegnummer} vom {formatDate(original.datum)}
             </Link>
-            . Ein Storno hebt deren Beträge mit umgekehrtem Vorzeichen auf und lässt sich nicht ändern.
+            . Es hebt deren Beträge mit umgekehrtem Vorzeichen auf.
           </Notice>
         ) : null}
         {storniertDurch ? (
@@ -685,15 +684,12 @@ function BestehendeBuchung({ buchungId }: { buchungId: string }) {
             . Die Buchung bleibt stehen, zählt zusammen mit dem Storno aber nicht mehr.
           </Notice>
         ) : null}
-        {/* While the Buchung can be changed, the form says it next to the dates. */}
+        {/* Only for an Ausgabe caught up under the earlier rule; while it can be changed, the form says it next to the dates. */}
         {buchung.nachgeholtIn && nurAnsehen ? (
           <Notice>
-            Nachgeholt aus dem {buchung.nachgeholtAus} (schon gemeldet): Die Vorsteuer zählt im {buchung.nachgeholtIn}. In der Liste der Buchungen steht
+            Nach der früheren Regel nachgeholt aus dem {buchung.nachgeholtAus}: Die Vorsteuer zählt im {buchung.nachgeholtIn}. In der Liste der Buchungen steht
             sie in diesem Zeitraum.
           </Notice>
-        ) : null}
-        {loeschbarAusserBeleg && mitBeleg ? (
-          <p className="text-sm text-ink-muted">Löschen lässt sich die Buchung, sobald kein Beleg mehr an ihr hängt („Beleg lösen“).</p>
         ) : null}
       </div>
 
@@ -725,7 +721,7 @@ function BestehendeBuchung({ buchungId }: { buchungId: string }) {
                 initial={buchung}
                 stammdaten={stammdaten.data}
                 regelwerkJahr={jahrDerBuchung}
-                meldezeitraeume={meldezeitraeume}
+                bekannterMeldezeitraum={ansicht.uva?.gemeldet ? (ansicht.uva.bezeichnung ?? undefined) : undefined}
                 istbesteuerung
                 nurWennGeaendert
                 dublettenHinweise={{ mandantId, ausserBuchungId: buchungId }}
@@ -743,11 +739,7 @@ function BestehendeBuchung({ buchungId }: { buchungId: string }) {
       {stornoOffen ? (
         <StornoDialog
           titel={titel}
-          zusatz={
-            loeschbar
-              ? 'Ein Storno lässt die Buchung stehen und hebt sie mit einer Gegenbuchung auf – richtig, wenn der Vorgang nachvollziehbar bleiben soll, etwa bei einer zurückgenommenen Lieferung. Ist die Buchung nur doppelt oder irrtümlich erfasst, passt „Löschen“ besser.'
-              : undefined
-          }
+          abgeschlossenIn={buchung.abgeschlossenIn}
           onClose={() => setStornoOffen(false)}
           onStorno={stornieren}
         />

@@ -9,7 +9,7 @@ import { ApiError } from '../api/client.ts'
 import { errorText } from '../api/queries.ts'
 import { useMandantId } from '../app/mandantContext.ts'
 import { BuchungForm } from '../prototype/buchung/BuchungForm.tsx'
-import { heuteEcht, useEchteStammdaten, useGemeldeteZeitraeume, zuApiEingabe } from '../prototype/buchung/echteDaten.ts'
+import { useEchteStammdaten, zuApiEingabe } from '../prototype/buchung/echteDaten.ts'
 import { betragSatz, type NeuEingegeben, type Zusammenlegen } from '../prototype/buchung/SchonGebucht.tsx'
 import { toCents } from '../prototype/calc.ts'
 import type { BuchungEingabe } from '../prototype/model.ts'
@@ -94,7 +94,6 @@ function Formular({ zeile }: { zeile: Bankbewegung }) {
   const toast = useToast()
   const jahr = Number(zeile.buchungsdatum.slice(0, 4))
   const stammdaten = useEchteStammdaten(mandantId, jahr)
-  const meldezeitraeume = useGemeldeteZeitraeume(mandantId, [jahr, Number(heuteEcht().slice(0, 4))])
   const buchen = useBuchungAusZeile(mandantId)
   const zuordnen = useZuordnen(mandantId)
   const zuruecknehmen = useZuruecknehmen(mandantId)
@@ -181,7 +180,6 @@ function Formular({ zeile }: { zeile: Bankbewegung }) {
           stammdaten={stammdaten.data}
           regelwerkJahr={jahr}
           betraegeLautBeleg={false}
-          meldezeitraeume={meldezeitraeume}
           istbesteuerung
           autoFocus
           dublettenHinweise={{ mandantId, hatBankzeile: true, herkunft: 'aus Bankzeile' }}
