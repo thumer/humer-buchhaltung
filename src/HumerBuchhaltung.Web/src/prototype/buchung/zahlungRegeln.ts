@@ -40,11 +40,6 @@ export function kannBankzeileBekommen(buchung: BuchungView): boolean {
   return buchung.zahlungsweg !== 'Entnahme' && !buchung.stornoVonId && !buchung.storniertDurch && buchung.status === 'Geprueft'
 }
 
-/** „RE-0042 “ and „RE-42“ alike: without blanks and leading zeros, case ignored. */
-export function vergleichsnummer(nummer: string | null | undefined): string {
-  return (nummer ?? '').replace(/\s+/g, '').replace(/^0+/, '').toLocaleUpperCase('de-AT')
-}
-
 /** The server's sentences for a refused step: those of its fields, else its message. */
 export function fehlerText(error: unknown): string {
   if (error instanceof ApiError) {

@@ -6,6 +6,7 @@ import {
   useKeinGeschaeftsfall,
   useVorschlagAusZeile,
   useZuordnen,
+  useZuruecknehmen,
   type BankBuchungTreffer,
   type Bankbewegung,
   type BankNeueBuchung,
@@ -23,7 +24,7 @@ import { Badge, Loading, Notice } from '../ui/Feedback.tsx'
 import { CheckField, MoneyField, SelectField, TextAreaField, TextField } from '../ui/Field.tsx'
 import { formatCount, formatDate, formatEuro } from '../ui/format.ts'
 import { Amount } from '../ui/Layout.tsx'
-import { grundWahl, kurzText, vorschlagTitel } from './texte.ts'
+import { gemischt, grundWahl, kurzText, mitVorzeichen, vorschlagName } from './texte.ts'
 
 // The dialogs of the bank page: each step on a line is confirmed here by a person, with what it will do said beforehand.
 // Nothing is assigned, booked or marked without „Zuordnen“, „In den Eingang legen“ or „Speichern“.
@@ -49,30 +50,77 @@ function zeileBeschreibung(zeile: Bankbewegung) {
   return `${formatDate(zeile.buchungsdatum)} · ${formatEuro(zeile.betrag)} · ${kurzText(zeile)}`
 }
 
-/** A Buchung of a proposal or a search: number, partner, date, amounts and what assigning would change. */
-export function PostenZeile({ posten, mitBetrag = true }: { posten: BankVorschlagPosten; mitBetrag?: boolean }) {
+/**
+ * A Buchung of a proposal or a search: number, partner, date, amounts and what assigning would change (`hinweis`, the
+ * server's sentence). In a dialog with the choice „Zahlungsdatum der Bank übernehmen“ that choice says the days instead
+ * (`ohneTagwahl`). `vorzeichen` writes the part with its direction, for a line that nets Buchungen of both directions.
+ */
+export function PostenZeile({
+  posten,
+  mitBetrag = true,
+  vorzeichen = false,
+  ohneTagwahl = false,
+}: {
+  posten: BankVorschlagPosten
+  mitBetrag?: boolean
+  vorzeichen?: boolean
+  ohneTagwahl?: boolean
+}) {
+  const hinweis = ohneTagwahl && posten.zahlungsdatumUebernehmbar ? null : posten.hinweis
   return (
     <div className="grid gap-0.5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
         <span className="min-w-0 font-semibold [overflow-wrap:anywhere]">
           {posten.belegnummer} · {posten.partnerName}
         </span>
-        {mitBetrag ? <Amount value={posten.betrag} /> : null}
+        {mitBetrag ? vorzeichen ? <span className="whitespace-nowrap tabular-nums">{mitVorzeichen(posten.betrag)}</span> : <Amount value={posten.betrag} /> : null}
       </div>
       <span className="text-sm text-ink-muted">
         {posten.art} vom {formatDate(posten.belegdatum)} · brutto {formatEuro(posten.brutto)}
         {/* `offen` carries the sign of the account; only a part already covered by a bank line makes it worth a word. */}
         {Math.abs(posten.offen) !== Math.abs(posten.brutto) ? ` · davon noch ohne Bankzeile ${formatEuro(Math.abs(posten.offen))}` : ''}
         {posten.rechnungNummer ? ` · Rechnung ${posten.rechnungNummer}` : ''}
+        {posten.zahlungsdatum ? ` · bezahlt am ${formatDate(posten.zahlungsdatum)}` : ''}
       </span>
-      {posten.hinweis ? <span className="text-sm">{posten.hinweis}</span> : null}
+      {hinweis ? <span className="text-sm">{hinweis}</span> : null}
     </div>
   )
 }
 
-/** Whether a Buchung is paid already on another day than the line's: then the person decides which day counts. */
-const andererZahlungstag = (posten: readonly BankVorschlagPosten[], zeile: Bankbewegung) =>
-  posten.some((eintrag) => eintrag.zahlungsdatum !== null && eintrag.zahlungsdatum !== zeile.buchungsdatum)
+/**
+ * „Zahlungsdatum der Bank übernehmen“, exactly where the server says the day of a Buchung paid already may still become
+ * the line's (`zahlungsdatumUebernehmbar`); chosen beforehand. The sentence names both days and the one that will count.
+ * Where the day may not change, the Buchung's `hinweis` gives the server's reason instead and nothing is offered.
+ */
+export function ZahlungstagWahl({
+  posten,
+  banktag,
+  checked,
+  onChange,
+}: {
+  posten: readonly BankVorschlagPosten[]
+  banktag: string
+  checked: boolean
+  onChange: (uebernehmen: boolean) => void
+}) {
+  const betroffen = posten.flatMap((eintrag) => (eintrag.zahlungsdatumUebernehmbar && eintrag.zahlungsdatum ? [{ ...eintrag, zahlungsdatum: eintrag.zahlungsdatum }] : []))
+  const [einzige] = betroffen
+  if (!einzige) return null
+  const bank = formatDate(banktag)
+  const laut =
+    betroffen.length === 1
+      ? `Laut Buchung bezahlt am ${formatDate(einzige.zahlungsdatum)}, laut Bank am ${bank}.`
+      : `Laut Buchung bezahlt: ${betroffen.map((eintrag) => `${eintrag.belegnummer} am ${formatDate(eintrag.zahlungsdatum)}`).join(', ')}; laut Bank am ${bank}.`
+  const gilt = checked
+    ? `Es gilt der ${bank} laut Bank.`
+    : betroffen.length === 1
+      ? `Es bleibt der ${formatDate(einzige.zahlungsdatum)} laut Buchung.`
+      : 'Es bleibt der Tag laut Buchung.'
+  return <CheckField label="Zahlungsdatum der Bank übernehmen" hint={`${laut} ${gilt}`} checked={checked} onChange={(event) => onChange(event.target.checked)} />
+}
+
+/** Whether the choice of the day is offered for these Buchungen (see `ZahlungstagWahl`). */
+export const tagWaehlbar = (posten: readonly BankVorschlagPosten[]) => posten.some((eintrag) => eintrag.zahlungsdatumUebernehmbar && eintrag.zahlungsdatum !== null)
 
 /** Assigning a line as a proposal shows it: one Buchung, several (Sammelzahlung) or part of one (Teilzahlung). */
 export function ZuordnenDialog({
@@ -90,9 +138,12 @@ export function ZuordnenDialog({
 }) {
   const zuordnen = useZuordnen(mandantId)
   const [merken, setMerken] = useState(false)
-  const [zahlungsdatum, setZahlungsdatum] = useState(false)
+  const [zahlungsdatum, setZahlungsdatum] = useState(true)
   const [fehler, setFehler] = useState<string | null>(null)
-  const anderer = andererZahlungstag(vorschlag.posten, zeile)
+  const tagwahl = tagWaehlbar(vorschlag.posten)
+  // A line that nets Buchungen of both directions (a credit and its invoice): each part shows its direction.
+  const beideRichtungen = gemischt(vorschlag)
+  const summe = vorschlag.posten.reduce((bisher, posten) => bisher + Math.round(posten.betrag * 100), 0) / 100
 
   function senden(event: FormEvent) {
     event.preventDefault()
@@ -103,7 +154,7 @@ export function ZuordnenDialog({
           bewegungId: zeile.id,
           version: zeile.version,
           posten: vorschlag.posten.map((posten) => ({ buchungId: posten.buchungId, betrag: posten.betrag })),
-          zahlungsdatumUebernehmen: anderer && zahlungsdatum,
+          zahlungsdatumUebernehmen: tagwahl && zahlungsdatum,
           merken,
         },
       ],
@@ -111,32 +162,44 @@ export function ZuordnenDialog({
     )
   }
 
-  const erklaerung =
-    vorschlag.art === 'Sammelzahlung'
+  const erklaerung = beideRichtungen
+    ? `Die Zeile verrechnet ${formatCount(vorschlag.posten.length, 'Buchung', 'Buchungen')} desselben Partners in beide Richtungen: Jede bekommt ihren Teil in ihrer eigenen Richtung.`
+    : vorschlag.art === 'Sammelzahlung'
       ? `Die Zeile bezahlt ${formatCount(vorschlag.posten.length, 'Buchung', 'Buchungen')} auf einmal.`
       : vorschlag.art === 'Teilzahlung'
         ? 'Die Zeile bezahlt einen Teil der Buchung; den Rest deckt eine spätere Zahlung.'
         : 'Die Zeile bezahlt diese Buchung.'
 
   return (
-    <Dialog title={`${vorschlagTitel[vorschlag.art]} zuordnen`} description={zeileBeschreibung(zeile)} onClose={onClose}>
+    <Dialog title={`${vorschlagName(vorschlag)} zuordnen`} description={zeileBeschreibung(zeile)} onClose={onClose}>
       <form onSubmit={senden} noValidate className="grid gap-5">
         <p>{erklaerung} Die Zahlung wird bei der Buchung vermerkt; das lässt sich zurücknehmen, solange nichts davon gemeldet ist.</p>
+        {vorschlag.begruendung.length > 0 ? (
+          <ul className="grid gap-0.5 text-sm text-ink-muted">
+            {vorschlag.begruendung.map((satz) => (
+              <li key={satz}>{satz}</li>
+            ))}
+          </ul>
+        ) : null}
         <ul className="divide-y divide-line rounded-card border border-line">
           {vorschlag.posten.map((posten) => (
             <li key={posten.buchungId} className="px-4 py-3">
-              <PostenZeile posten={posten} />
+              <PostenZeile posten={posten} vorzeichen={beideRichtungen} ohneTagwahl />
             </li>
           ))}
+          {vorschlag.posten.length > 1 ? (
+            <li className="flex flex-wrap items-baseline justify-between gap-x-4 px-4 py-3">
+              <span className="font-semibold">Zusammen</span>
+              <span className="text-right">
+                <span className="font-semibold whitespace-nowrap tabular-nums">{beideRichtungen ? mitVorzeichen(summe) : formatEuro(summe)}</span>
+                <span className="block text-sm text-ink-muted">
+                  {Math.round(summe * 100) === Math.round(zeile.betrag * 100) ? 'genau der Betrag der Zeile' : `Betrag der Zeile ${formatEuro(zeile.betrag)}`}
+                </span>
+              </span>
+            </li>
+          ) : null}
         </ul>
-        {anderer ? (
-          <CheckField
-            label="Zahlungsdatum der Bank übernehmen"
-            hint={`Die Buchung hat schon ein anderes Zahlungsdatum. Angehakt gilt der ${formatDate(zeile.buchungsdatum)} laut Bank.`}
-            checked={zahlungsdatum}
-            onChange={(event) => setZahlungsdatum(event.target.checked)}
-          />
-        ) : null}
+        {tagwahl ? <ZahlungstagWahl posten={vorschlag.posten} banktag={zeile.buchungsdatum} checked={zahlungsdatum} onChange={setZahlungsdatum} /> : null}
         <CheckField label="Regel merken" hint={merkenHinweis} checked={merken} onChange={(event) => setMerken(event.target.checked)} />
         {fehler ? <Notice kind="error">{fehler}</Notice> : null}
         <DialogActions>
@@ -172,11 +235,11 @@ export function AndereBuchungDialog({
   const treffer = useQuery(bankSucheQuery(mandantId, zeile.id, suche))
   const [gewaehlt, setGewaehlt] = useState<{ treffer: BankBuchungTreffer; betrag: number | null }[]>([])
   const [merken, setMerken] = useState(false)
-  const [zahlungsdatum, setZahlungsdatum] = useState(false)
+  const [zahlungsdatum, setZahlungsdatum] = useState(true)
   const [fehler, setFehler] = useState<string | null>(null)
 
   const posten = gewaehlt.map((eintrag) => eintrag.treffer.buchung)
-  const anderer = andererZahlungstag(posten, zeile)
+  const tagwahl = tagWaehlbar(posten)
   const mehrere = gewaehlt.length > 1
   const summe = gewaehlt.reduce((bisher, eintrag) => bisher + Math.round((eintrag.betrag ?? 0) * 100), 0) / 100
   const passt = !mehrere || Math.round(summe * 100) === Math.round(zeile.betrag * 100)
@@ -199,7 +262,7 @@ export function AndereBuchungDialog({
           posten: mehrere
             ? gewaehlt.map((eintrag) => ({ buchungId: eintrag.treffer.buchung.buchungId, betrag: eintrag.betrag }))
             : gewaehlt.map((eintrag) => ({ buchungId: eintrag.treffer.buchung.buchungId, betrag: null })),
-          zahlungsdatumUebernehmen: anderer && zahlungsdatum,
+          zahlungsdatumUebernehmen: tagwahl && zahlungsdatum,
           merken,
         },
       ],
@@ -250,7 +313,7 @@ export function AndereBuchungDialog({
                   <CheckField
                     label={
                       <span className="grid gap-1">
-                        <PostenZeile posten={eintrag.buchung} mitBetrag={false} />
+                        <PostenZeile posten={eintrag.buchung} mitBetrag={false} ohneTagwahl={istGewaehlt(eintrag)} />
                         {eintrag.betragGleich ? (
                           <span>
                             <Badge tone="accent">Betrag passt</Badge>
@@ -274,7 +337,7 @@ export function AndereBuchungDialog({
               <MoneyField
                 key={eintrag.treffer.buchung.buchungId}
                 label={`${eintrag.treffer.buchung.belegnummer} · ${eintrag.treffer.buchung.partnerName}`}
-                hint={`Noch ohne Bankzeile: ${formatEuro(eintrag.treffer.buchung.offen)}; mit dem Vorzeichen der Bankzeile.`}
+                hint={`Noch ohne Bankzeile: ${formatEuro(eintrag.treffer.buchung.offen)}; Eingang positiv, Ausgang negativ.`}
                 value={eintrag.betrag}
                 onValueChange={(betrag) => setGewaehlt((bisher) => bisher.map((vorhanden, stelle) => (stelle === index ? { ...vorhanden, betrag } : vorhanden)))}
               />
@@ -292,14 +355,7 @@ export function AndereBuchungDialog({
           </p>
         ) : null}
 
-        {anderer ? (
-          <CheckField
-            label="Zahlungsdatum der Bank übernehmen"
-            hint={`Eine gewählte Buchung hat schon ein anderes Zahlungsdatum. Angehakt gilt der ${formatDate(zeile.buchungsdatum)} laut Bank.`}
-            checked={zahlungsdatum}
-            onChange={(event) => setZahlungsdatum(event.target.checked)}
-          />
-        ) : null}
+        {tagwahl ? <ZahlungstagWahl posten={posten} banktag={zeile.buchungsdatum} checked={zahlungsdatum} onChange={setZahlungsdatum} /> : null}
         {gewaehlt.length > 0 ? <CheckField label="Regel merken" hint={merkenHinweis} checked={merken} onChange={(event) => setMerken(event.target.checked)} /> : null}
         {fehler ? <Notice kind="error">{fehler}</Notice> : null}
 
@@ -542,6 +598,50 @@ export function KeinGeschaeftsfallDialog({
           <Button onClick={onClose}>Abbrechen</Button>
           <Button type="submit" variant="primary" disabled={markieren.isPending}>
             {markieren.isPending ? 'Wird gespeichert …' : 'Speichern'}
+          </Button>
+        </DialogActions>
+      </form>
+    </Dialog>
+  )
+}
+
+/**
+ * „Zurücknehmen“ for a line the server has a sentence about (`hinweis`): what taking back does – a Vorschlag confirmed in
+ * the Eingang stays a paid Buchung, a Buchung entered from the line stays, another day of payment stays – said before
+ * the person confirms. Afterwards the line is ungeklärt again.
+ */
+export function ZuruecknehmenDialog({
+  mandantId,
+  zeile,
+  onDone,
+  onClose,
+}: {
+  mandantId: string
+  zeile: Bankbewegung
+  onDone: (zeile: Bankbewegung) => void
+  onClose: () => void
+}) {
+  const zuruecknehmen = useZuruecknehmen(mandantId)
+  const [fehler, setFehler] = useState<string | null>(null)
+
+  function senden(event: FormEvent) {
+    event.preventDefault()
+    setFehler(null)
+    zuruecknehmen.mutate({ id: zeile.id, version: zeile.version }, { onSuccess: onDone, onError: (error) => setFehler(fehlerVon(error).allgemein) })
+  }
+
+  return (
+    <Dialog title="Zurücknehmen" description={zeileBeschreibung(zeile)} onClose={onClose}>
+      <form onSubmit={senden} noValidate className="grid gap-5">
+        {zeile.hinweis ? <p>{zeile.hinweis}</p> : null}
+        <p className="text-ink-muted">Die Zeile ist danach wieder ungeklärt und kann neu zugeordnet werden.</p>
+        {fehler ? <Notice kind="error">{fehler}</Notice> : null}
+        <DialogActions>
+          <Button onClick={onClose} autoFocus>
+            Abbrechen
+          </Button>
+          <Button type="submit" variant="primary" disabled={zuruecknehmen.isPending}>
+            {zuruecknehmen.isPending ? 'Wird zurückgenommen …' : 'Zurücknehmen'}
           </Button>
         </DialogActions>
       </form>
