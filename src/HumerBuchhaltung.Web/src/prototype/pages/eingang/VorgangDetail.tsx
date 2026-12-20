@@ -174,7 +174,6 @@ export function VorgangDetail({
           ))}
           <WasTun
             fehler={fehler}
-            vorschlag={vorschlag}
             imFormular={imFormular}
             korrektur={korrektur !== undefined}
             onAblehnen={onAblehnen}
@@ -265,7 +264,6 @@ export function VorgangDetail({
 /** What to do after a refusal, in the words of the case and with the way to do it. */
 function WasTun({
   fehler,
-  vorschlag,
   imFormular,
   korrektur,
   onAblehnen,
@@ -273,7 +271,6 @@ function WasTun({
   onEntscheiden,
 }: {
   fehler: Fehler
-  vorschlag: VorschlagView
   imFormular: ReactNode
   korrektur: boolean
   onAblehnen: () => void
@@ -308,9 +305,7 @@ function WasTun({
     return (
       <span className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
         <span className="basis-full">
-          {vorschlag.buchung.gesperrt
-            ? 'Was tun: Auf der Seite „UVA“ als Nachtrag erfassen und mit einer Berichtigung melden, oder den Vorschlag ablehnen.'
-            : 'Was tun: Die Seite neu laden und noch einmal ansehen, oder den Vorschlag ablehnen.'}
+          Was tun: Die Seite neu laden und noch einmal ansehen, oder den Vorschlag ablehnen.
         </span>
         <TextButton onClick={onAblehnen}>Vorschlag ablehnen</TextButton>
         {imFormular}

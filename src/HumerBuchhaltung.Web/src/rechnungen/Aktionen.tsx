@@ -101,7 +101,7 @@ export function ZahlungDialog({
           hint={
             !storno && rechnung.rechnungsdatum && bezahltAm && bezahltAm < rechnung.rechnungsdatum
               ? `Das ist vor dem Rechnungsdatum (${formatDate(rechnung.rechnungsdatum)}): Das geht, etwa wenn auf den Auftrag hin bezahlt wurde. Gezählt wird nach diesem Tag.`
-              : 'Der Tag laut Kontoauszug; er bestimmt, in welchem Jahr und Zeitraum die Zahlung zählt. Liegt er in einem schon gemeldeten Zeitraum, wird die Zahlung dort als Nachtrag erfasst.'
+              : 'Der Tag laut Kontoauszug; er bestimmt, in welchem Jahr und Zeitraum die Zahlung zählt. Liegt er in einem schon gemeldeten Zeitraum, zählt die Zahlung trotzdem dort; die Seite „UVA“ zeigt den Unterschied zur Meldung.'
           }
           autoFocus
         />

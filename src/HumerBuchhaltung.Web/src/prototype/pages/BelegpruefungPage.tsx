@@ -17,12 +17,12 @@ import { Kbd, useHotkey } from '../../ui/Keyboard.tsx'
 import { PageHeader, SplitView, WidePage } from '../../ui/Layout.tsx'
 import { useToast } from '../../ui/Toast.tsx'
 import { BuchungForm } from '../buchung/BuchungForm.tsx'
-import { heuteEcht, useEchteStammdaten, useGemeldeteZeitraeume, zuApiEingabe, zuBuchung, type EchteStammdaten } from '../buchung/echteDaten.ts'
+import { useEchteStammdaten, zuApiEingabe, zuBuchung, type EchteStammdaten } from '../buchung/echteDaten.ts'
 import { betragSatz, type NeuEingegeben, type Zusammenlegen } from '../buchung/SchonGebucht.tsx'
 import { useBuchungZuruecknehmen } from '../buchung/useBuchungZuruecknehmen.ts'
 import type { BuchungEntwurf } from '../buchung/werte.ts'
-import { jahrVon, summeBuchung } from '../calc.ts'
-import type { BuchungEingabe, Meldezeitraum } from '../model.ts'
+import { summeBuchung } from '../calc.ts'
+import type { BuchungEingabe } from '../model.ts'
 import { prototypRoutes } from '../routes.ts'
 import { BelegLoeschen } from '../../belege/BelegLoeschen.tsx'
 import { AllesGeprueft } from './belege/AllesGeprueft.tsx'
@@ -69,7 +69,6 @@ function Belegpruefung() {
 
   const pruefung = useQuery(belegeQuery(mandantId, 'Offen'))
   const stammdaten = useEchteStammdaten(mandantId, jahr)
-  const meldezeitraeume = useGemeldeteZeitraeume(mandantId, [jahrVon(heuteEcht()), jahr])
   const create = useCreateBuchung(mandantId)
   const zuruecknehmenBuchung = useBuchungZuruecknehmen(mandantId)
   const unlink = useUnlinkBeleg(mandantId)
@@ -452,7 +451,6 @@ function Belegpruefung() {
                     imEingang={imEingang}
                     stammdaten={stammdaten.data}
                     regelwerkJahr={jahr}
-                    meldezeitraeume={meldezeitraeume}
                     submitLabel={order.length > 1 ? 'Buchen und weiter' : 'Buchen'}
                     headingRef={angabenHeading}
                     entwurf={entwuerfe[aktuell.id]}
@@ -554,7 +552,6 @@ function Angaben({
   imEingang,
   stammdaten,
   regelwerkJahr,
-  meldezeitraeume,
   submitLabel,
   headingRef,
   entwurf,
@@ -571,7 +568,6 @@ function Angaben({
   imEingang: boolean
   stammdaten: NonNullable<EchteStammdaten['data']>
   regelwerkJahr: number
-  meldezeitraeume: readonly Meldezeitraum[]
   submitLabel: string
   headingRef?: Ref<HTMLHeadingElement>
   entwurf?: BuchungEntwurf
@@ -636,7 +632,6 @@ function Angaben({
             sicherheit={daten ? sicherheitAusErkennung(daten) : undefined}
             stammdaten={stammdaten}
             regelwerkJahr={regelwerkJahr}
-            meldezeitraeume={meldezeitraeume}
             istbesteuerung
             hotkeys={aktiv && !erkennen.isPending}
             dublettenHinweise={{ mandantId, hatBeleg: true, herkunft: 'aus Beleg' }}

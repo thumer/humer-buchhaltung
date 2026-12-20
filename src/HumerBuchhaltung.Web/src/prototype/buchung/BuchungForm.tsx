@@ -19,11 +19,9 @@ import { formatDate, formatEuro } from '../../ui/format.ts'
 import { Kbd, keyShortcuts, useHotkey } from '../../ui/Keyboard.tsx'
 import { Segmented } from '../../ui/Segmented.tsx'
 import { useToast } from '../../ui/Toast.tsx'
-import { inZeitraum, stichtag } from '../calc.ts'
-import type { BuchungArt, BuchungEingabe, Meldezeitraum, PrototypStammdaten, Sicherheit, Zahlungsweg } from '../model.ts'
+import type { BuchungArt, BuchungEingabe, PrototypStammdaten, Sicherheit, Zahlungsweg } from '../model.ts'
 import { BuchungAnsicht } from './BuchungAnsicht.tsx'
 import { DublettenListe, stopptBeimSpeichern } from './DublettenListe.tsx'
-import { istStichtag } from './echteDaten.ts'
 import { SchonGebucht, stopTitel, useFokusNachEntscheidung, zurBestehendenBuchung, type NeuEingegeben, type Zusammenlegen } from './SchonGebucht.tsx'
 import { PositionFelder } from './PositionFelder.tsx'
 import { Summen, mitMarke } from './Teile.tsx'
@@ -84,8 +82,8 @@ interface Bearbeiten extends Gemeinsam {
   /**
    * Hints while typing, asked from the server once typing pauses, never a refusal: existing Buchungen
    * that may stand for the same business case (by the rule of docs/DOPPELTE.md, with its reasons), with a
-   * link to each; where the Buchung goes in the UVA (a reported period, the open one an Ausgabe's
-   * Vorsteuer is caught up in, or only a Nachtrag); a payment around the turn of the year that may be
+   * link to each; that the Buchung falls into a reported period (it counts there and shows as a
+   * difference to the report); a payment around the turn of the year that may be
    * assigned to the other year; positions that probably belong into the Anlagenverzeichnis. For a
    * change, the Buchung itself is left out. `hatBeleg`/`hatBankzeile`: what the Buchung brings along
    * (its Beleg, the bank line it is entered for), which the rule weighs; `herkunft` names it in the
@@ -107,12 +105,14 @@ interface Bearbeiten extends Gemeinsam {
   cancelLabel?: string
   /** Marks for values a recognition was unsure about (see `sicherheitAusErkannt`); a mark goes once the field is changed. */
   sicherheit?: FeldSicherheit
-  /** The periods of the year(s) concerned, to warn as soon as a date falls into a reported one. */
-  meldezeitraeume?: readonly Meldezeitraum[]
+  /**
+   * The reported period the page explains already („2. Quartal 2026“, an opened reported Buchung): the hint while typing
+   * says nothing more about it, only about another reported period the dates would move the Buchung into.
+   */
+  bekannterMeldezeitraum?: string
   /**
    * The books are ist-taxed (the server's rule): the payment decides the period, not the day of
-   * the service. Changes the early warning and the hints of the date fields. Without it, the
-   * prototype's provisional rule applies (Leistungsdatum, otherwise Belegdatum).
+   * the service. Changes the hints of the date fields.
    */
   istbesteuerung?: boolean
   /** The main action only works once something was changed; for an existing Buchung. */
@@ -165,7 +165,7 @@ function Formular({
   onCancel,
   cancelLabel = 'Abbrechen',
   sicherheit,
-  meldezeitraeume = [],
+  bekannterMeldezeitraum,
   istbesteuerung = false,
   nurWennGeaendert,
   autoFocus,
@@ -406,21 +406,6 @@ function Formular({
 
   // --- Saving ---
 
-  /** The day that decides the period for the early warning, or none while that is open (unpaid under Istbesteuerung). */
-  const tagDerPeriode = (werte: Pick<BuchungWerte, 'art' | 'belegdatum' | 'leistungsdatum' | 'zahlungsdatum'>) =>
-    istbesteuerung
-      ? istStichtag(werte.art, werte.belegdatum, werte.zahlungsdatum || undefined)
-      : stichtag({ belegdatum: werte.belegdatum, leistungsdatum: werte.leistungsdatum || undefined })
-
-  /** The field of the date that puts the Buchung into its period, for the message of a refused save. */
-  const feldDerPeriode = (werte: Pick<BuchungWerte, 'art' | 'belegdatum' | 'leistungsdatum' | 'zahlungsdatum'>): 'belegdatum' | 'leistungsdatum' | 'zahlungsdatum' =>
-    istbesteuerung ? (werte.zahlungsdatum && tagDerPeriode(werte) === werte.zahlungsdatum ? 'zahlungsdatum' : 'belegdatum') : werte.leistungsdatum ? 'leistungsdatum' : 'belegdatum'
-
-  const stichtagGemeldet = (werte: Pick<BuchungWerte, 'art' | 'belegdatum' | 'leistungsdatum' | 'zahlungsdatum'>) => {
-    const tag = tagDerPeriode(werte)
-    return tag === undefined ? undefined : meldezeitraeume.find((zeitraum) => zeitraum.status === 'Gemeldet' && inZeitraum(tag, zeitraum.von, zeitraum.bis))
-  }
-
   function zeigeFehler(error: unknown, werte: BuchungWerte, weise: SpeicherWeise, neu: NeuEingegeben | undefined) {
     if (istDoppelterBeleg(error) && neu) {
       // Not an error at a field: the same business case seems booked already. The person decides in a dialog.
@@ -444,14 +429,6 @@ function Formular({
         return
       }
       if (ohneFeld.length > 0) return
-      // A reported period refuses the date: the message belongs to the field that decides the period.
-      if (error.status === 409 && stichtagGemeldet(werte)) {
-        const feld = feldDerPeriode(werte)
-        if (feld !== 'belegdatum') setDatenOffen(true)
-        setError(feld, { message: error.message })
-        fokusAufErstenFehler()
-        return
-      }
     }
     setFehlschlag(errorText(error, 'Das konnte nicht gespeichert werden. Bitte noch einmal versuchen.'))
   }
@@ -528,8 +505,6 @@ function Formular({
     if (ziel instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'file', 'reset'].includes(ziel.type)) event.preventDefault()
   }
 
-  // With the server's answer the server decides; otherwise the provisional rule of the page warns.
-  const gemeldet = dublettenHinweise ? undefined : stichtagGemeldet({ art, belegdatum, leistungsdatum, zahlungsdatum })
   const fehlerPositionen = errors.positionen?.root?.message ?? errors.positionen?.message
 
   return (
@@ -649,15 +624,7 @@ function Formular({
           ) : null}
 
           {hinweis && !errors.belegdatum && !errors.leistungsdatum && !errors.zahlungsdatum ? (
-            <ZeitraumHinweis mandantId={dublettenHinweise?.mandantId ?? ''} art={art} einordnung={hinweis} />
-          ) : null}
-
-          {/* Once the store refused the date, its message at the field says the same. */}
-          {gemeldet && !errors.belegdatum && !errors.leistungsdatum ? (
-            <Notice kind="warning">
-              Das {gemeldet.bezeichnung} ist bereits gemeldet{gemeldet.gemeldetAm ? ` (am ${formatDate(gemeldet.gemeldetAm)})` : ''}; dorthin kommt nichts mehr dazu. Was
-              diesen Zeitraum betrifft, wird als eigene Buchung im laufenden Quartal erfasst.
-            </Notice>
+            <ZeitraumHinweis mandantId={dublettenHinweise?.mandantId ?? ''} einordnung={hinweis} bekannterMeldezeitraum={bekannterMeldezeitraum} />
           ) : null}
 
           <Disclosure
@@ -846,35 +813,23 @@ function Formular({
 }
 
 /**
- * Where the Buchung goes, in the server's words: an Ausgabe of a reported period catches its Vorsteuer up
- * in the open one; an Einnahme, or an Ausgabe of a year without an open period, goes there only as a
- * Nachtrag. Below it a payment around the turn of the year that may count in the other year.
+ * Where the Buchung goes, in the server's words: into a reported period it counts there all the same, and the UVA page shows
+ * it as a difference to the report – a calm note, never a refusal. An Ausgabe caught up under the earlier rule keeps its
+ * label while the server still names the later period. Below it a payment around the turn of the year that may count in
+ * the other year.
  */
-function ZeitraumHinweis({ mandantId, art, einordnung }: { mandantId: string; art: BuchungArt; einordnung: BuchungEinordnung }) {
-  const { gemeldet, nachgeholtIn, nurNachtrag, jahreswechsel, erwerbAus, erwerbGemischt } = einordnung
+function ZeitraumHinweis({ mandantId, einordnung, bekannterMeldezeitraum }: { mandantId: string; einordnung: BuchungEinordnung; bekannterMeldezeitraum?: string }) {
+  const { gemeldet, nachgeholtIn, jahreswechsel, erwerbAus, erwerbGemischt } = einordnung
   return (
     <>
-      {gemeldet && nachgeholtIn ? (
+      {nachgeholtIn ? (
         <Notice>
-          Das {gemeldet.bezeichnung} ist gemeldet. Die Vorsteuer zählt im {nachgeholtIn}, dem nächsten noch nicht gemeldeten Zeitraum; die gemeldeten Werte bleiben,
-          die Daten der Buchung auch.
+          Nach der früheren Regel nachgeholt: Die Vorsteuer dieser Buchung zählt weiter im {nachgeholtIn}, solange sie in ihrem Zeitraum bleibt.
         </Notice>
-      ) : null}
-      {gemeldet && !nachgeholtIn && !nurNachtrag ? (
+      ) : gemeldet && gemeldet.bezeichnung !== bekannterMeldezeitraum ? (
         <Notice>
-          Das {gemeldet.bezeichnung} ist bereits gemeldet (am {formatDate(gemeldet.gemeldetAm)}). Wohin die Buchung kommt, steht fest, sobald ein Steuerschlüssel gewählt ist.
-        </Notice>
-      ) : null}
-      {gemeldet && nurNachtrag ? (
-        <Notice kind="warning">
-          Das {gemeldet.bezeichnung} ist bereits gemeldet (am {formatDate(gemeldet.gemeldetAm)}).{' '}
-          {art === 'Einnahme'
-            ? 'Eine Einnahme kommt dort nur als Nachtrag hinein, gemeldet mit einer Berichtigung: '
-            : 'Diese Ausgabe lässt sich nicht in einem späteren Zeitraum nachholen – sie verringert die Vorsteuer, schafft Steuer (innergemeinschaftlicher Erwerb), oder im Jahr ist kein Zeitraum mehr offen. Sie kommt dort nur als Nachtrag hinein, gemeldet mit einer Berichtigung: '}
-          <Link to="/m/$mandantId/uva" params={{ mandantId }}>
-            zur UVA
-          </Link>
-          .
+          Das {gemeldet.bezeichnung} ist schon gemeldet (am {formatDate(gemeldet.gemeldetAm)}). Die Buchung zählt trotzdem dort; die Seite „UVA“ zeigt sie als
+          Unterschied zur Meldung.
         </Notice>
       ) : null}
       {jahreswechsel ? (

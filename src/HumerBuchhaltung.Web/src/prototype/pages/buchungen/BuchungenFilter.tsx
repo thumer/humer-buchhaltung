@@ -28,9 +28,9 @@ export interface FilterOptions {
 /** Said in the option itself, so that nobody has to guess what a state means. The list shows no mark for Geprüft. */
 const statusHints: Record<BuchungStatus, string> = {
   Vorschlag: 'noch nicht bestätigt',
-  Geprueft: 'bestätigt, noch änderbar',
-  Gemeldet: 'in abgegebener UVA',
-  Festgeschrieben: 'in abgegebener Erklärung',
+  Geprueft: 'bestätigt, noch nicht gemeldet',
+  Gemeldet: 'in abgegebener UVA, noch änderbar',
+  Festgeschrieben: 'Jahr abgeschlossen',
 }
 
 /**

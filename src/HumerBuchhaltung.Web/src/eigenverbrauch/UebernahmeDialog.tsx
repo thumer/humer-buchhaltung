@@ -102,7 +102,7 @@ export function UebernahmeDialog({
           <ul className="list-disc pl-5 text-ink-muted">
             <li>Die Berechnung wird als PDF „Berechnung Eigenverbrauch {daten.jahr}“ abgelegt und ist der Beleg der Buchung.</li>
             <li>Danach ändern sich Quellen, Rechnungen und Einstellungen {daten.jahr} nicht mehr; auch die Buchung selbst lässt sich nur hier zurücknehmen.</li>
-            <li>Solange der Zeitraum der Buchung nicht gemeldet ist, lässt sich die Übernahme zurücknehmen.</li>
+            <li>Solange das Jahr nicht abgeschlossen ist, lässt sich die Übernahme zurücknehmen – auch wenn der Zeitraum schon gemeldet ist.</li>
           </ul>
         </div>
 

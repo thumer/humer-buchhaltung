@@ -29,15 +29,21 @@ export const gleicherBetrag = (a: number, b: number) => cent(Math.abs(a)) === ce
 /**
  * Whether it makes sense to offer a bank line for the Buchung, by the same conditions the bank page names
  * (docs/BANKIMPORT.md): confirmed; paid through the bank already, or unpaid with a way of payment that can become the bank
- * – then neither a Storno nor cancelled nor reported. Paid in cash, from private money or by withdrawal: never. Whether an
- * invoice is still open and the line fits, the server checks when assigning.
+ * – then neither a Storno nor cancelled nor festgeschrieben (being reported is no obstacle). Paid in cash, from private
+ * money or by withdrawal: never. Whether an invoice is still open and the line fits, the server checks when assigning.
  */
 export function kannBankzeileBekommen(buchung: BuchungView): boolean {
   if (buchung.status === 'Vorschlag' || bruttoVon(buchung) === 0) return false
   const fehlt = nochOhneBankzeile(buchung)
   if (fehlt === 0 || Math.sign(fehlt) !== Math.sign(erwartetAmKonto(buchung))) return false
   if (buchung.zahlungsdatum) return buchung.zahlungsweg === 'Bank'
-  return buchung.zahlungsweg !== 'Entnahme' && !buchung.stornoVonId && !buchung.storniertDurch && buchung.status === 'Geprueft'
+  return (
+    buchung.zahlungsweg !== 'Entnahme' &&
+    !buchung.stornoVonId &&
+    !buchung.storniertDurch &&
+    (buchung.status === 'Geprueft' || buchung.status === 'Gemeldet') &&
+    (buchung.abgeschlossenIn ?? null) === null
+  )
 }
 
 /** The server's sentences for a refused step: those of its fields, else its message. */

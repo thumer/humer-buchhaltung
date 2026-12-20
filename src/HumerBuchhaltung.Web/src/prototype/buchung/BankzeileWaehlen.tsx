@@ -244,7 +244,7 @@ function Bestaetigen({
         <div className="grid gap-1">
           <p className="font-semibold">Was passiert</p>
           {suche.isPending ? <Loading>Wird geprüft …</Loading> : <p>{folge}</p>}
-          <p className="text-sm text-ink-muted">Die Bankzeile gilt dann als geklärt. Solange nichts davon gemeldet ist, lässt sich das mit „Verknüpfung lösen“ wieder lösen.</p>
+          <p className="text-sm text-ink-muted">Die Bankzeile gilt dann als geklärt. Solange das Jahr nicht abgeschlossen ist, lässt sich das mit „Verknüpfung lösen“ wieder lösen.</p>
         </div>
       )}
 

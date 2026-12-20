@@ -173,7 +173,7 @@ export function ZuordnenDialog({
   return (
     <Dialog title={`${vorschlagName(vorschlag)} zuordnen`} description={zeileBeschreibung(zeile)} onClose={onClose}>
       <form onSubmit={senden} noValidate className="grid gap-5">
-        <p>{erklaerung} Die Zahlung wird bei der Buchung vermerkt; das lässt sich zurücknehmen, solange nichts davon gemeldet ist.</p>
+        <p>{erklaerung} Die Zahlung wird bei der Buchung vermerkt; das lässt sich zurücknehmen, solange das Jahr nicht abgeschlossen ist – auch wenn der Zeitraum schon gemeldet ist.</p>
         {vorschlag.begruendung.length > 0 ? (
           <ul className="grid gap-0.5 text-sm text-ink-muted">
             {vorschlag.begruendung.map((satz) => (

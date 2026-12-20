@@ -43,7 +43,7 @@ export function zeilenSatz(zeile: UebernahmeProbeZeile): string | null {
         case 'Bestaetigt':
           return 'geändert seit der Übernahme – die Buchung ist schon bestätigt; bitte unter Buchungen korrigieren'
         case 'Gemeldet':
-          return 'geändert seit der Übernahme – die Buchung ist gebucht und gemeldet; bitte mit Storno und neuer Buchung korrigieren'
+          return 'geändert seit der Übernahme – die Buchung ist schon gemeldet; bitte unter Buchungen ändern, solange ihr Jahr nicht abgeschlossen ist'
         case 'Entfernt':
           return 'geändert seit der Übernahme – der Vorschlag wurde abgelehnt oder gelöscht'
         default:

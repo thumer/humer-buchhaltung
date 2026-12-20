@@ -14,9 +14,10 @@ export function loeschTitel(buchung: Pick<BuchungView, 'art' | 'belegnummer' | '
 }
 
 /**
- * Asks before deleting a Buchung for good. Offered only where the server deletes it: confirmed, not reported, not from an
- * invoice or a yearly transfer, not cancelled, and without a Beleg (the server keeps a Buchung that a Beleg proves). Its
- * Bankzeilen are not deleted: a line that paid only this Buchung is ungeklärt again (docs/BANKIMPORT.md).
+ * Asks before deleting a Buchung for good. Offered only where the server deletes it: confirmed – also reported – while its
+ * year is open, not from an invoice or a yearly transfer, not cancelled (docs/AENDERN-STATT-STORNO.md). Its Belege go back
+ * to „noch nicht gebucht“; its Bankzeilen are not deleted: a line that paid only this Buchung is ungeklärt again
+ * (docs/BANKIMPORT.md). A report that contains it keeps its figures; the UVA shows the difference.
  */
 export function LoeschenDialog({
   mandantId,
@@ -52,7 +53,18 @@ export function LoeschenDialog({
             ? `Damit ist das Storno zurückgenommen: ${buchung.original.belegnummer} vom ${formatDate(buchung.original.datum)} zählt wieder.`
             : 'Die Buchung verschwindet aus der Liste und allen Auswertungen, als wäre sie nie erfasst worden. Im Änderungsprotokoll bleibt sie vermerkt.'}
         </p>
-        <p>An ihr hängt kein Beleg.</p>
+        {buchung.uva?.enthaltenIn ? (
+          <p>
+            Sie ist mit der UVA {buchung.uva.enthaltenInBezeichnung} gemeldet: Die Meldung bleibt, wie sie ist, und die UVA zeigt den Unterschied.
+          </p>
+        ) : null}
+        {buchung.belegIds.length > 0 ? (
+          <p>
+            {buchung.belegIds.length === 1
+              ? 'Ihr Beleg bleibt und ist danach wieder „noch nicht gebucht“; er wartet unter „Belege“ auf eine Buchung.'
+              : `Ihre ${buchung.belegIds.length} Belege bleiben und sind danach wieder „noch nicht gebucht“; sie warten unter „Belege“ auf eine Buchung.`}
+          </p>
+        ) : null}
         {buchung.bankzeilen.map((zeile, index) => {
           const bank = zeilen[index]
           const andere = (bank?.data?.zuordnungen ?? []).filter((zuordnung) => zuordnung.buchungId !== buchung.id && !zuordnung.fehlt)
