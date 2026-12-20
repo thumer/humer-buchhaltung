@@ -184,7 +184,8 @@ internal static class EinnahmenAusgabenRechner
     /// the other year and whose every Kategorie is regelmäßig wiederkehrend: paid in the year and possibly belonging to a
     /// neighbouring one, or paid in a neighbouring year and possibly belonging to this one. Each may be assigned consciously;
     /// none is moved by itself. A Buchung assigned already stays listed also when its Kategorie is no longer marked, so that
-    /// the assignment can be taken back. A Storno counts in the year of its own payment and is no candidate.
+    /// the assignment can be taken back. A Storno counts in the year of its own payment and is no candidate. The rule is
+    /// <see cref="Periodenzuordnung.JahreswechselZiel"/>, the same the Buchung itself says (<see cref="Zaehlauskunft"/>).
     /// </summary>
     private static List<JahreswechselPosten> Jahreswechsel(int jahr, IReadOnlyList<EinnahmenAusgabenPosition> positionen, Dictionary<Guid, EinnahmenAusgabenKategorie> kategorien) =>
         [
@@ -192,8 +193,12 @@ internal static class EinnahmenAusgabenRechner
                 .Where(position => position.Status != BuchungStatus.Vorschlag && position.StornoVonId is null)
                 .GroupBy(position => position.BuchungId)
                 .Select(buchung => (Positionen: buchung.ToList(), Erste: buchung.First()))
-                .Where(entry => entry.Erste.EaJahr is not null || entry.Positionen.All(position => kategorien[position.KategorieId].RegelmaessigWiederkehrend))
-                .Select(entry => (entry.Positionen, entry.Erste, Ziel: Periodenzuordnung.JahreswechselJahr(entry.Erste.Zahlungsdatum, entry.Erste.Leistungsdatum)))
+                .Select(entry => (entry.Positionen, entry.Erste, Ziel: Periodenzuordnung.JahreswechselZiel(
+                    entry.Erste.Zahlungsdatum,
+                    entry.Erste.Leistungsdatum,
+                    storno: false,
+                    entry.Positionen.All(position => kategorien[position.KategorieId].RegelmaessigWiederkehrend),
+                    entry.Erste.EaJahr)))
                 .Where(entry => entry.Ziel is { } ziel && (ziel == jahr || entry.Erste.Zahlungsdatum!.Value.Year == jahr))
                 .OrderBy(entry => entry.Erste.Zahlungsdatum)
                 .Select(entry => new JahreswechselPosten(

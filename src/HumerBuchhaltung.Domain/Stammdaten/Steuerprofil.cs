@@ -149,6 +149,27 @@ public sealed class Steuerprofil : IStammdaten<Steuerprofil, SteuerprofilData>
     }
 
     /// <summary>
+    /// Whether the Mandant determines a profit in <paramref name="jahr"/>: a profile in force during the year (the one valid on
+    /// 1 January and every one starting later in the year) has a Gewinnermittlung. Null when the Mandant has no profile at
+    /// all; then the kind of Mandant decides (everything but a Privatperson), as the menu does (<c>src/app/bereiche.ts</c>).
+    /// </summary>
+    public static bool? GewinnermittlungImJahr(IEnumerable<Steuerprofil> profiles, int jahr)
+    {
+        ArgumentNullException.ThrowIfNull(profiles);
+        var alle = profiles.ToList();
+        if (alle.Count == 0)
+        {
+            return null;
+        }
+
+        var beginn = new DateOnly(jahr, 1, 1);
+        var ende = new DateOnly(jahr, 12, 31);
+        var bisher = ValidOn(alle, beginn);
+        return alle.Where(profil => profil.ValidFrom > beginn && profil.ValidFrom <= ende).Append(bisher).OfType<Steuerprofil>()
+            .Any(profil => profil.Gewinnermittlung != Gewinnermittlung.Keine);
+    }
+
+    /// <summary>
     /// The Versteuerungsart on <paramref name="day"/>; without a profile for that day the Istbesteuerung,
     /// which is the legal default for the small businesses kept here.
     /// </summary>

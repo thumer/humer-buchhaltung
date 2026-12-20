@@ -60,22 +60,35 @@ public static class Periodenzuordnung
     /// </list>
     /// A Storno or a change of the Entgelt counts in the period in which it happens (§ 16 UStG); it brings its own dates.
     /// </summary>
-    public static DateOnly? UmsatzsteuerStichtag(Versteuerungsart versteuerungsart, Vorgangsdaten daten)
+    public static DateOnly? UmsatzsteuerStichtag(Versteuerungsart versteuerungsart, Vorgangsdaten daten) =>
+        UmsatzsteuerTag(versteuerungsart, daten)?.Tag;
+
+    /// <summary>
+    /// The same day as <see cref="UmsatzsteuerStichtag"/>, together with which of the dates it is (<see cref="MassgeblicherTag.Nach"/>):
+    /// the one rule says both. A day that is none of the dates – the 15th of the month after an innergemeinschaftlicher Erwerb, the
+    /// end of the month after a service invoiced late under Sollbesteuerung – is a <see cref="Massgeblich.Frist"/>. Where two
+    /// dates fall on the same day, the one the rule names first decides: the payment under Istbesteuerung, the service under
+    /// Sollbesteuerung. Null while it belongs to no period yet.
+    /// </summary>
+    public static MassgeblicherTag? UmsatzsteuerTag(Versteuerungsart versteuerungsart, Vorgangsdaten daten)
     {
         ArgumentNullException.ThrowIfNull(daten);
         var leistung = daten.Leistungsdatum ?? daten.Belegdatum;
+        var leistungNach = daten.Leistungsdatum is null ? Massgeblich.Belegdatum : Massgeblich.Leistungsdatum;
         if (daten.InnergemeinschaftlicherErwerb)
         {
             var spaetestens = new DateOnly(leistung.Year, leistung.Month, 15).AddMonths(1);
-            return daten.Belegdatum < spaetestens ? daten.Belegdatum : spaetestens;
+            return daten.Belegdatum < spaetestens ? new(daten.Belegdatum, Massgeblich.Belegdatum) : new(spaetestens, Massgeblich.Frist);
         }
 
         return (versteuerungsart, daten.Kind) switch
         {
-            (Versteuerungsart.Istbesteuerung, KategorieKind.Einnahme) => daten.Zahlungsdatum,
-            (Versteuerungsart.Istbesteuerung, KategorieKind.Ausgabe) => daten.Zahlungsdatum is { } paid ? Max(paid, daten.Belegdatum) : null,
-            (Versteuerungsart.Sollbesteuerung, KategorieKind.Einnahme) => SollEinnahme(leistung, daten.Belegdatum),
-            (Versteuerungsart.Sollbesteuerung, KategorieKind.Ausgabe) => Max(leistung, daten.Belegdatum),
+            (Versteuerungsart.Istbesteuerung, KategorieKind.Einnahme) => daten.Zahlungsdatum is { } paid ? new(paid, Massgeblich.Zahlungsdatum) : null,
+            (Versteuerungsart.Istbesteuerung, KategorieKind.Ausgabe) => daten.Zahlungsdatum is { } paid
+                ? (paid >= daten.Belegdatum ? new(paid, Massgeblich.Zahlungsdatum) : new(daten.Belegdatum, Massgeblich.Belegdatum))
+                : null,
+            (Versteuerungsart.Sollbesteuerung, KategorieKind.Einnahme) => SollEinnahme(leistung, leistungNach, daten.Belegdatum),
+            (Versteuerungsart.Sollbesteuerung, KategorieKind.Ausgabe) => leistung >= daten.Belegdatum ? new(leistung, leistungNach) : new(daten.Belegdatum, Massgeblich.Belegdatum),
             _ => throw new ArgumentOutOfRangeException(nameof(versteuerungsart)),
         };
     }
@@ -122,20 +135,52 @@ public static class Periodenzuordnung
         return paidShortlyAfter || paidShortlyBefore ? leistung.Year : null;
     }
 
-    private static DateOnly SollEinnahme(DateOnly leistung, DateOnly beleg)
+    /// <summary>
+    /// The neighbouring year a Buchung may be assigned to in the Einnahmen-Ausgaben-Rechnung, or null: its dates allow it
+    /// (<see cref="JahreswechselJahr"/>) and every Kategorie of it is regelmäßig wiederkehrend. A Buchung assigned already
+    /// (<paramref name="zugeordnetesJahr"/>) stays a candidate also when its Kategorie is no longer marked, so that the
+    /// assignment can be taken back. A Storno counts in the year of its own payment and is never one.
+    /// </summary>
+    public static int? JahreswechselZiel(DateOnly? zahlungsdatum, DateOnly? leistungsdatum, bool storno, bool alleWiederkehrend, int? zugeordnetesJahr) =>
+        storno || (zugeordnetesJahr is null && !alleWiederkehrend) ? null : JahreswechselJahr(zahlungsdatum, leistungsdatum);
+
+    private static MassgeblicherTag SollEinnahme(DateOnly leistung, Massgeblich leistungNach, DateOnly beleg)
     {
         var endOfLeistungMonth = EndOfMonth(leistung);
         if (beleg <= endOfLeistungMonth)
         {
-            return leistung;
+            return new(leistung, leistungNach);
         }
 
         var endOfNextMonth = EndOfMonth(endOfLeistungMonth.AddDays(1));
-        return beleg <= endOfNextMonth ? beleg : endOfNextMonth;
+        return beleg <= endOfNextMonth ? new(beleg, Massgeblich.Belegdatum) : new(endOfNextMonth, Massgeblich.Frist);
     }
 
     private static DateOnly EndOfMonth(DateOnly date) =>
         new(date.Year, date.Month, DateTime.DaysInMonth(date.Year, date.Month));
-
-    private static DateOnly Max(DateOnly a, DateOnly b) => a > b ? a : b;
 }
+
+/// <summary>Which day decides where a Buchung counts.</summary>
+public enum Massgeblich
+{
+    /// <summary>The day the money was received or paid.</summary>
+    Zahlungsdatum,
+
+    /// <summary>The date of the invoice or credit note.</summary>
+    Belegdatum,
+
+    /// <summary>The day, or last day of the period, the service was rendered.</summary>
+    Leistungsdatum,
+
+    /// <summary>
+    /// A latest day the law sets, which is none of the dates: the 15th of the month after an innergemeinschaftlicher Erwerb,
+    /// the end of the month after a service invoiced late under Sollbesteuerung.
+    /// </summary>
+    Frist,
+
+    /// <summary>A person assigned the Buchung to the neighbouring year (15 days around the turn of the year, § 19 EStG).</summary>
+    Zuordnung,
+}
+
+/// <summary>The day that decides the period of a Buchung for the Umsatzsteuer, and which of its dates that is.</summary>
+public sealed record MassgeblicherTag(DateOnly Tag, Massgeblich Nach);
