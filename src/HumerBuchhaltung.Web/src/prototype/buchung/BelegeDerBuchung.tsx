@@ -283,6 +283,7 @@ export function BelegeDerBuchung(props: Props) {
       {waehlen ? (
         <BelegWaehlen
           mandantId={mandantId}
+          buchungId={props.art === 'bestehend' ? props.buchungId : undefined}
           belege={waehlbar}
           vergleich={props.art === 'bestehend' ? props.vergleich : undefined}
           onVerknuepfen={verknuepfen}
