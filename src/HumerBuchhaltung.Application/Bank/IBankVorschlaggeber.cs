@@ -17,7 +17,9 @@ public sealed record BankVorschlagGrundlagen(
 
 /// <summary>
 /// A proposal for one line, as a proposer makes it; the service adds names and sentences. <see cref="PartnerId"/>,
-/// <see cref="KategorieId"/> and <see cref="BuchungArt"/> prepare a new Buchung (<see cref="BankVorschlagArt.NeueBuchung"/>).
+/// <see cref="KategorieId"/> and <see cref="BuchungArt"/> prepare a new Buchung (<see cref="BankVorschlagArt.NeueBuchung"/>);
+/// <see cref="KategorieId"/> is the one of a learned rule. <see cref="Kontoabschluss"/>: the bank wrote the line on its own
+/// (a fee, interest, KESt); the Kategorie then comes only from what clearly fits such a line.
 /// </summary>
 public sealed record BankVorschlag(
     BankVorschlagArt Art,
@@ -29,7 +31,8 @@ public sealed record BankVorschlag(
     KeinGeschaeftsfallGrund? Grund = null,
     Guid? PartnerId = null,
     Guid? KategorieId = null,
-    BuchungArt? BuchungArt = null);
+    BuchungArt? BuchungArt = null,
+    KontoabschlussArt? Kontoabschluss = null);
 
 /// <summary>
 /// Proposes what open bank lines are (requirement D-02 prepared). The only proposer now is the fixed rules of the Fachkern

@@ -8,7 +8,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace HumerBuchhaltung.Infrastructure.Bank;
 
-/// <summary>What the bank pages read of a Buchung: enough to propose, show and check it, without its positions' details.</summary>
+/// <summary>
+/// What the bank pages read of a Buchung: enough to propose, show and check it, without its positions' details.
+/// <see cref="StornoMitBankzeile"/>: its Storno is assigned to a bank line of its own (a real refund).
+/// </summary>
 internal sealed record BuchungKurz(
     Guid Id,
     BuchungArt Art,
@@ -22,7 +25,18 @@ internal sealed record BuchungKurz(
     bool IstStorno,
     bool Storniert,
     int Version,
-    Herkunft Herkunft = Herkunft.Manuell);
+    Herkunft Herkunft = Herkunft.Manuell,
+    int? EaJahr = null,
+    bool StornoMitBankzeile = false)
+{
+    /// <summary>
+    /// Cancelled by a Storno that no bank line pays: the pair is gone from the books, so a line assigned to it pays nothing
+    /// any more (<see cref="BankStaende.Stand"/>). A Storno with a line of its own is a refund; then both lines stay.
+    /// </summary>
+    public bool Aufgehoben => Storniert && !StornoMitBankzeile;
+
+    public BuchungLage Lage => new(Status, Aufgehoben);
+}
 
 /// <summary>The invoice of a Buchung, for its due day and for confirming its payment there.</summary>
 internal sealed record RechnungKurz(Guid Id, Guid BuchungId, string? Nummer, RechnungStatus Status, DateOnly? FaelligAm, DateOnly? BezahltAm, int Version);
@@ -43,6 +57,9 @@ internal sealed class BankDaten
 
     private readonly Dictionary<Guid, DateOnly> _zeilenTage;
 
+    /// <summary>The bank that keeps each account, by the account, as the master data name it.</summary>
+    private readonly Dictionary<Guid, string?> _banken;
+
     private BankDaten(
         List<Bankbewegung> zeilen,
         List<Bankzuordnung> zuordnungen,
@@ -50,7 +67,9 @@ internal sealed class BankDaten
         Dictionary<Guid, RechnungKurz> rechnungen,
         List<Geschaeftspartner> partner,
         List<Bankregel> regeln,
-        Dictionary<Guid, DateOnly> zeilenTage)
+        Dictionary<Guid, DateOnly> zeilenTage,
+        IReadOnlySet<int> abgeschlossen,
+        Dictionary<Guid, string?>? banken = null)
     {
         Zeilen = zeilen;
         Zuordnungen = zuordnungen;
@@ -59,10 +78,15 @@ internal sealed class BankDaten
         Partner = partner;
         Regeln = regeln;
         _zeilenTage = zeilenTage;
+        _banken = banken ?? [];
+        Abgeschlossen = abgeschlossen;
         ZuordnungenJeZeile = [];
         ZuordnungenJeBuchung = [];
         Ordnen();
     }
+
+    /// <summary>The years a person closed (<see cref="Jahresabschluss.Jahresabschluesse"/>).</summary>
+    public IReadOnlySet<int> Abgeschlossen { get; }
 
     public List<Bankbewegung> Zeilen { get; }
 
@@ -120,14 +144,26 @@ internal sealed class BankDaten
         var zeilenIds = zeilen.Select(zeile => zeile.Id).ToList();
         var eigene = await context.Set<Bankzuordnung>().AsNoTracking().Where(zuordnung => zeilenIds.Contains(zuordnung.BankbewegungId)).ToListAsync(cancellationToken);
 
-        // Candidates from a year before the oldest line that may still be open (a line cleared long ago needs none).
-        var offen = zeilen.Where(zeile => zeile.Stand is BankbewegungStand.Offen or BankbewegungStand.ImEingang).ToList();
-        var ab = offen.Count == 0 ? DateOnly.MaxValue : offen.Min(zeile => zeile.Buchungsdatum).AddDays(-TageZurueck);
         var genannt = eigene.Select(zuordnung => zuordnung.BuchungId)
             .Concat(zeilen.Where(zeile => zeile.VorschlagBuchungId is not null).Select(zeile => zeile.VorschlagBuchungId!.Value))
             .Distinct()
             .ToList();
-        var buchungen = await BuchungenAsync(context, ab, genannt, cancellationToken);
+        var buchungen = await BuchungenAsync(context, DateOnly.MaxValue, genannt, cancellationToken);
+
+        // Candidates from a year before the oldest line that may still be ungeklärt (a line cleared long ago needs none): stored
+        // so, waiting in the Eingang, or cleared by Buchungen that are gone or cancelled since.
+        var eigeneJeZeile = eigene.ToLookup(zuordnung => zuordnung.BankbewegungId, zuordnung => zuordnung.BuchungId);
+        var offen = zeilen.Where(zeile => zeile.Stand == BankbewegungStand.ImEingang
+                || BankStaende.Stand(zeile.Stand, zeile.VorschlagBuchungId, eigeneJeZeile[zeile.Id], id => buchungen.TryGetValue(id, out var buchung) ? buchung.Lage : null) == BankbewegungStand.Offen)
+            .ToList();
+        if (offen.Count > 0)
+        {
+            var ab = offen.Min(zeile => zeile.Buchungsdatum).AddDays(-TageZurueck);
+            foreach (var (id, buchung) in await BuchungenAsync(context, ab, [], cancellationToken))
+            {
+                buchungen.TryAdd(id, buchung);
+            }
+        }
 
         // What lines of any account brought to these Buchungen: a Buchung paid by lines of two accounts counts as paid by both.
         var buchungIds = buchungen.Keys.ToList();
@@ -149,6 +185,7 @@ internal sealed class BankDaten
             .ToListAsync(cancellationToken);
         var partner = await context.Set<Geschaeftspartner>().AsNoTracking().ToListAsync(cancellationToken);
         var regeln = await context.Set<Bankregel>().AsNoTracking().ToListAsync(cancellationToken);
+        var banken = await context.Set<Bankkonto>().AsNoTracking().ToDictionaryAsync(entry => entry.Id, entry => entry.BankName, cancellationToken);
         return new BankDaten(
             zeilen,
             zuordnungen,
@@ -156,7 +193,9 @@ internal sealed class BankDaten
             rechnungen.GroupBy(rechnung => rechnung.BuchungId).ToDictionary(gruppe => gruppe.Key, gruppe => gruppe.First()),
             partner,
             regeln,
-            zeilenTage);
+            zeilenTage,
+            await Jahresabschluss.Jahresabschluesse.JahreAsync(context, cancellationToken),
+            banken);
     }
 
     /// <summary>
@@ -178,7 +217,7 @@ internal sealed class BankDaten
                 .ToListAsync(cancellationToken);
         if (zeilen.Count == 0)
         {
-            return new BankDaten([], [], [], [], [], [], []);
+            return new BankDaten([], [], [], [], [], [], [], new HashSet<int>());
         }
 
         // The assignments of these lines, and those other lines brought to the same Buchungen (a part paid by another line).
@@ -192,7 +231,15 @@ internal sealed class BankDaten
             .Distinct()
             .ToList();
         var buchungen = await BuchungenAsync(context, DateOnly.MaxValue, genannt, cancellationToken);
-        return new BankDaten(zeilen, zuordnungen, buchungen, [], [], [], zeilen.ToDictionary(zeile => zeile.Id, zeile => zeile.Buchungsdatum));
+        return new BankDaten(
+            zeilen,
+            zuordnungen,
+            buchungen,
+            [],
+            [],
+            [],
+            zeilen.ToDictionary(zeile => zeile.Id, zeile => zeile.Buchungsdatum),
+            await Jahresabschluss.Jahresabschluesse.JahreAsync(context, cancellationToken));
     }
 
     /// <summary>Confirmed Buchungen from <paramref name="ab"/> on (by Belegdatum or payment, or unpaid), and those named, with their gross amount.</summary>
@@ -216,14 +263,10 @@ internal sealed class BankDaten
                 buchung.StornoVonId,
                 buchung.Version,
                 buchung.Herkunft,
+                buchung.EaJahr,
             })
             .ToListAsync(cancellationToken);
-        var ids = liste.Select(buchung => buchung.Id).ToList();
-        var storniert = (await context.Set<Buchung>().IgnoreAutoIncludes().AsNoTracking()
-                .Where(storno => storno.StornoVonId != null && ids.Contains(storno.StornoVonId.Value))
-                .Select(storno => storno.StornoVonId!.Value)
-                .ToListAsync(cancellationToken))
-            .ToHashSet();
+        var storniert = await BankStaende.StornosAsync(context, [.. liste.Select(buchung => buchung.Id)], cancellationToken);
         return liste.ToDictionary(
             buchung => buchung.Id,
             buchung => new BuchungKurz(
@@ -237,23 +280,25 @@ internal sealed class BankDaten
                 buchung.Zahlungsweg,
                 buchung.Brutto,
                 buchung.StornoVonId is not null,
-                storniert.Contains(buchung.Id),
+                storniert.ContainsKey(buchung.Id),
                 buchung.Version,
-                buchung.Herkunft));
+                buchung.Herkunft,
+                buchung.EaJahr,
+                storniert.GetValueOrDefault(buchung.Id)));
     }
 
     /// <summary>
     /// Where a line stands now (<see cref="BankStaende.Stand"/>): a Vorschlag confirmed in the Eingang makes it assigned;
-    /// one rejected there, or Buchungen that are all gone, make it open again.
+    /// one rejected there, or Buchungen that are all gone or cancelled by a Storno without a line, make it ungeklärt again.
     /// </summary>
     public BankbewegungStand Stand(Bankbewegung zeile) =>
         BankStaende.Stand(
             zeile.Stand,
             zeile.VorschlagBuchungId,
             (ZuordnungenJeZeile.GetValueOrDefault(zeile.Id) ?? []).Select(zuordnung => zuordnung.BuchungId),
-            id => Buchungen.TryGetValue(id, out var buchung) ? buchung.Status : null);
+            id => Buchungen.TryGetValue(id, out var buchung) ? buchung.Lage : null);
 
-    /// <summary>A line stored as cleared that counts as open again, because what cleared it is gone.</summary>
+    /// <summary>A line stored as cleared that counts as ungeklärt again, because what cleared it is gone.</summary>
     public bool Verwaist(Bankbewegung zeile) => zeile.Stand != BankbewegungStand.Offen && Stand(zeile) == BankbewegungStand.Offen;
 
     /// <summary>
@@ -263,11 +308,23 @@ internal sealed class BankDaten
     public (bool Zuruecknehmbar, string? Hinweis) Ruecknahme(Bankbewegung zeile)
     {
         ArgumentNullException.ThrowIfNull(zeile);
+        var eigene = ZuordnungenJeZeile.GetValueOrDefault(zeile.Id) ?? [];
+        var genannt = eigene.Select(zuordnung => zuordnung.BuchungId)
+            .Concat(zeile.VorschlagBuchungId is { } vorschlag ? [vorschlag] : [])
+            .Distinct()
+            .Select(id => Buchungen.GetValueOrDefault(id))
+            .OfType<BuchungKurz>()
+            .ToList();
         if (Verwaist(zeile))
         {
+            if (genannt.FirstOrDefault(buchung => buchung.Aufgehoben) is { } storniert)
+            {
+                return (false, $"Die zugeordnete Buchung {storniert.Belegnummer} wurde storniert; die Zeile ist wieder ungeklärt und kann neu zugeordnet werden.");
+            }
+
             return (false, zeile.Stand == BankbewegungStand.ImEingang
-                ? "Der Vorschlag aus dieser Zeile wurde im Eingang abgelehnt; die Zeile ist wieder offen."
-                : "Die zugeordnete Buchung gibt es nicht mehr; die Zeile ist wieder offen.");
+                ? "Der Vorschlag aus dieser Zeile wurde im Eingang abgelehnt; die Zeile ist wieder ungeklärt."
+                : "Die zugeordnete Buchung gibt es nicht mehr; die Zeile ist wieder ungeklärt.");
         }
 
         switch (Stand(zeile))
@@ -280,15 +337,19 @@ internal sealed class BankDaten
                 return (true, null);
         }
 
-        if (zeile.Stand == BankbewegungStand.ImEingang)
+        // A Vorschlag of this line confirmed in the Eingang: taking back lets go of the line while the Buchung may still be
+        // changed; the Buchung stays as it is, paid as entered.
+        if (zeile.Stand == BankbewegungStand.ImEingang && zeile.VorschlagBuchungId is { } bestaetigtId && Buchungen.TryGetValue(bestaetigtId, out var bestaetigt))
         {
-            return (false, "Der Vorschlag aus dieser Zeile ist im Eingang bestätigt worden. Die Buchung wird in der Buchungsliste geändert oder gelöscht.");
+            return AenderungGesperrt(bestaetigt) is { } sperre
+                ? (false, $"Der Vorschlag aus dieser Zeile ist im Eingang bestätigt worden. {sperre} Die Zeile bleibt deshalb zugeordnet.")
+                : (true, $"Der Vorschlag aus dieser Zeile ist im Eingang bestätigt worden. Zurücknehmen löst nur die Zuordnung: Die Buchung {bestaetigt.Belegnummer} bleibt stehen und ist weiter bezahlt; gelöscht oder storniert wird sie in der Buchungsliste.");
         }
 
-        var eigene = ZuordnungenJeZeile.GetValueOrDefault(zeile.Id) ?? [];
         foreach (var zuordnung in eigene)
         {
-            if (!Buchungen.TryGetValue(zuordnung.BuchungId, out var buchung))
+            // A cancelled Buchung is not touched by taking back: its payment stays as the Storno mirrors it.
+            if (!Buchungen.TryGetValue(zuordnung.BuchungId, out var buchung) || buchung.Storniert)
             {
                 continue;
             }
@@ -306,13 +367,67 @@ internal sealed class BankDaten
             }
         }
 
+        var hinweise = new List<string>();
+
+        // Some of several Buchungen cancelled: the line still pays the others and stays assigned as a whole.
+        var aufgehoben = genannt.Where(buchung => buchung.Aufgehoben).ToList();
+        if (aufgehoben.Count > 0)
+        {
+            hinweise.Add($"{(aufgehoben.Count == 1 ? $"Die zugeordnete Buchung {aufgehoben[0].Belegnummer} wurde" : $"Die zugeordneten Buchungen {string.Join(", ", aufgehoben.Select(buchung => buchung.Belegnummer))} wurden")} storniert; die Zeile bleibt zugeordnet, weil sie auch {string.Join(", ", genannt.Where(buchung => !buchung.Aufgehoben).Select(buchung => buchung.Belegnummer))} bezahlt. Zum neu Verteilen zurücknehmen und neu zuordnen.");
+        }
+
         // A Buchung entered for this very line: taking back lets go of the line, the Buchung stays.
         var erfasst = eigene.Select(zuordnung => Buchungen.GetValueOrDefault(zuordnung.BuchungId))
             .FirstOrDefault(buchung => buchung is { Herkunft: Herkunft.Bank } && buchung.Zahlungsdatum == zeile.Buchungsdatum && eigene.Any(zuordnung => zuordnung.BuchungId == buchung.Id && !zuordnung.ZahlungGesetzt));
-        return erfasst is null
-            ? (true, null)
-            : (true, $"Zurücknehmen löst nur die Zuordnung. Die Buchung {erfasst.Belegnummer} bleibt stehen und ist weiter bezahlt; gelöscht oder storniert wird sie in der Buchungsliste.");
+        if (erfasst is not null)
+        {
+            hinweise.Add($"Zurücknehmen löst nur die Zuordnung. Die Buchung {erfasst.Belegnummer} bleibt stehen und ist weiter bezahlt; gelöscht oder storniert wird sie in der Buchungsliste.");
+        }
+
+        // A Buchung paid by this line alone that kept another day: the bank line is the proof, the books say otherwise.
+        foreach (var zuordnung in eigene.Where(zuordnung => !zuordnung.ZahlungGesetzt))
+        {
+            if (Buchungen.GetValueOrDefault(zuordnung.BuchungId) is { Zahlungsdatum: { } tag, Zahlungsweg: Zahlungsweg.Bank, Aufgehoben: false } buchung
+                && tag != zeile.Buchungsdatum
+                && (ZuordnungenJeBuchung.GetValueOrDefault(buchung.Id) ?? []).All(andere => andere.BankbewegungId == zeile.Id))
+            {
+                hinweise.Add($"Laut Buchung ist {buchung.Belegnummer} am {BankTexte.Datum(tag)} bezahlt, laut Bank am {BankTexte.Datum(zeile.Buchungsdatum)}; der Tag der Buchung bleibt.{(ZahlungstagSperre(buchung, zeile.Buchungsdatum) is { } sperre ? $" {sperre}" : string.Empty)}");
+            }
+        }
+
+        return (true, hinweise.Count == 0 ? null : string.Join(" ", hinweise));
     }
+
+    /// <summary>
+    /// Why the day of payment of a Buchung paid already cannot become <paramref name="tag"/> (the day of a bank line): an
+    /// invoice confirmed as paid (changed there), reported, festgeschrieben, cancelled, or a closed year on either day. Null
+    /// when it may change; the books still check everything when it does.
+    /// </summary>
+    public string? ZahlungstagSperre(BuchungKurz buchung, DateOnly tag)
+    {
+        ArgumentNullException.ThrowIfNull(buchung);
+        if (Rechnungen.TryGetValue(buchung.Id, out var rechnung) && rechnung.Status != RechnungStatus.Ausgestellt)
+        {
+            return $"Die Rechnung {rechnung.Nummer} ist als bezahlt bestätigt; ihr Zahlungstag wird bei der Rechnung geändert.";
+        }
+
+        if (buchung.IstStorno || buchung.Storniert)
+        {
+            return $"Die Buchung {buchung.Belegnummer} ist storniert.";
+        }
+
+        return AenderungGesperrt(buchung) ?? (Abgeschlossen.Contains(tag.Year) ? $"Das Jahr {tag.Year} ist abgeschlossen." : null);
+    }
+
+    /// <summary>Why a Buchung may no longer be changed: reported, festgeschrieben, or the year it counts in closed. Null when it may.</summary>
+    private string? AenderungGesperrt(BuchungKurz buchung) =>
+        buchung.Status switch
+        {
+            BuchungStatus.Festgeschrieben => $"Die Buchung {buchung.Belegnummer} ist festgeschrieben.",
+            BuchungStatus.Gemeldet => $"Die Buchung {buchung.Belegnummer} ist gemeldet; korrigiert wird mit einem Storno.",
+            _ when (buchung.EaJahr ?? buchung.Zahlungsdatum?.Year ?? buchung.Belegdatum.Year) is var jahr && Abgeschlossen.Contains(jahr) => $"Das Jahr {jahr} ist abgeschlossen.",
+            _ => null,
+        };
 
     /// <summary>
     /// Why a line that counts as assigned should be looked at: its Vorschlag was confirmed in the Eingang with another amount,
@@ -354,7 +469,8 @@ internal sealed class BankDaten
     public static decimal Erwartet(BuchungKurz buchung) => buchung.Art == BuchungArt.Einnahme ? buchung.Brutto : -buchung.Brutto;
 
     /// <summary>
-    /// Whether a line could pay the Buchung: confirmed; paid through the bank already (whatever else happened to it since), or
+    /// Whether a line could pay the Buchung: confirmed; paid through the bank already (whatever else happened to it since, unless
+    /// it is <see cref="BuchungKurz.Aufgehoben"/>: cancelled by a Storno that no line pays), or
     /// unpaid with a way of payment that can become the bank – then neither a Storno nor cancelled nor reported, and an
     /// invoice still open. A Buchung paid in cash, from private money or by withdrawal is never one (C-15).
     /// </summary>
@@ -365,9 +481,10 @@ internal sealed class BankDaten
             return false;
         }
 
+        // Cancelled by a Storno no line pays, the pair is gone from the books: its line is free for what replaces it.
         if (buchung.Zahlungsdatum is not null)
         {
-            return buchung.Zahlungsweg == Zahlungsweg.Bank;
+            return buchung.Zahlungsweg == Zahlungsweg.Bank && !buchung.Aufgehoben;
         }
 
         if (buchung.Zahlungsweg == Zahlungsweg.Entnahme || buchung.IstStorno || buchung.Storniert || buchung.Status != BuchungStatus.Geprueft)
@@ -399,7 +516,8 @@ internal sealed class BankDaten
 
     public List<AbgleichPartner> Abgleichpartner() => [.. Partner.Select(partner => new AbgleichPartner(partner.Id, partner.Name, partner.Ibans))];
 
-    public static AbgleichZeile Abgleichzeile(Bankbewegung zeile) => new(zeile.Id, zeile.Buchungsdatum, zeile.Betrag, zeile.Text, zeile.Teile);
+    /// <summary>A line as the rules see it, with the bank that keeps its account.</summary>
+    public AbgleichZeile Abgleichzeile(Bankbewegung zeile) => new(zeile.Id, zeile.Buchungsdatum, zeile.Betrag, zeile.Text, zeile.Teile, _banken.GetValueOrDefault(zeile.BankkontoId));
 
     public BankVorschlagGrundlagen Grundlagen() =>
         new(

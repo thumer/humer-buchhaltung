@@ -3,8 +3,11 @@ using HumerBuchhaltung.Domain.Buchhaltung;
 
 namespace HumerBuchhaltung.Domain.Bank;
 
-/// <summary>A bank line as the matching looks at it.</summary>
-public sealed record AbgleichZeile(Guid Id, DateOnly Buchungsdatum, decimal Betrag, string Text, BankzeileTeile Teile);
+/// <summary>
+/// A bank line as the matching looks at it. <see cref="Bankname"/> is the bank that keeps the account of the line, as the
+/// master data name it; it lets a fee or interest line find the bank as its partner (<see cref="Kontoabschluss"/>).
+/// </summary>
+public sealed record AbgleichZeile(Guid Id, DateOnly Buchungsdatum, decimal Betrag, string Text, BankzeileTeile Teile, string? Bankname = null);
 
 /// <summary>
 /// A confirmed Buchung that a bank line might pay. <see cref="Zugeordnet"/> is what lines assigned so far bring, with the sign
@@ -72,20 +75,42 @@ public enum Abgleichsgrund
     /// <summary>The Buchung is paid already, a few days off (<see cref="Begruendung.Tage"/>).</summary>
     ZahlungsdatumNahe,
 
+    /// <summary>
+    /// The Buchung is paid already on a day far from the line's (<see cref="Begruendung.Tag"/> against
+    /// <see cref="Begruendung.Banktag"/>); proposed only with the exact amount and its number or a sure partner, never clear.
+    /// </summary>
+    ZahlungsdatumAbweichend,
+
     /// <summary>The line comes a few days after the Belegdatum or due day (<see cref="Begruendung.Tage"/>).</summary>
     DatumNahe,
 
     /// <summary>Several sets of Buchungen add up to the amount; the one shown is the most likely.</summary>
     MehrereMoeglich,
 
+    /// <summary>The line is the net of Buchungen of one partner in both directions (a credit and its reversal); never clear.</summary>
+    Saldo,
+
+    /// <summary>One Buchung of a net (<see cref="Saldo"/>): <see cref="Begruendung.Wert"/> its number, <see cref="Begruendung.Betrag"/> its part with the sign of the account.</summary>
+    SaldoPosten,
+
     /// <summary>An earlier line of the same other side with the opposite amount: a returned payment.</summary>
     Gegenbuchung,
 
     /// <summary>A learned rule says the line is no business transaction.</summary>
     RegelKeinGeschaeftsfall,
+
+    /// <summary>A line the bank writes on its own account (<see cref="Begruendung.Wert"/> names the <see cref="KontoabschlussArt"/>).</summary>
+    Kontoabschluss,
+
+    /// <summary>The partner is the bank that keeps the account (by the bank's name in the master data).</summary>
+    PartnerBank,
 }
 
-public sealed record Begruendung(Abgleichsgrund Grund, string? Wert = null, int? Tage = null);
+/// <summary>
+/// One reason of a proposal. <see cref="Wert"/>, <see cref="Tage"/>, <see cref="Tag"/>, <see cref="Banktag"/> and
+/// <see cref="Betrag"/> carry what the sentence names, depending on <see cref="Grund"/>.
+/// </summary>
+public sealed record Begruendung(Abgleichsgrund Grund, string? Wert = null, int? Tage = null, DateOnly? Tag = null, DateOnly? Banktag = null, decimal? Betrag = null);
 
 public enum KandidatArt
 {
@@ -110,8 +135,11 @@ public sealed record AbgleichKandidat(KandidatArt Art, IReadOnlyList<KandidatPos
 /// <remarks>
 /// Points: exact amount 50 (a sum 50, a part 25); partner by IBAN 30, by rule 30, by name 15; Belegnummer in the text 35;
 /// already paid on the same day 20, within 7 days 10; within 30 days of the Belegdatum or due day 10, else within the window 5.
-/// Window: from 20 days before the Belegdatum to 120 days after it (or after the due day); a Buchung paid already only within
-/// 10 days of its payment. Eindeutig: at least 80 points, at least 20 more than the next, exact amount.
+/// Window: from 20 days before the Belegdatum to 120 days after it (or after the due day); a Buchung paid already within
+/// 10 days of its payment – farther off only with the exact amount and its Belegnummer in the text, or with a partner known
+/// by IBAN or rule and the line in the window of the Beleg; then the reason names both days and it is never eindeutig.
+/// Eindeutig: at least 80 points, at least 20 more than the next, exact amount. Belegnummern are found in the text as a
+/// person reads them (<see cref="Belegnummern.ImText"/>: without leading zeros, blanks or separators).
 /// </remarks>
 public static class Bankabgleich
 {
@@ -160,9 +188,9 @@ public static class Bankabgleich
             return [];
         }
 
-        var suchtext = Kompakt(zeile.Text);
         var kandidaten = new List<AbgleichKandidat>();
-        var passend = buchungen.Where(buchung => buchung.Offen != 0m && Math.Sign(buchung.Offen) == Math.Sign(zeile.Betrag)).ToList();
+        var offen = buchungen.Where(buchung => buchung.Offen != 0m).ToList();
+        var passend = offen.Where(buchung => Math.Sign(buchung.Offen) == Math.Sign(zeile.Betrag)).ToList();
         foreach (var buchung in passend)
         {
             var gruende = new List<Begruendung>();
@@ -174,14 +202,14 @@ public static class Bankabgleich
                 punkte += p.Punkte;
             }
 
-            var beleg = BelegnummerImText(buchung.Belegnummer, suchtext);
+            var beleg = Belegnummern.ImText(buchung.Belegnummer, zeile.Text);
             if (beleg)
             {
                 gruende.Add(new Begruendung(Abgleichsgrund.Belegnummer, buchung.Belegnummer));
                 punkte += 35;
             }
 
-            var datum = DatumPunkte(zeile.Buchungsdatum, buchung);
+            var datum = DatumPunkte(zeile.Buchungsdatum, buchung) ?? ZahlungFernAb(zeile, buchung, beleg, partnerGrund?.Begruendung.Grund);
             if (datum is null && !beleg)
             {
                 continue;
@@ -206,7 +234,7 @@ public static class Bankabgleich
             }
         }
 
-        if (Sammelzahlung(zeile, passend, partner, suchtext) is { } sammel)
+        if (Sammelzahlung(zeile, offen, partner) is { } sammel)
         {
             kandidaten.Add(sammel);
         }
@@ -218,7 +246,7 @@ public static class Bankabgleich
             .ToList();
         if (sortiert.Count > 0
             && sortiert[0] is { Art: KandidatArt.Einzeln or KandidatArt.Sammelzahlung, Punkte: >= EindeutigAb } bester
-            && !bester.Gruende.Any(grund => grund.Grund == Abgleichsgrund.MehrereMoeglich)
+            && !bester.Gruende.Any(grund => grund.Grund is Abgleichsgrund.MehrereMoeglich or Abgleichsgrund.ZahlungsdatumAbweichend or Abgleichsgrund.Saldo)
             && (sortiert.Count == 1 || sortiert[1].Punkte <= bester.Punkte - Abstand))
         {
             sortiert[0] = bester with { Eindeutig = true };
@@ -300,6 +328,34 @@ public static class Bankabgleich
             };
         }
 
+        return Belegfenster(tag, buchung);
+    }
+
+    /// <summary>
+    /// A Buchung paid already, but on a day far from the line's: the day may have been typed by hand. Still a candidate with
+    /// the exact amount and its number in the text, or with a partner known by IBAN or rule and the line in the window of
+    /// the Beleg – without points for the day, with a reason that names both days, and never eindeutig. Null otherwise.
+    /// </summary>
+    private static (Begruendung Begruendung, int Punkte)? ZahlungFernAb(AbgleichZeile zeile, AbgleichBuchung buchung, bool beleg, Abgleichsgrund? partner)
+    {
+        if (buchung.Zahlungsdatum is not { } bezahlt || buchung.Offen != zeile.Betrag)
+        {
+            return null;
+        }
+
+        var sichererPartner = partner is Abgleichsgrund.PartnerIban or Abgleichsgrund.PartnerRegel;
+        if (!beleg && !(sichererPartner && Belegfenster(zeile.Buchungsdatum, buchung) is not null))
+        {
+            return null;
+        }
+
+        var tage = Math.Abs(zeile.Buchungsdatum.DayNumber - bezahlt.DayNumber);
+        return (new Begruendung(Abgleichsgrund.ZahlungsdatumAbweichend, Tage: tage, Tag: bezahlt, Banktag: zeile.Buchungsdatum), 0);
+    }
+
+    /// <summary>Points for the day of the line against the Belegdatum or due day; null outside the window.</summary>
+    private static (Begruendung Begruendung, int Punkte)? Belegfenster(DateOnly tag, AbgleichBuchung buchung)
+    {
         var bezug = buchung.FaelligAm is { } faellig && faellig > buchung.Belegdatum ? faellig : buchung.Belegdatum;
         var nachBeleg = tag.DayNumber - buchung.Belegdatum.DayNumber;
         var nachBezug = tag.DayNumber - bezug.DayNumber;
@@ -315,47 +371,58 @@ public static class Bankabgleich
     /// <summary>
     /// One line paying several Buchungen of one recognised partner: a set of 2 to 6 of its open Buchungen in the window whose
     /// open amounts add up exactly. Among several sets the one naming most Belegnummern in the text, then the one closest
-    /// together; when that still leaves several, the proposal says so and is never eindeutig.
+    /// together; when that still leaves several, the proposal says so and is never eindeutig. Only when no set in the
+    /// direction of the line fits: the net of Buchungen in both directions (a credit and its reversal), named one by one in
+    /// the reasons and never eindeutig.
     /// </summary>
-    private static AbgleichKandidat? Sammelzahlung(AbgleichZeile zeile, List<AbgleichBuchung> passend, IReadOnlyList<ErkannterPartner> partner, string suchtext)
+    private static AbgleichKandidat? Sammelzahlung(AbgleichZeile zeile, List<AbgleichBuchung> offen, IReadOnlyList<ErkannterPartner> partner)
     {
         foreach (var erkannt in partner)
         {
-            var eigene = passend
-                .Where(buchung => buchung.PartnerId == erkannt.PartnerId
-                    && Math.Abs(buchung.Offen) < Math.Abs(zeile.Betrag)
-                    && DatumPunkte(zeile.Buchungsdatum, buchung) is not null)
+            var imFenster = offen
+                .Where(buchung => buchung.PartnerId == erkannt.PartnerId && DatumPunkte(zeile.Buchungsdatum, buchung) is not null)
                 .OrderBy(buchung => Math.Abs(zeile.Buchungsdatum.DayNumber - buchung.Belegdatum.DayNumber))
+                .ToList();
+            var gleich = imFenster
+                .Where(buchung => Math.Sign(buchung.Offen) == Math.Sign(zeile.Betrag) && Math.Abs(buchung.Offen) < Math.Abs(zeile.Betrag))
                 .Take(MaxSammelBuchungen)
                 .ToList();
-            if (eigene.Count < 2)
+            var treffer = Mengen(gleich, zeile.Betrag, gemischt: false);
+            var saldo = false;
+            if (treffer.Count == 0)
             {
-                continue;
+                treffer = Mengen([.. imFenster.Take(MaxSammelBuchungen)], zeile.Betrag, gemischt: true);
+                saldo = true;
             }
 
-            var treffer = new List<List<AbgleichBuchung>>();
-            Suchen(eigene, 0, [], 0m, zeile.Betrag, treffer);
             if (treffer.Count == 0)
             {
                 continue;
             }
 
             var bewertet = treffer
-                .Select(menge => (Menge: menge, Belege: menge.Count(buchung => BelegnummerImText(buchung.Belegnummer, suchtext)), Spanne: menge.Max(b => b.Belegdatum.DayNumber) - menge.Min(b => b.Belegdatum.DayNumber)))
+                .Select(menge => (Menge: menge, Belege: menge.Count(buchung => Belegnummern.ImText(buchung.Belegnummer, zeile.Text)), Spanne: menge.Max(b => b.Belegdatum.DayNumber) - menge.Min(b => b.Belegdatum.DayNumber)))
                 .OrderByDescending(entry => entry.Belege)
                 .ThenBy(entry => entry.Spanne)
                 .ThenBy(entry => entry.Menge.Count)
                 .ToList();
             var beste = bewertet[0];
+            var posten = beste.Menge.OrderBy(buchung => buchung.Belegdatum).ThenBy(buchung => buchung.Belegnummer, StringComparer.Ordinal).ToList();
             var gruende = new List<Begruendung> { new(Abgleichsgrund.SummeGleich, beste.Menge.Count.ToString(CultureInfo.InvariantCulture)) };
             var punkte = 50;
+            if (saldo)
+            {
+                gruende.Add(new Begruendung(Abgleichsgrund.Saldo));
+                gruende.AddRange(posten.Select(buchung => new Begruendung(Abgleichsgrund.SaldoPosten, buchung.Belegnummer, Betrag: buchung.Offen)));
+            }
+
             if (PartnerGrund(erkannt.PartnerId, partner) is { } p)
             {
                 gruende.Add(p.Begruendung);
                 punkte += p.Punkte;
             }
 
-            foreach (var buchung in beste.Menge.Where(buchung => BelegnummerImText(buchung.Belegnummer, suchtext)))
+            foreach (var buchung in posten.Where(buchung => Belegnummern.ImText(buchung.Belegnummer, zeile.Text)))
             {
                 gruende.Add(new Begruendung(Abgleichsgrund.Belegnummer, buchung.Belegnummer));
                 punkte += 10;
@@ -368,7 +435,7 @@ public static class Bankabgleich
 
             return new AbgleichKandidat(
                 KandidatArt.Sammelzahlung,
-                [.. beste.Menge.OrderBy(buchung => buchung.Belegdatum).Select(buchung => new KandidatPosten(buchung.Id, buchung.Offen))],
+                [.. posten.Select(buchung => new KandidatPosten(buchung.Id, buchung.Offen))],
                 punkte,
                 gruende,
                 false);
@@ -377,43 +444,62 @@ public static class Bankabgleich
         return null;
     }
 
-    private static void Suchen(List<AbgleichBuchung> buchungen, int ab, List<AbgleichBuchung> gewaehlt, decimal summe, decimal ziel, List<List<AbgleichBuchung>> treffer)
+    /// <summary>
+    /// The sets of 2 to <see cref="MaxSammel"/> Buchungen whose open amounts add up to <paramref name="ziel"/>, at most about
+    /// 50. <paramref name="gemischt"/>: only sets with both directions in which no two Buchungen cancel each other out (a
+    /// Storno and its original never pad a net).
+    /// </summary>
+    private static List<List<AbgleichBuchung>> Mengen(List<AbgleichBuchung> buchungen, decimal ziel, bool gemischt)
+    {
+        var treffer = new List<List<AbgleichBuchung>>();
+        if (buchungen.Count < 2 || (gemischt && (!buchungen.Any(buchung => buchung.Offen > 0m) || !buchungen.Any(buchung => buchung.Offen < 0m))))
+        {
+            return treffer;
+        }
+
+        // What the Buchungen from an index on can still add at most and at least: a set that cannot reach the target is left early.
+        var plus = new decimal[buchungen.Count + 1];
+        var minus = new decimal[buchungen.Count + 1];
+        for (var index = buchungen.Count - 1; index >= 0; index--)
+        {
+            plus[index] = plus[index + 1] + Math.Max(0m, buchungen[index].Offen);
+            minus[index] = minus[index + 1] + Math.Min(0m, buchungen[index].Offen);
+        }
+
+        Suchen(buchungen, 0, [], 0m, ziel, plus, minus, gemischt, treffer);
+        return treffer;
+    }
+
+    private static void Suchen(List<AbgleichBuchung> buchungen, int ab, List<AbgleichBuchung> gewaehlt, decimal summe, decimal ziel, decimal[] plus, decimal[] minus, bool gemischt, List<List<AbgleichBuchung>> treffer)
     {
         if (gewaehlt.Count >= 2 && summe == ziel)
         {
-            treffer.Add([.. gewaehlt]);
+            if (!gemischt || Gemischt(gewaehlt))
+            {
+                treffer.Add([.. gewaehlt]);
+            }
+
             return;
         }
 
-        if (gewaehlt.Count == MaxSammel || treffer.Count > 50)
+        if (gewaehlt.Count == MaxSammel || treffer.Count > 50 || summe + plus[ab] < ziel || summe + minus[ab] > ziel)
         {
             return;
         }
 
         for (var index = ab; index < buchungen.Count; index++)
         {
-            var neu = summe + buchungen[index].Offen;
-            if (Math.Abs(neu) > Math.Abs(ziel))
-            {
-                continue;
-            }
-
             gewaehlt.Add(buchungen[index]);
-            Suchen(buchungen, index + 1, gewaehlt, neu, ziel, treffer);
+            Suchen(buchungen, index + 1, gewaehlt, summe + buchungen[index].Offen, ziel, plus, minus, gemischt, treffer);
             gewaehlt.RemoveAt(gewaehlt.Count - 1);
         }
     }
 
-    /// <summary>
-    /// Whether the Belegnummer stands in the text, both without blanks and separators. Only numbers with at least four
-    /// characters and a digit count, so that „1“ or „Juni“ never match by chance.
-    /// </summary>
-    public static bool BelegnummerImText(string belegnummer, string kompakterText)
-    {
-        ArgumentNullException.ThrowIfNull(kompakterText);
-        var nummer = Kompakt(belegnummer);
-        return nummer.Length >= 4 && nummer.Any(char.IsAsciiDigit) && kompakterText.Contains(nummer, StringComparison.Ordinal);
-    }
+    /// <summary>Both directions in the set, and no two of its Buchungen that cancel each other out.</summary>
+    private static bool Gemischt(List<AbgleichBuchung> menge) =>
+        menge.Any(buchung => buchung.Offen > 0m)
+        && menge.Any(buchung => buchung.Offen < 0m)
+        && !menge.Any(eine => menge.Any(andere => !ReferenceEquals(eine, andere) && eine.Offen == -andere.Offen));
 
     /// <summary>Upper-case letters and digits only.</summary>
     public static string Kompakt(string? text) => string.IsNullOrEmpty(text) ? string.Empty : Buchungstext.Kompakt(text);
