@@ -33,6 +33,7 @@ export function BelegAnzeige({
   onZoomChange,
   pdfInline = true,
   hoehe = 'h-[min(80dvh,60rem)]',
+  bildHoehe = 'max-h-[80dvh]',
   aktionen,
   className,
 }: {
@@ -44,6 +45,8 @@ export function BelegAnzeige({
   pdfInline?: boolean
   /** Height of the PDF frame, as a Tailwind class. */
   hoehe?: string
+  /** Largest height of a picture not enlarged, as a Tailwind class; smaller beside a list to choose from. */
+  bildHoehe?: string
   /** More actions at the end of the row above the document, such as „Verwerfen“. */
   aktionen?: ReactNode
   className?: string
@@ -79,7 +82,7 @@ export function BelegAnzeige({
       </div>
 
       {bild ? (
-        <Bild key={beleg.id} url={url} name={name} gross={gross} />
+        <Bild key={beleg.id} url={url} name={name} gross={gross} hoehe={bildHoehe} />
       ) : pdfInline && kannPdfImRahmen ? (
         <PdfRahmen key={beleg.id} url={url} name={name} hoehe={hoehe} />
       ) : (
@@ -89,7 +92,7 @@ export function BelegAnzeige({
   )
 }
 
-function Bild({ url, name, gross }: { url: string; name: string; gross: boolean }) {
+function Bild({ url, name, gross, hoehe }: { url: string; name: string; gross: boolean; hoehe: string }) {
   const [stand, setStand] = useState<'laedt' | 'fertig' | 'fehler'>('laedt')
 
   if (stand === 'fehler') return <LadeFehler />
@@ -100,7 +103,7 @@ function Bild({ url, name, gross }: { url: string; name: string; gross: boolean 
       alt={`Beleg ${name}`}
       onLoad={() => setStand('fertig')}
       onError={() => setStand('fehler')}
-      className={cx('rounded-card border border-line bg-sunken object-contain', gross ? 'w-full' : 'max-h-[80dvh] w-full', stand === 'laedt' && 'min-h-48')}
+      className={cx('rounded-card border border-line bg-sunken object-contain', gross ? 'w-full' : cx(hoehe, 'w-full'), stand === 'laedt' && 'min-h-48')}
     />
   )
 

@@ -32,12 +32,15 @@ export function BelegLoeschen({
   beleg,
   disabled,
   onGeloescht,
+  knopf,
   className,
 }: {
   mandantId: string
   beleg: Beleg
   disabled?: boolean
   onGeloescht: (beleg: Beleg) => void
+  /** Drawn as a quiet button „Löschen …“ in a row of actions instead of a link in a sentence. */
+  knopf?: { size: 'sm' | 'md'; label?: string }
   className?: string
 }) {
   const [fragen, setFragen] = useState(false)
@@ -49,9 +52,16 @@ export function BelegLoeschen({
 
   return (
     <>
-      <TextButton className={className} disabled={disabled} onClick={() => setFragen(true)}>
-        Endgültig löschen …
-      </TextButton>
+      {knopf ? (
+        <Button size={knopf.size} variant="ghost" className={className} disabled={disabled} aria-label={knopf.label} onClick={() => setFragen(true)}>
+          <Trash2 aria-hidden="true" className="size-4" />
+          Löschen …
+        </Button>
+      ) : (
+        <TextButton className={className} disabled={disabled} onClick={() => setFragen(true)}>
+          Endgültig löschen …
+        </TextButton>
+      )}
       {fragen ? (
         <LoeschenDialog
           mandantId={mandantId}
