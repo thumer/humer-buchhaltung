@@ -27,18 +27,38 @@ internal static class ErkanntJeBeleg
             .Where(erkennung => ids.Contains(erkennung.BelegId))
             .Select(erkennung => new { erkennung.BelegId, erkennung.ErkanntAm, erkennung.Ergebnis })
             .ToListAsync(cancellationToken);
-        return gespeichert
-            .GroupBy(erkennung => erkennung.BelegId)
-            .ToDictionary(gruppe => gruppe.Key, gruppe => Kurz(gruppe.MaxBy(erkennung => erkennung.ErkanntAm)!.Ergebnis));
+        var result = new Dictionary<Guid, BelegErkannt>();
+        foreach (var gruppe in gespeichert.GroupBy(erkennung => erkennung.BelegId))
+        {
+            // A result of an older shape says nothing a list could show; the Beleg then counts as not read.
+            if (Kurz(gruppe.MaxBy(erkennung => erkennung.ErkanntAm)!.Ergebnis) is { } erkannt)
+            {
+                result[gruppe.Key] = erkannt;
+            }
+        }
+
+        return result;
     }
 
-    private static BelegErkannt Kurz(string ergebnis)
+    private static BelegErkannt? Kurz(string ergebnis)
     {
-        var vorbereitung = JsonSerializer.Deserialize<BelegErkennungVorbereitung>(ergebnis, BelegerkennungService.Json)
-            ?? throw new InvalidOperationException("A stored recognition has no result.");
-        var buchung = vorbereitung.Buchung;
-        var partner = vorbereitung.Felder.FirstOrDefault(feld => feld.Feld == PartnerFeld)?.Text
-            ?? vorbereitung.NichtGefunden.FirstOrDefault(feld => feld.Feld == PartnerFeld)?.Gelesen;
+        BelegErkennungVorbereitung? vorbereitung;
+        try
+        {
+            vorbereitung = JsonSerializer.Deserialize<BelegErkennungVorbereitung>(ergebnis, BelegerkennungService.Json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+
+        if (vorbereitung?.Buchung is not { } buchung)
+        {
+            return null;
+        }
+
+        var partner = (vorbereitung.Felder ?? []).FirstOrDefault(feld => feld.Feld == PartnerFeld)?.Text
+            ?? (vorbereitung.NichtGefunden ?? []).FirstOrDefault(feld => feld.Feld == PartnerFeld)?.Gelesen;
         var positionen = buchung.Positionen ?? [];
         decimal? brutto = positionen.Count > 0 && positionen.All(position => position.Brutto is not null)
             ? positionen.Sum(position => position.Brutto!.Value)
