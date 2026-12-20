@@ -4,11 +4,12 @@ import { useState } from 'react'
 import { bankSucheQuery, bankUebersichtQuery, bankzeilenQuery, useZuordnen, type Bankbewegung, type BankkontoStand } from '../../api/bank.ts'
 import type { BuchungView } from '../../api/buchungen.ts'
 import { errorText } from '../../api/queries.ts'
+import { tagWaehlbar, ZahlungstagWahl } from '../../bank/Dialoge.tsx'
 import { kurzText } from '../../bank/texte.ts'
 import { Button } from '../../ui/Button.tsx'
 import { Dialog, DialogActions } from '../../ui/Dialog.tsx'
 import { Badge, Loading, Notice } from '../../ui/Feedback.tsx'
-import { CheckField, TextField } from '../../ui/Field.tsx'
+import { TextField } from '../../ui/Field.tsx'
 import { formatDate, formatEuro, parseAmount } from '../../ui/format.ts'
 import { Amount } from '../../ui/Layout.tsx'
 import { bruttoVon, fehlerText, gleicherBetrag, nochOhneBankzeile } from './zahlungRegeln.ts'
@@ -21,8 +22,9 @@ interface Kandidat {
 
 /**
  * „Bankzeile verknüpfen“: the ungeklärte Bankzeilen of the Mandant's accounts in the direction of the Buchung, those with
- * the amount that is still missing first. Choosing one shows Buchung and Bankzeile side by side with what will happen;
- * „Verknüpfen“ assigns the line to this one Buchung with the same call as the bank page.
+ * the amount that is still missing first. Choosing one shows Buchung and Bankzeile side by side with what will happen, in
+ * the words of the bank page's own search for that line, and „Zahlungsdatum der Bank übernehmen“ exactly where the server
+ * allows it; „Verknüpfen“ assigns the line to this one Buchung with the same call as the bank page.
  */
 export function BankzeileWaehlen({
   mandantId,
@@ -47,6 +49,8 @@ export function BankzeileWaehlen({
   const fehler = uebersicht.error ?? listen.find((liste) => liste.error)?.error
 
   // Only lines no step has cleared yet, in the direction the Buchung's money flows; the missing amount first, then the newest.
+  // The server proposes Buchungen for a line, but has no search from the Buchung's side for lines; until it has, this
+  // order of the lines it sent stays here. What the chosen line would do, the server says (its search below).
   const kandidaten: Kandidat[] = konten
     .flatMap((konto, index) =>
       (listen[index]?.data?.zeilen ?? [])
@@ -156,26 +160,36 @@ function Bestaetigen({
   // The bank page's own search for this line names the Buchung with what assigning would change, in the server's words.
   const suche = useQuery(bankSucheQuery(mandantId, zeile.id, buchung.belegnummer))
   const posten = suche.data?.find((treffer) => treffer.buchung.buchungId === buchung.id)?.buchung
-  const [datumUebernehmen, setDatumUebernehmen] = useState(false)
+  // Chosen beforehand where the server allows it (`zahlungsdatumUebernehmbar`); the person may still keep the Buchung's day.
+  const [datumUebernehmen, setDatumUebernehmen] = useState(true)
   const [fehler, setFehler] = useState<string | null>(null)
 
   const fehlt = nochOhneBankzeile(buchung)
   const zuViel = Math.round(Math.abs(zeile.betrag) * 100) > Math.round(Math.abs(fehlt) * 100)
-  const anderesDatum = buchung.zahlungsdatum !== null && buchung.zahlungsdatum !== zeile.buchungsdatum
+  const teilzahlung = !zuViel && !gleicherBetrag(zeile.betrag, fehlt)
+  const tagwahl = !zuViel && !teilzahlung && posten !== undefined && tagWaehlbar([posten])
+  const bankTag = formatDate(zeile.buchungsdatum)
 
   const folge = zuViel
     ? null
-    : !gleicherBetrag(zeile.betrag, fehlt)
+    : teilzahlung
       ? `Teilzahlung: Die Bankzeile deckt ${formatEuro(Math.abs(zeile.betrag))} von ${formatEuro(Math.abs(fehlt))}, die noch fehlen. Bezahlt ist die Buchung erst, wenn alles da ist – am Tag der letzten Bankzeile.`
-      : (posten?.hinweis ??
-        (buchung.zahlungsdatum
-          ? `Laut Buchung bezahlt am ${formatDate(buchung.zahlungsdatum)}; die Bankzeile kommt dazu.`
-          : `Wird bezahlt am ${formatDate(zeile.buchungsdatum)} über die Bank.`))
+      : tagwahl && buchung.zahlungsdatum
+        ? datumUebernehmen
+          ? `Die Bankzeile kommt dazu; die Buchung gilt dann als bezahlt am ${bankTag} laut Bank statt am ${formatDate(buchung.zahlungsdatum)}.`
+          : `Die Bankzeile kommt dazu; die Buchung bleibt bezahlt am ${formatDate(buchung.zahlungsdatum)}.`
+        : // The server's sentence, with the reason when the day of a Buchung paid on another day may not change.
+          (posten?.hinweis ??
+          (buchung.zahlungsdatum
+            ? buchung.zahlungsdatum === zeile.buchungsdatum
+              ? 'Schon mit diesem Tag bezahlt; nur die Bankzeile kommt dazu.'
+              : `Laut Buchung bezahlt am ${formatDate(buchung.zahlungsdatum)}, laut Bank am ${bankTag}; der Tag der Buchung bleibt.`
+            : `Wird bezahlt am ${bankTag} über die Bank.`))
 
   function verknuepfen() {
     setFehler(null)
     zuordnen.mutate(
-      [{ bewegungId: zeile.id, version: zeile.version, posten: [{ buchungId: buchung.id, betrag: null }], zahlungsdatumUebernehmen: anderesDatum && datumUebernehmen, merken: false }],
+      [{ bewegungId: zeile.id, version: zeile.version, posten: [{ buchungId: buchung.id, betrag: null }], zahlungsdatumUebernehmen: tagwahl && datumUebernehmen, merken: false }],
       {
         onSuccess: (zeilen) => {
           const neu = zeilen[0]
@@ -234,21 +248,14 @@ function Bestaetigen({
         </div>
       )}
 
-      {anderesDatum && !zuViel ? (
-        <CheckField
-          label="Zahlungsdatum der Bank übernehmen"
-          hint={`Die Buchung ist am ${formatDate(buchung.zahlungsdatum ?? '')} bezahlt. Angehakt gilt der ${formatDate(zeile.buchungsdatum)} laut Bank.`}
-          checked={datumUebernehmen}
-          onChange={(event) => setDatumUebernehmen(event.target.checked)}
-        />
-      ) : null}
+      {tagwahl && posten ? <ZahlungstagWahl posten={[posten]} banktag={zeile.buchungsdatum} checked={datumUebernehmen} onChange={setDatumUebernehmen} /> : null}
 
       {fehler ? <Notice kind="error">{fehler}</Notice> : null}
 
       <DialogActions>
         <Button onClick={onZurueck} autoFocus={zuViel}>Andere Bankzeile</Button>
         <Button onClick={onClose}>Abbrechen</Button>
-        <Button variant="primary" disabled={zuViel || zuordnen.isPending} onClick={verknuepfen} autoFocus={!zuViel}>
+        <Button variant="primary" disabled={zuViel || zuordnen.isPending || suche.isPending} onClick={verknuepfen} autoFocus={!zuViel}>
           {zuordnen.isPending ? 'Wird verknüpft …' : 'Verknüpfen'}
         </Button>
       </DialogActions>
