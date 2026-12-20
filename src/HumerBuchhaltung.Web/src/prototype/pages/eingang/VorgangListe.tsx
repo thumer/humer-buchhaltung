@@ -30,6 +30,7 @@ export function VorgangListe({
   onOeffnen,
   onBestaetigen,
   onAblehnen,
+  onEntscheiden,
 }: {
   order: readonly VorschlagView[]
   korrekturen: Readonly<Record<string, Korrektur>>
@@ -47,6 +48,8 @@ export function VorgangListe({
   onOeffnen: (vorschlag: VorschlagView) => void
   onBestaetigen: (ids: string[]) => void
   onAblehnen: (ids: string[]) => void
+  /** After a stop „schon gebucht“ of the selection, once its decision was closed without a choice: opens it again. */
+  onEntscheiden: () => void
 }) {
   const ohneBlick = order.filter((vorschlag) => !brauchtBlick(vorschlag))
   const ansehen = order.filter(brauchtBlick)
@@ -144,6 +147,11 @@ export function VorgangListe({
               {detail}
             </span>
           ))}
+          {fehler.doppelt ? (
+            <TextButton data-entscheiden className="mr-4" onClick={onEntscheiden}>
+              Vergleichen und entscheiden
+            </TextButton>
+          ) : null}
           {abgelehnte.length > 0 ? (
             <TextButton
               onClick={() => {

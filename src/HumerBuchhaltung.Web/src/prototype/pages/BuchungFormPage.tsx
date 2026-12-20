@@ -3,11 +3,12 @@ import { Link, useLocation, useNavigate, useParams, useSearch } from '@tanstack/
 import { ChevronLeft } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { bankKeys } from '../../api/bank.ts'
-import { belegeDerBuchungQuery, belegeKeys, belegQuery as echterBelegQuery } from '../../api/belege.ts'
+import { belegeDerBuchungQuery, belegeKeys, belegQuery as echterBelegQuery, useLinkBeleg, useUnlinkBeleg } from '../../api/belege.ts'
 import {
   buchungenKeys,
   buchungQuery,
   deleteBuchung,
+  istDoppelterBeleg,
   useCreateBuchung,
   useStornoBuchung,
   useUpdateBuchung,
@@ -31,6 +32,7 @@ import { BuchungForm, type SpeicherWeise } from '../buchung/BuchungForm.tsx'
 import { eingabeAusVorlage, heuteEcht, useEchteStammdaten, useGemeldeteZeitraeume, zuApiEingabe, zuBuchung, type EchteBuchung } from '../buchung/echteDaten.ts'
 import { buchungHerkunft } from '../buchung/herkunftTexte.ts'
 import { LoeschenDialog, loeschTitel } from '../buchung/LoeschenDialog.tsx'
+import { betragSatz, zurBestehendenBuchung, type Zusammenlegen } from '../buchung/SchonGebucht.tsx'
 import { StornoDialog } from '../buchung/StornoDialog.tsx'
 import { Zahlung } from '../buchung/Zahlung.tsx'
 import { bruttoVon } from '../buchung/zahlungRegeln.ts'
@@ -38,7 +40,8 @@ import { useBuchungZuruecknehmen } from '../buchung/useBuchungZuruecknehmen.ts'
 import { useFokusDanach } from '../buchung/useFokusDanach.ts'
 import { jahrVon, meldezeitraumIdVon, summeBuchung } from '../calc.ts'
 import { StatusBadge } from '../components/StatusBadge.tsx'
-import { gesperrtText } from './eingang/vorgang.ts'
+import { gesperrtText, herkuenfte, titelVon } from './eingang/vorgang.ts'
+import { useVorschlagZusammenlegen, zusammenMeldung, zusammenSatz } from './eingang/zusammenlegen.ts'
 import type { BuchungArt, BuchungEingabe } from '../model.ts'
 import { prototypRoutes } from '../routes.ts'
 
@@ -242,6 +245,9 @@ function NeueBuchungFormular({
   const meldezeitraeume = useGemeldeteZeitraeume(mandantId, [jahrVon(heuteEcht()), regelJahr])
   const create = useCreateBuchung(mandantId)
   const zuruecknehmen = useBuchungZuruecknehmen(mandantId)
+  const link = useLinkBeleg(mandantId)
+  const unlink = useUnlinkBeleg(mandantId)
+  const queryClient = useQueryClient()
 
   // After „Speichern und nächste erfassen“ the next form starts from what stays the same, without Belege.
   const [folge, setFolge] = useState<{ nummer: number; eingabe: BuchungEingabe } | null>(null)
@@ -250,6 +256,41 @@ function NeueBuchungFormular({
   function partnerName(eingabe: BuchungEingabe) {
     return stammdaten.partner.find((entry) => entry.id === eingabe.partnerId)?.name ?? ''
   }
+
+  /**
+   * „Gehört zusammen“ after saving stopped: nothing is created. Belege attached here go to the existing Buchung (the call of
+   * „Zu bestehender Buchung legen“), then it opens; without Belege it just opens.
+   */
+  const zusammen: Zusammenlegen =
+    belegIds.length === 0
+      ? zurBestehendenBuchung((buchungId) => navigate({ to: '/m/$mandantId/buchungen/$buchungId', params: { mandantId, buchungId } }))
+      : {
+          satz: (treffer, neu) =>
+            `${belegIds.length === 1 ? 'Der Beleg kommt' : `Die ${belegIds.length} Belege kommen`} zur bestehenden Buchung ${treffer.buchung.belegnummer} von ${treffer.buchung.partnerName}, die sich dann öffnet; es entsteht keine zweite Buchung. Was im Formular steht, wird verworfen.${betragSatz(treffer, neu)}`,
+          ausfuehren: async (treffer) => {
+            const gelegt: string[] = []
+            try {
+              for (const belegId of belegIds) {
+                await link.mutateAsync({ belegId, buchungId: treffer.buchung.id })
+                gelegt.push(belegId)
+              }
+            } catch (error) {
+              // Those laid already stay with the Buchung; the form keeps the rest.
+              if (gelegt.length > 0) setBelegIds((alt) => alt.filter((id) => !gelegt.includes(id)))
+              throw error
+            }
+            await queryClient.invalidateQueries({ queryKey: buchungenKeys.all(mandantId) })
+            toast({
+              text: `${gelegt.length === 1 ? 'Beleg' : `${gelegt.length} Belege`} zur Buchung ${treffer.buchung.belegnummer} von ${treffer.buchung.partnerName} gelegt.`,
+              undo: () =>
+                void Promise.all(gelegt.map((belegId) => unlink.mutateAsync(belegId)))
+                  .then(() => queryClient.invalidateQueries({ queryKey: buchungenKeys.all(mandantId) }))
+                  .then(() => toast({ text: 'Rückgängig gemacht – der Beleg wartet wieder in der Belegprüfung.' }))
+                  .catch((error: unknown) => toast({ text: errorText(error) })),
+            })
+            await navigate({ to: '/m/$mandantId/buchungen/$buchungId', params: { mandantId, buchungId: treffer.buchung.id } })
+          },
+        }
 
   async function speichern(eingabe: BuchungEingabe, weise: SpeicherWeise, { trotzdemSpeichern }: { trotzdemSpeichern: boolean }) {
     const gespeichert = await create.mutateAsync(zuApiEingabe(eingabe, { trotzdemSpeichern, belegIds }))
@@ -293,7 +334,8 @@ function NeueBuchungFormular({
               meldezeitraeume={meldezeitraeume}
               istbesteuerung
               autoFocus
-              dublettenHinweise={{ mandantId }}
+              dublettenHinweise={{ mandantId, hatBeleg: belegIds.length > 0, herkunft: 'von Hand' }}
+              zusammen={zusammen}
               submitLabel="Speichern"
               weiterLabel="Speichern und nächste erfassen"
               onSubmit={speichern}
@@ -347,8 +389,36 @@ function VorschlagBestaetigen({ vorschlag }: { vorschlag: VorschlagView }) {
   const belege = useQuery(belegeDerBuchungQuery(mandantId, buchung.id))
   const confirm = useConfirmVorschlaege(mandantId)
   const unconfirm = useUnconfirmVorschlaege(mandantId)
+  const zusammenlegen = useVorschlagZusammenlegen(mandantId)
 
-  const lead = `Vorschlag ${buchung.belegnummer} von ${buchung.partnerName}, mit allen Feldern. Gespeichert ist er gebucht.`
+  /**
+   * „Gehört zusammen“ as in the Eingang: the Vorschlag is rejected and its Beleg or bank line goes to the existing Buchung.
+   * Should carrying over fail, the page of the remaining step opens with the sentence.
+   */
+  const zusammen: Zusammenlegen = {
+    satz: (treffer, neu) => zusammenSatz(vorschlag, treffer, neu),
+    ausfuehren: async (treffer) => {
+      const ergebnis = await zusammenlegen.ausfuehren(vorschlag, treffer)
+      if (ergebnis.rest) {
+        const { text, ziel } = ergebnis.rest
+        toast({ text })
+        if (ziel.art === 'bank') await navigate({ to: '/m/$mandantId/bank', params: { mandantId }, search: { konto: ziel.kontoId } })
+        else await navigate({ to: '/m/$mandantId/belege', params: { mandantId }, search: { beleg: ziel.belegId } })
+        return
+      }
+      toast({
+        text: zusammenMeldung(titelVon(vorschlag), treffer, ergebnis),
+        undo: () =>
+          void zusammenlegen
+            .rueckgaengig(ergebnis)
+            .then((satz) => toast({ text: satz }))
+            .catch((error: unknown) => toast({ text: errorText(error) })),
+      })
+      await navigate({ to: '/m/$mandantId/eingang', params: { mandantId } })
+    },
+  }
+
+  const lead =`Vorschlag ${buchung.belegnummer} von ${buchung.partnerName}, mit allen Feldern. Gespeichert ist er gebucht.`
   if (stammdaten.isPending) return <Laedt lead={lead} eingang={buchung.id} />
   if (!stammdaten.data) {
     return (
@@ -366,6 +436,8 @@ function VorschlagBestaetigen({ vorschlag }: { vorschlag: VorschlagView }) {
     try {
       gebucht = await confirm.mutateAsync([{ id: buchung.id, version: buchung.version, buchung: zuApiEingabe(eingabe), trotzdemSpeichern }])
     } catch (error) {
+      // A stop „schon gebucht“ goes to the form as it came: it opens the decision with the Buchungen the server names.
+      if (istDoppelterBeleg(error)) throw error
       // The form shows the refusal at its fields; the sentence per Vorschlag would say it twice.
       throw ohneVorschlagSaetze(error)
     }
@@ -398,7 +470,14 @@ function VorschlagBestaetigen({ vorschlag }: { vorschlag: VorschlagView }) {
               meldezeitraeume={meldezeitraeume}
               istbesteuerung
               autoFocus
-              dublettenHinweise={{ mandantId, ausserBuchungId: buchung.id }}
+              dublettenHinweise={{
+                mandantId,
+                ausserBuchungId: buchung.id,
+                hatBeleg: buchung.belegIds.length > 0,
+                hatBankzeile: buchung.bankzeilen.length > 0,
+                herkunft: `Vorschlag ${herkuenfte[buchung.herkunft].label}`,
+              }}
+              zusammen={zusammen}
               submitLabel="Bestätigen und buchen"
               onSubmit={bestaetigen}
               onCancel={() => void navigate({ to: '/m/$mandantId/eingang', params: { mandantId }, search: { vorgang: buchung.id } })}
