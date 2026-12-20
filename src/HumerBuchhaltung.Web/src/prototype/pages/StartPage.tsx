@@ -93,10 +93,12 @@ function AusserdemOffen({ punkte, schritt }: { punkte: OffenePunkte; schritt: Sc
   const zeigeEntwuerfe = entwuerfe.anzahl > 0 && schritt.art !== 'Entwurf'
   const bankzeilen = punkte.bankzeilen && punkte.bankzeilen.anzahl > 0 ? punkte.bankzeilen : null
   const veranlagung = schritt.art === 'Veranlagung' ? null : punkte.veranlagung
+  const doppelte = punkte.moeglicheDoppelte ?? 0
   if (
     !zeigeEingang &&
     !zeigeBelege &&
     !bankzeilen &&
+    doppelte === 0 &&
     !zeigeOhneBeleg &&
     fehlend.length === 0 &&
     !zeigeAbrechnen &&
@@ -126,6 +128,12 @@ function AusserdemOffen({ punkte, schritt }: { punkte: OffenePunkte; schritt: Sc
           <RowButton onClick={() => gehe({ seite: 'bank' })}>
             <RowTitle title="Bankzeilen zu klären" sub="Importiert, aber noch keiner Buchung zugeordnet" />
             <Anzahl n={bankzeilen.anzahl} />
+          </RowButton>
+        ) : null}
+        {doppelte > 0 ? (
+          <RowButton onClick={() => gehe({ seite: 'doppelte' })}>
+            <RowTitle title="Mögliche Doppelte" sub="Derselbe Geschäftsfall ist wohl zweimal gebucht, etwa aus der Bankzeile und aus dem Beleg. Vergleichen und entscheiden." />
+            <Anzahl n={doppelte} />
           </RowButton>
         ) : null}
         {zeigeRechnungen ? (

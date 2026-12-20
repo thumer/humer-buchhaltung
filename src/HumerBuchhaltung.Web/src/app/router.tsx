@@ -13,6 +13,8 @@ import { BankBuchungPage } from '../bank/BankBuchungPage.tsx'
 import { BankPage } from '../bank/BankPage.tsx'
 import { validateBankSuche } from '../bank/texte.ts'
 import { EinnahmenAusgabenPage } from '../auswertung/EinnahmenAusgabenPage.tsx'
+import { DoppeltePage } from '../doppelte/DoppeltePage.tsx'
+import { validateDoppelteSuche } from '../doppelte/texte.ts'
 import { EigenverbrauchPage } from '../eigenverbrauch/EigenverbrauchPage.tsx'
 import { FahrtenPage } from '../fahrten/FahrtenPage.tsx'
 import { ExportPage } from '../export/ExportPage.tsx'
@@ -105,6 +107,8 @@ const workPages = [
   createRoute({ getParentRoute: () => mandantRoute, path: 'eingang', validateSearch: validateEingangSuche, component: EingangPage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'buchungen', validateSearch: validateBuchungenSuche, component: BuchungenPage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'buchungen/neu', validateSearch: validateBuchungNeuSuche, component: BuchungFormPage }),
+  // A fixed word like „neu“: the router prefers it to the address of a single Buchung below.
+  createRoute({ getParentRoute: () => mandantRoute, path: 'buchungen/doppelte', validateSearch: validateDoppelteSuche, component: DoppeltePage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'buchungen/$buchungId', component: BuchungFormPage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'belege', validateSearch: validateBelegSuche, component: BelegpruefungPage }),
   createRoute({ getParentRoute: () => mandantRoute, path: 'beleg-aufnehmen', component: BelegAufnehmenPage }),

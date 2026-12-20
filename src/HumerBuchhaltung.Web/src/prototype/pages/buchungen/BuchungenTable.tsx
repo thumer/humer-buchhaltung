@@ -10,7 +10,7 @@ import { DataTable, type Column, type TableSort } from '../../../ui/Table.tsx'
 import { fehltBeleg } from '../../calc.ts'
 import type { BuchungArt } from '../../model.ts'
 import { StatusBadge } from '../../components/StatusBadge.tsx'
-import { fehltBankzeile, istUnbezahlt, nachBetrag, nachStichtag, privatanteilText, type BuchungRow } from './list.ts'
+import { fehltBankzeile, istUnbezahlt, nachBetrag, nachStichtag, privatanteilText, type BuchungRow, type DoppeltHinweis } from './list.ts'
 
 export type SumKey = 'netto' | 'ust' | 'brutto'
 
@@ -211,23 +211,26 @@ function KeinBeleg({ row }: { row: BuchungRow }) {
   )
 }
 
-/** Names the other row and shows the pair on its own; whether it is one case, a person decides. */
-function DoppeltMark({ row, onShow }: { row: BuchungRow; onShow: (row: BuchungRow) => void }) {
+/**
+ * The server takes the row and another one for the same business case booked twice: names the other one and leads to
+ * the pair on the page „Mögliche Doppelte“, where a person compares and decides.
+ */
+function DoppeltMark({ row, hinweis }: { row: BuchungRow; hinweis: DoppeltHinweis }) {
+  const mandantId = useMandantId()
   const tabIndex = useMarkTabIndex(row)
-  const [andere] = row.doppelt
-  if (!andere) return null
-  const weitere = row.doppelt.length - 1
-  const hint = `Gleicher Betrag wie ${andere.belegnummer ? `${andere.belegnummer} ` : ''}vom ${formatDate(andere.datum)}${weitere > 0 ? ` und ${weitere} weitere` : ''}. Nur diese Buchungen zeigen`
+  const { andere } = hinweis
+  const sicher = hinweis.staerke === 'Sicher' ? 'Sicher' : 'Wahrscheinlich'
+  const hint = `${sicher} derselbe Geschäftsfall wie ${andere.belegnummer ? `${andere.belegnummer} ` : ''}vom ${formatDate(andere.belegdatum)}. Unter „Mögliche Doppelte“ vergleichen`
   return (
-    <button type="button" title={hint} tabIndex={tabIndex} onClick={() => onShow(row)} className={markLook}>
+    <Link to="/m/$mandantId/buchungen/doppelte" params={{ mandantId }} search={{ paar: hinweis.paar }} title={hint} tabIndex={tabIndex} className={markLook}>
       <Badge tone="warning">Möglicherweise doppelt</Badge>
       <span className="sr-only">: {hint}</span>
-    </button>
+    </Link>
   )
 }
 
 /** Everything a row says beyond its amounts; only what needs attention or explains something. */
-function Marks({ row, ohneUva, onShowDoppelt }: { row: BuchungRow; ohneUva?: boolean; onShowDoppelt: (row: BuchungRow) => void }) {
+function Marks({ row, ohneUva, doppelt }: { row: BuchungRow; ohneUva?: boolean; doppelt: DoppeltHinweis | undefined }) {
   const { status } = row.buchung
   return (
     <>
@@ -235,7 +238,7 @@ function Marks({ row, ohneUva, onShowDoppelt }: { row: BuchungRow; ohneUva?: boo
       {status === 'Geprueft' ? null : <StatusBadge status={status} />}
       <ZahlungMark row={row} ohneUva={ohneUva} />
       {fehltBeleg(row.buchung) ? <KeinBeleg row={row} /> : null}
-      <DoppeltMark row={row} onShow={onShowDoppelt} />
+      {doppelt ? <DoppeltMark row={row} hinweis={doppelt} /> : null}
     </>
   )
 }
@@ -279,7 +282,7 @@ export function BuchungenTable({
   markiert,
   onOpen,
   onOpenSum,
-  onShowDoppelt,
+  doppelte,
   empty,
 }: {
   rows: BuchungRow[]
@@ -292,8 +295,8 @@ export function BuchungenTable({
   markiert?: string
   onOpen: (row: BuchungRow) => void
   onOpenSum: (key: SumKey) => void
-  /** Shows a row together with the rows it may double. */
-  onShowDoppelt: (row: BuchungRow) => void
+  /** The possible duplicates of the server by Buchung (`doppeltHinweise`); empty while unknown. */
+  doppelte: ReadonlyMap<string, DoppeltHinweis>
   empty: ReactNode
 }) {
   const [activeRow, setActiveRow] = useState<string>()
@@ -343,7 +346,7 @@ export function BuchungenTable({
                 ) : null}
               </span>
               <span className="flex flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
-                <Marks row={row} ohneUva={ohneUva} onShowDoppelt={onShowDoppelt} />
+                <Marks row={row} ohneUva={ohneUva} doppelt={doppelte.get(row.buchung.id)} />
               </span>
             </span>
           </span>
@@ -386,7 +389,7 @@ export function BuchungenTable({
       header: 'Stand',
       cell: (row) => (
         <span className="grid justify-items-start gap-1">
-          <Marks row={row} ohneUva={ohneUva} onShowDoppelt={onShowDoppelt} />
+          <Marks row={row} ohneUva={ohneUva} doppelt={doppelte.get(row.buchung.id)} />
         </span>
       ),
       hideOnPhone: true,

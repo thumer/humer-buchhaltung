@@ -1,4 +1,4 @@
-import type { BuchungBankzeile, BuchungView } from '../../../api/buchungen.ts'
+import type { BuchungBankzeile, BuchungView, DoppeltesPaar, GeschaeftsfallStaerke } from '../../../api/buchungen.ts'
 import { formatAmount } from '../../../ui/format.ts'
 import { fehltBeleg, inZeitraum, summeBuchung, type Betraege } from '../../calc.ts'
 import type { BuchungArt, Einzelposten, IsoDate, Meldezeitraum, Position } from '../../model.ts'
@@ -22,13 +22,6 @@ export function signed(art: BuchungArt, value: number): number {
   return art === 'Ausgabe' && value !== 0 ? -value : value
 }
 
-/** Another row of the list, named where it matters: „wie RE-2026-0231 vom 24.09.2026“. */
-export interface ZeilenVerweis {
-  id: string
-  belegnummer: string
-  datum: IsoDate
-}
-
 export interface BuchungRow {
   buchung: EchteBuchung
   /** The bank lines that pay the Buchung, oldest first; empty when none. */
@@ -42,8 +35,6 @@ export interface BuchungRow {
   kategorien: string[]
   /** Sums of `positionen`, expenses negative. */
   betraege: Betraege
-  /** Other rows of the year that may be the same business case entered twice (`moeglichesDoppel`). */
-  doppelt: ZeilenVerweis[]
   /** Lower-case text the free search looks in. */
   haystack: string
 }
@@ -88,7 +79,7 @@ function kategorieNamen(buchung: EchteBuchung, positionen: readonly Position[]):
 
 /** One row per Buchung of the year, with the names the list shows and searches. */
 export function buildRows(views: readonly BuchungView[]): BuchungRow[] {
-  const rows = views.map((view): BuchungRow => {
+  return views.map((view): BuchungRow => {
     const buchung = zuBuchung(view)
     const partnerName = buchung.partnerName || 'Unbekannter Partner'
     const namen = kategorieNamen(buchung, buchung.positionen)
@@ -115,105 +106,31 @@ export function buildRows(views: readonly BuchungView[]): BuchungRow[] {
       partnerName,
       kategorien: namen,
       betraege: signedBetraege(buchung.art, buchung.positionen),
-      doppelt: [],
       haystack,
     }
   })
-
-  const doppelt = moeglicheDoppel(rows.map(doppelKandidat))
-  return rows.map((row) => {
-    const andere = doppelt.get(row.buchung.id)
-    return andere ? { ...row, doppelt: andere } : row
-  })
-}
-
-// --- Possible duplicates ------------------------------------------------------------------------
-// A hint in the browser, built only from what the server sent, until a check on the server
-// replaces it: the same business case entered twice, once from the bank (paid, but no Beleg) and
-// once from the Beleg (no bank line). Nothing is decided here; a person looks at the pair.
-
-/** What the comparison looks at, as plain values (also easy to try out with invented rows). */
-export interface DoppelKandidat {
-  id: string
-  art: BuchungArt
-  partnerId: string
-  belegnummer: string
-  /** The day the list shows. */
-  datum: IsoDate
-  /** Gross amount of the whole Buchung; the sign does not matter. */
-  brutto: number
-  ohneBeleg: boolean
-  ohneBankzeile: boolean
-  /** Part of a Storno pair: original and Storno look alike on purpose and are never a duplicate. */
-  storno: boolean
-  /** Belegdatum, Zahlungsdatum and the days of the bank lines. */
-  tage: readonly IsoDate[]
-}
-
-/** At most this many days between the two cases: a monthly or quarterly repeat is not a duplicate. */
-const doppelTage = 45
-
-/** „RE 0042“ and „RE0042“, „000815“ and „815“ are the same number; letters in any case. */
-function belegnummerVergleich(value: string): string {
-  return value.replace(/\s+/g, '').replace(/^0+/, '').toLocaleLowerCase(locale)
-}
-
-function tageAbstand(a: IsoDate, b: IsoDate): number {
-  return Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000
 }
 
 /**
- * Whether two rows may be the same business case entered twice: same Art, the same gross amount
- * (sign aside), the same partner or the same Belegnummer (without blanks and leading zeros), dates
- * not more than `doppelTage` apart, and one lacks a Beleg while the other lacks a bank line.
- * Replaced later by a check on the server.
+ * A row that may count the same business case as another one, as the server found the pair (docs/DOPPELTE.md). The mark
+ * leads to the pair on the page „Mögliche Doppelte“, found there by the Buchung that stays.
  */
-export function moeglichesDoppel(a: DoppelKandidat, b: DoppelKandidat): boolean {
-  if (a.id === b.id || a.art !== b.art || a.storno || b.storno) return false
-  if (Math.round(Math.abs(a.brutto) * 100) !== Math.round(Math.abs(b.brutto) * 100)) return false
-  const nummerA = belegnummerVergleich(a.belegnummer)
-  const gleicheNummer = nummerA !== '' && nummerA === belegnummerVergleich(b.belegnummer)
-  if (a.partnerId !== b.partnerId && !gleicheNummer) return false
-  if (!a.tage.some((tagA) => b.tage.some((tagB) => tageAbstand(tagA, tagB) <= doppelTage))) return false
-  return (a.ohneBeleg && b.ohneBankzeile) || (b.ohneBeleg && a.ohneBankzeile)
+export interface DoppeltHinweis {
+  /** The Buchung the server recommends to keep: the address of the pair (`?paar=`). */
+  paar: string
+  /** The other Buchung of the pair, named in the hint. */
+  andere: { belegnummer: string; belegdatum: IsoDate }
+  staerke: GeschaeftsfallStaerke
 }
 
-export function doppelKandidat(row: Pick<BuchungRow, 'buchung' | 'bankzeilen'>): DoppelKandidat {
-  const { buchung } = row
-  return {
-    id: buchung.id,
-    art: buchung.art,
-    partnerId: buchung.partnerId,
-    belegnummer: buchung.belegnummer,
-    datum: buchung.stichtag,
-    brutto: summeBuchung(buchung).brutto,
-    ohneBeleg: fehltBeleg(buchung),
-    ohneBankzeile: row.bankzeilen.length === 0,
-    storno: imStornoPaar(buchung),
-    tage: [buchung.belegdatum, buchung.zahlungsdatum, ...row.bankzeilen.map((zeile) => zeile.buchungsdatum)].filter((tag) => tag !== undefined),
+/** The hint for both Buchungen of every pair of the server. */
+export function doppeltHinweise(paare: readonly DoppeltesPaar[]): Map<string, DoppeltHinweis> {
+  const hinweise = new Map<string, DoppeltHinweis>()
+  for (const { bleibt, entfaellt, staerke } of paare) {
+    hinweise.set(bleibt.id, { paar: bleibt.id, andere: entfaellt, staerke })
+    hinweise.set(entfaellt.id, { paar: bleibt.id, andere: bleibt, staerke })
   }
-}
-
-/** For every row that may be doubled, the other rows of the year it may double, nearest first. */
-export function moeglicheDoppel(kandidaten: readonly DoppelKandidat[]): Map<string, ZeilenVerweis[]> {
-  // Only rows with the same amount can match: compare within those groups.
-  const nachBetrag = new Map<number, DoppelKandidat[]>()
-  for (const kandidat of kandidaten) {
-    const cents = Math.round(Math.abs(kandidat.brutto) * 100)
-    nachBetrag.set(cents, [...(nachBetrag.get(cents) ?? []), kandidat])
-  }
-  const result = new Map<string, ZeilenVerweis[]>()
-  for (const gruppe of nachBetrag.values()) {
-    if (gruppe.length < 2) continue
-    for (const a of gruppe) {
-      const andere = gruppe
-        .filter((b) => moeglichesDoppel(a, b))
-        .sort((x, y) => tageAbstand(a.datum, x.datum) - tageAbstand(a.datum, y.datum))
-        .map((b) => ({ id: b.id, belegnummer: b.belegnummer, datum: b.datum }))
-      if (andere.length > 0) result.set(a.id, andere)
-    }
-  }
-  return result
+  return hinweise
 }
 
 export type FilterKey = keyof BuchungenSuche
@@ -242,7 +159,6 @@ export function filterRows(rows: readonly BuchungRow[], filter: BuchungenSuche, 
     if (applies('ohneBeleg') && filter.ohneBeleg && !fehltBeleg(buchung)) return []
     if (applies('unbezahlt') && filter.unbezahlt && !istUnbezahlt(row)) return []
     if (applies('ohneBankzeile') && filter.ohneBankzeile && !fehltBankzeile(row)) return []
-    if (applies('doppelt') && filter.doppelt && buchung.id !== filter.doppelt && !row.doppelt.some((other) => other.id === filter.doppelt)) return []
     if (needle && !row.haystack.includes(needle)) return []
 
     if (applies('kategorie') && filter.kategorie) {

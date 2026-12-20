@@ -1,13 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { useDeferredValue, useMemo, useRef, useState } from 'react'
-import { buchungenJahrQuery } from '../../api/buchungen.ts'
+import { buchungenJahrQuery, moeglicheDoppelteQuery } from '../../api/buchungen.ts'
 import { useBereiche } from '../../app/bereiche.ts'
 import { useJahr, useMandantId } from '../../app/mandantContext.ts'
-import { Button, TextButton } from '../../ui/Button.tsx'
+import { Button, buttonLook, TextButton } from '../../ui/Button.tsx'
 import { Loading, Notice } from '../../ui/Feedback.tsx'
 import { Stat } from '../../ui/Figures.tsx'
-import { formatCount, formatDate } from '../../ui/format.ts'
+import { formatCount } from '../../ui/format.ts'
 import { Kbd, keyShortcuts, useHotkey } from '../../ui/Keyboard.tsx'
 import { Amount, PageHeader } from '../../ui/Layout.tsx'
 import type { TableSort } from '../../ui/Table.tsx'
@@ -21,11 +21,11 @@ import { buchungStatus, type BuchungenSuche } from '../search.ts'
 import { BuchungenFilter, wholeYear, type FilterCounts, type FilterOptions } from './buchungen/BuchungenFilter.tsx'
 import { BuchungenLegend } from './buchungen/BuchungenLegend.tsx'
 import { BuchungenTable, type SumKey } from './buchungen/BuchungenTable.tsx'
-import { buildRows, filterRows, nachDatum, postenDerZeilen, signed, sortAus, sortierungAus, type BuchungRow, type FilterContext } from './buchungen/list.ts'
+import { buildRows, doppeltHinweise, filterRows, nachDatum, postenDerZeilen, signed, sortAus, sortierungAus, type BuchungRow, type FilterContext } from './buchungen/list.ts'
 
 type StatKey = 'einnahmen' | 'ausgaben' | 'differenz'
 
-const filterKeys = ['zeitraum', 'art', 'status', 'partner', 'kategorie', 'suche', 'ohneBeleg', 'unbezahlt', 'ohneBankzeile', 'doppelt'] as const satisfies readonly (keyof BuchungenSuche)[]
+const filterKeys = ['zeitraum', 'art', 'status', 'partner', 'kategorie', 'suche', 'ohneBeleg', 'unbezahlt', 'ohneBankzeile'] as const satisfies readonly (keyof BuchungenSuche)[]
 
 /** Partners and Kategorien that occur in the year, named as the server sent them with the Buchungen. */
 function namenAus(buchungen: readonly EchteBuchung[]): { partner: Partner[]; kategorien: Kategorie[] } {
@@ -61,6 +61,10 @@ export function BuchungenPage() {
   const navigate = useNavigate()
   const jahresliste = useQuery(buchungenJahrQuery(mandantId, jahr))
   const allRows = useMemo(() => (jahresliste.data ? buildRows(jahresliste.data.buchungen) : []), [jahresliste.data])
+  // Which rows may count one business case twice, as the server finds the pairs; without an answer the rows show no mark.
+  const moeglicheDoppelte = useQuery(moeglicheDoppelteQuery(mandantId, jahr))
+  const doppelte = useMemo(() => doppeltHinweise(moeglicheDoppelte.data?.paare ?? []), [moeglicheDoppelte.data])
+  const paarAnzahl = moeglicheDoppelte.data?.paare.length ?? 0
   const namen = useMemo(() => namenAus(allRows.map((row) => row.buchung)), [allRows])
 
   const [openSum, setOpenSum] = useState<SumKey | StatKey | null>(null)
@@ -77,9 +81,8 @@ export function BuchungenPage() {
       ohneBeleg: search.ohneBeleg,
       unbezahlt: search.unbezahlt,
       ohneBankzeile: search.ohneBankzeile,
-      doppelt: search.doppelt,
     }),
-    [search.zeitraum, search.art, search.status, search.partner, search.kategorie, search.suche, search.ohneBeleg, search.unbezahlt, search.ohneBankzeile, search.doppelt],
+    [search.zeitraum, search.art, search.status, search.partner, search.kategorie, search.suche, search.ohneBeleg, search.unbezahlt, search.ohneBankzeile],
   )
   // Typing in the search stays smooth with long lists: the rows follow a moment later.
   const shownFilter = useDeferredValue(filter)
@@ -155,8 +158,6 @@ export function BuchungenPage() {
 
   const partnerName = namen.partner.find((partner) => partner.id === filter.partner)?.name
   const kategorieName = filter.kategorie ? kategorieNamen.get(filter.kategorie) : undefined
-  const doppeltZeile = filter.doppelt ? allRows.find((row) => row.buchung.id === filter.doppelt) : undefined
-  const doppeltName = doppeltZeile ? `${doppeltZeile.buchung.belegnummer || 'ohne Beleg-Nr.'} vom ${formatDate(doppeltZeile.buchung.stichtag)}` : undefined
   const filtered = filterKeys.some((key) => filter[key] !== undefined && !(key === 'zeitraum' && !zeitraum))
 
   /** The active filters in words, for the empty list and the sum dialogs. */
@@ -170,7 +171,6 @@ export function BuchungenPage() {
     filter.ohneBeleg ? 'nur ohne Beleg' : undefined,
     filter.unbezahlt ? 'nur unbezahlte' : undefined,
     filter.ohneBankzeile ? 'nur über die Bank bezahlte ohne Bankzeile' : undefined,
-    filter.doppelt ? `möglicherweise doppelt mit ${doppeltName ?? 'einer Buchung'}` : undefined,
   ].filter((word) => word !== undefined)
 
   // A new choice of filters ends the marking of the Buchung just saved.
@@ -180,11 +180,6 @@ export function BuchungenPage() {
 
   function resetFilters() {
     void navigateList({ to: '.', search: (previous) => ({ jahr: previous.jahr, sortierung: previous.sortierung }), replace: true })
-  }
-
-  /** A possible duplicate: only the row and the rows it may double, whatever was filtered before. */
-  function showDoppelt(row: BuchungRow) {
-    void navigateList({ to: '.', search: (previous) => ({ jahr: previous.jahr, sortierung: previous.sortierung, doppelt: row.buchung.id }), replace: true })
   }
 
   function changeSort(next: TableSort) {
@@ -232,9 +227,15 @@ export function BuchungenPage() {
         title="Buchungen"
         lead={`Alle Einnahmen und Ausgaben ${jahr} in Listenform. Jede Summe zeigt auf Klick, woraus sie besteht.`}
         actions={
-          <Button variant="primary" onClick={newBuchung} aria-keyshortcuts={keyShortcuts('n')}>
-            Neue Buchung <Kbd combo="n" />
-          </Button>
+          <>
+            {/* Always there: the page also brings back pairs once called not double. */}
+            <Link to="/m/$mandantId/buchungen/doppelte" params={{ mandantId }} className={buttonLook()}>
+              Doppelte prüfen
+            </Link>
+            <Button variant="primary" onClick={newBuchung} aria-keyshortcuts={keyShortcuts('n')}>
+              Neue Buchung <Kbd combo="n" />
+            </Button>
+          </>
         }
       />
 
@@ -283,12 +284,18 @@ export function BuchungenPage() {
             options={options}
             partnerName={partnerName}
             kategorieName={kategorieName}
-            doppeltName={doppeltName}
             searchRef={searchField}
             onChange={changeFilter}
           />
 
           <div className="grid gap-2">
+            {paarAnzahl > 0 ? (
+              <p>
+                <Link to="/m/$mandantId/buchungen/doppelte" params={{ mandantId }}>
+                  {formatCount(paarAnzahl, 'mögliches Doppel', 'mögliche Doppelte')} – ansehen
+                </Link>
+              </p>
+            ) : null}
             <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <p role="status" className="text-ink-muted">
@@ -305,12 +312,6 @@ export function BuchungenPage() {
                 nachreichen.
               </p>
             ) : null}
-            {filter.doppelt && shown.length > 1 ? (
-              <p className="text-ink-muted">
-                Gleicher Betrag, gleicher Partner oder gleiche Beleg-Nr.; einer Buchung fehlt der Beleg, der anderen die Bankzeile. Ist es derselbe
-                Geschäftsfall, soll nur eine Buchung bleiben – mit Beleg und Bankzeile.
-              </p>
-            ) : null}
             <BuchungenTable
               ohneUva={ohneUva}
               rows={shown}
@@ -320,7 +321,7 @@ export function BuchungenPage() {
               markiert={search.markiert}
               onOpen={openBuchung}
               onOpenSum={setOpenSum}
-              onShowDoppelt={showDoppelt}
+              doppelte={doppelte}
               empty={
                 allRows.length === 0 ? (
                   <>Im Jahr {jahr} gibt es noch keine Buchungen. Mit „Neue Buchung“ legen Sie die erste an.</>

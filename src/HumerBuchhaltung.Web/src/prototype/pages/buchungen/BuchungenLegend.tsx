@@ -65,8 +65,9 @@ export function BuchungenLegend({ ohneUva }: { ohneUva?: boolean }) {
           Zu dieser Buchung ist noch kein Beleg abgelegt; ein Klick führt dorthin, wo er nachgereicht wird. Ein Storno braucht keinen eigenen.
         </Entry>
         <Entry term={<Badge tone="warning">Möglicherweise doppelt</Badge>}>
-          Zwei Buchungen mit gleichem Betrag und gleichem Partner oder gleicher Beleg-Nr.; einer fehlt der Beleg, der anderen die Bankzeile. Oft ist
-          es derselbe Geschäftsfall, einmal aus der Bank und einmal aus dem Beleg erfasst. Ein Klick zeigt nur die beiden.
+          Diese Buchung und eine andere zählen wahrscheinlich denselben Geschäftsfall zweimal – etwa einmal aus der Bankzeile und einmal aus dem Beleg
+          gebucht. Ein Klick führt zu „Mögliche Doppelte“: Dort stehen beide nebeneinander, und Sie entscheiden, ob sie zu einer Buchung zusammengeführt
+          werden oder ob es zwei verschiedene Fälle sind.
         </Entry>
         <Entry term="von Hand · aus Beleg · aus Bankzeile">Woher die Buchung stammt, klein bei der Beleg-Nr.</Entry>
         <Entry term="40 % privat">Ein Teil der Ausgabe ist privat; bei verschiedenen Anteilen je Position steht „Privatanteil“.</Entry>
