@@ -1,5 +1,7 @@
-import { ArrowDownLeft, ArrowUpRight, Undo2 } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { Link } from '@tanstack/react-router'
+import { ArrowDownLeft, ArrowUpRight, Landmark, Undo2 } from 'lucide-react'
+import { createContext, useContext, useState, type ReactNode } from 'react'
+import { useMandantId } from '../../../app/mandantContext.ts'
 import { cx } from '../../../ui/cx.ts'
 import { Badge } from '../../../ui/Feedback.tsx'
 import { formatCount, formatDate } from '../../../ui/format.ts'
@@ -8,7 +10,7 @@ import { DataTable, type Column, type TableSort } from '../../../ui/Table.tsx'
 import { fehltBeleg } from '../../calc.ts'
 import type { BuchungArt } from '../../model.ts'
 import { StatusBadge } from '../../components/StatusBadge.tsx'
-import { nachBetrag, nachStichtag, type BuchungRow } from './list.ts'
+import { fehltBankzeile, istUnbezahlt, nachBetrag, nachStichtag, privatanteilText, type BuchungRow } from './list.ts'
 
 export type SumKey = 'netto' | 'ust' | 'brutto'
 
@@ -59,7 +61,7 @@ function Texte({ row }: { row: BuchungRow }) {
   )
 }
 
-/** The second line: partner, Kategorie and how many positions the amounts add up. */
+/** The second line: partner, Kategorie, how many positions the amounts add up and the Privatanteil. */
 function Details({ row }: { row: BuchungRow }) {
   const { buchung } = row
   const anzahl =
@@ -68,15 +70,18 @@ function Details({ row }: { row: BuchungRow }) {
       : buchung.positionen.length > 1
         ? `${buchung.positionen.length} Positionen`
         : undefined
+  const privat = privatanteilText(row.positionen)
   return (
     <span className="text-sm text-ink-muted [overflow-wrap:break-word]">
       {[row.partnerName, row.kategorien.join(', ')].filter(Boolean).join(' · ')}
-      {anzahl ? (
-        <>
-          {' · '}
-          <span className="whitespace-nowrap">{anzahl}</span>
-        </>
-      ) : null}
+      {[anzahl, privat].map((text) =>
+        text ? (
+          <span key={text}>
+            {' · '}
+            <span className="whitespace-nowrap">{text}</span>
+          </span>
+        ) : null,
+      )}
     </span>
   )
 }
@@ -108,17 +113,136 @@ function Belegnummer({ value }: { value: string }) {
   )
 }
 
-function KeinBeleg() {
-  return <Badge tone="warning">Kein Beleg</Badge>
+/** The sections of the opened Buchung a mark leads to. */
+type Abschnitt = 'belege' | 'zahlung'
+
+// A mark that can be activated: the badge stays as it is; hover and focus show that it leads somewhere.
+const markLook = 'inline-flex rounded-full no-underline hover:[&>span]:underline hover:[&>span]:underline-offset-2'
+
+/**
+ * The row the keyboard is in. Tab reaches the marks of that row only, so that leaving the list
+ * does not take a stop at every mark of every row; the arrow keys move between rows as before.
+ */
+const ActiveRow = createContext<string | undefined>(undefined)
+
+function useMarkTabIndex(row: BuchungRow): 0 | -1 {
+  return useContext(ActiveRow) === row.buchung.id ? 0 : -1
 }
 
 /**
- * The day that decides the quarter. Not yet paid, the Buchung belongs to no period yet: the
- * Belegdatum stands in and says so, in words as well as by its mark.
+ * A mark that leads to the part of the Buchung it is about. A link inside the row: Tab reaches
+ * it, Enter and a click follow it instead of opening the row. `hint` follows the visible words for
+ * screen readers and shows as a tooltip.
  */
-function Tag({ row, ohneUva }: { row: BuchungRow; ohneUva?: boolean }) {
-  const offen = ohneUva ? 'Noch nicht bezahlt: Belegdatum; es zählt erst der Tag der Zahlung' : 'Noch nicht bezahlt: Belegdatum, das Quartal steht noch nicht fest'
-  const { stichtag, stichtagVorlaeufig, nachgeholtIn, nachgeholtAus } = row.buchung
+function MarkLink({
+  row,
+  abschnitt,
+  hint,
+  iconOnly,
+  className,
+  children,
+}: {
+  row: BuchungRow
+  abschnitt: Abschnitt
+  hint: string
+  /** Without visible words the hint is the whole name of the link. */
+  iconOnly?: boolean
+  className?: string
+  children: ReactNode
+}) {
+  const mandantId = useMandantId()
+  const tabIndex = useMarkTabIndex(row)
+  return (
+    <Link
+      to="/m/$mandantId/buchungen/$buchungId"
+      params={{ mandantId, buchungId: row.buchung.id }}
+      hash={abschnitt}
+      title={hint}
+      tabIndex={tabIndex}
+      className={cx(markLook, className)}
+    >
+      {children}
+      <span className="sr-only">{iconOnly ? hint : `: ${hint}`}</span>
+    </Link>
+  )
+}
+
+/** How the payment stands: unpaid, paid through the bank (with its lines), or by bank without a line. */
+function ZahlungMark({ row, ohneUva }: { row: BuchungRow; ohneUva?: boolean }) {
+  if (istUnbezahlt(row)) {
+    const hint = !row.buchung.stichtagVorlaeufig
+      ? 'Noch nicht bezahlt. Zahlung eintragen'
+      : ohneUva
+        ? 'Noch nicht bezahlt; das Datum ist das Belegdatum, gezählt wird erst mit der Zahlung. Zahlung eintragen'
+        : 'Noch nicht bezahlt; das Datum ist das Belegdatum, das Quartal steht erst mit der Zahlung fest. Zahlung eintragen'
+    return (
+      <MarkLink row={row} abschnitt="zahlung" hint={hint}>
+        <Badge tone="warning">unbezahlt</Badge>
+      </MarkLink>
+    )
+  }
+  const { bankzeilen } = row
+  const [erste] = bankzeilen
+  if (erste) {
+    // An icon only: the case that needs nothing. Its words are there for screen readers and as a tooltip.
+    const hint = bankzeilen.length === 1 ? `Bezahlt über die Bank, Bankzeile vom ${formatDate(erste.buchungsdatum)}` : `Bezahlt über die Bank, ${bankzeilen.length} Bankzeilen`
+    return (
+      <MarkLink row={row} abschnitt="zahlung" hint={hint} iconOnly className="min-h-6 items-center gap-0.5 rounded px-1 text-sm text-ink-muted tabular-nums hover:bg-sunken hover:text-ink">
+        <Landmark aria-hidden="true" className="size-4 shrink-0" />
+        {bankzeilen.length > 1 ? <span aria-hidden="true">{bankzeilen.length}</span> : null}
+      </MarkLink>
+    )
+  }
+  if (fehltBankzeile(row)) {
+    return (
+      <MarkLink row={row} abschnitt="zahlung" hint={`Laut Eingabe am ${formatDate(row.buchung.zahlungsdatum ?? '')} über die Bank bezahlt, aber keine Bankzeile zugeordnet`}>
+        <Badge>ohne Bankzeile</Badge>
+      </MarkLink>
+    )
+  }
+  return null
+}
+
+function KeinBeleg({ row }: { row: BuchungRow }) {
+  return (
+    <MarkLink row={row} abschnitt="belege" hint="Zu dieser Buchung ist noch kein Beleg abgelegt. Beleg nachreichen">
+      <Badge tone="warning">Kein Beleg</Badge>
+    </MarkLink>
+  )
+}
+
+/** Names the other row and shows the pair on its own; whether it is one case, a person decides. */
+function DoppeltMark({ row, onShow }: { row: BuchungRow; onShow: (row: BuchungRow) => void }) {
+  const tabIndex = useMarkTabIndex(row)
+  const [andere] = row.doppelt
+  if (!andere) return null
+  const weitere = row.doppelt.length - 1
+  const hint = `Gleicher Betrag wie ${andere.belegnummer ? `${andere.belegnummer} ` : ''}vom ${formatDate(andere.datum)}${weitere > 0 ? ` und ${weitere} weitere` : ''}. Nur diese Buchungen zeigen`
+  return (
+    <button type="button" title={hint} tabIndex={tabIndex} onClick={() => onShow(row)} className={markLook}>
+      <Badge tone="warning">Möglicherweise doppelt</Badge>
+      <span className="sr-only">: {hint}</span>
+    </button>
+  )
+}
+
+/** Everything a row says beyond its amounts; only what needs attention or explains something. */
+function Marks({ row, ohneUva, onShowDoppelt }: { row: BuchungRow; ohneUva?: boolean; onShowDoppelt: (row: BuchungRow) => void }) {
+  const { status } = row.buchung
+  return (
+    <>
+      {/* A confirmed Buchung that can still be changed is the normal case and gets no mark. */}
+      {status === 'Geprueft' ? null : <StatusBadge status={status} />}
+      <ZahlungMark row={row} ohneUva={ohneUva} />
+      {fehltBeleg(row.buchung) ? <KeinBeleg row={row} /> : null}
+      <DoppeltMark row={row} onShow={onShowDoppelt} />
+    </>
+  )
+}
+
+/** The day that decides the period; while unpaid the Belegdatum, which the mark „unbezahlt“ says. */
+function Tag({ row }: { row: BuchungRow }) {
+  const { stichtag, nachgeholtIn, nachgeholtAus } = row.buchung
   return (
     <span className="whitespace-nowrap tabular-nums">
       {formatDate(stichtag)}
@@ -127,23 +251,24 @@ function Tag({ row, ohneUva }: { row: BuchungRow; ohneUva?: boolean }) {
           nachgeholt aus {nachgeholtAus} – zählt im {nachgeholtIn}
         </span>
       ) : null}
-      {stichtagVorlaeufig ? (
-        <>
-          <span aria-hidden="true" title={offen}>
-            {' '}
-            (offen)
-          </span>
-          <span className="sr-only">, {offen.charAt(0).toLowerCase() + offen.slice(1)}</span>
-        </>
-      ) : null}
     </span>
   )
+}
+
+/** Where the Buchung came from, quietly: „von Hand“, „aus Beleg“, „aus Bankzeile“. */
+function Herkunft({ row }: { row: BuchungRow }) {
+  return row.herkunft ? (
+    <span className="text-sm whitespace-nowrap text-ink-muted">
+      <span className="sr-only">Herkunft: </span>
+      {row.herkunft}
+    </span>
+  ) : null
 }
 
 /**
  * The Buchungsliste: one row per Buchung, as in the familiar list per quarter, with the sums of
  * exactly the rows shown in the foot. Expenses carry a minus, so the sums are income minus
- * expenses. On a phone date, Beleg-Nr. and the missing Beleg move into the text column.
+ * expenses. On a phone date, Beleg-Nr., origin and the marks move into the text column.
  */
 export function BuchungenTable({
   rows,
@@ -154,6 +279,7 @@ export function BuchungenTable({
   markiert,
   onOpen,
   onOpenSum,
+  onShowDoppelt,
   empty,
 }: {
   rows: BuchungRow[]
@@ -166,8 +292,11 @@ export function BuchungenTable({
   markiert?: string
   onOpen: (row: BuchungRow) => void
   onOpenSum: (key: SumKey) => void
+  /** Shows a row together with the rows it may double. */
+  onShowDoppelt: (row: BuchungRow) => void
   empty: ReactNode
 }) {
+  const [activeRow, setActiveRow] = useState<string>()
   const hasRows = rows.length > 0
   const sumFooter = (key: SumKey, label: string) => (hasRows ? <SumButton value={sums[key]} label={label} onOpen={() => onOpenSum(key)} /> : undefined)
 
@@ -185,8 +314,9 @@ export function BuchungenTable({
       compare: nachStichtag,
       cell: (row) => (
         <span className="grid gap-0.5">
-          <Tag row={row} ohneUva={ohneUva} />
+          <Tag row={row} />
           <Belegnummer value={row.buchung.belegnummer} />
+          <Herkunft row={row} />
         </span>
       ),
       hideOnPhone: true,
@@ -195,18 +325,26 @@ export function BuchungenTable({
       key: 'text',
       header: 'Text · Partner',
       cell: (row) => (
-        <span className="flex items-start gap-2.5">
+        <span className="flex items-start gap-2.5" data-buchung-id={row.buchung.id}>
           <ArtIcon art={row.buchung.art} className="mt-px" />
           <span className="grid min-w-0 gap-0.5">
             <Texte row={row} />
             <Details row={row} />
             <StornoHinweis row={row} />
-            {/* Date, Beleg-Nr. and the missing Beleg have no column of their own on a phone. */}
-            <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-muted tabular-nums sm:hidden">
-              <span>
-                <Tag row={row} ohneUva={ohneUva} /> · <Belegnummer value={row.buchung.belegnummer} />
+            {/* Date, Beleg-Nr., origin and the marks have no column of their own on a phone. */}
+            <span className="grid gap-1 text-sm text-ink-muted sm:hidden">
+              <span className="tabular-nums">
+                <Tag row={row} /> · <Belegnummer value={row.buchung.belegnummer} />
+                {row.herkunft ? (
+                  <>
+                    {' · '}
+                    <Herkunft row={row} />
+                  </>
+                ) : null}
               </span>
-              {fehltBeleg(row.buchung) ? <KeinBeleg /> : null}
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
+                <Marks row={row} ohneUva={ohneUva} onShowDoppelt={onShowDoppelt} />
+              </span>
             </span>
           </span>
         </span>
@@ -248,8 +386,7 @@ export function BuchungenTable({
       header: 'Stand',
       cell: (row) => (
         <span className="grid justify-items-start gap-1">
-          <StatusBadge status={row.buchung.status} />
-          {fehltBeleg(row.buchung) ? <KeinBeleg /> : null}
+          <Marks row={row} ohneUva={ohneUva} onShowDoppelt={onShowDoppelt} />
         </span>
       ),
       hideOnPhone: true,
@@ -257,18 +394,28 @@ export function BuchungenTable({
   ]
 
   return (
-    <DataTable
-      caption="Buchungen: Datum und Beleg-Nr., Text und Partner, Netto, Umsatzsteuer, Brutto und Stand; Ausgaben mit Minus"
-      dense
-      columns={columns}
-      rows={rows}
-      rowKey={(row) => row.buchung.id}
-      sort={sort}
-      onSortChange={onSortChange}
-      current={markiert}
-      revealCurrent
-      onOpen={onOpen}
-      empty={empty}
-    />
+    <ActiveRow.Provider value={activeRow}>
+      {/* Follows the focus into a row (or one of its marks) to know whose marks Tab reaches. */}
+      <div
+        onFocus={(event) => {
+          const id = event.target.closest('tr')?.querySelector('[data-buchung-id]')?.getAttribute('data-buchung-id') ?? undefined
+          if (id !== undefined && id !== activeRow) setActiveRow(id)
+        }}
+      >
+        <DataTable
+          caption="Buchungen: Datum und Beleg-Nr., Text und Partner, Netto, Umsatzsteuer, Brutto und Stand; Ausgaben mit Minus"
+          dense
+          columns={columns}
+          rows={rows}
+          rowKey={(row) => row.buchung.id}
+          sort={sort}
+          onSortChange={onSortChange}
+          current={markiert}
+          revealCurrent
+          onOpen={onOpen}
+          empty={empty}
+        />
+      </div>
+    </ActiveRow.Provider>
   )
 }

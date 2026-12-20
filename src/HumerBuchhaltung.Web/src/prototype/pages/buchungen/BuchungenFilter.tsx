@@ -25,18 +25,19 @@ export interface FilterOptions {
   kategorien: readonly Kategorie[]
 }
 
-/** Said in the option itself, so that nobody has to guess what a state means. */
+/** Said in the option itself, so that nobody has to guess what a state means. The list shows no mark for Geprüft. */
 const statusHints: Record<BuchungStatus, string> = {
   Vorschlag: 'noch nicht bestätigt',
-  Geprueft: 'noch änderbar',
+  Geprueft: 'bestätigt, noch änderbar',
   Gemeldet: 'in abgegebener UVA',
   Festgeschrieben: 'in abgegebener Erklärung',
 }
 
 /**
  * The filters of the Buchungsliste. Period, Art and search are always in view; Status, Partner,
- * Kategorie and „ohne Beleg“ open on demand and show as removable chips while set, so that the
- * active filters are always recognisable even with the panel closed.
+ * Kategorie, „ohne Beleg“, „unbezahlt“ and „ohne Bankzeile“ open on demand and show as removable
+ * chips while set, so that the active filters are always recognisable even with the panel closed.
+ * The pair of a possible duplicate is chosen at the row and shows only as a chip.
  */
 export function BuchungenFilter({
   filter,
@@ -45,6 +46,7 @@ export function BuchungenFilter({
   options,
   partnerName,
   kategorieName,
+  doppeltName,
   searchRef,
   onChange,
 }: {
@@ -55,6 +57,8 @@ export function BuchungenFilter({
   options: FilterOptions
   partnerName: string | undefined
   kategorieName: string | undefined
+  /** The Buchung whose possible duplicates are shown: „RE-2026-0231 vom 24.09.2026“. */
+  doppeltName: string | undefined
   searchRef: Ref<HTMLInputElement>
   onChange: (patch: Partial<BuchungenSuche>) => void
 }) {
@@ -75,6 +79,9 @@ export function BuchungenFilter({
   if (filter.partner) chips.push({ key: 'partner', label: `Partner: ${partnerName ?? 'unbekannt'}` })
   if (filter.kategorie) chips.push({ key: 'kategorie', label: `Kategorie: ${kategorieName ?? 'unbekannt'}` })
   if (filter.ohneBeleg) chips.push({ key: 'ohneBeleg', label: 'Nur ohne Beleg' })
+  if (filter.unbezahlt) chips.push({ key: 'unbezahlt', label: 'Nur unbezahlte' })
+  if (filter.ohneBankzeile) chips.push({ key: 'ohneBankzeile', label: 'Nur ohne Bankzeile' })
+  if (filter.doppelt) chips.push({ key: 'doppelt', label: `Möglicherweise doppelt: ${doppeltName ?? 'unbekannte Buchung'}` })
 
   const art = filter.art ?? 'alle'
   const einnahmeKategorien = options.kategorien.filter((kategorie) => kategorie.art === 'Einnahme')
@@ -141,7 +148,7 @@ export function BuchungenFilter({
       </Toolbar>
 
       {panelOpen ? (
-        <div id={panelId} className="grid items-end gap-4 rounded-card border border-line bg-surface p-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div id={panelId} className="grid items-end gap-4 rounded-card border border-line bg-surface p-4 sm:grid-cols-2 lg:grid-cols-3">
           <SelectField
             label="Status"
             value={filter.status ?? ''}
@@ -189,6 +196,22 @@ export function BuchungenFilter({
               hint="Beleg fehlt noch"
               checked={filter.ohneBeleg === true}
               onChange={(event) => onChange({ ohneBeleg: event.target.checked ? true : undefined })}
+            />
+          </div>
+          <div className="sm:pb-1">
+            <CheckField
+              label="Nur unbezahlte"
+              hint="Zahlung fehlt noch"
+              checked={filter.unbezahlt === true}
+              onChange={(event) => onChange({ unbezahlt: event.target.checked ? true : undefined })}
+            />
+          </div>
+          <div className="sm:pb-1">
+            <CheckField
+              label="Nur ohne Bankzeile"
+              hint="Über die Bank bezahlt, aber keine Bankzeile zugeordnet"
+              checked={filter.ohneBankzeile === true}
+              onChange={(event) => onChange({ ohneBankzeile: event.target.checked ? true : undefined })}
             />
           </div>
         </div>

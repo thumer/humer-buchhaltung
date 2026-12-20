@@ -1,4 +1,4 @@
-import { Undo2 } from 'lucide-react'
+import { Landmark, Undo2 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Badge } from '../../../ui/Feedback.tsx'
 import { Kbd } from '../../../ui/Keyboard.tsx'
@@ -21,11 +21,16 @@ export function BuchungenLegend({ ohneUva }: { ohneUva?: boolean }) {
       <h2 id="buchungen-legende" className="text-base font-semibold text-ink">
         So ist die Liste zu lesen
       </h2>
+      <p>
+        Beleg → Buchung → Zahlung. Ein Beleg, der noch nicht gebucht ist, zählt nirgends; er wartet unter „Belege“. Aus ihm wird eine Buchung, und
+        diese zählt, sobald sie bezahlt ist – {ohneUva ? 'im Jahr der Zahlung' : 'im Quartal und im Jahr der Zahlung'}. Die Zahlung belegt eine
+        Bankzeile, oder sie ist von Hand eingetragen (bar, privat ausgelegt oder ein Zahlungstag ohne Bankzeile).
+      </p>
       <dl className="grid gap-2.5">
         <Entry term="Datum">
           {ohneUva
-            ? 'Der Tag, der zählt: bei Einnahmen der Zahlungseingang, bei Ausgaben die Zahlung, frühestens aber das Belegdatum. Ist noch nicht bezahlt, steht das Belegdatum mit „(offen)“ da – gezählt wird erst mit der Zahlung.'
-            : 'Der Tag, der das Quartal bestimmt: bei Einnahmen der Zahlungseingang, bei Ausgaben die Zahlung, frühestens aber das Belegdatum. Ist noch nicht bezahlt, steht das Belegdatum mit „(offen)“ da – das Quartal steht dann noch nicht fest.'}
+            ? 'Der Tag, der zählt: bei Einnahmen der Zahlungseingang, bei Ausgaben die Zahlung, frühestens aber das Belegdatum. Ist noch nicht bezahlt, steht das Belegdatum da – gezählt wird erst mit der Zahlung.'
+            : 'Der Tag, der das Quartal bestimmt: bei Einnahmen der Zahlungseingang, bei Ausgaben die Zahlung, frühestens aber das Belegdatum. Ist noch nicht bezahlt, steht das Belegdatum da – das Quartal steht dann noch nicht fest.'}
         </Entry>
         <Entry
           term={
@@ -41,17 +46,41 @@ export function BuchungenLegend({ ohneUva }: { ohneUva?: boolean }) {
             ? 'Die Beträge laut Beleg, bei mehreren Positionen zusammengezählt. Ohne Vorsteuerabzug (Kleinunternehmer) ist die Umsatzsteuer auf einer Ausgabe Teil der Ausgabe; es zählt der Betrag brutto.'
             : 'Die Beträge laut Beleg, bei mehreren Positionen zusammengezählt. Die Summe der USt ist Umsatzsteuer der Einnahmen minus Umsatzsteuer auf den Ausgaben; was an das Finanzamt geht, rechnet die UVA (dort zählen zum Beispiel Privatanteile nicht).'}
         </Entry>
+        <Entry term={<Badge tone="warning">unbezahlt</Badge>}>Die Buchung ist noch nicht bezahlt und zählt deshalb noch nicht. Ein Klick führt zur Zahlung der Buchung.</Entry>
         <Entry
           term={
             <>
-              <StatusBadge status="Geprueft" />
+              <Landmark aria-hidden="true" className="size-4" /> Bank
+            </>
+          }
+        >
+          Über die Bank bezahlt: eine Bankzeile belegt die Zahlung, eine Zahl daneben sagt, wie viele es sind. Ohne Zeichen ist bar, privat ausgelegt
+          oder als Entnahme bezahlt.
+        </Entry>
+        <Entry term={<Badge>ohne Bankzeile</Badge>}>
+          Als über die Bank bezahlt eingetragen, aber noch keine Bankzeile zugeordnet – der Zahlungstag wurde von Hand eingegeben und ist noch nicht
+          belegt. Zugeordnet wird auf der Seite „Bank“.
+        </Entry>
+        <Entry term={<Badge tone="warning">Kein Beleg</Badge>}>
+          Zu dieser Buchung ist noch kein Beleg abgelegt; ein Klick führt dorthin, wo er nachgereicht wird. Ein Storno braucht keinen eigenen.
+        </Entry>
+        <Entry term={<Badge tone="warning">Möglicherweise doppelt</Badge>}>
+          Zwei Buchungen mit gleichem Betrag und gleichem Partner oder gleicher Beleg-Nr.; einer fehlt der Beleg, der anderen die Bankzeile. Oft ist
+          es derselbe Geschäftsfall, einmal aus der Bank und einmal aus dem Beleg erfasst. Ein Klick zeigt nur die beiden.
+        </Entry>
+        <Entry term="von Hand · aus Beleg · aus Bankzeile">Woher die Buchung stammt, klein bei der Beleg-Nr.</Entry>
+        <Entry term="40 % privat">Ein Teil der Ausgabe ist privat; bei verschiedenen Anteilen je Position steht „Privatanteil“.</Entry>
+        <Entry
+          term={
+            <>
               {ohneUva ? null : <StatusBadge status="Gemeldet" />}
+              <StatusBadge status="Festgeschrieben" />
             </>
           }
         >
           {ohneUva
-            ? 'Geprüft heißt bestätigt und noch änderbar; korrigiert wird eine gesperrte Buchung mit einem Storno.'
-            : 'Geprüft heißt bestätigt und noch änderbar. Gemeldet heißt: in einer abgegebenen UVA enthalten und gesperrt – korrigiert wird mit einem Storno.'}
+            ? 'Festgeschrieben heißt: in einer abgegebenen Erklärung enthalten und gesperrt – korrigiert wird mit einem Storno. Eine bestätigte Buchung ohne solches Zeichen ist noch änderbar.'
+            : 'Gemeldet heißt: in einer abgegebenen UVA enthalten, Festgeschrieben: in einer abgegebenen Erklärung. Beides ist gesperrt – korrigiert wird mit einem Storno. Eine bestätigte Buchung ohne solches Zeichen ist noch änderbar.'}
         </Entry>
         <Entry
           term={
@@ -63,7 +92,6 @@ export function BuchungenLegend({ ohneUva }: { ohneUva?: boolean }) {
           Hebt eine Buchung mit umgekehrten Beträgen auf. Das Original bleibt unverändert stehen; beide tragen dieselbe Beleg-Nr. und verweisen
           aufeinander.
         </Entry>
-        <Entry term={<Badge tone="warning">Kein Beleg</Badge>}>Zu dieser Buchung ist noch kein Beleg abgelegt. Ein Storno braucht keinen eigenen.</Entry>
       </dl>
       <p className="flex flex-wrap items-center gap-x-5 gap-y-2 pointer-coarse:hidden">
         <span className="inline-flex items-center gap-1.5">
