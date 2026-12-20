@@ -217,6 +217,7 @@ export function useEchteStammdaten(mandantId: string, jahr: number): EchteStammd
         art: entry.data['kind'] === 'Einnahme' ? 'Einnahme' : 'Ausgabe',
         nichtAnsetzbar: entry.data['nichtAnsetzbar'] === true,
         hinweis: text(entry, 'hinweis'),
+        ueblicherPrivatanteilProzent: zahl(entry, 'ueblicherPrivatanteilProzent'),
       })),
       anlagen: anlagen.map(
         (entry): TechnischeAnlage => ({
