@@ -9,6 +9,12 @@ namespace HumerBuchhaltung.Infrastructure.Bank;
 internal sealed record ZeilenStand(Guid Id, Guid BankkontoId, DateOnly Buchungsdatum, BankbewegungStand Stand);
 
 /// <summary>
+/// What the state of a line needs of a Buchung it names: its status, and whether it is <see cref="Aufgehoben"/> – cancelled
+/// by a Storno that no bank line pays, so that the pair is gone from the books.
+/// </summary>
+internal readonly record struct BuchungLage(BuchungStatus Status, bool Aufgehoben);
+
+/// <summary>
 /// Where the lines stand, read lean: per line only its day and state, the Buchungen its assignments name and their status.
 /// The one rule for „where does a line stand now“ (<see cref="Stand"/>) is shared with <see cref="BankDaten"/>.
 /// </summary>
@@ -16,24 +22,44 @@ internal static class BankStaende
 {
     /// <summary>
     /// A Vorschlag confirmed in the Eingang makes a line assigned; one rejected there (gone), or assigned Buchungen that are all
-    /// gone, make it open again. Otherwise the stored state.
+    /// gone or <see cref="BuchungLage.Aufgehoben"/>, make it ungeklärt again – decided here on every read, so that lines stored
+    /// before a Storno are right without changing them. A line that still pays one standing Buchung stays assigned as a
+    /// whole. Otherwise the stored state.
     /// </summary>
-    public static BankbewegungStand Stand(BankbewegungStand gespeichert, Guid? vorschlagId, IEnumerable<Guid> zugeordnet, Func<Guid, BuchungStatus?> status)
+    public static BankbewegungStand Stand(BankbewegungStand gespeichert, Guid? vorschlagId, IEnumerable<Guid> zugeordnet, Func<Guid, BuchungLage?> lage)
     {
         switch (gespeichert)
         {
             case BankbewegungStand.ImEingang when vorschlagId is { } vorschlag:
-                return status(vorschlag) switch
+                return lage(vorschlag) switch
                 {
-                    null => BankbewegungStand.Offen,
-                    BuchungStatus.Vorschlag => BankbewegungStand.ImEingang,
+                    null or { Aufgehoben: true } => BankbewegungStand.Offen,
+                    { Status: BuchungStatus.Vorschlag } => BankbewegungStand.ImEingang,
                     _ => BankbewegungStand.Zugeordnet,
                 };
             case BankbewegungStand.Zugeordnet:
-                return zugeordnet.Any(id => status(id) is not null) ? BankbewegungStand.Zugeordnet : BankbewegungStand.Offen;
+                return zugeordnet.Any(id => lage(id) is { Aufgehoben: false }) ? BankbewegungStand.Zugeordnet : BankbewegungStand.Offen;
             default:
                 return gespeichert;
         }
+    }
+
+    /// <summary>
+    /// The Buchungen among <paramref name="ids"/> that a Storno cancels, each with whether that Storno is assigned to a bank
+    /// line of its own (then it is a refund, and the lines of both stay).
+    /// </summary>
+    public static async Task<Dictionary<Guid, bool>> StornosAsync(AppDbContext context, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken)
+    {
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var stornos = await context.Set<Buchung>().IgnoreAutoIncludes().AsNoTracking()
+            .Where(storno => storno.StornoVonId != null && ids.Contains(storno.StornoVonId.Value))
+            .Select(storno => new { Original = storno.StornoVonId!.Value, MitZeile = context.Set<Bankzuordnung>().Any(zuordnung => zuordnung.BuchungId == storno.Id) })
+            .ToListAsync(cancellationToken);
+        return stornos.GroupBy(storno => storno.Original).ToDictionary(gruppe => gruppe.Key, gruppe => gruppe.Any(storno => storno.MitZeile));
     }
 
     /// <summary>Every line of <paramref name="bankkontoId"/> (every account without it) with where it stands now, newest first.</summary>
@@ -62,14 +88,17 @@ internal static class BankStaende
             .Where(buchung => genannt.Contains(buchung.Id))
             .Select(buchung => new { buchung.Id, buchung.Status })
             .ToDictionaryAsync(buchung => buchung.Id, buchung => buchung.Status, cancellationToken);
+        var stornos = await StornosAsync(context, genannt, cancellationToken);
         var jeZeile = zuordnungen.ToLookup(zuordnung => zuordnung.BankbewegungId, zuordnung => zuordnung.BuchungId);
+        BuchungLage? Lage(Guid id) =>
+            status.TryGetValue(id, out var gefunden) ? new BuchungLage(gefunden, stornos.TryGetValue(id, out var mitZeile) && !mitZeile) : null;
         return
         [
             .. zeilen.Select(zeile => new ZeilenStand(
                 zeile.Id,
                 zeile.BankkontoId,
                 zeile.Buchungsdatum,
-                Stand(zeile.Stand, zeile.VorschlagBuchungId, jeZeile[zeile.Id], id => status.TryGetValue(id, out var gefunden) ? gefunden : null))),
+                Stand(zeile.Stand, zeile.VorschlagBuchungId, jeZeile[zeile.Id], Lage))),
         ];
     }
 

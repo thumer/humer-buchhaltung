@@ -11,7 +11,8 @@ internal static class BuchungBankzeilen
 {
     /// <summary>
     /// The lines of each of <paramref name="buchungIds"/>, by Buchung, oldest first: one per assignment with its part, and a
-    /// line whose Vorschlag the Buchung is with the whole amount of the line. Whether the bank page offers „Zurücknehmen“
+    /// line whose Vorschlag the Buchung is with the whole amount of the line; none that counts as ungeklärt again
+    /// (<see cref="BankDaten.Verwaist"/>). Whether the bank page offers „Zurücknehmen“
     /// follows its own rule (<see cref="BankDaten.Ruecknahme"/>). Read for the whole list at once, within the open Mandant.
     /// </summary>
     public static async Task<ILookup<Guid, BuchungBankzeile>> FuerBuchungenAsync(AppDbContext context, IReadOnlyCollection<Guid> buchungIds, CancellationToken cancellationToken)
@@ -30,6 +31,12 @@ internal static class BuchungBankzeilen
         var eintraege = new List<(Guid BuchungId, BuchungBankzeile Zeile)>();
         foreach (var zeile in daten.Zeilen)
         {
+            // A line that counts as ungeklärt again (its Buchung cancelled by a Storno without a line) belongs to none.
+            if (daten.Verwaist(zeile))
+            {
+                continue;
+            }
+
             var zuruecknehmbar = daten.Ruecknahme(zeile).Zuruecknehmbar;
             BuchungBankzeile Ansicht(decimal betrag) =>
                 new(zeile.Id, zeile.BankkontoId, konten.GetValueOrDefault(zeile.BankkontoId, string.Empty), zeile.Buchungsdatum, betrag, zeile.Text, zuruecknehmbar);

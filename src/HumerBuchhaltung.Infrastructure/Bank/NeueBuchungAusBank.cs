@@ -37,16 +37,19 @@ internal static class NeueBuchungAusBank
         var herkunft = new List<string>();
         if (gewaehlterPartner is not null && wahl.PartnerId is null && vorschlag is not null)
         {
-            herkunft.Add(vorschlag.Gruende.FirstOrDefault()?.Grund switch
+            herkunft.Add(vorschlag.Gruende.Select(grund => grund.Grund).FirstOrDefault(grund => grund is Abgleichsgrund.PartnerIban or Abgleichsgrund.PartnerRegel or Abgleichsgrund.PartnerName or Abgleichsgrund.PartnerBank) switch
             {
                 Abgleichsgrund.PartnerIban => "Geschäftspartner über die IBAN erkannt.",
                 Abgleichsgrund.PartnerRegel => "Geschäftspartner aus der gelernten Regel.",
+                Abgleichsgrund.PartnerBank => "Geschäftspartner ist die Bank des Kontos (laut Stammdaten des Kontos) – bitte prüfen.",
                 _ => "Geschäftspartner über den Namen erkannt – bitte prüfen.",
             });
         }
 
+        // Interest and KESt are no fee of the bank: what the bank's Vorlage or default says fits its fees only.
+        var keineGebuehr = vorschlag?.Kontoabschluss is KontoabschlussArt.Habenzinsen or KontoabschlussArt.Kapitalertragsteuer;
         var kind = art == BuchungArt.Einnahme ? KategorieKind.Einnahme : KategorieKind.Ausgabe;
-        var vorlage = gewaehlterPartner is null
+        var vorlage = gewaehlterPartner is null || keineGebuehr
             ? null
             : vorlagen.Where(entry => entry.IsActive && entry.GeschaeftspartnerId == gewaehlterPartner.Id && entry.Art == art).OrderBy(entry => entry.Bezeichnung, StringComparer.Ordinal).FirstOrDefault();
         Guid? kategorieId = wahl.KategorieId;
@@ -62,14 +65,22 @@ internal static class NeueBuchungAusBank
             herkunft.Add($"Kategorie und Steuerschlüssel aus der Vorlage „{vorlage.Bezeichnung}“.");
         }
 
-        if (kategorieId is null && gewaehlterPartner?.DefaultKategorieId is { } standard)
+        if (kategorieId is null && !keineGebuehr && gewaehlterPartner?.DefaultKategorieId is { } standard)
         {
             kategorieId = standard;
             herkunft.Add("Kategorie aus dem Geschäftspartner.");
         }
 
+        // Fees and interest paid: the one active Kategorie of the Mandant that feeds the line for them in the year.
+        if (kategorieId is null && vorschlag?.Kontoabschluss is KontoabschlussArt.Spesen or KontoabschlussArt.Sollzinsen
+            && kategorien.Where(entry => entry.IsActive && !entry.NichtAnsetzbar && entry.Kind == KategorieKind.Ausgabe && entry.AuswertungszeileFor(zeile.Buchungsdatum.Year) == Kontoabschluss.AuswertungszeileGebuehren).Take(2).ToList() is [var einzige])
+        {
+            kategorieId = einzige.Id;
+            herkunft.Add($"Kategorie „{einzige.Name}“: die einzige für Versicherungen, Gebühren und Zinsen.");
+        }
+
         var kategorie = kategorien.FirstOrDefault(entry => entry.Id == kategorieId && entry.Kind == kind);
-        var code = Checker.Clean(wahl.Steuerschluessel) ?? vorlage?.Steuerschluessel ?? gewaehlterPartner?.DefaultSteuerschluessel;
+        var code = Checker.Clean(wahl.Steuerschluessel) ?? vorlage?.Steuerschluessel ?? (keineGebuehr ? null : gewaehlterPartner?.DefaultSteuerschluessel);
         var brutto = art == BuchungArt.Einnahme ? zeile.Betrag : -zeile.Betrag;
         var betraege = code is null ? null : Betragsvorschlag.Berechne(zeile.Buchungsdatum.Year, [new BetragsEingabe(code, Betragsart.Brutto, brutto, null, null)])?.Positionen[0];
 

@@ -153,6 +153,9 @@ internal sealed class BankService(
         var partnerNamen = daten.Partner.ToDictionary(partner => partner.Id, partner => partner.Name);
         var text = Checker.Clean(suche);
         var vergleich = Buchungstext.Vergleichsform(text);
+
+        // A number typed as the bank prints it („482915“) finds the Beleg „0000482915“: compared as Belegnummern are.
+        var nummer = Belegnummern.Suchbar(text) ? Belegnummern.Vergleichsform(text) : string.Empty;
         var betrag = text is null ? null : ElbaCsv.Betrag(text.Replace("€", string.Empty, StringComparison.Ordinal).Trim()) ?? (decimal.TryParse(text, NumberStyles.Number, CultureInfo.GetCultureInfo("de-AT"), out var zahl) ? zahl : null);
         return
         [
@@ -161,6 +164,7 @@ internal sealed class BankService(
                 .Where(buchung => text is null
                     || Buchungstext.Vergleichsform(partnerNamen.GetValueOrDefault(buchung.PartnerId)).Contains(vergleich, StringComparison.Ordinal)
                     || Buchungstext.Vergleichsform(buchung.Belegnummer).Contains(vergleich, StringComparison.Ordinal)
+                    || (nummer.Length > 0 && Belegnummern.Vergleichsform(buchung.Belegnummer).Contains(nummer, StringComparison.Ordinal))
                     || (betrag is { } gesucht && (Math.Abs(buchung.Offen) == Math.Abs(gesucht) || buchung.Brutto == Math.Abs(gesucht))))
                 .OrderByDescending(buchung => buchung.Offen == zeile.Betrag)
                 .ThenBy(buchung => Math.Abs(buchung.Belegdatum.DayNumber - zeile.Buchungsdatum.DayNumber))
@@ -196,7 +200,7 @@ internal sealed class BankService(
         var bis = abschnitte[^1].Bis;
 
         // Paid through the bank in those days, and not (fully) found on a line of any account. Cash, private money and
-        // withdrawals never need a bank line (C-15).
+        // withdrawals never need a bank line (C-15), nor does a Storno pair whose Storno has no line: it cancels out.
         var bezahlt = await context.Set<Buchung>().IgnoreAutoIncludes().AsNoTracking()
             .Where(buchung => buchung.Status != BuchungStatus.Vorschlag && buchung.Zahlungsweg == Zahlungsweg.Bank && buchung.Zahlungsdatum >= von && buchung.Zahlungsdatum <= bis)
             .Select(buchung => buchung.Id)
@@ -210,6 +214,8 @@ internal sealed class BankService(
         var partnerNamen = daten.Partner.ToDictionary(partner => partner.Id, partner => partner.Name);
         var ohneZeile = buchungen.Values
             .Where(buchung => buchung.Brutto != 0m
+                && !buchung.Aufgehoben
+                && !buchung.IstStorno
                 && buchung.Zahlungsdatum is { } tag && abschnitte.Any(abschnitt => abschnitt.Von <= tag && tag <= abschnitt.Bis)
                 && zugeordnet.GetValueOrDefault(buchung.Id) != BankDaten.Erwartet(buchung))
             .OrderBy(buchung => buchung.Zahlungsdatum)
@@ -521,9 +527,11 @@ internal sealed class BankService(
                 return Problem(BankFailure.Invalid, new FieldError($"{feld}.buchungId", FieldErrorCode.UnknownReference));
             }
 
+            // One Buchung takes the line in its direction; several may go both ways when the line is their net (a credit and
+            // its reversal), each in the direction of its own Buchung.
             var offen = BankDaten.Erwartet(buchung) - daten.Zugeordnet(buchung.Id);
             var betrag = gewaehlt.Count == 1 ? zeile.Betrag : gewaehlt[index].Betrag ?? offen;
-            if (betrag == 0m || betrag != decimal.Round(betrag, 2) || Math.Sign(betrag) != Math.Sign(zeile.Betrag) || Math.Sign(offen) != Math.Sign(betrag) || Math.Abs(betrag) > Math.Abs(offen))
+            if (betrag == 0m || betrag != decimal.Round(betrag, 2) || (gewaehlt.Count == 1 && Math.Sign(betrag) != Math.Sign(zeile.Betrag)) || Math.Sign(offen) != Math.Sign(betrag) || Math.Abs(betrag) > Math.Abs(offen))
             {
                 return Problem(BankFailure.Betrag, new FieldError($"{feld}.betrag", FieldErrorCode.OutOfRange));
             }
@@ -553,9 +561,11 @@ internal sealed class BankService(
                     return Problem(BankFailure.Betrag, new FieldError("posten", FieldErrorCode.OutOfRange));
                 case Zahlungsstand.Uneinheitlich:
                     return Problem(BankFailure.Uneinheitlich);
+                // Paid already on another day: the line's day only when asked and while the Buchung may still be changed;
+                // otherwise it keeps its day and the line says why (BankDaten.Ruecknahme).
                 case Zahlungsstand.Vollstaendig when buchung.Zahlungsdatum is null
                     || buchung.Zahlungsweg != Zahlungsweg.Bank
-                    || (eingabe.ZahlungsdatumUebernehmen && buchung.Zahlungsdatum != bild.Zahlungstag):
+                    || (eingabe.ZahlungsdatumUebernehmen && buchung.Zahlungsdatum != bild.Zahlungstag && daten.ZahlungstagSperre(buchung, bild.Zahlungstag!.Value) is null):
                     schritte.Add((buchung, betrag, bild.Zahlungstag));
                     break;
                 default:
@@ -960,9 +970,12 @@ internal sealed class BankService(
         var stand = daten.Stand(zeile);
         if (zeile.Stand == BankbewegungStand.ImEingang && zeile.VorschlagBuchungId is { } vorschlagId)
         {
+            // Confirmed there: only the assignment goes, the Buchung stays as it is – while it may still be changed.
             if (stand == BankbewegungStand.Zugeordnet)
             {
-                return BankResult<BankbewegungView>.Failed(BankFailure.Bestaetigt);
+                return daten.Ruecknahme(zeile).Zuruecknehmbar
+                    ? null
+                    : BankResult<BankbewegungView>.Failed(daten.Buchungen.GetValueOrDefault(vorschlagId)?.Status is BuchungStatus.Gemeldet or BuchungStatus.Festgeschrieben ? BankFailure.Gemeldet : BankFailure.Bestaetigt);
             }
 
             if (stand == BankbewegungStand.ImEingang && daten.Buchungen.TryGetValue(vorschlagId, out var vorschlag))
@@ -977,8 +990,11 @@ internal sealed class BankService(
             return null;
         }
 
-        var eigene = daten.ZuordnungenJeZeile.GetValueOrDefault(zeile.Id) ?? [];
-        foreach (var zuordnung in eigene.Where(entry => daten.Buchungen.ContainsKey(entry.BuchungId)))
+        // A cancelled Buchung is left as it is: its payment stays as the Storno mirrors it.
+        var eigene = (daten.ZuordnungenJeZeile.GetValueOrDefault(zeile.Id) ?? [])
+            .Where(entry => daten.Buchungen.TryGetValue(entry.BuchungId, out var buchung) && !buchung.Storniert)
+            .ToList();
+        foreach (var zuordnung in eigene)
         {
             var spaeter = (daten.ZuordnungenJeBuchung.GetValueOrDefault(zuordnung.BuchungId) ?? [])
                 .Any(andere => andere.BankbewegungId != zeile.Id && andere.ZahlungGesetzt);
@@ -988,7 +1004,7 @@ internal sealed class BankService(
             }
         }
 
-        foreach (var zuordnung in eigene.Where(entry => entry.ZahlungGesetzt && daten.Buchungen.ContainsKey(entry.BuchungId)))
+        foreach (var zuordnung in eigene.Where(entry => entry.ZahlungGesetzt))
         {
             var buchung = daten.Buchungen[zuordnung.BuchungId];
             if (buchung.Status is BuchungStatus.Gemeldet or BuchungStatus.Festgeschrieben)
@@ -1192,7 +1208,7 @@ internal sealed class BankService(
         }
 
         var grundlagen = daten.Grundlagen();
-        var zeilen = offen.Select(BankDaten.Abgleichzeile).ToList();
+        var zeilen = offen.Select(daten.Abgleichzeile).ToList();
         var gesammelt = new Dictionary<Guid, List<BankVorschlag>>();
         foreach (var geber in vorschlaggeber)
         {
@@ -1270,7 +1286,7 @@ internal sealed class BankService(
                     zeile.RueckbuchungZuId,
                     vorschlaegeView,
                     zuruecknehmbar,
-                    abweichung ?? hinweis,
+                    abweichung is null ? hinweis : hinweis is null ? abweichung : $"{abweichung} {hinweis}",
                     stand == BankbewegungStand.Offen ? null : zeile.GeklaertAm,
                     stand == BankbewegungStand.Offen || zeile.GeklaertVon is null ? null : namen.GetValueOrDefault(zeile.GeklaertVon.Value),
                     zeile.Version,
@@ -1316,15 +1332,31 @@ internal sealed class BankService(
         var rechnung = daten.Rechnungen.GetValueOrDefault(buchungId);
         var offen = BankDaten.Erwartet(buchung) - daten.Zugeordnet(buchungId);
         string? hinweis = null;
+        var uebernehmbar = false;
         if (zeile is not null)
         {
-            hinweis = Math.Abs(betrag) < Math.Abs(offen)
-                ? $"Teilzahlung: {BankTexte.Betrag(Math.Abs(betrag))} von offen {BankTexte.Betrag(Math.Abs(offen))}; bezahlt ist die Buchung erst, wenn alles da ist."
-                : buchung.Zahlungsdatum is null
-                    ? $"Wird bezahlt am {BankTexte.Datum(zeile.Buchungsdatum)} über die Bank{(rechnung is null ? string.Empty : $" (bei der Rechnung {rechnung.Nummer})")}."
-                    : buchung.Zahlungsdatum == zeile.Buchungsdatum
-                        ? "Schon mit diesem Tag bezahlt; nur die Bankzeile kommt dazu."
-                        : $"Laut Buchung bezahlt am {BankTexte.Datum(buchung.Zahlungsdatum.Value)}; der Tag bleibt, außer er wird ausdrücklich übernommen.";
+            if (Math.Abs(betrag) < Math.Abs(offen))
+            {
+                hinweis = $"Teilzahlung: {BankTexte.Betrag(Math.Abs(betrag))} von noch unbezahlten {BankTexte.Betrag(Math.Abs(offen))}; bezahlt ist die Buchung erst, wenn alles da ist.";
+            }
+            else if (buchung.Zahlungsdatum is not { } bezahlt)
+            {
+                hinweis = $"Wird bezahlt am {BankTexte.Datum(zeile.Buchungsdatum)} über die Bank{(rechnung is null ? string.Empty : $" (bei der Rechnung {rechnung.Nummer})")}.";
+            }
+            else if (bezahlt == zeile.Buchungsdatum)
+            {
+                hinweis = "Schon mit diesem Tag bezahlt; nur die Bankzeile kommt dazu.";
+            }
+            else
+            {
+                // The bank line is the proof of the payment day; the books change only when the person asks and may.
+                var sperre = daten.ZahlungstagSperre(buchung, zeile.Buchungsdatum);
+                uebernehmbar = sperre is null;
+                hinweis = $"Laut Buchung bezahlt am {BankTexte.Datum(bezahlt)}, laut Bank am {BankTexte.Datum(zeile.Buchungsdatum)}. "
+                    + (sperre is null
+                        ? $"„Zahlungsdatum der Bank übernehmen“ setzt den {BankTexte.Datum(zeile.Buchungsdatum)}; sonst bleibt der {BankTexte.Datum(bezahlt)}."
+                        : $"Der Tag der Buchung bleibt: {sperre}");
+            }
         }
 
         return new BankVorschlagPosten(
@@ -1340,7 +1372,8 @@ internal sealed class BankService(
             offen,
             rechnung?.Id,
             rechnung?.Nummer,
-            hinweis);
+            hinweis,
+            uebernehmbar);
     }
 
     private static BankregelView Regelansicht(Bankregel regel, Dictionary<Guid, string> partner, Dictionary<Guid, string> kategorien, Dictionary<Guid, string> namen) =>

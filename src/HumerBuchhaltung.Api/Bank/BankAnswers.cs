@@ -63,7 +63,7 @@ internal static class BankAnswers
                 "An dieser Zeile hängt eine gemeldete oder festgeschriebene Zahlung. Sie bleibt stehen; korrigiert wird mit einem Storno in der Buchungsliste."),
             BankFailure.Bestaetigt => Conflict(
                 "Schon gebucht",
-                "Der Vorschlag aus dieser Zeile ist im Eingang bestätigt worden und ist jetzt eine Buchung. Sie wird in der Buchungsliste geändert oder gelöscht."),
+                "Der Vorschlag aus dieser Zeile ist im Eingang bestätigt worden, und die Buchung liegt in einem abgeschlossenen Jahr. Die Zeile bleibt zugeordnet; korrigiert wird mit einem Storno in der Buchungsliste."),
             BankFailure.KontoInaktiv => Conflict(
                 "Konto nicht aktiv",
                 "Dieses Konto ist in den Stammdaten nicht aktiv. Bitte es dort aktivieren, um Auszüge zu importieren."),
@@ -118,7 +118,7 @@ internal static class BankAnswers
         (var feld, FieldErrorCode.UnknownReference) when feld.EndsWith(".buchungId", StringComparison.Ordinal) =>
             "Diese Buchung kann die Zeile nicht nehmen: Sie ist nicht bestätigt, bar oder privat bezahlt, storniert oder schon ganz zugeordnet.",
         (var feld, FieldErrorCode.OutOfRange) when feld.EndsWith(".betrag", StringComparison.Ordinal) =>
-            "Der Betrag passt nicht: höchstens der offene Betrag der Buchung, mit dem Vorzeichen der Bankzeile.",
+            "Der Betrag passt nicht: höchstens der noch unbezahlte Betrag der Buchung, in ihrer Richtung (bei einer einzigen Buchung mit dem Vorzeichen der Bankzeile).",
         ("geschaeftspartnerId", FieldErrorCode.Required) => "Bitte den Geschäftspartner wählen; erkannt wurde keiner.",
         ("kategorieId", FieldErrorCode.Required) => "Bitte eine Kategorie wählen; weder eine gelernte Regel noch eine Vorlage noch der Geschäftspartner nennt eine passende.",
         ("steuerschluessel", FieldErrorCode.Required) => "Bitte einen Steuerschlüssel wählen.",

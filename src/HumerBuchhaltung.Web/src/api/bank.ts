@@ -145,6 +145,12 @@ export interface BankVorschlagPosten {
   rechnungId: string | null
   rechnungNummer: string | null
   hinweis: string | null
+  /**
+   * Paid already on another day than the line's, and that day may still change (not reported, not festgeschrieben, no
+   * closed year, no invoice confirmed as paid): „Zahlungsdatum der Bank übernehmen“ (`zahlungsdatumUebernehmen`) takes the
+   * line's day over. False otherwise; then the Buchung keeps its day and `hinweis` says why.
+   */
+  zahlungsdatumUebernehmbar: boolean
 }
 
 /**

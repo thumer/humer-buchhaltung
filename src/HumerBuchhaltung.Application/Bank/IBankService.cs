@@ -98,7 +98,7 @@ public sealed record BankzeileTeileView(
 
 /// <summary>
 /// A Buchung a line is assigned to. <see cref="Fehlt"/>: the Buchung is gone (a Vorschlag rejected in the Eingang, a Buchung
-/// deleted); the line then counts as open again. <see cref="ZahlungGesetzt"/>: this assignment recorded its payment.
+/// deleted); when all are gone, the line counts as ungeklärt again. <see cref="ZahlungGesetzt"/>: this assignment recorded its payment.
 /// </summary>
 public sealed record BankZuordnungView(
     Guid BuchungId,
@@ -136,7 +136,11 @@ public enum BankVorschlagArt
 /// <summary>
 /// A Buchung of a proposal. <see cref="Betrag"/> is the part of the line (sign of the account) it would get;
 /// <see cref="Offen"/> what is still to come for it. <see cref="Hinweis"/> says in a sentence what assigning would change
-/// (the day of payment), or why it changes nothing.
+/// (the day of payment), or why it changes nothing. <see cref="ZahlungsdatumUebernehmbar"/>: the Buchung is paid already on
+/// another day than the line's, and may still be changed – assigning with
+/// <see cref="BankZuordnungEingabe.ZahlungsdatumUebernehmen"/> then makes the line's day its Zahlungsdatum. When it may not
+/// (reported, festgeschrieben, cancelled, its year closed, an invoice confirmed as paid), <see cref="Hinweis"/> says why the
+/// day stays.
 /// </summary>
 public sealed record BankVorschlagPosten(
     Guid BuchungId,
@@ -151,7 +155,8 @@ public sealed record BankVorschlagPosten(
     decimal Offen,
     Guid? RechnungId,
     string? RechnungNummer,
-    string? Hinweis);
+    string? Hinweis,
+    bool ZahlungsdatumUebernehmbar = false);
 
 /// <summary>
 /// A new Buchung prepared for a line without one. <see cref="Vollstaendig"/>: it can go to the Eingang as a Vorschlag as it
@@ -183,9 +188,10 @@ public sealed record BankVorschlagView(
 
 /// <summary>
 /// A bank line of the worklist. <see cref="Stand"/> is where it stands now: a Vorschlag confirmed in the Eingang makes it
-/// assigned, one rejected there makes it open again (<see cref="Hinweis"/> says so). <see cref="Vorschlaege"/> are the
-/// proposals for an open line, best first. <see cref="Zuruecknehmbar"/>: the step that cleared it can be taken back now;
-/// otherwise <see cref="Hinweis"/> says why not.
+/// assigned; one rejected there, or Buchungen that are all gone or cancelled by a Storno without a line of its own, make it
+/// ungeklärt (<see cref="BankbewegungStand.Offen"/>) again, and <see cref="Hinweis"/> says so. <see cref="Vorschlaege"/> are
+/// the proposals for an ungeklärt line, best first. <see cref="Zuruecknehmbar"/>: the step that cleared it can be taken back
+/// now; otherwise <see cref="Hinweis"/> says why not. A line assigned that kept another day of payment says that, too.
 /// </summary>
 public sealed record BankbewegungView(
     Guid Id,
@@ -229,8 +235,11 @@ public sealed record BankArbeitsliste(
 public sealed record BankBuchungTreffer(BankVorschlagPosten Buchung, bool BetragGleich);
 
 /// <summary>
-/// Assigning one line. Without <see cref="Posten"/> the best proposal is taken as shown. <see cref="ZahlungsdatumUebernehmen"/>:
-/// a Buchung paid already on another day gets the day of the line. <see cref="Merken"/>: learn a rule from it.
+/// Assigning one line to the Buchungen the person saw (<see cref="Posten"/>; several may have both directions when the line is
+/// their net). <see cref="ZahlungsdatumUebernehmen"/> (default false: the books keep their day): a Buchung paid already on
+/// another day gets the day of the line – the bank line is the proof of the payment – where it may still be changed
+/// (<see cref="BankVorschlagPosten.ZahlungsdatumUebernehmbar"/>); otherwise it keeps its day and the line's hint says why.
+/// Taking the line back restores the day before. <see cref="Merken"/>: learn a rule from it.
 /// </summary>
 public sealed record BankZuordnungEingabe(
     Guid BewegungId,
@@ -239,7 +248,11 @@ public sealed record BankZuordnungEingabe(
     bool ZahlungsdatumUebernehmen = false,
     bool Merken = false);
 
-/// <summary>A Buchung and the part of the line it gets (sign of the account); without <see cref="Betrag"/> the line's amount (one Buchung) or the Buchung's open amount (several).</summary>
+/// <summary>
+/// A Buchung and the part of the line it gets (sign of the account); without <see cref="Betrag"/> the line's amount (one
+/// Buchung) or the Buchung's unpaid amount (several). With several, each part goes in the direction of its own Buchung, so
+/// that a credit and its reversal can share a line of their net.
+/// </summary>
 public sealed record BankZuordnungPosten(Guid BuchungId, decimal? Betrag);
 
 /// <summary>Marking a line as no business transaction; <see cref="Merken"/> learns a rule from it.</summary>
@@ -332,7 +345,10 @@ public enum BankFailure
     /// <summary>A reported or festgeschrieben payment hangs on the step: it stays.</summary>
     Gemeldet,
 
-    /// <summary>A Vorschlag made from the line was confirmed already: it is a Buchung of its own now.</summary>
+    /// <summary>
+    /// A Vorschlag made from the line was confirmed already and its Buchung may no longer be changed (its year is closed), so
+    /// the line stays with it. While it may, taking back only lets go of the line; the Buchung stays.
+    /// </summary>
     Bestaetigt,
 
     /// <summary>The account is no longer active, or the Mandant has no account.</summary>

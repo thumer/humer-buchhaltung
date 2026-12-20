@@ -159,10 +159,109 @@ public sealed class BankabgleichTests
     public void NamePasst_SignificantWords(string gegenpartei, string name, bool passt) =>
         Assert.AreEqual(passt, Bankabgleich.NamePasst(gegenpartei, name));
 
+    // --- Belegnummern as a person reads them ------------------------------------------------------------------------------------
+
     [TestMethod]
-    [DataRow("NB-2026-109", "ZAHLUNGSREFERENZNB2026109", true)]
-    [DataRow("1", "RECHNUNG1", false)]
-    [DataRow("Juni", "MIETEJUNI", false)]
-    public void BelegnummerImText_OnlyRealNumbers(string nummer, string text, bool passt) =>
-        Assert.AreEqual(passt, Bankabgleich.BelegnummerImText(nummer, text));
+    public void Kandidaten_NumberWithoutLeadingZerosAndADateBehind_IsFoundAndClearWithTheExactAmount()
+    {
+        var zeile = Zeile(11, 3, 158.59m, "Auftraggeber: Versorger Muster Verwendungszweck: VT-77: 482915 30.10.2026/");
+        var gutschrift = Buchung(Strom, BuchungArt.Einnahme, "0000482915", 10, 30, 158.59m);
+        var andere = Buchung(Strom, BuchungArt.Einnahme, "0000482999", 10, 30, 158.59m);
+
+        var kandidaten = Kandidaten(zeile, andere, gutschrift);
+
+        Assert.AreEqual(gutschrift.Id, kandidaten[0].Posten.Single().BuchungId);
+        Assert.IsTrue(kandidaten[0].Eindeutig, "Exact amount and the number: 95 points, 35 more than the other.");
+        Assert.AreEqual("0000482915", kandidaten[0].Gruende.Single(grund => grund.Grund == Abgleichsgrund.Belegnummer).Wert);
+    }
+
+    [TestMethod]
+    public void Kandidaten_TwoReferencesInOneLine_FindTheCollectivePaymentOfBoth()
+    {
+        var zeile = Zeile(11, 3, 201.20m, "Auftraggeber: Netzbetreiber Beispiel GmbH Verwendungszweck: VT-77: 482915 30.10.2026/ VT-77: 482916 31.10.2026/ IBAN Auftraggeber: DE89370400440532013000");
+        var erste = Buchung(Netz, BuchungArt.Einnahme, "0000482915", 10, 30, 158.59m);
+        var zweite = Buchung(Netz, BuchungArt.Einnahme, "0000482916", 10, 31, 42.61m);
+        var dritte = Buchung(Netz, BuchungArt.Einnahme, "0000482917", 10, 31, 158.59m);
+
+        var sammel = Kandidaten(zeile, erste, zweite, dritte).First();
+
+        Assert.AreEqual(KandidatArt.Sammelzahlung, sammel.Art);
+        CollectionAssert.AreEqual(new[] { erste.Id, zweite.Id }, sammel.Posten.Select(posten => posten.BuchungId).ToArray());
+        CollectionAssert.AreEquivalent(
+            new[] { "0000482915", "0000482916" },
+            sammel.Gruende.Where(grund => grund.Grund == Abgleichsgrund.Belegnummer).Select(grund => grund.Wert).ToArray());
+        Assert.IsTrue(sammel.Eindeutig);
+    }
+
+    // --- A Buchung paid on a day far from the line ---------------------------------------------------------------------------
+
+    [TestMethod]
+    public void Kandidaten_PaidFarAwayWithItsNumberInTheText_IsProposedNeverClear_AndNamesBothDays()
+    {
+        var zeile = Zeile(10, 30, -336m, "Empfänger: Elektro Probe Zahlungsreferenz: RE-2026-0262");
+        var buchung = Buchung(Elektro, BuchungArt.Ausgabe, "RE-2026-0262", 10, 14, 336m, bezahlt: new DateOnly(2026, 8, 1));
+
+        var kandidat = Kandidaten(zeile, buchung).Single();
+
+        Assert.AreEqual(buchung.Id, kandidat.Posten.Single().BuchungId);
+        Assert.IsFalse(kandidat.Eindeutig);
+        var grund = kandidat.Gruende.Single(entry => entry.Grund == Abgleichsgrund.ZahlungsdatumAbweichend);
+        Assert.AreEqual((new DateOnly(2026, 8, 1), new DateOnly(2026, 10, 30), 90), (grund.Tag, grund.Banktag, grund.Tage));
+    }
+
+    [TestMethod]
+    public void Kandidaten_PaidFarAwayWithAPartnerByIban_OnlyWithTheExactAmountAndInTheWindowOfTheBeleg()
+    {
+        var zeile = Zeile(10, 17, -12.19m, "Zahlungsempfänger: Netzbetreiber Beispiel GmbH Zahlungsreferenz: Oktober IBAN Zahlungsempfänger: DE89370400440532013000");
+        var vertippt = Buchung(Netz, BuchungArt.Ausgabe, "NB-2026-109", 10, 3, 12.19m, bezahlt: new DateOnly(2026, 12, 1));
+        var anderer = Buchung(Netz, BuchungArt.Ausgabe, "NB-2026-110", 10, 3, 12.20m, bezahlt: new DateOnly(2026, 12, 1));
+        var altesJahr = Buchung(Netz, BuchungArt.Ausgabe, "NB-2026-001", 1, 3, 12.19m, bezahlt: new DateOnly(2026, 1, 20));
+
+        var kandidat = Kandidaten(zeile, vertippt, anderer, altesJahr).Single();
+
+        Assert.AreEqual(vertippt.Id, kandidat.Posten.Single().BuchungId);
+        Assert.IsFalse(kandidat.Eindeutig, "80 points, but the day of payment says otherwise.");
+        Assert.IsTrue(kandidat.Gruende.Any(grund => grund.Grund == Abgleichsgrund.ZahlungsdatumAbweichend));
+    }
+
+    // --- The net of a credit and its reversal ----------------------------------------------------------------------------------
+
+    [TestMethod]
+    public void Kandidaten_NetOfACreditAndItsReversal_IsACollectivePaymentInBothDirections_NamingEach()
+    {
+        var zeile = Zeile(10, 12, 62.86m, "Auftraggeber: Netzbetreiber Beispiel GmbH Verwendungszweck: Gutschrift und Korrektur IBAN Auftraggeber: DE89370400440532013000");
+        var gutschrift = Buchung(Netz, BuchungArt.Einnahme, "GS-2026-0901", 10, 5, 80m);
+        var korrektur = Buchung(Netz, BuchungArt.Ausgabe, "KO-2026-0901", 10, 6, 17.14m);
+
+        var kandidaten = Kandidaten(zeile, gutschrift, korrektur);
+        var saldo = kandidaten[0];
+
+        Assert.AreEqual(KandidatArt.Sammelzahlung, saldo.Art);
+        CollectionAssert.AreEqual(new[] { (gutschrift.Id, 80m), (korrektur.Id, -17.14m) }, saldo.Posten.Select(posten => (posten.BuchungId, posten.Betrag)).ToArray());
+        Assert.IsTrue(saldo.Gruende.Any(grund => grund.Grund == Abgleichsgrund.Saldo));
+        CollectionAssert.AreEqual(
+            new[] { ("GS-2026-0901", (decimal?)80m), ("KO-2026-0901", -17.14m) },
+            saldo.Gruende.Where(grund => grund.Grund == Abgleichsgrund.SaldoPosten).Select(grund => (grund.Wert, grund.Betrag)).ToArray());
+        Assert.IsFalse(saldo.Eindeutig, "A net is always looked at.");
+    }
+
+    [TestMethod]
+    public void Kandidaten_NetIsLeftAlone_WhenTheLineFitsInItsOwnDirection_AndAPairThatCancelsOutNeverPadsIt()
+    {
+        var zeile = Zeile(10, 12, 62.86m, "Auftraggeber: Netzbetreiber Beispiel GmbH IBAN Auftraggeber: DE89370400440532013000");
+        var gutschrift = Buchung(Netz, BuchungArt.Einnahme, "GS-2026-0901", 10, 5, 80m);
+        var korrektur = Buchung(Netz, BuchungArt.Ausgabe, "KO-2026-0901", 10, 6, 17.14m);
+        var hin = Buchung(Netz, BuchungArt.Einnahme, "GS-2026-0902", 10, 5, 10m);
+        var zurueck = Buchung(Netz, BuchungArt.Ausgabe, "KO-2026-0902", 10, 5, 10m);
+
+        var saldo = Kandidaten(zeile, gutschrift, korrektur, hin, zurueck).Single(kandidat => kandidat.Art == KandidatArt.Sammelzahlung);
+        Assert.HasCount(2, saldo.Posten);
+        Assert.IsFalse(saldo.Gruende.Any(grund => grund.Grund == Abgleichsgrund.MehrereMoeglich));
+
+        var teil1 = Buchung(Netz, BuchungArt.Einnahme, "GS-2026-0903", 10, 7, 40m);
+        var teil2 = Buchung(Netz, BuchungArt.Einnahme, "GS-2026-0904", 10, 7, 22.86m);
+        var gleicheRichtung = Kandidaten(zeile, gutschrift, korrektur, teil1, teil2).Single(kandidat => kandidat.Art == KandidatArt.Sammelzahlung);
+        CollectionAssert.AreEquivalent(new[] { teil1.Id, teil2.Id }, gleicheRichtung.Posten.Select(posten => posten.BuchungId).ToArray());
+        Assert.IsFalse(gleicheRichtung.Gruende.Any(grund => grund.Grund == Abgleichsgrund.Saldo));
+    }
 }
