@@ -15,6 +15,22 @@ public sealed record BuchungPositionView(
     decimal Brutto,
     decimal? PrivatanteilProzent);
 
+/// <summary>
+/// A line of a bank statement that belongs to a Buchung: assigned to it on the bank page, or the line a Vorschlag was made
+/// from. <see cref="BankkontoLabel"/> names the account as the bank page does; <see cref="Betrag"/> is the part of the line
+/// that belongs to this Buchung, with the sign of the account (a Sammelzahlung shows each Buchung its own part, a
+/// Teilzahlung shows each line with its part). <see cref="Zuruecknehmbar"/>: the bank page offers „Zurücknehmen“ for the
+/// line right now, by its own rule – in lists as in the single read.
+/// </summary>
+public sealed record BuchungBankzeile(
+    Guid Id,
+    Guid BankkontoId,
+    string BankkontoLabel,
+    DateOnly Buchungsdatum,
+    decimal Betrag,
+    string Text,
+    bool Zuruecknehmbar);
+
 /// <summary>Another Buchung named where it matters (Storno and original, a duplicate), with the day that decides its period.</summary>
 public sealed record BuchungVerweis(Guid Id, string Belegnummer, DateOnly Datum);
 
@@ -30,6 +46,7 @@ public sealed record BuchungVerweis(Guid Id, string Belegnummer, DateOnly Datum)
 /// neighbouring year a person assigned it to in the Einnahmen-Ausgaben-Rechnung. <see cref="PeriodenTag"/> is the day whose
 /// period it counts in (the start of the catching-up period, else the Stichtag; null while it counts nowhere yet) and
 /// <see cref="Zeitraum"/> that period („2026-Q4“): lists filter and sum periods by these, never by the Stichtag.
+/// <see cref="Bankzeilen"/> are the lines of bank statements that belong to it, oldest first; empty when none does.
 /// </summary>
 public sealed record BuchungView(
     Guid Id,
@@ -62,7 +79,10 @@ public sealed record BuchungView(
     int? EaJahr = null,
     DateOnly? PeriodenTag = null,
     string? Zeitraum = null,
-    BuchungRechnung? Rechnung = null);
+    BuchungRechnung? Rechnung = null)
+{
+    public IReadOnlyList<BuchungBankzeile> Bankzeilen { get; init; } = [];
+}
 
 /// <summary>A Meldezeitraum with a UVA report: nothing is booked into it or changed in it any more.</summary>
 public sealed record GemeldeterZeitraum(string Bezeichnung, DateOnly Von, DateOnly Bis, DateOnly GemeldetAm);

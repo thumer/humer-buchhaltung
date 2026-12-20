@@ -92,6 +92,23 @@ export interface BuchungView {
   periodenTag: string | null
   /** That period, „2026-Q4“; lists filter and sum periods by it, never by the Stichtag. */
   zeitraum: string | null
+  /** The lines of bank statements that belong to it (assigned on the bank page, or the line it was proposed from), oldest first; empty when none. */
+  bankzeilen: BuchungBankzeile[]
+}
+
+/**
+ * A bank line of a Buchung. `betrag` is the part that belongs to this Buchung, with the sign of the account (a
+ * Sammelzahlung shows each Buchung its part, a Teilzahlung several lines). `bankkontoLabel` names the account as the bank
+ * page does. `zuruecknehmbar`: the bank page offers „Zurücknehmen“ for the line right now (in lists as in the single read).
+ */
+export interface BuchungBankzeile {
+  id: string
+  bankkontoId: string
+  bankkontoLabel: string
+  buchungsdatum: string
+  betrag: number
+  text: string
+  zuruecknehmbar: boolean
 }
 
 export interface GemeldeterZeitraum {
