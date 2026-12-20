@@ -28,7 +28,7 @@ export type Ruecknahme = 'Zuruecknehmen' | 'Freigeben' | 'Gemeldet' | 'Festgesch
  * a stored Beleg by the Belegerkennung; Assistent: a card of the Assistent a person laid into the Eingang. All three
  * are Vorschläge until a person confirms them.
  */
-export type Herkunft = 'Manuell' | 'Email' | 'Bank' | 'Upload' | 'Foto' | 'Uebernahme' | 'Erkennung' | 'Assistent'
+export type Herkunft = 'Manuell' | 'Email' | 'Bank' | 'Upload' | 'Foto' | 'Uebernahme' | 'Erzeugt' | 'Erkennung' | 'Assistent'
 
 export interface BuchungPositionView {
   nr: number

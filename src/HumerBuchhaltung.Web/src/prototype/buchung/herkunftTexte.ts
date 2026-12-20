@@ -12,5 +12,6 @@ export const buchungHerkunft: Record<Herkunft, { kurz: string; satz: string }> =
   Email: { kurz: 'aus E-Mail', satz: 'Aus einem Beleg gebucht, der per E-Mail kam.' },
   Erkennung: { kurz: 'aus Beleg', satz: 'Aus einem Beleg gebucht, den die Belegerkennung vorbereitet hat.' },
   Uebernahme: { kurz: 'Übernahme', satz: 'Aus den bisherigen Aufzeichnungen übernommen.' },
+  Erzeugt: { kurz: 'von der Anwendung', satz: 'Von der Anwendung erstellt, etwa aus einer Rechnung oder einer Übertragung zum Jahresende.' },
   Assistent: { kurz: 'Assistent', satz: 'Vom Assistenten vorgeschlagen und von einer Person bestätigt.' },
 }
