@@ -413,4 +413,28 @@ public sealed class StammdatenTests
         CollectionAssert.Contains(created.Changes, new ChangeRow("Auswertungszeilen", null, "2026: Erloese"));
         CollectionAssert.AreEqual(new[] { new ChangeRow("RegelmaessigWiederkehrend", "false", "true") }, changed.Changes);
     }
+
+    [TestMethod]
+    public async Task Kategorie_UsualPrivateShare_IsKeptForAnAusgabe_Logged_AndRefusedInGermanOtherwise()
+    {
+        var (client, path, _) = await NewMandantAsync();
+        using var member = client;
+        var buero = await CreateAsync(member, $"{path}/kategorien", new { name = "Büromaterial", kind = "Ausgabe", isActive = true, ueblicherPrivatanteilProzent = 40m });
+
+        using var change = await member.PutAsJsonAsync($"{path}/kategorien/{buero.Id}", new { ueblicherPrivatanteilProzent = 33.5m });
+        using var einnahme = await member.PostAsJsonAsync($"{path}/kategorien", new { name = "Provision", kind = "Einnahme", isActive = true, ueblicherPrivatanteilProzent = 10m });
+        using var zuViel = await member.PostAsJsonAsync($"{path}/kategorien", new { name = "Telefon", kind = "Ausgabe", isActive = true, ueblicherPrivatanteilProzent = 120m });
+        using var zuGenau = await member.PostAsJsonAsync($"{path}/kategorien", new { name = "Internet", kind = "Ausgabe", isActive = true, ueblicherPrivatanteilProzent = 12.345m });
+        var stored = (await member.GetFromJsonAsync<Stored[]>($"{path}/kategorien"))!.Single();
+        var log = await member.GetFromJsonAsync<AuditPageBody>($"{path}/audit");
+
+        Assert.AreEqual(40m, buero.Data.GetProperty("ueblicherPrivatanteilProzent").GetDecimal());
+        Assert.AreEqual(HttpStatusCode.OK, change.StatusCode, await change.Content.ReadAsStringAsync());
+        Assert.AreEqual(33.5m, stored.Data.GetProperty("ueblicherPrivatanteilProzent").GetDecimal());
+        var changed = log!.Entries.Single(entry => entry.EntityType == "Kategorie" && entry.Action == "Changed");
+        Assert.AreEqual("UeblicherPrivatanteilProzent", changed.Changes.Single().Field);
+        CollectionAssert.AreEqual(new[] { "Das passt nicht zu den anderen Angaben." }, (await ErrorsAsync(einnahme))["ueblicherPrivatanteilProzent"]);
+        CollectionAssert.AreEqual(new[] { "Der Wert liegt außerhalb des möglichen Bereichs." }, (await ErrorsAsync(zuViel))["ueblicherPrivatanteilProzent"]);
+        Assert.IsTrue((await ErrorsAsync(zuGenau)).ContainsKey("ueblicherPrivatanteilProzent"));
+    }
 }

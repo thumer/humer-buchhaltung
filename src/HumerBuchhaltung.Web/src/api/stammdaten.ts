@@ -4,6 +4,28 @@ import { api } from './client.ts'
 /** Content of a record as the server sends and expects it. Which fields exist depends on the kind of record. */
 export type RecordData = Record<string, unknown>
 
+/**
+ * The content of a Kategorie (`kategorien`), as the server sends and expects it in `data`. Fields after `note` are optional
+ * on the way in. `ueblicherPrivatanteilProzent`: the private share in percent a position of an Ausgabe with this Kategorie
+ * usually has (0 to 100, at most two decimals; only for kind `Ausgabe`, otherwise refused at that field); null when none.
+ * Only a proposal the Buchung form fills in – it changes no calculation and no stored Buchung.
+ */
+export interface KategorieData {
+  name: string
+  kind: 'Einnahme' | 'Ausgabe'
+  isActive: boolean
+  sortOrder: number
+  kennzahlen: { jahr: number; formular: string; kennzahl: string }[] | null
+  note: string | null
+  nichtAnsetzbar?: boolean
+  hinweis?: string | null
+  auswertungszeilen?: { jahr: number; zeile: string }[] | null
+  regelmaessigWiederkehrend?: boolean
+  nichtAnsetzbareKostenart?: string | null
+  veranlagungZeile?: string | null
+  ueblicherPrivatanteilProzent?: number | null
+}
+
 /** A stored record of the master data: its ID and its content. */
 export interface StoredRecord {
   id: string
