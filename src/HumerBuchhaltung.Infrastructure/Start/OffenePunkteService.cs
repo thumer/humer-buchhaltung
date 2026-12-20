@@ -103,6 +103,9 @@ internal sealed class OffenePunkteService(
         // The same business case booked twice in the year (docs/DOPPELTE.md), only while there is such a pair.
         var moeglicheDoppelte = await doppelte.AnzahlAsync(jahr, cancellationToken);
 
+        // Payments around the turn of the year a person may assign to the other year (§ 19 EStG), only while one waits.
+        var jahreswechsel = (await buchungen.JahreswechselOffenAsync(jahr, cancellationToken))?.Buchungen.Count ?? 0;
+
         return new OffenePunkteView(
             jahr,
             heute,
@@ -132,7 +135,8 @@ internal sealed class OffenePunkteService(
             bankzeilen,
             await jahresabschluss.AbschliessbaresVorjahrAsync(cancellationToken),
             veranlagung,
-            moeglicheDoppelte > 0 ? moeglicheDoppelte : null);
+            moeglicheDoppelte > 0 ? moeglicheDoppelte : null,
+            jahreswechsel > 0 ? jahreswechsel : null);
     }
 
     /// <summary>The open invoices as their list shows them, with the one overdue longest.</summary>

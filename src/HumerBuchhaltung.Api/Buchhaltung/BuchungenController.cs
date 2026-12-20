@@ -25,6 +25,20 @@ public sealed class BuchungenController(IBuchungService buchungen) : MandantScop
             : InvalidInput.Field("jahr", "Bitte ein Jahr zwischen 2000 und 2100 angeben.");
     }
 
+    [HttpGet("jahreswechsel", Name = "ListBuchungenJahreswechsel")]
+    [EndpointSummary("Lists the Buchungen paid in the year or belonging to it that may be assigned to the neighbouring year of the Einnahmen-Ausgaben-Rechnung (15 days around the turn of the year) and that nobody has decided about yet. Assigns nothing.")]
+    public async Task<Results<Ok<JahreswechselOffen>, ValidationProblem>> JahreswechselAsync([FromQuery] int? jahr, CancellationToken cancellationToken)
+    {
+        if (jahr is not { } year)
+        {
+            return InvalidInput.Field("jahr", "Bitte ein Jahr angeben.");
+        }
+
+        return await buchungen.JahreswechselOffenAsync(year, cancellationToken) is { } liste
+            ? TypedResults.Ok(liste)
+            : InvalidInput.Field("jahr", "Bitte ein Jahr zwischen 2000 und 2100 angeben.");
+    }
+
     [HttpGet("{id:guid}", Name = "GetBuchung")]
     [EndpointSummary("Returns one Buchung with its Positionen, Belege and Storno references.")]
     public async Task<Results<Ok<BuchungView>, ProblemHttpResult>> GetAsync(Guid id, CancellationToken cancellationToken) =>
@@ -68,7 +82,7 @@ public sealed class BuchungenController(IBuchungService buchungen) : MandantScop
             "Ein Storno zählt im Jahr seiner eigenen Zahlung, und ein Vorschlag zählt noch nirgends. Einem anderen Jahr zuordnen lässt sich nur eine bestätigte Buchung.");
 
     [HttpPost("einordnung", Name = "EinordnenBuchung")]
-    [EndpointSummary("Says for a Buchung being typed whether its period is reported (then it shows as a difference to the report), whether it may count in a neighbouring year and which positions probably belong into the Anlagenverzeichnis. Saves nothing.")]
+    [EndpointSummary("Says for a Buchung being typed where it would count and which day decides that, whether its period is reported (then it shows as a difference to the report), whether it may count in a neighbouring year and which positions probably belong into the Anlagenverzeichnis. Saves nothing.")]
     public async Task<Ok<BuchungEinordnung>> EinordnenAsync([FromBody] EinordnungFrage frage, CancellationToken cancellationToken) =>
         TypedResults.Ok(await buchungen.EinordnenAsync(frage, cancellationToken));
 

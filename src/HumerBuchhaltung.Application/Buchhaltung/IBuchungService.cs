@@ -93,7 +93,21 @@ public sealed record BuchungView(
 
     /// <summary>Where the Buchung counts in the UVA and how that relates to what was reported; null for a Vorschlag.</summary>
     public BuchungUva? Uva { get; init; }
+
+    /// <summary>
+    /// Where the Buchung counts – UVA period and year of the Einnahmen-Ausgaben-Rechnung –, which day decided it, whether the
+    /// 15-day rule around the turn of the year applies, and the sentence that says so (docs/WELCHER-TAG-ZAEHLT.md); null for a
+    /// Vorschlag, which counts nowhere until confirmed.
+    /// </summary>
+    public Zaehlauskunft? Zaehlt { get; init; }
 }
+
+/// <summary>
+/// The confirmed Buchungen of a year (paid in it or belonging to it) that a person may assign to the neighbouring year of the
+/// Einnahmen-Ausgaben-Rechnung and has not decided about yet (<see cref="Zaehlauskunft.Jahreswechsel"/> is
+/// <see cref="JahreswechselEntscheidung.Offen"/>), in the order of payment.
+/// </summary>
+public sealed record JahreswechselOffen(int Jahr, IReadOnlyList<BuchungView> Buchungen);
 
 /// <summary>
 /// A Buchung in the UVA, for the screens to say it in words. <see cref="Zeitraum"/> and <see cref="Bezeichnung"/>: the period
@@ -211,6 +225,8 @@ public sealed record EinordnungGwg(int Index, string KategorieName, decimal Gren
 /// feeds other Kennzahlen, which saving refuses. <see cref="OhneVorsteuerabzug"/>: by these dates the Mandant deducts no
 /// Vorsteuer (Kleinunternehmer or no Unternehmer on the day of payment, before payment the Leistungsdatum, else the
 /// Belegdatum), so an Ausgabe counts with its Umsatzsteuer – the rule the Einnahmen-Ausgaben-Rechnung and the UVA follow.
+/// <see cref="Zaehlt"/>: where the Buchung would count by the dates typed so far, which day decides and the sentence that says
+/// so, as <see cref="BuchungView.Zaehlt"/> says it once saved.
 /// </summary>
 public sealed record BuchungEinordnung(
     EinordnungGemeldet? Gemeldet,
@@ -220,7 +236,8 @@ public sealed record BuchungEinordnung(
     IReadOnlyList<EinordnungGwg> Gwg,
     string? ErwerbAus = null,
     bool ErwerbGemischt = false,
-    bool OhneVorsteuerabzug = false)
+    bool OhneVorsteuerabzug = false,
+    Zaehlauskunft? Zaehlt = null)
 {
     public static BuchungEinordnung Leer { get; } = new(null, null, false, null, []);
 }
@@ -277,6 +294,12 @@ public interface IBuchungService
     /// out of a closed year. Recorded in the change log like every change.
     /// </summary>
     Task<BuchungResult> ZuordnenEaJahrAsync(Guid id, EaJahrEingabe eingabe, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The Buchungen paid in <paramref name="jahr"/> or belonging to it that a person may assign to the neighbouring year and
+    /// has not decided about (<see cref="JahreswechselOffen"/>); null for a year outside 2000 to 2100. Assigns nothing.
+    /// </summary>
+    Task<JahreswechselOffen?> JahreswechselOffenAsync(int jahr, CancellationToken cancellationToken);
 
     /// <summary>The hints for a Buchung being typed; nothing is saved. Incomplete input gives no hints.</summary>
     Task<BuchungEinordnung> EinordnenAsync(EinordnungFrage frage, CancellationToken cancellationToken);

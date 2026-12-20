@@ -387,16 +387,8 @@ internal sealed class JahresabschlussService(
     private async Task<bool> GewinnermittlungAsync(int jahr, CancellationToken cancellationToken)
     {
         var profile = await context.Set<Steuerprofil>().AsNoTracking().ToListAsync(cancellationToken);
-        if (profile.Count == 0)
-        {
-            return await context.Mandanten.AsNoTracking().Where(mandant => mandant.Id == MandantId).Select(mandant => mandant.Type).SingleAsync(cancellationToken) != MandantType.Privatperson;
-        }
-
-        var beginn = new DateOnly(jahr, 1, 1);
-        var ende = new DateOnly(jahr, 12, 31);
-        var bisher = profile.Where(profil => profil.ValidFrom <= beginn).MaxBy(profil => profil.ValidFrom);
-        return profile.Where(profil => profil.ValidFrom > beginn && profil.ValidFrom <= ende).Append(bisher).OfType<Steuerprofil>()
-            .Any(profil => profil.Gewinnermittlung != Gewinnermittlung.Keine);
+        return Steuerprofil.GewinnermittlungImJahr(profile, jahr)
+            ?? await context.Mandanten.AsNoTracking().Where(mandant => mandant.Id == MandantId).Select(mandant => mandant.Type).SingleAsync(cancellationToken) != MandantType.Privatperson;
     }
 
     /// <summary>The gross amounts of the Positionen added up, as the start page adds up the Buchungen without Beleg.</summary>

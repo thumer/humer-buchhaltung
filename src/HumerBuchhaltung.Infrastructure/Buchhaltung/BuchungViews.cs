@@ -68,8 +68,10 @@ internal static class BuchungViews
         var partnerNamen = await context.Set<Geschaeftspartner>().AsNoTracking()
             .Where(partner => partnerIds.Contains(partner.Id))
             .ToDictionaryAsync(partner => partner.Id, partner => partner.Name, cancellationToken);
-        var kategorieNamen = await context.Set<Kategorie>().AsNoTracking()
-            .ToDictionaryAsync(kategorie => kategorie.Id, kategorie => kategorie.Name, cancellationToken);
+        var kategorien = await context.Set<Kategorie>().AsNoTracking()
+            .Select(kategorie => new { kategorie.Id, kategorie.Name, kategorie.RegelmaessigWiederkehrend })
+            .ToDictionaryAsync(kategorie => kategorie.Id, cancellationToken);
+        var kategorieNamen = kategorien.ToDictionary(entry => entry.Key, entry => entry.Value.Name);
         var belege = (await context.Set<Beleg>().AsNoTracking()
                 .Where(beleg => beleg.BuchungId != null && ids.Contains(beleg.BuchungId.Value))
                 .Select(beleg => new { BuchungId = beleg.BuchungId!.Value, beleg.Id, beleg.EingegangenAm })
@@ -88,6 +90,12 @@ internal static class BuchungViews
         var rechnungen = await Rechnungsbuchungen.FuerBuchungenAsync(context, ids, cancellationToken);
         var bankzeilen = await Bank.BuchungBankzeilen.FuerBuchungenAsync(context, ids, cancellationToken);
         var abgeschlossen = await Jahresabschluss.Jahresabschluesse.JahreAsync(context, cancellationToken);
+
+        // Where each one counts (Zaehlauskunft): whether its Kategorien are regelmäßig wiederkehrend, and whether a person keeps a
+        // payment around the turn of the year in the year of payment („bewusst so“ on the Prüfhinweis).
+        bool AlleWiederkehrend(Buchung buchung) =>
+            buchung.Positionen.Count > 0 && buchung.Positionen.All(position => kategorien.TryGetValue(position.KategorieId, out var kategorie) && kategorie.RegelmaessigWiederkehrend);
+        var umstaende = await ZaehlUmstaendeAsync(context, buchungen, perioden, AlleWiederkehrend, abgeschlossen, cancellationToken);
 
         return
         [
@@ -162,6 +170,9 @@ internal static class BuchungViews
                         Sperrgrund = sperrgrund,
                         AbgeschlossenIn = abgeschlossenIn,
                         Uva = UvaOf(buchung, stichtag, perioden),
+                        Zaehlt = buchung.Status == BuchungStatus.Vorschlag
+                            ? null
+                            : perioden.Zaehlt(buchung.Art, buchung.Belegdatum, buchung.Leistungsdatum, buchung.Zahlungsdatum, stichtag, buchung.Positionen.Select(position => position.Steuerschluessel), umstaende[buchung.Id]),
                     };
                 })
                 .OrderBy(view => view.Stichtag)
@@ -169,4 +180,48 @@ internal static class BuchungViews
                 .ThenBy(view => view.StornoVonId is null ? 0 : 1),
         ];
     }
+
+    /// <summary>
+    /// What <see cref="BuchungPerioden.Zaehlt"/> needs beyond the dates, for each Buchung: the kind of Mandant only when it has
+    /// no Steuerprofil, the decisions „bewusst so“ only for Buchungen around a turn of the year. A year may still be decided
+    /// about while it is not closed and has a rule set; a festgeschriebene Buchung not at all.
+    /// </summary>
+    public static async Task<Dictionary<Guid, ZaehlUmstaende>> ZaehlUmstaendeAsync(
+        AppDbContext context,
+        IReadOnlyList<Buchung> buchungen,
+        BuchungPerioden perioden,
+        Func<Buchung, bool> alleWiederkehrend,
+        IReadOnlySet<int> abgeschlossen,
+        CancellationToken cancellationToken)
+    {
+        var betrieb = perioden.HatSteuerprofil || buchungen.Count == 0 || await BetriebOhneSteuerprofilAsync(context, buchungen[0].MandantId, cancellationToken);
+        var amJahreswechsel = buchungen
+            .Where(buchung => !buchung.IsStorno && Domain.Regelwerk.Periodenzuordnung.JahreswechselJahr(buchung.Zahlungsdatum, buchung.Leistungsdatum) is not null)
+            .ToDictionary(buchung => Domain.Pruefung.JahreswechselRegel.SchluesselFuer(buchung.Id), buchung => buchung.Id);
+        var schluessel = amJahreswechsel.Keys.ToList();
+        var bewusst = schluessel.Count == 0
+            ? []
+            : (await context.Set<Domain.Pruefung.Pruefentscheidung>().AsNoTracking()
+                .Where(entscheidung => schluessel.Contains(entscheidung.Schluessel))
+                .Select(entscheidung => entscheidung.Schluessel)
+                .ToListAsync(cancellationToken))
+                .Select(key => amJahreswechsel[key])
+                .ToHashSet();
+
+        bool Entscheidbar(int jahr) => !abgeschlossen.Contains(jahr) && Domain.Regelwerk.Regelwerke.Exists(jahr);
+        return buchungen.DistinctBy(buchung => buchung.Id).ToDictionary(
+            buchung => buchung.Id,
+            buchung => new ZaehlUmstaende(
+                betrieb,
+                buchung.EaJahr,
+                buchung.IsStorno,
+                alleWiederkehrend(buchung),
+                bewusst.Contains(buchung.Id),
+                buchung.Status == BuchungStatus.Festgeschrieben ? _ => false : Entscheidbar));
+    }
+
+    /// <summary>For a Mandant without any Steuerprofil: everything but a Privatperson runs a business (<c>src/app/bereiche.ts</c>).</summary>
+    public static async Task<bool> BetriebOhneSteuerprofilAsync(AppDbContext context, Guid mandantId, CancellationToken cancellationToken) =>
+        await context.Mandanten.AsNoTracking().Where(mandant => mandant.Id == mandantId).Select(mandant => mandant.Type).SingleOrDefaultAsync(cancellationToken)
+            is not Domain.Mandanten.MandantType.Privatperson;
 }
