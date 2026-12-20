@@ -39,7 +39,7 @@ export function VorgangDetail({
   laufend,
   headingRef,
   onBestaetigen,
-  onTrotzdemBestaetigen,
+  onEntscheiden,
   onGruppeBestaetigen,
   onAblehnen,
   onKorrigieren,
@@ -63,8 +63,8 @@ export function VorgangDetail({
   headingRef: Ref<HTMLHeadingElement>
   /** With `eingabe` when confirmed from the correction form. */
   onBestaetigen: (eingabe?: BuchungEingabe) => void
-  /** After the refusal „schon gebucht“: it is a different document after all. */
-  onTrotzdemBestaetigen: () => void
+  /** After the stop „schon gebucht“, once its decision was closed without a choice: opens it again. */
+  onEntscheiden: () => void
   onGruppeBestaetigen: () => void
   onAblehnen: () => void
   onKorrigieren: (betrag?: boolean) => void
@@ -179,7 +179,7 @@ export function VorgangDetail({
             korrektur={korrektur !== undefined}
             onAblehnen={onAblehnen}
             onKorrigieren={() => onKorrigieren()}
-            onTrotzdem={onTrotzdemBestaetigen}
+            onEntscheiden={onEntscheiden}
           />
         </Notice>
       ) : null}
@@ -270,7 +270,7 @@ function WasTun({
   korrektur,
   onAblehnen,
   onKorrigieren,
-  onTrotzdem,
+  onEntscheiden,
 }: {
   fehler: Fehler
   vorschlag: VorschlagView
@@ -278,9 +278,8 @@ function WasTun({
   korrektur: boolean
   onAblehnen: () => void
   onKorrigieren: () => void
-  onTrotzdem: () => void
+  onEntscheiden: () => void
 }) {
-  const mandantId = useMandantId()
   if (fehler.status === 400) {
     return (
       <span className="mt-2 block">
@@ -295,17 +294,13 @@ function WasTun({
     )
   }
   if (fehler.doppelt) {
-    const vorhanden = vorschlag.dubletten.find((hint) => hint.reasons.includes('SamePartnerAndBelegnummer') && hint.status !== 'Vorschlag')
+    // The decision opened with the refusal; closed without a choice, this is the way back to it.
     return (
       <span className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <span className="basis-full">Was tun: Ist es derselbe Beleg wie der schon gebuchte, diesen Vorschlag ablehnen. Ist es wirklich ein anderer, trotzdem speichern.</span>
-        <TextButton onClick={onAblehnen}>Vorschlag ablehnen</TextButton>
-        {vorhanden ? (
-          <Link to="/m/$mandantId/buchungen/$buchungId" params={{ mandantId, buchungId: vorhanden.buchungId }}>
-            Gebuchte Buchung {vorhanden.belegnummer} ansehen
-          </Link>
-        ) : null}
-        <TextButton onClick={onTrotzdem}>Trotzdem speichern</TextButton>
+        <span className="basis-full">Was tun: Mit der bestehenden Buchung vergleichen und entscheiden, ob er dazugehört.</span>
+        <TextButton data-entscheiden onClick={onEntscheiden}>
+          Vergleichen und entscheiden
+        </TextButton>
       </span>
     )
   }

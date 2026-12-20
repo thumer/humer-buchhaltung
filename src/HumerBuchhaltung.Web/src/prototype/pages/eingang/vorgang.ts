@@ -137,6 +137,11 @@ export function hinweisTexte(vorschlag: VorschlagView): string[] {
 
 export function dublettenText(hint: DuplicateHint): string {
   const wer = hint.status === 'Vorschlag' ? 'ein anderer Vorschlag im Eingang' : 'eine Buchung'
+  // The reasons of the rule (docs/DOPPELTE.md) where the server sends them; an older answer knows only two.
+  if (hint.gruende && hint.gruende.length > 0) {
+    const stand = hint.status === 'Vorschlag' || hint.hatBeleg === undefined ? '' : `, ${hint.hatBeleg ? 'mit Beleg' : 'ohne Beleg'}${hint.hatBankzeile ? ' und Bankzeile' : ''}`
+    return `Mögliche Dublette: Es gibt schon ${wer} ${hint.belegnummer} über ${formatEuro(hint.brutto)} vom ${formatDate(hint.belegdatum)}${stand} – ${hint.gruende.map((grund) => grund.text).join(', ')}.`
+  }
   return hint.reasons.includes('SamePartnerAndBelegnummer')
     ? `Mögliche Dublette: Zu diesem Partner gibt es schon ${wer} mit der Belegnummer ${hint.belegnummer}.`
     : `Mögliche Dublette: Am ${formatDate(hint.belegdatum)} gibt es schon ${wer} über ${formatEuro(hint.brutto)} (${hint.belegnummer}).`
@@ -249,7 +254,7 @@ export interface Fehler {
   details: string[]
   /** The Vorschläge it is about: with several selected, every one that stopped them all. */
   vorschlagIds: readonly string[]
-  /** The same document seems booked already; confirming anyway is possible. */
+  /** The same business case seems booked already (for the first Vorschlag named); the person decides in `SchonGebucht`. */
   doppelt: boolean
 }
 
@@ -264,5 +269,6 @@ export function alsFehler(error: unknown): Fehler {
   if (details.length === 0 && error.status === 400) {
     details = [...new Set(vorschlagIds.flatMap((id) => error.fieldErrors[`vorschlaege.${id}`] ?? []))]
   }
-  return { status: error.status, message: error.message, details, vorschlagIds, doppelt: 'trotzdemSpeichern' in error.fieldErrors }
+  const doppelt = 'trotzdemSpeichern' in error.fieldErrors || (error.status === 409 && Array.isArray(error.extensions.doppelte) && error.extensions.doppelte.length > 0)
+  return { status: error.status, message: error.message, details, vorschlagIds, doppelt }
 }
