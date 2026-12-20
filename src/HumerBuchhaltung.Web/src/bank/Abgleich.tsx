@@ -12,8 +12,8 @@ import { useToast } from '../ui/Toast.tsx'
 import { formatIban, grundText, merkmalText } from './texte.ts'
 
 /**
- * The open items of an account for the days its statements cover: lines nobody cleared, and Buchungen paid through the
- * bank in those days that no line pays. Asked only when opened.
+ * „Noch zu klären“: the open items of an account for the days its statements cover – lines nobody cleared, and Buchungen
+ * paid through the bank in those days that no line pays. Asked only when opened.
  */
 export function OffenePosten({ mandantId, kontoId }: { mandantId: string; kontoId: string }) {
   const [offen, setOffen] = useState(false)
@@ -21,13 +21,13 @@ export function OffenePosten({ mandantId, kontoId }: { mandantId: string; kontoI
 
   return (
     <Disclosure
-      label="Offene Posten"
+      label="Noch zu klären"
       summary="Ungeklärte Bankzeilen und Buchungen, die über die Bank bezahlt sind, aber keine Bankzeile haben."
       open={offen}
       onOpenChange={setOffen}
     >
       {posten.isPending ? (
-        <Loading>Die offenen Posten werden zusammengestellt …</Loading>
+        <Loading>Was noch zu klären ist, wird zusammengestellt …</Loading>
       ) : posten.isError ? (
         <Notice kind="error">{errorText(posten.error)}</Notice>
       ) : (
@@ -35,7 +35,7 @@ export function OffenePosten({ mandantId, kontoId }: { mandantId: string; kontoI
           <p>
             {posten.data.bankzeilen.length === 0
               ? 'Jede Bankzeile ist geklärt.'
-              : `${formatCount(posten.data.bankzeilen.length, 'Bankzeile ist', 'Bankzeilen sind')} noch nicht geklärt; sie stehen oben unter „Offen“.`}
+              : `${formatCount(posten.data.bankzeilen.length, 'Bankzeile ist', 'Bankzeilen sind')} noch ungeklärt; sie stehen oben unter „Ungeklärt“.`}
           </p>
           {posten.data.von && posten.data.bis ? (
             <div className="grid gap-2">

@@ -40,7 +40,7 @@ export function formatIban(iban: string): string {
 }
 
 export const standText: Record<BankbewegungStand, { label: string; tone: 'neutral' | 'accent' | 'warning' }> = {
-  Offen: { label: 'offen', tone: 'warning' },
+  Offen: { label: 'ungeklärt', tone: 'warning' },
   Zugeordnet: { label: 'zugeordnet', tone: 'accent' },
   ImEingang: { label: 'im Eingang', tone: 'neutral' },
   KeinGeschaeftsfall: { label: 'kein Geschäftsfall', tone: 'neutral' },

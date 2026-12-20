@@ -104,12 +104,12 @@ function Bank({ mandantId }: { mandantId: string }) {
     return (
       <>
         {kopf()}
-        <Section title="Konto wählen" lead={`${formatCount(uebersicht.data.offen, 'Zeile ist', 'Zeilen sind')} über alle Konten noch offen.`}>
+        <Section title="Konto wählen" lead={`${formatCount(uebersicht.data.offen, 'Zeile ist', 'Zeilen sind')} über alle Konten noch ungeklärt.`}>
           <RowList>
             {konten.map((eintrag) => (
               <RowButton key={eintrag.id} onClick={() => waehlen(eintrag.id)}>
                 <RowTitle title={eintrag.label} sub={<span className="tabular-nums">{formatIban(eintrag.iban)}</span>} />
-                <span className="text-ink-muted">{eintrag.offen + eintrag.imEingang === 0 ? 'alles geklärt' : `${eintrag.offen + eintrag.imEingang} offen`}</span>
+                <span className="text-ink-muted">{eintrag.offen + eintrag.imEingang === 0 ? 'alles geklärt' : `${eintrag.offen + eintrag.imEingang} ungeklärt`}</span>
               </RowButton>
             ))}
           </RowList>
@@ -166,7 +166,7 @@ function Konto({
   function rueckgaengig(zeile: Bankbewegung) {
     zuruecknehmen.mutate(
       { id: zeile.id, version: zeile.version },
-      { onSuccess: () => toast({ text: 'Zurückgenommen. Die Zeile ist wieder offen.' }), onError: fehlgeschlagen },
+      { onSuccess: () => toast({ text: 'Zurückgenommen. Die Zeile ist wieder ungeklärt.' }), onError: fehlgeschlagen },
     )
   }
 
@@ -218,7 +218,7 @@ function Konto({
       zuruecknehmen.mutate(
         { id: zeile.id, version: zeile.version },
         {
-          onSuccess: () => toast({ text: 'Zurückgenommen. Die Zeile ist wieder offen.' }),
+          onSuccess: () => toast({ text: 'Zurückgenommen. Die Zeile ist wieder ungeklärt.' }),
           onError: fehlgeschlagen,
           onSettled: () => setLaufend(null),
         },
@@ -270,7 +270,7 @@ function Konto({
 
         {nieImportiert ? null : (
           <p className="text-ink-muted">
-            <span className="font-semibold text-ink">{daten?.offen ?? konto.offen} offen</span> · {geklaertAnzahl} geklärt · im Eingang {daten?.imEingang ?? konto.imEingang}
+            <span className="font-semibold text-ink">{daten?.offen ?? konto.offen} ungeklärt</span> · {geklaertAnzahl} geklärt · im Eingang {daten?.imEingang ?? konto.imEingang}
             {ab && bis ? ` · Auszüge vom ${formatDate(ab)} bis ${formatDate(bis)}` : ''}
           </p>
         )}
@@ -306,7 +306,7 @@ function Konto({
               value={filter}
               onValueChange={setFilter}
               options={[
-                { value: 'Offen', label: 'Offen', count: offenAnzahl },
+                { value: 'Offen', label: 'Ungeklärt', count: offenAnzahl },
                 { value: 'Geklaert', label: 'Geklärt', count: geklaertAnzahl },
                 { value: 'Alle', label: 'Alle', count: offenAnzahl + geklaertAnzahl },
               ]}
