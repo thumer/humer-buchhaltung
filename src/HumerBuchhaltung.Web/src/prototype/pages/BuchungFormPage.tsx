@@ -1,9 +1,19 @@
-import { useQuery } from '@tanstack/react-query'
-import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { ChevronLeft } from 'lucide-react'
-import { useRef, useState, type ReactNode } from 'react'
-import { belegeDerBuchungQuery, belegQuery as echterBelegQuery } from '../../api/belege.ts'
-import { buchungQuery, useCreateBuchung, useStornoBuchung, useUpdateBuchung, type BuchungView as ApiBuchungView } from '../../api/buchungen.ts'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { bankKeys } from '../../api/bank.ts'
+import { belegeDerBuchungQuery, belegeKeys, belegQuery as echterBelegQuery } from '../../api/belege.ts'
+import {
+  buchungenKeys,
+  buchungQuery,
+  deleteBuchung,
+  useCreateBuchung,
+  useStornoBuchung,
+  useUpdateBuchung,
+  type BuchungView as ApiBuchungView,
+} from '../../api/buchungen.ts'
+import { stammdatenKey } from '../../api/stammdaten.ts'
 import { ApiError } from '../../api/client.ts'
 import { errorText } from '../../api/queries.ts'
 import { buchungAusVorlageQuery } from '../../api/vorlagen.ts'
@@ -14,12 +24,16 @@ import { useJahr, useMandantId } from '../../app/mandantContext.ts'
 import { Button } from '../../ui/Button.tsx'
 import { Loading, Notice } from '../../ui/Feedback.tsx'
 import { formatDate, formatEuro } from '../../ui/format.ts'
-import { PageHeader, SplitView, WidePage } from '../../ui/Layout.tsx'
+import { Amount, PageHeader, SplitView, WidePage } from '../../ui/Layout.tsx'
 import { useToast } from '../../ui/Toast.tsx'
 import { BelegeDerBuchung } from '../buchung/BelegeDerBuchung.tsx'
 import { BuchungForm, type SpeicherWeise } from '../buchung/BuchungForm.tsx'
 import { eingabeAusVorlage, heuteEcht, useEchteStammdaten, useGemeldeteZeitraeume, zuApiEingabe, zuBuchung, type EchteBuchung } from '../buchung/echteDaten.ts'
+import { buchungHerkunft } from '../buchung/herkunftTexte.ts'
+import { LoeschenDialog, loeschTitel } from '../buchung/LoeschenDialog.tsx'
 import { StornoDialog } from '../buchung/StornoDialog.tsx'
+import { Zahlung } from '../buchung/Zahlung.tsx'
+import { bruttoVon } from '../buchung/zahlungRegeln.ts'
 import { useBuchungZuruecknehmen } from '../buchung/useBuchungZuruecknehmen.ts'
 import { useFokusDanach } from '../buchung/useFokusDanach.ts'
 import { jahrVon, meldezeitraumIdVon, summeBuchung } from '../calc.ts'
@@ -403,20 +417,39 @@ function BestehendeBuchung({ buchungId }: { buchungId: string }) {
   const toast = useToast()
   const fokusDanach = useFokusDanach()
   const zurListe = useZurListe()
+  const queryClient = useQueryClient()
   const statusHinweis = useRef<HTMLDivElement>(null)
   const [stornoOffen, setStornoOffen] = useState(false)
+  const [loeschenOffen, setLoeschenOffen] = useState(false)
+  // Raised by „Zahlungsdatum eintragen“; the form opens its dates and focuses the field.
+  const [zahlungsdatumZeigen, setZahlungsdatumZeigen] = useState(0)
   // The version of the last save, until the reloaded Buchung brings it.
   const [gespeicherteVersion, setGespeicherteVersion] = useState<number | null>(null)
 
   const abfrage = useQuery({ ...buchungQuery(mandantId, buchungId), retry: false })
   const belege = useQuery(belegeDerBuchungQuery(mandantId, buchungId))
-  const buchung = abfrage.data ? zuBuchung(abfrage.data) : undefined
+  const ansicht = abfrage.data
+  const buchung = ansicht ? zuBuchung(ansicht) : undefined
   const jahrDerBuchung = buchung ? jahrVon(buchung.stichtag) : jahr
   const stammdaten = useEchteStammdaten(mandantId, jahrDerBuchung)
   const meldezeitraeume = useGemeldeteZeitraeume(mandantId, [jahrDerBuchung, jahrVon(heuteEcht())])
   const update = useUpdateBuchung(mandantId)
   const storno = useStornoBuchung(mandantId)
   const zuruecknehmen = useBuchungZuruecknehmen(mandantId)
+
+  // Arriving with #zahlung or #belege (the Buchungen list links there): once the page is there, to that section, with the
+  // focus on its heading.
+  const sprungziel = useLocation({ select: (location) => location.hash })
+  const bereit = ansicht !== undefined && stammdaten.data !== undefined
+  const angesprungen = useRef('')
+  useEffect(() => {
+    if (!bereit || (sprungziel !== 'zahlung' && sprungziel !== 'belege') || angesprungen.current === sprungziel) return
+    angesprungen.current = sprungziel
+    const ueberschrift = document.getElementById(sprungziel)?.querySelector<HTMLElement>('h2')
+    if (!ueberschrift) return
+    ueberschrift.focus({ preventScroll: true })
+    ueberschrift.scrollIntoView({ block: 'start' })
+  }, [bereit, sprungziel])
 
   if (abfrage.error instanceof ApiError && abfrage.error.status === 404) return <NotFoundPage />
 
@@ -429,7 +462,7 @@ function BestehendeBuchung({ buchungId }: { buchungId: string }) {
       </>
     )
   }
-  if (!buchung || !stammdaten.data) {
+  if (!ansicht || !buchung || !stammdaten.data) {
     return (
       <>
         <ZurueckZu />
@@ -452,6 +485,31 @@ function BestehendeBuchung({ buchungId }: { buchungId: string }) {
   const titel = buchung.stornoVonId ? `Storno ${buchung.belegnummer}` : `${buchung.art} ${buchung.belegnummer}`
   const version = gespeicherteVersion !== null && gespeicherteVersion > buchung.version ? gespeicherteVersion : buchung.version
   const mitBeleg = (belege.data?.length ?? 0) > 0
+  // Deleting as the server allows it (BuchungService.DeleteAsync): confirmed and not reported, not from an invoice or a
+  // yearly transfer, not cancelled by a Storno, and without a Beleg. Year closed or an Anlage on it: the server says so.
+  const loeschbarAusserBeleg = buchung.status === 'Geprueft' && !uebernahme && rechnung === null && !storniertDurch
+  const loeschbar = loeschbarAusserBeleg && belege.data !== undefined && belege.data.length === 0
+  const ersteBankzeile = ansicht.bankzeilen[0]
+  const herkunftSatz =
+    ansicht.herkunft === 'Bank' && ersteBankzeile
+      ? buchungHerkunft.Bank.satz.replace('Bankzeile', `Bankzeile vom ${formatDate(ersteBankzeile.buchungsdatum)}`)
+      : buchungHerkunft[ansicht.herkunft].satz
+
+  const geladen = ansicht
+  async function loeschen() {
+    await deleteBuchung(mandantId, buchungId, version)
+    setLoeschenOffen(false)
+    toast({ text: `${loeschTitel(geladen)} gelöscht.` })
+    // Away first, so that the page does not ask for the Buchung that is gone; then whatever showed it reloads.
+    zurListe(geladen)
+    queryClient.removeQueries({ queryKey: buchungenKeys.buchung(mandantId, buchungId) })
+    void Promise.all([
+      queryClient.invalidateQueries({ queryKey: buchungenKeys.all(mandantId) }),
+      queryClient.invalidateQueries({ queryKey: belegeKeys.all(mandantId) }),
+      queryClient.invalidateQueries({ queryKey: bankKeys.all(mandantId) }),
+      queryClient.invalidateQueries({ queryKey: [...stammdatenKey(mandantId, 'vorlagen'), 'fehlend'] }),
+    ])
+  }
 
   async function aendern(eingabe: BuchungEingabe) {
     const gespeichert = await update.mutateAsync({ id: buchungId, eingabe: zuApiEingabe(eingabe, { version }) })
@@ -483,14 +541,24 @@ function BestehendeBuchung({ buchungId }: { buchungId: string }) {
       <PageHeader
         title={buchung.partnerName || titel}
         lead={
-          <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
-            <StatusBadge status={buchung.status} />
-            <span>
-              {buchung.stornoVonId ? 'Storno' : buchung.art} · {buchung.belegnummer} · {formatDate(buchung.belegdatum)}
+          <>
+            <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+              <StatusBadge status={buchung.status} />
+              <span>
+                {buchung.stornoVonId ? 'Storno' : buchung.art} · {buchung.belegnummer} · {formatDate(buchung.belegdatum)} · <Amount value={bruttoVon(ansicht)} />
+              </span>
             </span>
-          </span>
+            <span className="mt-1 block text-sm">{herkunftSatz}</span>
+          </>
         }
-        actions={stornierbar ? <Button onClick={() => setStornoOffen(true)}>Stornieren</Button> : undefined}
+        actions={
+          loeschbar || stornierbar ? (
+            <>
+              {loeschbar ? <Button onClick={() => setLoeschenOffen(true)}>Löschen</Button> : null}
+              {stornierbar ? <Button onClick={() => setStornoOffen(true)}>Stornieren</Button> : null}
+            </>
+          ) : undefined
+        }
       />
 
       <div ref={statusHinweis} tabIndex={-1} className="mt-6 grid gap-2 empty:hidden">
@@ -545,15 +613,31 @@ function BestehendeBuchung({ buchungId }: { buchungId: string }) {
             sie in diesem Zeitraum.
           </Notice>
         ) : null}
-        {buchung.stichtagVorlaeufig && !buchung.stornoVonId ? (
-          <Notice>Noch nicht bezahlt: In welches Quartal die Buchung fällt, entscheidet erst das Zahlungsdatum.</Notice>
+        {loeschbarAusserBeleg && mitBeleg ? (
+          <p className="text-sm text-ink-muted">Löschen lässt sich die Buchung, sobald kein Beleg mehr an ihr hängt („Beleg lösen“).</p>
         ) : null}
+      </div>
+
+      <div className="mt-8">
+        <Zahlung
+          mandantId={mandantId}
+          buchung={ansicht}
+          onZahlungsdatumEintragen={nurAnsehen ? undefined : () => setZahlungsdatumZeigen((bisher) => bisher + 1)}
+        />
       </div>
 
       <div className="mt-8">
         <SplitView
           ratio={mitBeleg ? '1:1' : '2:3'}
-          first={<BelegeDerBuchung art="bestehend" mandantId={mandantId} buchungId={buchungId} storno={Boolean(buchung.stornoVonId)} />}
+          first={
+            <BelegeDerBuchung
+              art="bestehend"
+              mandantId={mandantId}
+              buchungId={buchungId}
+              storno={Boolean(buchung.stornoVonId)}
+              vergleich={{ brutto: bruttoVon(ansicht), belegnummer: ansicht.belegnummer }}
+            />
+          }
           second={
             nurAnsehen ? (
               <BuchungForm readOnly initial={buchung} stammdaten={stammdaten.data} />
@@ -570,13 +654,26 @@ function BestehendeBuchung({ buchungId }: { buchungId: string }) {
                 onSubmit={aendern}
                 cancelLabel="Zur Liste"
                 onCancel={() => zurListe(buchung)}
+                zahlungsdatumZeigen={zahlungsdatumZeigen}
               />
             )
           }
         />
       </div>
 
-      {stornoOffen ? <StornoDialog titel={titel} onClose={() => setStornoOffen(false)} onStorno={stornieren} /> : null}
+      {stornoOffen ? (
+        <StornoDialog
+          titel={titel}
+          zusatz={
+            loeschbar
+              ? 'Ein Storno lässt die Buchung stehen und hebt sie mit einer Gegenbuchung auf – richtig, wenn der Vorgang nachvollziehbar bleiben soll, etwa bei einer zurückgenommenen Lieferung. Ist die Buchung nur doppelt oder irrtümlich erfasst, passt „Löschen“ besser.'
+              : undefined
+          }
+          onClose={() => setStornoOffen(false)}
+          onStorno={stornieren}
+        />
+      ) : null}
+      {loeschenOffen ? <LoeschenDialog mandantId={mandantId} buchung={ansicht} onClose={() => setLoeschenOffen(false)} onLoeschen={loeschen} /> : null}
     </WidePage>
   )
 }
