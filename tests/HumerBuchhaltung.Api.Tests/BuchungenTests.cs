@@ -628,12 +628,12 @@ public sealed class BuchungenTests
         var list = await demo.GetFromJsonAsync<JsonElement>($"/api/mandanten/{sonnenstrom.Id}/buchungen?jahr=2026");
         var rows = list.GetProperty("buchungen").EnumerateArray().ToList();
 
-        Assert.HasCount(55, rows, "With the credit for December 2025 paid in January, a geringwertiges Wirtschaftsgut, an Ausgabe caught up in Q4, an innergemeinschaftlicher Erwerb, own work kept for information and the Einnahme of the open invoice 202601.");
+        Assert.HasCount(57, rows, "With the credit for December 2025 paid in January, a geringwertiges Wirtschaftsgut, an Ausgabe caught up in Q4, an innergemeinschaftlicher Erwerb, own work kept for information, the Einnahme of the open invoice 202601 and the repair booked twice (docs/DOPPELTE.md).");
         Assert.IsTrue(rows.All(row => row.GetProperty("status").GetString() is "Geprueft" or "Gemeldet"));
         Assert.IsTrue(rows.Where(row => row.GetProperty("status").GetString() == "Gemeldet").All(row => string.CompareOrdinal(row.GetProperty("stichtag").GetString(), "2026-10-01") < 0), "Q1 to Q3 are reported.");
         var storno = rows.Single(row => row.GetProperty("stornoVonId").ValueKind == JsonValueKind.String);
         Assert.AreEqual("RE-2026-0231", storno.GetProperty("original").GetProperty("belegnummer").GetString());
-        Assert.AreEqual(2, rows.Count(row => row.GetProperty("stichtagVorlaeufig").GetBoolean()), "One phone bill and the invoice 202601 are still unpaid.");
+        Assert.AreEqual(3, rows.Count(row => row.GetProperty("stichtagVorlaeufig").GetBoolean()), "One phone bill, the invoice 202601 and the repair booked again from its invoice are still unpaid.");
         Assert.IsTrue(rows.Any(row => row.GetProperty("positionen").GetArrayLength() == 2 && row.GetProperty("belegnummer").GetString() == "Bon 2026-1008-17"));
         var nachgeholt = rows.Single(row => row.GetProperty("nachgeholtIn").ValueKind == JsonValueKind.String);
         Assert.AreEqual(("RE-2026-0219", "4. Quartal 2026", "3. Quartal 2026", "Geprueft"), (nachgeholt.GetProperty("belegnummer").GetString(), nachgeholt.GetProperty("nachgeholtIn").GetString(), nachgeholt.GetProperty("nachgeholtAus").GetString(), nachgeholt.GetProperty("status").GetString()));
