@@ -81,6 +81,9 @@ public sealed class BackupRestoreTests
 
             // A closed year with its note (S1-14); a year long past, so that nothing else of the rehearsal falls into it.
             books.Add(Domain.Jahresabschluss.AbgeschlossenesJahr.Create(Guid.CreateVersion7(), mandantId, 2020, "Erklärungen 2020 abgegeben", 0, BuchhaltungSamples.ByTester, new DateOnly(2021, 3, 1)));
+
+            // A pair a person called „ist nicht doppelt“ (docs/DOPPELTE.md); the other Buchung need not exist any more.
+            books.Add(NichtDoppelt.Create(Guid.CreateVersion7(), mandantId, sampleBooks.Open.Id, Guid.CreateVersion7(), BuchhaltungSamples.ByTester));
             await books.SaveChangesAsync();
 
             // The Arbeitnehmerveranlagung: a Lohnzettel with its PDF (a Beleg it points to) and one without, the settings of a
@@ -191,8 +194,8 @@ public sealed class BackupRestoreTests
                          // The invoices and cases of the demo mode: taken over, issued, paid, a draft, every state of a case.
                          "Rechnungen", "RechnungPositionen", "Vermittlungsfaelle", "Rechnungseinstellungen",
 
-                         // A closed year.
-                         "AbgeschlosseneJahre",
+                         // A closed year, and a pair that is not double.
+                         "AbgeschlosseneJahre", "NichtDoppelt",
 
                          // The invented threads of the Assistent with their answers and a card.
                          "AssistentThreads", "AssistentNachrichten", "AssistentKarten",

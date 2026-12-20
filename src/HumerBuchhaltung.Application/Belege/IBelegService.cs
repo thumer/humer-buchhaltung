@@ -34,8 +34,9 @@ public enum BelegFilter
 /// Geschäftspartner found (as named in the master data), otherwise what was read of it (the name, with the UID when one
 /// was read) – the Aussteller of a bill, the Empfänger of an own invoice. <see cref="Brutto"/> is the total of the prepared positions (negative for a credit of a
 /// supplier); null when an amount is missing. <see cref="Art"/> as prepared, Einnahme or Ausgabe.
+/// <see cref="GeschaeftspartnerId"/> is the Geschäftspartner found, null when none was.
 /// </summary>
-public sealed record BelegErkannt(string? PartnerName, string? Belegnummer, DateOnly? Belegdatum, decimal? Brutto, BuchungArt? Art);
+public sealed record BelegErkannt(string? PartnerName, string? Belegnummer, DateOnly? Belegdatum, decimal? Brutto, BuchungArt? Art, Guid? GeschaeftspartnerId = null);
 
 /// <summary>
 /// What the application knows about a stored Beleg. The file itself comes separately. A Beleg that goes only with what wrote
@@ -186,30 +187,40 @@ public sealed record BelegUploadResult(BelegInfo? Beleg, bool Duplicate, BelegFa
 public sealed record BelegFile(BelegInfo Beleg, Stream Content);
 
 /// <summary>
-/// What is known of a Buchung about to be entered for a Beleg. Every field is optional; a hint
-/// needs partner and Belegnummer, or amount and date.
+/// What is known of a Buchung about to be entered for a Beleg. Every field is optional; without a total there is no hint
+/// (the rule <see cref="Geschaeftsfall"/> needs the same amount).
 /// </summary>
 /// <param name="Brutto">The total of all Positionen, as on the Beleg.</param>
-/// <param name="Art">When given, an amount and date match only a Buchung of the same kind.</param>
+/// <param name="Art">When given, the amount matches only a Buchung of the same kind.</param>
 /// <param name="ExceptBuchungId">The Buchung being edited, which is no duplicate of itself.</param>
+/// <param name="Zahlungsdatum">The day of payment when it is paid.</param>
+/// <param name="HatBeleg">It is entered with its Beleg (the Belegprüfung).</param>
+/// <param name="HatBankzeile">It is entered for a bank line.</param>
 public sealed record DuplicateHintQuery(
     Guid? GeschaeftspartnerId,
     string? Belegnummer,
     DateOnly? Belegdatum,
     decimal? Brutto,
     BuchungArt? Art,
-    Guid? ExceptBuchungId);
+    Guid? ExceptBuchungId,
+    DateOnly? Zahlungsdatum = null,
+    bool HatBeleg = false,
+    bool HatBankzeile = false);
 
 public enum DuplicateHintReason
 {
-    /// <summary>Same Geschäftspartner and same Belegnummer: most likely the same document.</summary>
+    /// <summary>Same Belegnummer (as a person reads it) and the same amount: most likely the same document.</summary>
     SamePartnerAndBelegnummer,
 
-    /// <summary>Same total and same Belegdatum: possibly the same document entered differently.</summary>
+    /// <summary>The same amount, and dates, partner or payment that fit: possibly the same business case entered differently.</summary>
     SameAmountAndDate,
 }
 
-/// <summary>An existing Buchung that may stand for the same document. A hint, never a refusal.</summary>
+/// <summary>
+/// An existing Buchung that may stand for the same business case, by the rule <see cref="Geschaeftsfall"/> (possible at least).
+/// A hint; saving refuses only what the rule calls likely or sure (<see cref="Staerke"/>). <see cref="Reasons"/> is the coarse
+/// reason earlier screens read, <see cref="Gruende"/> each reason of the rule with its sentence.
+/// </summary>
 public sealed record DuplicateHint(
     Guid BuchungId,
     IReadOnlyList<DuplicateHintReason> Reasons,
@@ -218,7 +229,13 @@ public sealed record DuplicateHint(
     Guid GeschaeftspartnerId,
     string Belegnummer,
     DateOnly Belegdatum,
-    decimal Brutto);
+    decimal Brutto,
+    GeschaeftsfallStaerke Staerke = GeschaeftsfallStaerke.Moeglich,
+    IReadOnlyList<Buchhaltung.DoppeltGrund>? Gruende = null,
+    string? PartnerName = null,
+    DateOnly? Zahlungsdatum = null,
+    bool HatBeleg = false,
+    bool HatBankzeile = false);
 
 /// <summary>
 /// The Belege of the Mandant open in the current request: storing an uploaded file, listing,
@@ -278,9 +295,9 @@ public interface IBelegService
     Task<BelegResult> DeleteAsync(Guid id, bool mitVorschlag, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Existing Buchungen that may stand for the same document (requirement C-06): same partner and
-    /// Belegnummer, or same total and Belegdatum. Stornos and Buchungen cancelled by one are left
-    /// out, because booking a document anew after a Storno is right.
+    /// Existing Buchungen, Vorschläge included, that may stand for the same business case (requirement C-06), by the rule
+    /// <see cref="Geschaeftsfall"/>, best first. Stornos and Buchungen cancelled by one are left out, because booking a
+    /// document anew after a Storno is right.
     /// </summary>
     Task<IReadOnlyList<DuplicateHint>> FindDuplicateHintsAsync(DuplicateHintQuery query, CancellationToken cancellationToken);
 }

@@ -190,24 +190,40 @@ internal sealed class BuchungChecks(AppDbContext context)
     public Task<Dictionary<Guid, Kategorie>> KategorienLesenAsync(CancellationToken cancellationToken) => KategorienAsync(cancellationToken);
 
     /// <summary>
-    /// Another Buchung of the same document: same partner and Belegnummer, neither a Storno nor
-    /// cancelled nor a Vorschlag. Booking it again would count it twice.
+    /// The Buchungen that already stand for the same business case as <paramref name="neu"/>, by the rule
+    /// <see cref="Geschaeftsfall"/>: likely or sure, best first, at most <see cref="MaxDoppelte"/>. Only Buchungen that count
+    /// (no Storno, not cancelled, no Vorschlag): booking a document anew after its Storno is right. Booking it again would
+    /// count it twice. <paramref name="nurGleicheNummer"/> stops only for the same Belegnummer (an invoice the application
+    /// writes, whose number is new by itself).
     /// </summary>
-    public async Task<BuchungVerweis?> DuplicateAsync(BuchungData data, BuchungPerioden perioden, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<GeschaeftsfallTreffer>> DoppelteAsync(
+        GeschaeftsfallSeite neu,
+        BuchungPerioden perioden,
+        CancellationToken cancellationToken,
+        bool nurGleicheNummer = false)
     {
-        var partnerId = data.GeschaeftspartnerId!.Value;
-        var nummer = Checker.Clean(data.Belegnummer)!;
-        // The reference shows the Stichtag, which depends on the keys: read the one found with its Positionen. (No
-        // IgnoreAutoIncludes anywhere in the query, also not in the subquery: it would apply to the whole query.)
-        var buchungen = context.Set<Buchung>();
-        var existing = await buchungen.AsNoTracking()
-            .Where(buchung => buchung.GeschaeftspartnerId == partnerId && buchung.Belegnummer == nummer)
-            .Where(buchung => buchung.StornoVonId == null && buchung.Status != BuchungStatus.Vorschlag)
-            .Where(buchung => !buchungen.Any(storno => storno.StornoVonId == buchung.Id))
-            .OrderBy(buchung => buchung.CreatedAt)
-            .FirstOrDefaultAsync(cancellationToken);
-        return existing is null ? null : BuchungViews.Verweis(existing, perioden);
+        ArgumentNullException.ThrowIfNull(neu);
+        // The Kurzform shows the Stichtag, which depends on the keys: read with the Positionen. (No IgnoreAutoIncludes anywhere
+        // in the query, also not in the subquery: it would apply to the whole query.)
+        var kandidaten = (await Geschaeftsfaelle.KandidatenAsync(
+                Geschaeftsfaelle.Zaehlende(context),
+                neu.Brutto is { } brutto ? [brutto] : [],
+                neu.GeschaeftspartnerId is { } partner ? [partner] : [],
+                cancellationToken))
+            .Where(buchung => Geschaeftsfaelle.Vergleichbar(neu, buchung))
+            .ToList();
+        var kurzformen = await Geschaeftsfaelle.KurzformenAsync(context, kandidaten, perioden, cancellationToken);
+        return
+        [
+            .. Geschaeftsfaelle.Vergleichen(neu, kurzformen, GeschaeftsfallStaerke.Wahrscheinlich)
+                .Where(entry => !nurGleicheNummer || entry.Vergleich.Gruende.Contains(GeschaeftsfallGrund.GleicheBelegnummer))
+                .Take(MaxDoppelte)
+                .Select(entry => Geschaeftsfaelle.Treffer(entry.Buchung, entry.Vergleich)),
+        ];
     }
+
+    /// <summary>The most counterparts a refused Buchung names.</summary>
+    public const int MaxDoppelte = 10;
 
     /// <summary>
     /// The Belege a new Buchung or Vorschlag takes along, tracked so that they are laid to it with the

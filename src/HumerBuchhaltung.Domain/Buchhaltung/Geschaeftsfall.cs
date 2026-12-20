@@ -77,7 +77,9 @@ public sealed record GeschaeftsfallVergleich(GeschaeftsfallStaerke Staerke, int 
 /// <para>
 /// Required: a gross amount that is not zero and the same to the cent (with its sign when both say their Art; otherwise its
 /// absolute value), the same Art where both know it. Never the same: two that both have their own bank line (two payments,
-/// a monthly fee), and two with known different partners unless the Belegnummer is the same.
+/// a monthly fee), and two with known different partners unless the Belegnummer is the same. One exception to the amount:
+/// the same partner with the same Belegnummer is the same document even with another or an unknown amount – likely, with
+/// these two reasons only, and <see cref="GeschaeftsfallGrund.GleicherBetrag"/> missing.
 /// </para>
 /// <para>
 /// Weight: same Belegnummer 60, the Belegnummer in a bank line of the other 50 (not both), same partner 25, same Belegdatum 20
@@ -119,18 +121,26 @@ public static class Geschaeftsfall
     {
         ArgumentNullException.ThrowIfNull(eine);
         ArgumentNullException.ThrowIfNull(andere);
-        if (!GleicherBetrag(eine, andere) || (eine.Art is { } art && andere.Art is { } other && art != other))
-        {
-            return null;
-        }
 
         // Two lines of the account are two payments, whatever else they share (a monthly fee).
-        if (eine.HatBankzeile && andere.HatBankzeile)
+        if ((eine.Art is { } art && andere.Art is { } other && art != other) || (eine.HatBankzeile && andere.HatBankzeile))
         {
             return null;
         }
 
         var gleicheNummer = Belegnummern.Gleich(eine.Belegnummer, andere.Belegnummer);
+        if (!GleicherBetrag(eine, andere))
+        {
+            // The same document of the same partner stays the same document when an amount was typed differently or is not
+            // known yet: likely, so that it is stopped and shown; merged only once the amounts agree.
+            return gleicheNummer && eine.GeschaeftspartnerId is { } partnerId && partnerId == andere.GeschaeftspartnerId
+                ? new GeschaeftsfallVergleich(
+                    GeschaeftsfallStaerke.Wahrscheinlich,
+                    PunkteGleicheBelegnummer + PunkteGleicherPartner,
+                    [GeschaeftsfallGrund.GleicheBelegnummer, GeschaeftsfallGrund.GleicherPartner])
+                : null;
+        }
+
         if (eine.GeschaeftspartnerId is { } partner && andere.GeschaeftspartnerId is { } anderer && partner != anderer && !gleicheNummer)
         {
             return null;

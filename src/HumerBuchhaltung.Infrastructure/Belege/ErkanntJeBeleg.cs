@@ -68,6 +68,7 @@ internal static class ErkanntJeBeleg
             string.IsNullOrWhiteSpace(buchung.Belegnummer) ? null : buchung.Belegnummer,
             buchung.Belegdatum,
             brutto,
-            buchung.Art);
+            buchung.Art,
+            buchung.GeschaeftspartnerId);
     }
 }

@@ -144,7 +144,19 @@ public sealed class GeschaeftsfallTests
     [TestMethod]
     public void Vergleichen_DifferentAmountByOneCent_IsNeverTheSame()
     {
-        Assert.IsNull(Geschaeftsfall.Vergleichen(Dokument(brutto: 129.90m), Bank(brutto: 129.91m, belegnummer: "0000482915")));
+        Assert.IsNull(Geschaeftsfall.Vergleichen(Dokument(brutto: 129.90m), Bank(brutto: 129.91m)));
+        Assert.IsNull(Geschaeftsfall.Vergleichen(Dokument(brutto: 129.90m), Bank(brutto: 129.91m, belegnummer: "0000482915", partner: Versicherung)));
+    }
+
+    [TestMethod]
+    public void Vergleichen_SameDocumentOfTheSamePartnerWithAnotherAmount_IsLikelyWithoutTheAmount()
+    {
+        var vergleich = Geschaeftsfall.Vergleichen(Dokument(brutto: 129.90m), Dokument(brutto: 192.90m, belegnummer: "482915"));
+        var ohneBetrag = Geschaeftsfall.Vergleichen(Dokument() with { Brutto = null }, Dokument(belegnummer: "482915"));
+
+        Assert.AreEqual(GeschaeftsfallStaerke.Wahrscheinlich, vergleich!.Staerke);
+        CollectionAssert.AreEqual(new[] { GeschaeftsfallGrund.GleicheBelegnummer, GeschaeftsfallGrund.GleicherPartner }, vergleich.Gruende.ToArray());
+        Assert.IsNotNull(ohneBetrag);
     }
 
     [TestMethod]
@@ -159,6 +171,7 @@ public sealed class GeschaeftsfallTests
     {
         Assert.IsNull(Geschaeftsfall.Vergleichen(Dokument(brutto: 0m), Bank(brutto: 0m)));
         Assert.IsNull(Geschaeftsfall.Vergleichen(Dokument() with { Brutto = null }, Bank()));
+        Assert.IsNull(Geschaeftsfall.Vergleichen(Dokument(brutto: 0m, belegnummer: "X-1", partner: Versicherung), Dokument(brutto: 0m, belegnummer: "X-1")), "Another partner, the same number, nothing to compare.");
     }
 
     [TestMethod]

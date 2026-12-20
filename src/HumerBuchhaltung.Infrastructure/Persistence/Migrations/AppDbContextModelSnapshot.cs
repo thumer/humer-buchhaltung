@@ -17,7 +17,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220194545_AddUeblicherPrivatanteil";
+    public override string LastMigrationId => "20261220203313_AddNichtDoppelt";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1042,6 +1042,36 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("MandantId", "KategorieId");
 
                 b.ToTable("BuchungPositionen", "core");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Buchhaltung.NichtDoppelt", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("AndereBuchungId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("BuchungId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("EntschiedenAm")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("EntschiedenVon")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MandantId", "AndereBuchungId");
+
+                b.HasIndex("MandantId", "BuchungId", "AndereBuchungId")
+                    .IsUnique();
+
+                b.ToTable("NichtDoppelt", "core");
             });
 
         modelBuilder.Entity("HumerBuchhaltung.Domain.Buchhaltung.Vorlage", b =>
@@ -3731,6 +3761,15 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("MandantId", "KategorieId")
                     .HasPrincipalKey("MandantId", "Id")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Buchhaltung.NichtDoppelt", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });

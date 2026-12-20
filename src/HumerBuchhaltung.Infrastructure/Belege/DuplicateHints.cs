@@ -1,90 +1,91 @@
 using HumerBuchhaltung.Application.Belege;
+using HumerBuchhaltung.Application.Buchhaltung;
 using HumerBuchhaltung.Domain.Buchhaltung;
 using HumerBuchhaltung.Domain.Money;
+using HumerBuchhaltung.Infrastructure.Buchhaltung;
 using HumerBuchhaltung.Infrastructure.Persistence;
-using Microsoft.EntityFrameworkCore;
 
 namespace HumerBuchhaltung.Infrastructure.Belege;
 
 /// <summary>
-/// Existing Buchungen that may stand for the same document (requirement C-06): same partner and
-/// Belegnummer, or same total and Belegdatum. Stornos and Buchungen cancelled by one are left out,
-/// because booking a document anew after a Storno is right. Hints, never refusals. Asked for one
-/// Buchung being typed (<see cref="BelegService"/>) or for every Vorschlag of the Eingang at once.
+/// Existing Buchungen that may stand for the same business case (requirement C-06), by the one rule
+/// <see cref="Geschaeftsfall"/>: possible at least. Stornos and Buchungen cancelled by one are left out, because booking a
+/// document anew after a Storno is right; Vorschläge are in, so that the Eingang shows two of the same. Hints, never
+/// refusals: saving refuses only what the rule calls likely or sure. Asked for one Buchung being typed
+/// (<see cref="BelegService"/>) or for every Vorschlag of the Eingang at once.
 /// </summary>
 internal static class DuplicateHints
 {
-    /// <summary>Per query, in the same order, the hints found within the open Mandant.</summary>
+    /// <summary>Per query, in the same order, the hints found within the open Mandant, best first.</summary>
     public static async Task<IReadOnlyList<IReadOnlyList<DuplicateHint>>> FindAsync(
         AppDbContext context,
         IReadOnlyList<DuplicateHintQuery> queries,
         CancellationToken cancellationToken)
     {
-        var wanted = queries.Select(Normalize).ToList();
-        var partnerIds = wanted.Where(query => query.ByNumber).Select(query => query.Partner).Distinct().ToList();
-        var nummern = wanted.Where(query => query.ByNumber).Select(query => query.Belegnummer!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        var daten = wanted.Where(query => query.ByAmount).Select(query => query.Datum).Distinct().ToList();
-        if (partnerIds.Count == 0 && daten.Count == 0)
+        var seiten = queries.Select(Seite).ToList();
+        var kandidaten = await Geschaeftsfaelle.KandidatenAsync(
+            Geschaeftsfaelle.Zaehlende(context, mitVorschlaegen: true),
+            seiten.Where(seite => seite.Brutto is not null).Select(seite => seite.Brutto!.Value),
+            seiten.Where(seite => seite.GeschaeftspartnerId is not null && !string.IsNullOrEmpty(seite.Belegnummer)).Select(seite => seite.GeschaeftspartnerId!.Value),
+            cancellationToken);
+        kandidaten = [.. kandidaten.Where(buchung => seiten.Any(seite => Geschaeftsfaelle.Vergleichbar(seite, buchung)))];
+        if (kandidaten.Count == 0)
         {
-            return [.. wanted.Select(_ => (IReadOnlyList<DuplicateHint>)[])];
+            return [.. queries.Select(_ => (IReadOnlyList<DuplicateHint>)[])];
         }
 
-        var buchungen = context.Set<Buchung>().AsNoTracking();
-        var found = await buchungen
-            .Where(buchung => buchung.StornoVonId == null && !buchungen.Any(storno => storno.StornoVonId == buchung.Id))
-            .Where(buchung => (partnerIds.Contains(buchung.GeschaeftspartnerId) && nummern.Contains(buchung.Belegnummer)) || daten.Contains(buchung.Belegdatum))
-            .OrderBy(buchung => buchung.Belegdatum).ThenBy(buchung => buchung.Id)
-            .ToListAsync(cancellationToken);
-        var totals = found.ToDictionary(buchung => buchung.Id, buchung => buchung.Positionen.Sum(position => position.Brutto));
-
-        return [.. wanted.Select(query => (IReadOnlyList<DuplicateHint>)[.. HintsFor(query, found, totals).Take(IBelegService.MaxListSize)])];
+        var perioden = await BuchungenQuery.PeriodenAsync(context, cancellationToken);
+        var kurzformen = await Geschaeftsfaelle.KurzformenAsync(context, kandidaten, perioden, cancellationToken);
+        return
+        [
+            .. queries.Select((query, index) => (IReadOnlyList<DuplicateHint>)
+            [
+                .. Geschaeftsfaelle.Vergleichen(seiten[index], kurzformen.Where(kurz => kurz.Id != query.ExceptBuchungId), GeschaeftsfallStaerke.Moeglich)
+                    .Take(IBelegService.MaxListSize)
+                    .Select(entry => Hint(entry.Buchung, entry.Vergleich)),
+            ]),
+        ];
     }
 
-    private static IEnumerable<DuplicateHint> HintsFor(Normalized query, IEnumerable<Buchung> found, IReadOnlyDictionary<Guid, decimal> totals)
-    {
-        foreach (var buchung in found)
-        {
-            if (buchung.Id == query.ExceptBuchungId)
-            {
-                continue;
-            }
-
-            var total = totals[buchung.Id];
-            var reasons = new List<DuplicateHintReason>();
-
-            // The database compares the Belegnummer without regard to case, like a person would.
-            if (query.ByNumber && buchung.GeschaeftspartnerId == query.Partner && string.Equals(buchung.Belegnummer, query.Belegnummer, StringComparison.OrdinalIgnoreCase))
-            {
-                reasons.Add(DuplicateHintReason.SamePartnerAndBelegnummer);
-            }
-
-            if (query.ByAmount && buchung.Belegdatum == query.Datum && total == query.Brutto && (query.Art is null || query.Art == buchung.Art))
-            {
-                reasons.Add(DuplicateHintReason.SameAmountAndDate);
-            }
-
-            if (reasons.Count > 0)
-            {
-                yield return new DuplicateHint(buchung.Id, reasons, buchung.Art, buchung.Status, buchung.GeschaeftspartnerId, buchung.Belegnummer, buchung.Belegdatum, total);
-            }
-        }
-    }
-
-    private static Normalized Normalize(DuplicateHintQuery query)
-    {
-        var belegnummer = query.Belegnummer?.Trim();
-        var byNumber = query.GeschaeftspartnerId is not null && !string.IsNullOrEmpty(belegnummer);
-        var byAmount = query.Belegdatum is not null && query.Brutto is not null;
-        return new Normalized(
-            byNumber,
-            byAmount,
-            query.GeschaeftspartnerId.GetValueOrDefault(),
-            belegnummer,
-            query.Belegdatum.GetValueOrDefault(),
-            query.Brutto is { } amount ? MoneyRounding.ToCents(amount) : 0m,
+    private static GeschaeftsfallSeite Seite(DuplicateHintQuery query) =>
+        new(
             query.Art,
-            query.ExceptBuchungId);
-    }
+            query.Brutto is { } brutto ? MoneyRounding.ToCents(brutto) : null,
+            query.GeschaeftspartnerId,
+            query.Belegnummer?.Trim(),
+            query.Belegdatum,
+            query.Zahlungsdatum,
+            query.HatBeleg,
+            query.HatBankzeile);
 
-    private sealed record Normalized(bool ByNumber, bool ByAmount, Guid Partner, string? Belegnummer, DateOnly Datum, decimal Brutto, BuchungArt? Art, Guid? ExceptBuchungId);
+    /// <summary>The coarse reasons earlier screens read: the same document by its number, the same amount otherwise.</summary>
+    private static DuplicateHint Hint(BuchungKurzform buchung, GeschaeftsfallVergleich vergleich)
+    {
+        var reasons = new List<DuplicateHintReason>();
+        if (vergleich.Gruende.Contains(GeschaeftsfallGrund.GleicheBelegnummer) && vergleich.Gruende.Contains(GeschaeftsfallGrund.GleicherPartner))
+        {
+            reasons.Add(DuplicateHintReason.SamePartnerAndBelegnummer);
+        }
+
+        if (vergleich.Gruende.Contains(GeschaeftsfallGrund.GleicherBetrag))
+        {
+            reasons.Add(DuplicateHintReason.SameAmountAndDate);
+        }
+
+        return new DuplicateHint(
+            buchung.Id,
+            reasons,
+            buchung.Art,
+            buchung.Status,
+            buchung.GeschaeftspartnerId,
+            buchung.Belegnummer,
+            buchung.Belegdatum,
+            buchung.Brutto,
+            vergleich.Staerke,
+            DoppelteTexte.Gruende(vergleich.Gruende),
+            buchung.PartnerName,
+            buchung.Zahlungsdatum,
+            buchung.HatBeleg,
+            buchung.HatBankzeile);
+    }
 }

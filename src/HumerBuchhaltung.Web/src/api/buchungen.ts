@@ -1,5 +1,5 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
-import { belegeKeys } from './belege.ts'
+import { type Beleg, belegeKeys } from './belege.ts'
 import { ApiError, api } from './client.ts'
 import { stammdatenKey } from './stammdaten.ts'
 
@@ -148,7 +148,7 @@ export interface BuchungEingabe {
   begruendung?: string
   positionen: BuchungPositionEingabe[]
   herkunft?: Herkunft
-  /** Saves although a Buchung with the same partner and Belegnummer exists. */
+  /** Saves although the same business case seems booked already (docs/DOPPELTE.md). */
   trotzdemSpeichern?: boolean
   version?: number
   /**
@@ -244,11 +244,221 @@ export const einordnungQuery = (mandantId: string, frage: EinordnungFrage | null
   })
 
 /**
- * The server refused because the same Beleg seems booked already (same partner and Belegnummer);
- * saving again with `trotzdemSpeichern` books it anyway.
+ * The server refused because the same business case seems booked already (docs/DOPPELTE.md: likely or sure, among them the
+ * same Belegnummer of the same partner); saving again with `trotzdemSpeichern` books it anyway. The answer names the best
+ * counterpart as `bestehendeBuchung` and all of them as `doppelte` (see `doppelteAusFehler`).
  */
 export function istDoppelterBeleg(error: unknown): error is ApiError {
   return error instanceof ApiError && error.status === 409 && 'trotzdemSpeichern' in error.fieldErrors
+}
+
+/** The counterparts of a refusal `istDoppelterBeleg`, best first; empty for any other error. */
+export function doppelteAusFehler(error: unknown): GeschaeftsfallTreffer[] {
+  return istDoppelterBeleg(error) && Array.isArray(error.extensions.doppelte) ? (error.extensions.doppelte as GeschaeftsfallTreffer[]) : []
+}
+
+// The same business case booked twice (docs/DOPPELTE.md).
+
+/** How sure the rule is: Moeglich only hints, Wahrscheinlich and Sicher stop a second Buchung and are listed. */
+export type GeschaeftsfallStaerke = 'Moeglich' | 'Wahrscheinlich' | 'Sicher'
+
+export type GeschaeftsfallGrund =
+  | 'GleicherBetrag'
+  | 'GleicheBelegnummer'
+  | 'BelegnummerInBankzeile'
+  | 'GleicherPartner'
+  | 'GleichesBelegdatum'
+  | 'NahesBelegdatum'
+  | 'ZahlungKurzDanach'
+  | 'ZahlungSpaeter'
+  | 'ErgaenzenSich'
+
+/** A reason of the rule with its words for the screen („gleiche Belegnummer“). */
+export interface DoppeltGrund {
+  grund: GeschaeftsfallGrund
+  text: string
+}
+
+/**
+ * A Buchung in short form: `brutto` is the total of its positions with their sign; `stichtag` and `zeitraum` as the
+ * Buchungsliste says; `gesperrt`: reported or in a reported period. `hatBeleg`/`hatBankzeile` follow from the lists.
+ */
+export interface BuchungKurzform {
+  id: string
+  art: BuchungArt
+  status: BuchungStatus
+  herkunft: Herkunft
+  geschaeftspartnerId: string
+  partnerName: string
+  belegnummer: string
+  belegdatum: string
+  zahlungsdatum: string | null
+  zahlungsweg: Zahlungsweg
+  brutto: number
+  stichtag: string
+  zeitraum: string | null
+  gesperrt: boolean
+  belegIds: string[]
+  bankzeilen: BuchungBankzeile[]
+  /** The invoice of the application the Buchung belongs to. */
+  rechnung: { id: string; nummer: string | null; stornorechnung: boolean } | null
+  version: number
+  /** A Beleg, or the Buchung of an invoice. */
+  hatBeleg: boolean
+  hatBankzeile: boolean
+}
+
+/** A Buchung the rule takes for the same business case, with how sure and why. */
+export interface GeschaeftsfallTreffer {
+  buchung: BuchungKurzform
+  staerke: GeschaeftsfallStaerke
+  gruende: DoppeltGrund[]
+}
+
+/** A waiting Beleg that could be the document of a Buchung, by what its recognition read. */
+export interface BelegTreffer {
+  beleg: Beleg
+  staerke: GeschaeftsfallStaerke
+  gruende: DoppeltGrund[]
+}
+
+/** Eigene: the staying Buchung keeps its payment (or stays unpaid); Uebernommen: it gets the other one's. */
+export type ZahlungNachZusammenfuehren = 'Eigene' | 'Uebernommen'
+
+/** What merging does: Belege and bank lines the staying Buchung receives, its payment afterwards, and the sentence about it. */
+export interface ZusammenfuehrungFolgen {
+  belegeDazu: string[]
+  bankzeilenDazu: BuchungBankzeile[]
+  zahlungsdatum: string | null
+  zahlungsweg: Zahlungsweg
+  zahlung: ZahlungNachZusammenfuehren
+  satz: string
+}
+
+export type ZusammenfuehrungHindernis =
+  | 'Selbe'
+  | 'ArtVerschieden'
+  | 'BetragVerschieden'
+  | 'Vorschlag'
+  | 'Storno'
+  | 'Gemeldet'
+  | 'JahrAbgeschlossen'
+  | 'AusRechnung'
+  | 'RechnungUnbezahlt'
+  | 'AusJahresuebernahme'
+  | 'Wirtschaftsgut'
+  | 'BeideBankzeilen'
+  | 'InVerwendung'
+  | 'Zahlung'
+
+/** Why merging is not possible; `satz` says what works instead. */
+export interface ZusammenfuehrungAblehnung {
+  grund: ZusammenfuehrungHindernis
+  satz: string
+}
+
+/** A decision „ist nicht doppelt“: who took it (null when the person is unknown) and when. */
+export interface NichtDoppeltView {
+  id: string
+  buchungId: string
+  andereBuchungId: string
+  entschiedenVon: string | null
+  entschiedenAm: string
+}
+
+/**
+ * Two Buchungen likely or surely the same business case: `bleibt` is the one recommended to stay, `entfaellt` the one merging
+ * deletes. Either `folgen` (what merging would do) or `nichtMoeglich` (why not) is set. `nichtDoppelt` for a dismissed pair.
+ */
+export interface DoppeltesPaar {
+  bleibt: BuchungKurzform
+  entfaellt: BuchungKurzform
+  staerke: GeschaeftsfallStaerke
+  gruende: DoppeltGrund[]
+  folgen: ZusammenfuehrungFolgen | null
+  nichtMoeglich: ZusammenfuehrungAblehnung | null
+  nichtDoppelt: NichtDoppeltView | null
+}
+
+/** The pairs of a year, most certain first, each Buchung in one pair at most; `nichtDoppelt` the dismissed pairs. */
+export interface MoeglicheDoppelte {
+  jahr: number
+  paare: DoppeltesPaar[]
+  nichtDoppelt: DoppeltesPaar[]
+}
+
+/** Merging the Buchung of the address with `andereBuchungId`, each in the version that was read (required to merge). */
+export interface ZusammenfuehrungEingabe {
+  andereBuchungId: string
+  version?: number
+  andereVersion?: number
+}
+
+/** Both sides as they are and the staying one as it would be, or the refusal (then `ergebnis` and `folgen` are null). */
+export interface ZusammenfuehrungVorschau {
+  bleibt: BuchungView
+  entfaellt: BuchungView
+  ergebnis: BuchungView | null
+  folgen: ZusammenfuehrungFolgen | null
+  ablehnung: ZusammenfuehrungAblehnung | null
+}
+
+/** The staying Buchung after merging, the deleted one, and what moved. */
+export interface Zusammengefuehrt {
+  buchung: BuchungView
+  entfallen: BuchungVerweis
+  folgen: ZusammenfuehrungFolgen
+}
+
+/** The pairs of the year; under the key of the Buchungen, so that every change reloads them. */
+export const moeglicheDoppelteQuery = (mandantId: string, jahr: number) =>
+  queryOptions({
+    queryKey: [...buchungenKeys.all(mandantId), 'moegliche-doppelte', jahr] as const,
+    queryFn: ({ signal }) => api<MoeglicheDoppelte>(`${base(mandantId)}/moegliche-doppelte?jahr=${jahr}`, { signal }),
+  })
+
+/** The waiting Belege that could be the document of a Buchung, most certain first. */
+export const passendeBelegeQuery = (mandantId: string, buchungId: string) =>
+  queryOptions({
+    queryKey: [...buchungenKeys.all(mandantId), 'passende-belege', buchungId] as const,
+    queryFn: ({ signal }) => api<BelegTreffer[]>(`${base(mandantId)}/${buchungId}/passende-belege`, { signal }),
+  })
+
+/** What merging `id` with the other one would do, or why not. Changes nothing (a POST because it names two Buchungen). */
+export const zusammenfuehrenVorschauQuery = (mandantId: string, id: string, andereBuchungId: string) =>
+  queryOptions({
+    queryKey: [...buchungenKeys.all(mandantId), 'zusammenfuehren-vorschau', id, andereBuchungId] as const,
+    queryFn: ({ signal }) => api<ZusammenfuehrungVorschau>(`${base(mandantId)}/${id}/zusammenfuehren/vorschau`, { body: { andereBuchungId }, signal }),
+  })
+
+/**
+ * Makes one Buchung of two; refused (409) with `ablehnung` in the extensions and the sentence as detail, or as changed
+ * meanwhile. The bank lines reload too: their assignments moved.
+ */
+export function useZusammenfuehren(mandantId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, eingabe }: { id: string; eingabe: ZusammenfuehrungEingabe }) =>
+      api<Zusammengefuehrt>(`${base(mandantId)}/${id}/zusammenfuehren`, { body: eingabe }),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: buchungenKeys.all(mandantId) }),
+        queryClient.invalidateQueries({ queryKey: belegeKeys.all(mandantId) }),
+        queryClient.invalidateQueries({ queryKey: ['mandanten', mandantId, 'bank'] }),
+      ]),
+  })
+}
+
+/** Records „ist nicht doppelt“ for two Buchungen. */
+export function useNichtDoppelt(mandantId: string) {
+  return useBuchungMutation(mandantId, (paar: { buchungId: string; andereBuchungId: string }) =>
+    api<NichtDoppeltView>(`${base(mandantId)}/nicht-doppelt`, { body: paar }),
+  )
+}
+
+/** Takes „ist nicht doppelt“ back; the pair is listed again. */
+export function useNichtDoppeltZuruecknehmen(mandantId: string) {
+  return useBuchungMutation(mandantId, (id: string) => api<NichtDoppeltView>(`${base(mandantId)}/nicht-doppelt/${id}`, { method: 'DELETE' }))
 }
 
 /**

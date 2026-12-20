@@ -114,6 +114,9 @@ public static class DependencyInjection
         services.AddScoped<BuchungService>();
         services.AddScoped<IBuchungService>(provider => provider.GetRequiredService<BuchungService>());
         services.AddScoped<IVorschlagService, VorschlagService>();
+
+        // Merging two Buchungen changes the payment of the staying one through the concrete service, by its checks.
+        services.AddScoped<IDoppelteService, DoppelteService>();
         services.AddScoped<IEinnahmenAusgabenService, EinnahmenAusgabenService>();
         services.AddScoped<IUvaService, UvaService>();
         services.AddScoped<IFahrtenService, FahrtenService>();

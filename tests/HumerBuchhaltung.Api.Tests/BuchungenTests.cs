@@ -351,7 +351,7 @@ public sealed class BuchungenTests
 
         Assert.AreEqual(HttpStatusCode.Conflict, again.StatusCode);
         Assert.AreEqual(first.GetProperty("id").GetGuid(), problem.GetProperty("bestehendeBuchung").GetProperty("id").GetGuid());
-        Assert.Contains("RE-2026-0262 vom 20.10.2026", problem.GetProperty("errors").GetProperty("belegnummer")[0].GetString()!);
+        Assert.Contains("RE-2026-0262 vom 14.10.2026", problem.GetProperty("errors").GetProperty("belegnummer")[0].GetString()!);
         Assert.IsTrue(problem.GetProperty("errors").TryGetProperty("trotzdemSpeichern", out _));
         Assert.AreNotEqual(first.GetProperty("id").GetGuid(), anyway.GetProperty("id").GetGuid());
     }
@@ -730,7 +730,10 @@ public sealed class BuchungenTests
             Assert.AreEqual(HttpStatusCode.OK, delete.StatusCode);
         }
 
-        var created = await PostOkAsync(books.Client, books.Buchungen, MitBelegen(Ausgabe(books), beleg));
+        // The same amount, partner and dates as the first one: confirmed as another business case.
+        var anderer = MitBelegen(Ausgabe(books), beleg);
+        anderer["trotzdemSpeichern"] = true;
+        var created = await PostOkAsync(books.Client, books.Buchungen, anderer);
 
         Assert.Contains("Lohnzettel", errors["belegIds"].Single());
         Assert.AreEqual(HttpStatusCode.Conflict, link.StatusCode);

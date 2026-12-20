@@ -132,9 +132,12 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
             nachgeholtAb = eingeordnet.NachgeholtAb;
         }
 
-        if (!eingabe.TrotzdemSpeichern && await _checks.DuplicateAsync(data, perioden, cancellationToken) is { } existing)
+        // The same business case booked already (docs/DOPPELTE.md): entered with its Beleg, or for a bank line, it may complete
+        // a Buchung that has the other half.
+        if (!eingabe.TrotzdemSpeichern
+            && await _checks.DoppelteAsync(Geschaeftsfaelle.Seite(data, belege.Count > 0, herkunft == Herkunft.Bank), perioden, cancellationToken, nurGleicheNummer: eigenesDokument) is { Count: > 0 } doppelte)
         {
-            return BuchungResult.Duplicate(existing);
+            return BuchungResult.Duplicate(doppelte);
         }
 
         var buchung = Buchung.Record(Guid.CreateVersion7(), mandantId, data, herkunft, BuchungChecks.Confirm(actors, time), nachgeholtAb);
@@ -200,6 +203,35 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
         }
 
         var perioden = await BuchungenQuery.PeriodenAsync(context, cancellationToken);
+        if (await AendernAsync(buchung, eingabe.ToData(), perioden, cancellationToken) is { } refused)
+        {
+            return refused;
+        }
+
+        context.Entry(buchung).Property(entity => entity.Version).OriginalValue = version;
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return BuchungResult.Failed(BuchungFailure.Stale);
+        }
+
+        return BuchungResult.Ok((await BuchungViews.ToViewsAsync(context, [buchung], perioden, cancellationToken))[0]);
+    }
+
+    /// <summary>
+    /// Changes the tracked <paramref name="buchung"/> to <paramref name="data"/> after every check of the books that depends on
+    /// the content (a closed year before and after, the rule set, a reported period before and after), without saving; null
+    /// when it is changed, otherwise the refusal and nothing changed. The caller has checked what the Buchung itself is (not
+    /// locked, no Storno, no Vorschlag, not from a transfer or an invoice) and its version. Merging two Buchungen uses it for
+    /// the payment taken over (<see cref="DoppelteService"/>).
+    /// </summary>
+    internal async Task<BuchungResult?> AendernAsync(Buchung buchung, BuchungData data, BuchungPerioden perioden, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(buchung);
+        ArgumentNullException.ThrowIfNull(data);
 
         // Nothing of a closed year changes (S1-14): neither what counts in it now …
         if (await _checks.AbgeschlossenAsync(buchung, perioden, cancellationToken) is { } bisher)
@@ -207,7 +239,6 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
             return BuchungResult.Locked(bisher);
         }
 
-        var data = eingabe.ToData();
         var (invalid, stichtag) = await _checks.CheckAsync(data, perioden, [], cancellationToken);
         if (invalid is not null)
         {
@@ -245,18 +276,8 @@ internal sealed class BuchungService(AppDbContext context, MandantScope scope, I
             return BuchungResult.Invalid([], [new BuchungRuleError("zahlungsdatum", BuchungRule.JahrAbgeschlossen, Jahr: eaJahr)]);
         }
 
-        context.Entry(buchung).Property(entity => entity.Version).OriginalValue = version;
         buchung.Change(data, BuchungChecks.Confirm(actors, time), eingeordnet.NachgeholtAb, jahreswechselErlaubt);
-        try
-        {
-            await context.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return BuchungResult.Failed(BuchungFailure.Stale);
-        }
-
-        return BuchungResult.Ok((await BuchungViews.ToViewsAsync(context, [buchung], perioden, cancellationToken))[0]);
+        return null;
     }
 
     public async Task<BuchungResult> StornoAsync(Guid id, StornoEingabe eingabe, CancellationToken cancellationToken)

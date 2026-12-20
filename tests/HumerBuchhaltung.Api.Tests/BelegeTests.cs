@@ -448,7 +448,7 @@ public sealed class BelegeTests
         }
 
         var byNumber = await HintsAsync(new { geschaeftspartnerId = open.GeschaeftspartnerId, belegnummer = " wr-2026-301 " });
-        var byAmount = await HintsAsync(new { belegdatum = "2026-08-14", brutto = 344.00m });
+        var byAmount = await HintsAsync(new { geschaeftspartnerId = open.GeschaeftspartnerId, belegdatum = "2026-08-14", brutto = 344.00m });
         var both = await HintsAsync(new { geschaeftspartnerId = open.GeschaeftspartnerId, belegnummer = "WR-2026-301", belegdatum = "2026-08-14", brutto = 344.00m, art = "Ausgabe" });
         var otherArt = await HintsAsync(new { belegdatum = "2026-08-14", brutto = 344.00m, art = "Einnahme" });
         var itself = await HintsAsync(new { geschaeftspartnerId = open.GeschaeftspartnerId, belegnummer = "WR-2026-301", exceptBuchungId = open.Id });

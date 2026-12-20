@@ -349,6 +349,13 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
                 await AllFieldChangesAsync(context, entry, keys, cancellationToken)),
             Bankregel regel => Of(regel, regel.Id.ToString(), regel.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version], cancellationToken)),
 
+            // „Ist nicht doppelt“ for two Buchungen, by their labels: who decided and when; taking it back deletes it.
+            NichtDoppelt nichtDoppelt => Of(
+                nichtDoppelt,
+                nichtDoppelt.Id.ToString(),
+                $"{nichtDoppelt.DisplayLabel}: {(await TrackedOrFindAsync<Buchung>(context, nichtDoppelt.BuchungId, cancellationToken))?.DisplayLabel ?? nichtDoppelt.BuchungId.ToString()}, {(await TrackedOrFindAsync<Buchung>(context, nichtDoppelt.AndereBuchungId, cancellationToken))?.DisplayLabel ?? nichtDoppelt.AndereBuchungId.ToString()}",
+                await AllFieldChangesAsync(context, entry, keys, cancellationToken)),
+
             // A decision „bewusst so“ on a Prüfhinweis: its key, rule, reason, who and when; taking it back deletes it.
             Domain.Pruefung.Pruefentscheidung entscheidung => Of(entscheidung, entscheidung.Id.ToString(), entscheidung.DisplayLabel, await AllFieldChangesAsync(context, entry, [.. keys, Version], cancellationToken)),
 
