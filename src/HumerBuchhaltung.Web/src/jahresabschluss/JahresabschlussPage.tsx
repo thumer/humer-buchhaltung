@@ -11,6 +11,7 @@ import { formatCount, formatDate, formatDateTime } from '../ui/format.ts'
 import { Card, PageHeader, Section } from '../ui/Layout.tsx'
 import { AbschliessenDialog } from './AbschliessenDialog.tsx'
 import { Checkliste } from './Checkliste.tsx'
+import { UvaUnterschiede } from './UvaUnterschiede.tsx'
 
 /**
  * Closing a year: where it stands, the checklist with the way to each place where something is done, the recommendation to
@@ -91,7 +92,10 @@ function Inhalt({ mandantId, stand }: { mandantId: string; stand: Jahresabschlus
 
         <Section title="Was jetzt noch geht">
           <ul className="grid list-disc gap-1.5 pl-5">
-            <li>Ein Fehler in {jahr} wird mit einem Storno oder einer neuen Buchung mit einem Datum im offenen Jahr korrigiert; gemeldet wird er in dessen UVA.</li>
+            <li>
+              Von {jahr} lässt sich nichts mehr ändern. Ein Fehler wird mit einem Storno im offenen Jahr korrigiert, wo nötig mit einer neuen Buchung dazu; beides zählt
+              in der UVA des offenen Jahres.
+            </li>
             <li>Eine Rechnung aus {jahr} lässt sich heute mit einer Stornorechnung aufheben.</li>
             <li>Unbezahlte Buchungen aus {jahr} werden bezahlt, sobald das Geld fließt; sie zählen im Jahr der Zahlung.</li>
             <li>Ein fehlender Beleg lässt sich einer festgeschriebenen Buchung noch zuordnen, aber nicht mehr lösen.</li>
@@ -125,6 +129,8 @@ function Inhalt({ mandantId, stand }: { mandantId: string; stand: Jahresabschlus
       <Section title="Checkliste" lead="Vom Server geprüft, Stand jetzt.">
         <Checkliste mandantId={mandantId} jahr={jahr} punkte={stand.punkte} />
       </Section>
+
+      <UvaUnterschiede mandantId={mandantId} stand={stand} />
 
       <Section title="Abschließen">
         <div className="grid justify-items-start gap-3">
