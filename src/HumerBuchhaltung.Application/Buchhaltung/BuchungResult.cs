@@ -16,7 +16,10 @@ public enum BuchungFailure
     /// <summary>Someone else changed the Buchung since it was read.</summary>
     Stale,
 
-    /// <summary>A Buchung with the same partner and Belegnummer exists; see <see cref="BuchungResult.Dublette"/>.</summary>
+    /// <summary>
+    /// The same business case seems booked already (<see cref="Geschaeftsfall"/>, likely or sure); see
+    /// <see cref="BuchungResult.Doppelte"/>, the first of them also in <see cref="BuchungResult.Dublette"/>.
+    /// </summary>
     Duplicate,
 
     /// <summary>The Buchung is cancelled already.</summary>
@@ -208,7 +211,8 @@ public sealed record BuchungResult(
     BuchungSperre? Sperre = null,
     BuchungVerweis? Dublette = null,
     BuchungJahresuebernahme? Jahresuebernahme = null,
-    BuchungRechnung? Rechnung = null)
+    BuchungRechnung? Rechnung = null,
+    IReadOnlyList<GeschaeftsfallTreffer>? Doppelte = null)
 {
     public static BuchungResult Ok(BuchungView value) => new(value, null, [], []);
 
@@ -219,7 +223,13 @@ public sealed record BuchungResult(
 
     public static BuchungResult Locked(BuchungSperre sperre) => new(null, BuchungFailure.Locked, [], [], Sperre: sperre);
 
-    public static BuchungResult Duplicate(BuchungVerweis existing) => new(null, BuchungFailure.Duplicate, [], [], Dublette: existing);
+    /// <summary>Refused as the same business case booked twice: the counterparts, best first; the first also as <see cref="Dublette"/>.</summary>
+    public static BuchungResult Duplicate(IReadOnlyList<GeschaeftsfallTreffer> doppelte)
+    {
+        ArgumentNullException.ThrowIfNull(doppelte);
+        var erste = doppelte[0].Buchung;
+        return new(null, BuchungFailure.Duplicate, [], [], Dublette: new BuchungVerweis(erste.Id, erste.Belegnummer, erste.Stichtag), Doppelte: doppelte);
+    }
 
     public static BuchungResult AusJahresuebernahme(BuchungJahresuebernahme herkunft) =>
         new(null, BuchungFailure.AusJahresuebernahme, [], [], Jahresuebernahme: herkunft);

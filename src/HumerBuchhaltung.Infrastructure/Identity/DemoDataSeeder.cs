@@ -95,6 +95,9 @@ internal sealed partial class DemoDataSeeder(
         // After the Buchungen it fits: a statement of the fourth quarter, the open one.
         await Bank.DemoBankSeeder.SeedAsync(scopeFactory, timeProvider.GetUtcNow(), cancellationToken);
 
+        // After the statement: a repair booked from its bank line and again from its invoice, to be merged.
+        await Buchhaltung.DemoDoppelteSeeder.SeedAsync(scopeFactory, timeProvider.GetUtcNow(), cancellationToken);
+
         // Invented Unterlagen for the Steuerwissen, before the Assistent reads.
         await Steuerwissen.DemoSteuerwissenSeeder.SeedAsync(scopeFactory, cancellationToken);
 

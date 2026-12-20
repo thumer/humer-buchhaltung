@@ -1,5 +1,5 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
-import type { BuchungJahresuebernahme } from './buchungen.ts'
+import type { BuchungJahresuebernahme, DoppeltGrund, GeschaeftsfallStaerke, GeschaeftsfallTreffer } from './buchungen.ts'
 import { api, ApiError, sessionEndedEvent } from './client.ts'
 
 /** Where a Beleg stands: waits for the Belegprüfung, proves a Buchung, or was discarded (kept, not booked). */
@@ -61,6 +61,8 @@ export interface BelegErkannt {
   belegdatum: string | null
   brutto: number | null
   art: BuchungArt | null
+  /** The Geschäftspartner found, null when none was. */
+  geschaeftspartnerId?: string | null
 }
 
 /** The Lohnzettel whose PDF a Beleg is. */
@@ -78,7 +80,10 @@ export interface BelegUploadResult {
 
 export type BuchungArt = 'Einnahme' | 'Ausgabe'
 
-/** What is known of a Buchung about to be entered; every field is optional. */
+/**
+ * What is known of a Buchung about to be entered; every field is optional. Without a total there is no hint but the same
+ * Belegnummer of the same partner (the rule of docs/DOPPELTE.md needs the same amount).
+ */
 export interface DuplicateHintQuery {
   geschaeftspartnerId?: string | null
   belegnummer?: string | null
@@ -86,15 +91,25 @@ export interface DuplicateHintQuery {
   belegdatum?: string | null
   /** Total of all Positionen, as on the Beleg. */
   brutto?: number | null
-  /** When given, amount and date match only a Buchung of the same kind. */
+  /** When given, the amount matches only a Buchung of the same kind. */
   art?: BuchungArt | null
   /** The Buchung being edited, which is no duplicate of itself. */
   exceptBuchungId?: string | null
+  /** The day of payment when it is paid. */
+  zahlungsdatum?: string | null
+  /** It is entered with its Beleg (the Belegprüfung). */
+  hatBeleg?: boolean
+  /** It is entered for a bank line. */
+  hatBankzeile?: boolean
 }
 
+/** SamePartnerAndBelegnummer: the same Belegnummer of the same partner; SameAmountAndDate: the same amount, and dates, partner or payment that fit. */
 export type DuplicateHintReason = 'SamePartnerAndBelegnummer' | 'SameAmountAndDate'
 
-/** An existing Buchung that may stand for the same document. A hint, never a refusal. */
+/**
+ * An existing Buchung that may stand for the same business case, by the rule of docs/DOPPELTE.md (possible at least), best
+ * first. A hint; saving refuses only what is `Wahrscheinlich` or `Sicher`. `gruende` are the reasons of the rule in words.
+ */
 export interface DuplicateHint {
   buchungId: string
   reasons: DuplicateHintReason[]
@@ -104,6 +119,12 @@ export interface DuplicateHint {
   belegnummer: string
   belegdatum: string
   brutto: number
+  staerke?: GeschaeftsfallStaerke
+  gruende?: DoppeltGrund[] | null
+  partnerName?: string | null
+  zahlungsdatum?: string | null
+  hatBeleg?: boolean
+  hatBankzeile?: boolean
 }
 
 /** The largest file the server keeps as a Beleg; checked here too, so that nobody waits for a refusal. */
@@ -144,9 +165,9 @@ export const belegQuery = (mandantId: string, id: string) =>
   })
 
 /**
- * Existing Buchungen that may stand for the same document: same partner and Belegnummer, or same
- * total and date. Asks only once partner and number, or date and amount, are known. A POST,
- * because the question carries contents of a Beleg, which never belong in an address.
+ * Existing Buchungen that may stand for the same business case, by the rule of docs/DOPPELTE.md. Asks only once partner and
+ * number, or date and amount, are known. A POST, because the question carries contents of a Beleg, which never belong in an
+ * address.
  */
 export const duplicateHintsQuery = (mandantId: string, query: DuplicateHintQuery) =>
   queryOptions({
@@ -154,6 +175,16 @@ export const duplicateHintsQuery = (mandantId: string, query: DuplicateHintQuery
     queryFn: ({ signal }) => api<DuplicateHint[]>(`${base(mandantId)}/duplicate-hints`, { body: query, signal }),
     enabled: Boolean((query.geschaeftspartnerId && query.belegnummer?.trim()) || (query.belegdatum && query.brutto != null)),
     staleTime: 10_000,
+  })
+
+/**
+ * The confirmed Buchungen of any year a Beleg could be the document of, by what its recognition read: those without a
+ * Beleg first, then the most certain. Empty for a Beleg never read. Under the key of the Belege, so every change reloads it.
+ */
+export const passendeBuchungenQuery = (mandantId: string, belegId: string) =>
+  queryOptions({
+    queryKey: [...belegeKeys.all(mandantId), 'passende-buchungen', belegId] as const,
+    queryFn: ({ signal }) => api<GeschaeftsfallTreffer[]>(`${base(mandantId)}/${belegId}/passende-buchungen`, { signal }),
   })
 
 /**

@@ -1,6 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
-import type { BuchungEingabe, BuchungView } from '../../api/buchungen.ts'
+import { ApiError } from '../../api/client.ts'
+import type { BuchungEingabe, BuchungView, GeschaeftsfallTreffer } from '../../api/buchungen.ts'
 import { errorText } from '../../api/queries.ts'
 import { betraegeQuery } from '../../api/regelwerke.ts'
 import {
@@ -20,7 +22,9 @@ import { PageHeader, WidePage } from '../../ui/Layout.tsx'
 import { useToast } from '../../ui/Toast.tsx'
 import { useMediaQuery, wideScreen } from '../../ui/useMediaQuery.ts'
 import { useEchteStammdaten } from '../buchung/echteDaten.ts'
+import { SchonGebucht, useFokusNachEntscheidung } from '../buchung/SchonGebucht.tsx'
 import { prototypRoutes } from '../routes.ts'
+import { neuAusVorschlag, stopBeimBestaetigen, useVorschlagZusammenlegen, zusammenMeldung, zusammenSatz, type RestZiel, type Zusammengelegt } from './eingang/zusammenlegen.ts'
 import { AllesErledigt } from './eingang/AllesErledigt.tsx'
 import type { BetragFokus } from './eingang/BuchungAnsicht.tsx'
 import { VorgangDetail, type Aktion } from './eingang/VorgangDetail.tsx'
@@ -49,6 +53,20 @@ type FokusZiel = 'detail' | 'liste' | 'fertig'
 
 /** What „Rückgängig“ takes back: the Buchungen a confirmation made, or the Vorschläge a rejection removed. */
 type Rueckgaengig = { aktion: 'bestaetigt'; buchungen: BuchungView[] } | { aktion: 'abgelehnt'; vorschlaege: VorschlagView[] }
+
+/**
+ * Confirming stopped because the business case of a Vorschlag seems booked already: that Vorschlag (as it was when
+ * stopped), the Buchungen found, and the step to repeat with `trotzdemSpeichern` for it. `offen` while the decision shows.
+ */
+interface Stop {
+  vorschlag: VorschlagView
+  titel: string
+  treffer: GeschaeftsfallTreffer[]
+  ids: readonly string[]
+  aktion: Laufend['aktion']
+  eingabe?: BuchungEingabe
+  offen: boolean
+}
 
 function ohne<T>(record: Readonly<Record<string, T>>, keys: readonly string[]): Record<string, T> {
   return Object.fromEntries(Object.entries(record).filter(([key]) => !keys.includes(key)))
@@ -84,6 +102,12 @@ export function EingangPage() {
   const [fehler, setFehler] = useState<Record<string, Fehler>>({})
   const [betragFokus, setBetragFokus] = useState<BetragFokus>()
   const [laufend, setLaufend] = useState<Laufend>()
+  const [stop, setStop] = useState<Stop | null>(null)
+  // „Gehört zusammen“ rejected a Vorschlag but could not carry its Beleg or bank line over: what is left, and where.
+  const [rest, setRest] = useState<{ text: string; ziel: RestZiel } | null>(null)
+  const zusammenlegen = useVorschlagZusammenlegen(mandantId)
+  // Confirming had disabled the button the focus came from; back from the decision it waits at the way into it.
+  useFokusNachEntscheidung(stop?.offen ?? false, () => document.querySelector<HTMLElement>('[data-entscheiden]'))
 
   const order = reihenfolge(eingang.data ?? [])
   // While an action runs, the Vorschlag it is about stays on screen until the next one is chosen.
@@ -146,7 +170,7 @@ export function EingangPage() {
   // --- Actions ------------------------------------------------------------------------------------
 
   /** After confirming or rejecting: tidy up, move on to the next Vorschlag, offer „Rückgängig“. */
-  async function danach(ids: readonly string[], rueckgaengig: Rueckgaengig, titel: string) {
+  async function danach(ids: readonly string[], rueckgaengig: Rueckgaengig, titel: string, meldung?: { text: string; undo: () => void }) {
     setKorrekturen((current) => ohne(current, ids))
     setFehler((current) => ohne(current, [...ids, auswahlFehler]))
     setAuswahl((current) => new Set([...current].filter((id) => !ids.includes(id))))
@@ -161,6 +185,10 @@ export function EingangPage() {
     }
     setLaufend(undefined)
 
+    if (meldung) {
+      toast(meldung)
+      return
+    }
     const gebucht = rueckgaengig.aktion === 'bestaetigt'
     const belegZurueck = !gebucht && rueckgaengig.vorschlaege.some((vorschlag) => vorschlag.buchung.belegIds.length > 0)
     toast({
@@ -198,11 +226,13 @@ export function EingangPage() {
     return eingabeMitKorrektur(vorschlag.buchung, korrektur, betraege.positionen)
   }
 
-  async function bestaetigen(ids: readonly string[], aktion: Laufend['aktion'], optionen: { eingabe?: BuchungEingabe; trotzdem?: boolean } = {}) {
+  /** `trotzdemFuer`: the Vorschläge the person decided are another business case after a stop; they are booked anyway. */
+  async function bestaetigen(ids: readonly string[], aktion: Laufend['aktion'], optionen: { eingabe?: BuchungEingabe; trotzdemFuer?: readonly string[] } = {}) {
     if (beschaeftigt || ids.length === 0) return
     const fehlerKey = aktion.startsWith('auswahl') ? auswahlFehler : (aktuellId ?? auswahlFehler)
     setLaufend({ aktion, vorschlag: aktuell })
     setFehler((current) => ohne(current, [fehlerKey]))
+    setRest(null)
     try {
       // Corrections made before go along; an incomplete one stops before anything is booked.
       const bestaetigungen: VorschlagBestaetigung[] = []
@@ -219,14 +249,66 @@ export function EingangPage() {
           setLaufend(undefined)
           return
         }
-        bestaetigungen.push({ id, version: vorschlag.buchung.version, buchung, trotzdemSpeichern: optionen.trotzdem })
+        bestaetigungen.push({ id, version: vorschlag.buchung.version, buchung, trotzdemSpeichern: optionen.trotzdemFuer?.includes(id) === true ? true : undefined })
       }
       const gebucht = await confirm.mutateAsync(bestaetigungen)
       await danach(ids, { aktion: 'bestaetigt', buchungen: gebucht }, titelVonIds(ids))
     } catch (error) {
       setFehler((current) => ({ ...current, [fehlerKey]: alsFehler(error) }))
       setLaufend(undefined)
+      // The same business case seems booked already: the person decides, in a dialog that takes the focus.
+      const halt = stopBeimBestaetigen(error, ids)
+      const gestoppt = halt ? order.find((entry) => idVon(entry) === halt.vorschlagId) : undefined
+      if (halt && gestoppt) {
+        setStop({
+          vorschlag: gestoppt,
+          titel: error instanceof ApiError && error.title ? error.title : 'Wahrscheinlich schon gebucht',
+          treffer: halt.treffer,
+          ids,
+          aktion,
+          eingabe: halt.vorschlagId === aktuellId ? optionen.eingabe : undefined,
+          offen: true,
+        })
+      }
     }
+  }
+
+  /** „Ist etwas anderes – trotzdem buchen“: the same step once more, booking the stopped Vorschlag anyway. */
+  function trotzdemBuchen(halt: Stop) {
+    setStop(null)
+    const id = idVon(halt.vorschlag)
+    void bestaetigen(halt.ids, halt.aktion, { eingabe: halt.eingabe, trotzdemFuer: [id] })
+  }
+
+  /**
+   * „Gehört zusammen“: the stopped Vorschlag is rejected and its Beleg or bank line goes to the existing Buchung; the others
+   * of a selection stay selected, not booked. Should carrying over fail, the notice above says what is left and where.
+   */
+  async function zusammenMit(halt: Stop, treffer: GeschaeftsfallTreffer) {
+    const id = idVon(halt.vorschlag)
+    setLaufend({ aktion: 'ablehnen', vorschlag: aktuellId === id ? halt.vorschlag : aktuell })
+    let ergebnis: Zusammengelegt
+    try {
+      ergebnis = await zusammenlegen.ausfuehren(halt.vorschlag, treffer)
+    } catch (error) {
+      setLaufend(undefined)
+      throw error
+    }
+    setStop(null)
+    setRest(ergebnis.rest)
+    const uebrige = halt.ids.filter((other) => other !== id)
+    const text = zusammenMeldung(titelVon(halt.vorschlag), treffer, ergebnis) + (uebrige.length > 0 ? ' Die übrigen ausgewählten sind noch nicht gebucht.' : '')
+    await danach([id], { aktion: 'abgelehnt', vorschlaege: [ergebnis.abgelehnt] }, titelVon(halt.vorschlag), {
+      text,
+      undo: () =>
+        void zusammenlegen
+          .rueckgaengig(ergebnis)
+          .then((satz) => {
+            toast({ text: satz })
+            setRest(null)
+          })
+          .catch((error: unknown) => toast({ text: errorText(error) })),
+    })
   }
 
   async function ablehnen(ids: readonly string[], aktion: Laufend['aktion']) {
@@ -295,6 +377,7 @@ export function EingangPage() {
       onOeffnen={zeigen}
       onBestaetigen={(ids) => void bestaetigen(ids, 'auswahl-bestaetigen')}
       onAblehnen={(ids) => void ablehnen(ids, 'auswahl-ablehnen')}
+      onEntscheiden={() => setStop((current) => (current ? { ...current, offen: true } : current))}
     />
   )
 
@@ -314,14 +397,7 @@ export function EingangPage() {
         laufend={laufend && !laufend.aktion.startsWith('auswahl') ? (laufend.aktion as Aktion) : undefined}
         headingRef={detailHeading}
         onBestaetigen={(eingabe) => void bestaetigen([aktuellId], 'bestaetigen', { eingabe })}
-        onTrotzdemBestaetigen={() => {
-          const korrektur = korrekturen[aktuellId]
-          if (korrektur) {
-            void mitKorrektur(aktuell, korrektur).then((eingabe) => bestaetigen([aktuellId], 'bestaetigen', { eingabe, trotzdem: true }))
-          } else {
-            void bestaetigen([aktuellId], 'bestaetigen', { trotzdem: true })
-          }
-        }}
+        onEntscheiden={() => setStop((current) => (current ? { ...current, offen: true } : current))}
         onGruppeBestaetigen={() => void bestaetigen(gruppe.map(idVon), 'gruppe')}
         onAblehnen={() => void ablehnen([aktuellId], 'ablehnen')}
         onKorrigieren={(betrag) => korrigieren(aktuell, betrag ?? false)}
@@ -354,6 +430,37 @@ export function EingangPage() {
 
       {nichtMehrDa ? (
         <Notice className="mt-6">Dieser Vorschlag wartet nicht mehr: Er ist schon bestätigt oder abgelehnt. Bestätigte stehen in der Buchungsliste.</Notice>
+      ) : null}
+
+      {rest ? (
+        <Notice kind="warning" className="mt-6">
+          {rest.text}{' '}
+          {rest.ziel.art === 'bank' ? (
+            <Link to="/m/$mandantId/bank" params={{ mandantId }} search={{ konto: rest.ziel.kontoId }}>
+              Zur Bank
+            </Link>
+          ) : (
+            <Link to="/m/$mandantId/belege" params={{ mandantId }} search={{ beleg: rest.ziel.belegId }}>
+              Zum Beleg in der Belegprüfung
+            </Link>
+          )}
+        </Notice>
+      ) : null}
+
+      {stop?.offen ? (
+        <SchonGebucht
+          mandantId={mandantId}
+          titel={stop.titel}
+          neu={neuAusVorschlag(stop.vorschlag, stop.eingabe)}
+          treffer={stop.treffer}
+          zusammen={{
+            satz: (treffer, neu) => zusammenSatz(stop.vorschlag, treffer, neu),
+            ausfuehren: (treffer) => zusammenMit(stop, treffer),
+          }}
+          zurueckLabel="Zurück zum Eingang"
+          onTrotzdem={() => trotzdemBuchen(stop)}
+          onClose={() => setStop({ ...stop, offen: false })}
+        />
       ) : null}
 
       {eingang.isError || stammdaten.error ? (

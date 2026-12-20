@@ -24,6 +24,8 @@ export type Ziel =
   | { seite: 'rechnungen'; stand?: 'offen' | 'ueberfaellig' | 'entwurf' }
   /** The bank lines still to clear. */
   | { seite: 'bank' }
+  /** The pairs of Buchungen that likely count one business case twice. */
+  | { seite: 'doppelte' }
   /** The Arbeitnehmerveranlagung of a year (usually the year before the chosen one). */
   | { seite: 'veranlagung'; jahr: number }
   /** The Lohnzettel of a year. */
@@ -69,6 +71,9 @@ export function useGeheZu(): (ziel: Ziel) => void {
         return
       case 'bank':
         void navigate({ to: '/m/$mandantId/bank', params })
+        return
+      case 'doppelte':
+        void navigate({ to: '/m/$mandantId/buchungen/doppelte', params })
         return
       case 'veranlagung':
         void navigate({ to: '/m/$mandantId/veranlagung', params, search: { jahr: ziel.jahr } })

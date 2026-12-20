@@ -2,9 +2,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Archive, ArrowLeft, FileText, Link2, ListChecks, Upload } from 'lucide-react'
 import { useEffect, useRef, useState, type Ref } from 'react'
-import { belegeQuery, useDiscardBeleg, useRestoreBeleg, useUnlinkBeleg, type Beleg } from '../../api/belege.ts'
+import { belegeQuery, useDiscardBeleg, useLinkBeleg, useRestoreBeleg, useUnlinkBeleg, type Beleg } from '../../api/belege.ts'
 import { belegErkennungQuery, belegerkennungKeys, belegerkennungStatusQuery, istErsetzbar, useBelegErkennen } from '../../api/belegerkennung.ts'
-import { useCreateBuchung, type BuchungView } from '../../api/buchungen.ts'
+import { buchungenKeys, useCreateBuchung, type BuchungView, type GeschaeftsfallTreffer } from '../../api/buchungen.ts'
 import { errorText } from '../../api/queries.ts'
 import { useRejectVorschlaege, vorschlagQuery } from '../../api/vorschlaege.ts'
 import { useJahr, useMandantId } from '../../app/mandantContext.ts'
@@ -18,6 +18,7 @@ import { PageHeader, SplitView, WidePage } from '../../ui/Layout.tsx'
 import { useToast } from '../../ui/Toast.tsx'
 import { BuchungForm } from '../buchung/BuchungForm.tsx'
 import { heuteEcht, useEchteStammdaten, useGemeldeteZeitraeume, zuApiEingabe, zuBuchung, type EchteStammdaten } from '../buchung/echteDaten.ts'
+import { betragSatz, type NeuEingegeben, type Zusammenlegen } from '../buchung/SchonGebucht.tsx'
 import { useBuchungZuruecknehmen } from '../buchung/useBuchungZuruecknehmen.ts'
 import type { BuchungEntwurf } from '../buchung/werte.ts'
 import { jahrVon, summeBuchung } from '../calc.ts'
@@ -72,6 +73,7 @@ function Belegpruefung() {
   const create = useCreateBuchung(mandantId)
   const zuruecknehmenBuchung = useBuchungZuruecknehmen(mandantId)
   const unlink = useUnlinkBeleg(mandantId)
+  const link = useLinkBeleg(mandantId)
   const discard = useDiscardBeleg(mandantId)
   const restore = useRestoreBeleg(mandantId)
 
@@ -214,6 +216,30 @@ function Belegpruefung() {
     }
     const summe = summeBuchung(zuBuchung(gespeichert)).brutto
     await weiter(beleg, `Gebucht: ${partnerName(eingabe)}, ${formatEuro(summe)}.`, () => zuruecknehmenBuchung(gespeichert), gespeichert.id)
+  }
+
+  /**
+   * „Gehört zusammen“ after booking stopped: the Beleg goes to the Buchung that exists already – the same call as „Zu
+   * bestehender Buchung legen“ – and what was typed is discarded. „Rückgängig“ takes the Beleg off again.
+   */
+  async function zusammenlegen(beleg: Beleg, treffer: GeschaeftsfallTreffer) {
+    setLaufend({ beleg, nummer, anzahl })
+    try {
+      await link.mutateAsync({ belegId: beleg.id, buchungId: treffer.buchung.id })
+    } catch (error) {
+      setLaufend(undefined)
+      throw error
+    }
+    void queryClient.invalidateQueries({ queryKey: buchungenKeys.all(mandantId) })
+    await weiter(
+      beleg,
+      `Beleg zur Buchung ${treffer.buchung.belegnummer} von ${treffer.buchung.partnerName} gelegt.`,
+      async () => {
+        await unlink.mutateAsync(beleg.id)
+        await queryClient.invalidateQueries({ queryKey: buchungenKeys.all(mandantId) })
+      },
+      treffer.buchung.id,
+    )
   }
 
   async function verwerfen(beleg: Beleg) {
@@ -438,6 +464,7 @@ function Belegpruefung() {
                     onWeiter={(vorschlagId) => void alsVorschlagWeiter(aktuell, vorschlagId)}
                     onHierBearbeiten={(vorschlagId) => void hierBearbeiten(aktuell, vorschlagId)}
                     onBuchen={(eingabe, trotzdemSpeichern) => buchen(aktuell, eingabe, trotzdemSpeichern)}
+                    zusammen={{ satz: zusammenSatz, ausfuehren: (treffer) => zusammenlegen(aktuell, treffer) }}
                   />
                 </div>
               }
@@ -490,6 +517,15 @@ function Belegpruefung() {
   )
 }
 
+/** What „Gehört zusammen“ does in the Belegprüfung, in words. */
+function zusammenSatz(treffer: GeschaeftsfallTreffer, neu: NeuEingegeben): string {
+  return (
+    `Der Beleg kommt zur bestehenden Buchung ${treffer.buchung.belegnummer} von ${treffer.buchung.partnerName}; es entsteht keine zweite Buchung. Was im Formular steht, wird verworfen.` +
+    betragSatz(treffer, neu) +
+    (treffer.buchung.hatBeleg ? ' Die Buchung hat schon einen Beleg; dieser kommt dazu.' : '')
+  )
+}
+
 /** Uploading or scanning right here: new Belege join the end of the pile. On a phone scanning comes first. */
 function NeueBelege({ mandantId, headingRef }: { mandantId: string; headingRef: Ref<HTMLHeadingElement> }) {
   return (
@@ -527,6 +563,7 @@ function Angaben({
   onWeiter,
   onHierBearbeiten,
   onBuchen,
+  zusammen,
 }: {
   beleg: Beleg
   aktiv: boolean
@@ -544,6 +581,8 @@ function Angaben({
   onWeiter: (vorschlagId: string) => void
   onHierBearbeiten: (vorschlagId: string) => void
   onBuchen: (eingabe: BuchungEingabe, trotzdemSpeichern: boolean) => Promise<void>
+  /** „Gehört zusammen“ when booking stops because the business case seems booked already: the Beleg goes to that Buchung. */
+  zusammen: Zusammenlegen
 }) {
   const mandantId = useMandantId()
   const status = useQuery(belegerkennungStatusQuery(mandantId))
@@ -600,7 +639,8 @@ function Angaben({
             meldezeitraeume={meldezeitraeume}
             istbesteuerung
             hotkeys={aktiv && !erkennen.isPending}
-            dublettenHinweise={{ mandantId }}
+            dublettenHinweise={{ mandantId, hatBeleg: true, herkunft: 'aus Beleg' }}
+            zusammen={zusammen}
             submitLabel={submitLabel}
             entwurf={entwurf}
             onEntwurfChange={onEntwurfChange}

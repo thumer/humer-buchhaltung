@@ -64,7 +64,7 @@ function DublettenSatz({ hint }: { hint: DuplicateHint }) {
           Buchung {hint.belegnummer} vom {formatDate(hint.belegdatum)} ansehen
         </Link>
       )}
-      . Ist es derselbe Beleg, diesen Vorschlag ablehnen.
+      . Ist es derselbe Geschäftsfall, bitte nicht noch einmal buchen.
     </>
   )
 }

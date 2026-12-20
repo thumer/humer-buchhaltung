@@ -59,25 +59,46 @@ internal sealed class RegelVorschlaggeber : IBankVorschlaggeber
             vorschlaege.Add(new BankVorschlag(BankVorschlagArt.KeinGeschaeftsfall, 60, false, [], [new Begruendung(Abgleichsgrund.RegelKeinGeschaeftsfall)], Grund: grund));
         }
 
-        // Without a Buchung of exactly this amount: a new one, with what the rules know of the other side.
+        // Without a Buchung of exactly this amount: a new one, with what the rules know of the other side. A line the bank
+        // writes on its own (a fee, interest, KESt) says so, and its partner is the bank that keeps the account.
         if (!vorschlaege.Any(vorschlag => vorschlag.Art is BankVorschlagArt.Zuordnung or BankVorschlagArt.Sammelzahlung or BankVorschlagArt.KeinGeschaeftsfall or BankVorschlagArt.Rueckbuchung))
         {
             var regel = grundlagen.Regeln.FirstOrDefault(entry => entry.Ergebnis == BankregelErgebnis.Partner && entry.Passt(zeile.Teile));
             var erkannt = partner.FirstOrDefault();
-            vorschlaege.Add(new BankVorschlag(
-                BankVorschlagArt.NeueBuchung,
-                erkannt is null ? 10 : 20,
-                false,
-                [],
-                erkannt is null ? [] : [new Begruendung(erkannt.Quelle switch
+            var gruende = new List<Begruendung>();
+            var punkte = erkannt is null ? 10 : 20;
+            var kontoabschluss = Kontoabschluss.Erkennen(zeile);
+            var bank = kontoabschluss is null || erkannt is not null ? null : Kontoabschluss.Bank(zeile, grundlagen.Partner);
+            if (kontoabschluss is { } art)
+            {
+                gruende.Add(new Begruendung(Abgleichsgrund.Kontoabschluss, art.ToString()));
+                punkte = 30;
+            }
+
+            if (erkannt is not null)
+            {
+                gruende.Add(new Begruendung(erkannt.Quelle switch
                 {
                     PartnerQuelle.Iban => Abgleichsgrund.PartnerIban,
                     PartnerQuelle.Regel => Abgleichsgrund.PartnerRegel,
                     _ => Abgleichsgrund.PartnerName,
-                })],
-                PartnerId: regel?.GeschaeftspartnerId ?? erkannt?.PartnerId,
+                }));
+            }
+            else if (bank is not null)
+            {
+                gruende.Add(new Begruendung(Abgleichsgrund.PartnerBank));
+            }
+
+            vorschlaege.Add(new BankVorschlag(
+                BankVorschlagArt.NeueBuchung,
+                punkte,
+                false,
+                [],
+                gruende,
+                PartnerId: regel?.GeschaeftspartnerId ?? erkannt?.PartnerId ?? bank,
                 KategorieId: regel?.KategorieId,
-                BuchungArt: regel?.Art ?? (zeile.Betrag > 0 ? BuchungArt.Einnahme : BuchungArt.Ausgabe)));
+                BuchungArt: regel?.Art ?? (zeile.Betrag > 0 ? BuchungArt.Einnahme : BuchungArt.Ausgabe),
+                Kontoabschluss: kontoabschluss));
         }
 
         return [.. vorschlaege.OrderByDescending(vorschlag => vorschlag.Punkte)];

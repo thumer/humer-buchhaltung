@@ -1,33 +1,44 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useMemo, useRef, useState } from 'react'
-import { useLinkBeleg, type Beleg } from '../../../api/belege.ts'
-import { buchungenJahrQuery, buchungenKeys, type BuchungView } from '../../../api/buchungen.ts'
+import { passendeBuchungenQuery, useLinkBeleg, type Beleg, type BuchungArt } from '../../../api/belege.ts'
+import { buchungenJahrQuery, buchungenKeys, type BuchungView, type DoppeltGrund, type GeschaeftsfallStaerke } from '../../../api/buchungen.ts'
 import { errorText } from '../../../api/queries.ts'
 import { useMandantId } from '../../../app/mandantContext.ts'
 import { BelegAnzeige } from '../../../belege/BelegAnzeige.tsx'
 import { Button } from '../../../ui/Button.tsx'
 import { Dialog, DialogActions } from '../../../ui/Dialog.tsx'
-import { Badge, Loading, Notice } from '../../../ui/Feedback.tsx'
+import { Loading, Notice } from '../../../ui/Feedback.tsx'
 import { TextField } from '../../../ui/Field.tsx'
 import { formatDate, formatEuro } from '../../../ui/format.ts'
 import { Amount } from '../../../ui/Layout.tsx'
 import { Segmented } from '../../../ui/Segmented.tsx'
 import { useMediaQuery } from '../../../ui/useMediaQuery.ts'
 import { zuBuchung } from '../../buchung/echteDaten.ts'
+import { einzigerSicherer, Gruende, StaerkeBadge } from '../../buchung/Passung.tsx'
 import { summeBuchung } from '../../calc.ts'
-import { ordnen, passtZurSuche, type Kandidat } from './zuordnung.ts'
+import { passtZurSuche, restOrdnen, type Kandidat } from './zuordnung.ts'
 
-/** The most Buchungen listed at once, beside the Beleg on a desktop (the list scrolls) and below it on a phone; the search finds the others. */
+/** The most Buchungen of the year listed at once, beside the Beleg on a desktop (the list scrolls) and below it on a phone; the search finds the others. */
 const hoechstensBreit = 50
 const hoechstensSchmal = 10
 
+/** A row to choose: a Buchung with how many Belege it has, and – when the server named it – how well it fits. */
+interface Zeile extends Kandidat {
+  art: BuchungArt
+  anzahlBelege: number
+  passung?: { staerke: GeschaeftsfallStaerke; gruende: DoppeltGrund[] }
+}
+
+/** What the page needs of the Buchung the Beleg was laid to. */
+export type ZugeordneteBuchung = Pick<BuchungView, 'id' | 'belegnummer' | 'partnerName'>
+
 /**
- * For a Beleg whose Buchung is there already – from the bank, say, or booked before the invoice came:
- * lays the Beleg to that Buchung instead of booking it a second time. Lists the Buchungen of the year
- * chosen above and of the year before with date, partner, Belegnummer, amount and whether they have a
- * Beleg already. When the Belegerkennung read the Beleg, Buchungen with the same amount or the same
- * Belegnummer come first and say so; then those still without a Beleg, the newest first. A search
- * narrows the list by partner, number or amount. The Beleg stays in view beside the list to compare.
+ * For a Beleg whose Buchung is there already – from the bank, say, or booked before the invoice came: lays the Beleg to
+ * that Buchung instead of booking it a second time. First the Buchungen the server takes for the same business case by
+ * what the Belegerkennung read (`passendeBuchungenQuery`, any year, in the server's order: those without a Beleg first),
+ * each with how sure and why in the server's words; exactly one sure match is chosen beforehand, and still nothing is
+ * linked without „Zur Buchung legen“. Then the other Buchungen of the year chosen (or the year before), those without a
+ * Beleg first, then the newest. A search narrows both by partner, number or amount. The Beleg stays in view to compare.
  */
 export function ZuordnenDialog({
   beleg,
@@ -38,17 +49,19 @@ export function ZuordnenDialog({
   beleg: Beleg
   jahr: number
   onClose: () => void
-  onZugeordnet: (buchung: BuchungView) => void
+  onZugeordnet: (buchung: ZugeordneteBuchung) => void
 }) {
   const mandantId = useMandantId()
   const queryClient = useQueryClient()
   const erkannt = beleg.erkannt
   const erkanntJahr = erkannt?.belegdatum ? Number(erkannt.belegdatum.slice(0, 4)) : undefined
   const [imJahr, setImJahr] = useState(erkanntJahr === jahr - 1 ? jahr - 1 : jahr)
+  const passende = useQuery(passendeBuchungenQuery(mandantId, beleg.id))
   const buchungen = useQuery(buchungenJahrQuery(mandantId, imJahr))
   const link = useLinkBeleg(mandantId)
   const [suche, setSuche] = useState('')
-  const [gewaehlt, setGewaehlt] = useState('')
+  // Null while the person has not chosen: then the one sure match of the server counts as chosen.
+  const [gewaehlt, setGewaehlt] = useState<string | null>(null)
   const [fehler, setFehler] = useState<string | null>(null)
   const listeId = useId()
   const hoechstens = useMediaQuery('(min-width: 64rem)') ? hoechstensBreit : hoechstensSchmal
@@ -62,41 +75,61 @@ export function ZuordnenDialog({
     element.focus()
   }
 
-  const alle = useMemo(
+  const treffer: Zeile[] = useMemo(
     () =>
-      ordnen(
-        (buchungen.data?.buchungen ?? [])
-          .filter((buchung) => !buchung.stornoVonId && !buchung.storniertDurch)
-          .map((buchung) => ({
-            id: buchung.id,
-            partnerName: buchung.partnerName,
-            belegnummer: buchung.belegnummer,
-            belegdatum: buchung.belegdatum,
-            brutto: summeBuchung(zuBuchung(buchung)).brutto,
-            mitBeleg: buchung.belegIds.length > 0,
-            anzahlBelege: buchung.belegIds.length,
-            art: buchung.art,
-            buchung,
-          })),
-        erkannt,
-      ),
-    [buchungen.data, erkannt],
+      (passende.data ?? []).map(({ buchung, staerke, gruende }) => ({
+        id: buchung.id,
+        partnerName: buchung.partnerName,
+        belegnummer: buchung.belegnummer,
+        belegdatum: buchung.belegdatum,
+        brutto: buchung.brutto,
+        mitBeleg: buchung.hatBeleg,
+        anzahlBelege: buchung.belegIds.length,
+        art: buchung.art,
+        passung: { staerke, gruende },
+      })),
+    [passende.data],
   )
-  const gefunden = alle.filter((kandidat) => passtZurSuche(kandidat, suche))
-  const gezeigt = gefunden.slice(0, hoechstens)
-  const passende = alle.filter((kandidat) => kandidat.gruende.length > 0).length
+  const rest: Zeile[] = useMemo(() => {
+    const genannt = new Set(treffer.map((zeile) => zeile.id))
+    return restOrdnen(
+      (buchungen.data?.buchungen ?? [])
+        .filter((buchung) => !buchung.stornoVonId && !buchung.storniertDurch && !genannt.has(buchung.id))
+        .map((buchung) => ({
+          id: buchung.id,
+          partnerName: buchung.partnerName,
+          belegnummer: buchung.belegnummer,
+          belegdatum: buchung.belegdatum,
+          brutto: summeBuchung(zuBuchung(buchung)).brutto,
+          mitBeleg: buchung.belegIds.length > 0,
+          anzahlBelege: buchung.belegIds.length,
+          art: buchung.art,
+        })),
+    )
+  }, [buchungen.data, treffer])
+
+  const sicher = einzigerSicherer(passende.data ?? [])
+  const aktiv = gewaehlt ?? sicher?.buchung.id ?? ''
+  const gefundeneTreffer = treffer.filter((zeile) => passtZurSuche(zeile, suche))
+  const gefundenerRest = rest.filter((zeile) => passtZurSuche(zeile, suche))
+  const gezeigterRest = gefundenerRest.slice(0, hoechstens)
+  const nichts = !passende.isPending && !buchungen.isPending && treffer.length === 0 && rest.length === 0
+  const waehlen = (id: string) => {
+    setGewaehlt(id)
+    setFehler(null)
+  }
 
   async function zuordnen() {
-    const kandidat = alle.find((entry) => entry.id === gewaehlt)
-    if (!kandidat) {
+    const zeile = [...treffer, ...rest].find((entry) => entry.id === aktiv)
+    if (!zeile) {
       setFehler('Bitte die Buchung wählen, zu der dieser Beleg gehört.')
       return
     }
     setFehler(null)
     try {
-      await link.mutateAsync({ belegId: beleg.id, buchungId: kandidat.id })
+      await link.mutateAsync({ belegId: beleg.id, buchungId: zeile.id })
       void queryClient.invalidateQueries({ queryKey: buchungenKeys.all(mandantId) })
-      onZugeordnet(kandidat.buchung)
+      onZugeordnet({ id: zeile.id, belegnummer: zeile.belegnummer, partnerName: zeile.partnerName })
     } catch (error) {
       setFehler(errorText(error, 'Das hat nicht geklappt. Bitte noch einmal versuchen.'))
     }
@@ -118,60 +151,96 @@ export function ZuordnenDialog({
         <form
           noValidate
           className="grid min-w-0 content-start gap-5"
+          aria-describedby={fehler ? `${listeId}-fehler` : undefined}
           onSubmit={(event) => {
             event.preventDefault()
             void zuordnen()
           }}
         >
-          <Segmented<string>
-            label="Jahr"
-            value={String(imJahr)}
-            onValueChange={(neu) => {
-              setImJahr(Number(neu))
-              setGewaehlt('')
-              setFehler(null)
-            }}
-            options={[jahr - 1, jahr].map((option) => ({ value: String(option), label: String(option) }))}
-          />
           <TextField
             ref={sucheFeld}
             type="search"
             label="Suchen"
-            hint="Nach Partner, Belegnummer oder Betrag."
+            hint="Nach Partner, Belegnummer oder Betrag – in beiden Listen."
             autoComplete="off"
-            aria-controls={listeId}
+            aria-controls={`${listeId}-treffer ${listeId}-rest`}
             value={suche}
             onChange={(event) => setSuche(event.target.value)}
+            // Enter in the search only searches: a Buchung chosen beforehand is laid only with „Zur Buchung legen“.
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') event.preventDefault()
+            }}
+          />
+          {suche.trim() !== '' ? (
+            <p className="text-sm text-ink-muted" aria-live="polite">
+              {suchSatz(gefundeneTreffer.length + gefundenerRest.length, suche)}
+            </p>
+          ) : null}
+
+          {/* What the server takes for the same business case; any year. */}
+          {!erkannt ? (
+            <p className="text-sm text-ink-muted">Der Beleg wurde nicht gelesen, deshalb kann nichts vorgeschlagen werden – bitte nach Partner, Nummer oder Betrag suchen.</p>
+          ) : passende.isPending ? (
+            <Loading>Passende Buchungen werden gesucht …</Loading>
+          ) : passende.isError ? (
+            <Notice kind="warning">Welche Buchungen passen, lässt sich gerade nicht ermitteln. Die Buchungen des Jahres stehen trotzdem unten.</Notice>
+          ) : treffer.length === 0 ? (
+            <p className="text-sm text-ink-muted">Zu dem, was die Belegerkennung gelesen hat, passt keine bestehende Buchung.</p>
+          ) : (
+            <fieldset className="grid min-w-0 gap-2">
+              <legend className="text-[0.9375rem] font-semibold">Passt zu diesem Beleg</legend>
+              <p className="text-sm text-ink-muted">
+                {sicher && gewaehlt === null
+                  ? `${sicher.buchung.belegnummer} von ${sicher.buchung.partnerName} passt sicher und ist schon gewählt; zugeordnet wird erst mit „Zur Buchung legen“.`
+                  : 'Nach dem, was die Belegerkennung gelesen hat, aus allen Jahren; die ohne Beleg zuerst.'}
+              </p>
+              <div id={`${listeId}-treffer`} className="grid gap-2">
+                {gefundeneTreffer.length === 0 ? (
+                  <p className="text-sm text-ink-muted">Keine davon passt zur Suche.</p>
+                ) : (
+                  gefundeneTreffer.map((zeile) => (
+                    <KandidatZeile key={zeile.id} zeile={zeile} name={`${listeId}-buchung`} gewaehlt={aktiv === zeile.id} onWaehlen={() => waehlen(zeile.id)} />
+                  ))
+                )}
+              </div>
+            </fieldset>
+          )}
+
+          <Segmented<string>
+            label="Weitere Buchungen aus"
+            value={String(imJahr)}
+            onValueChange={(neu) => {
+              setImJahr(Number(neu))
+              // A Buchung the server named stays chosen; one of the other year's list does not.
+              if (gewaehlt !== null && !treffer.some((zeile) => zeile.id === gewaehlt)) setGewaehlt(null)
+              setFehler(null)
+            }}
+            options={[jahr - 1, jahr].map((option) => ({ value: String(option), label: String(option) }))}
           />
 
           {buchungen.isPending ? (
             <Loading />
           ) : buchungen.isError ? (
             <Notice kind="error">Die Buchungen lassen sich gerade nicht laden. Bitte den Dialog schließen und noch einmal öffnen.</Notice>
-          ) : alle.length === 0 ? (
+          ) : nichts ? (
             <p className="text-ink-muted">Im Jahr {imJahr} gibt es keine Buchung, zu der sich dieser Beleg legen lässt. Er lässt sich nur buchen oder vorerst liegen lassen.</p>
           ) : (
-            <fieldset className="grid min-w-0 gap-2" aria-describedby={fehler ? `${listeId}-fehler` : `${listeId}-hinweis`}>
-              <legend className="text-[0.9375rem] font-semibold">Buchung aus {imJahr}</legend>
-              <p id={`${listeId}-hinweis`} className="text-sm text-ink-muted" aria-live="polite">
-                {reihenfolgeSatz(erkannt !== null && erkannt !== undefined, passende, gefunden.length, alle.length, suche)}
+            <fieldset className="grid min-w-0 gap-2">
+              <legend className="text-[0.9375rem] font-semibold">
+                {treffer.length > 0 ? 'Weitere' : 'Buchungen'} aus {imJahr}
+              </legend>
+              <p className="text-sm text-ink-muted">
+                {rest.length === 0
+                  ? `Im Jahr ${imJahr} gibt es keine weitere Buchung.`
+                  : `${rest.length === 1 ? 'Eine Buchung' : `${rest.length} Buchungen`}; die ohne Beleg zuerst, dann die neuesten.`}
               </p>
-              <div id={listeId} className="-m-1 grid gap-2 p-1 lg:max-h-[min(50dvh,30rem)] lg:overflow-y-auto">
-                {gezeigt.map((kandidat) => (
-                  <KandidatZeile
-                    key={kandidat.id}
-                    kandidat={kandidat}
-                    name={`${listeId}-buchung`}
-                    gewaehlt={gewaehlt === kandidat.id}
-                    onWaehlen={() => {
-                      setGewaehlt(kandidat.id)
-                      setFehler(null)
-                    }}
-                  />
+              <div id={`${listeId}-rest`} className="-m-1 grid gap-2 p-1 lg:max-h-[min(50dvh,30rem)] lg:overflow-y-auto">
+                {gezeigterRest.map((zeile) => (
+                  <KandidatZeile key={zeile.id} zeile={zeile} name={`${listeId}-buchung`} gewaehlt={aktiv === zeile.id} onWaehlen={() => waehlen(zeile.id)} />
                 ))}
               </div>
-              {gefunden.length > gezeigt.length ? (
-                <p className="text-sm text-ink-muted">Weitere {gefunden.length - gezeigt.length} Buchungen – bitte die Suche genauer fassen.</p>
+              {gefundenerRest.length > gezeigterRest.length ? (
+                <p className="text-sm text-ink-muted">Weitere {gefundenerRest.length - gezeigterRest.length} Buchungen – bitte die Suche genauer fassen.</p>
               ) : null}
             </fieldset>
           )}
@@ -184,7 +253,7 @@ export function ZuordnenDialog({
 
           <DialogActions>
             <Button onClick={onClose}>Abbrechen</Button>
-            {alle.length > 0 ? (
+            {!nichts ? (
               <Button type="submit" variant="primary" disabled={link.isPending} aria-busy={link.isPending}>
                 {link.isPending ? 'Wird zugeordnet …' : 'Zur Buchung legen'}
               </Button>
@@ -196,13 +265,10 @@ export function ZuordnenDialog({
   )
 }
 
-/** The sentence above the list: how it is ordered, and how many the search found. */
-function reihenfolgeSatz(mitErkennung: boolean, passende: number, gefunden: number, alle: number, suche: string): string {
-  if (suche.trim() !== '') return gefunden === 0 ? `Keine Buchung passt zu „${suche.trim()}“.` : gefunden === 1 ? 'Eine Buchung passt zur Suche.' : `${gefunden} Buchungen passen zur Suche.`
-  const zahl = alle === 1 ? 'Eine Buchung' : `${alle} Buchungen`
-  if (!mitErkennung) return `${zahl}; die ohne Beleg zuerst, dann die neuesten. Der Beleg wurde nicht gelesen – bitte nach Partner, Nummer oder Betrag suchen.`
-  if (passende === 0) return `${zahl}; keine mit gleichem Betrag oder gleicher Nummer wie erkannt. Die ohne Beleg stehen zuerst.`
-  return `${zahl}; oben ${passende === 1 ? 'die eine' : `die ${passende}`} mit gleichem Betrag oder gleicher Nummer wie erkannt, dann die ohne Beleg.`
+/** How many Buchungen the search found, in both lists. */
+function suchSatz(gefunden: number, suche: string): string {
+  if (gefunden === 0) return `Keine Buchung passt zu „${suche.trim()}“.`
+  return gefunden === 1 ? 'Eine Buchung passt zur Suche.' : `${gefunden} Buchungen passen zur Suche.`
 }
 
 /** What the recognition read, to compare with the rows. */
@@ -221,36 +287,29 @@ function ErkanntZeile({ erkannt }: { erkannt: NonNullable<Beleg['erkannt']> }) {
   )
 }
 
-function KandidatZeile({
-  kandidat,
-  name,
-  gewaehlt,
-  onWaehlen,
-}: {
-  kandidat: Kandidat & { gruende: string[]; anzahlBelege: number; art: BuchungView['art'] }
-  name: string
-  gewaehlt: boolean
-  onWaehlen: () => void
-}) {
+/** „noch ohne Beleg“, „hat schon einen Beleg“; the Buchung of an invoice of the application has it without a file. */
+function belegeText(zeile: Zeile): string {
+  if (!zeile.mitBeleg) return 'noch ohne Beleg'
+  if (zeile.anzahlBelege === 0) return 'Buchung einer Rechnung'
+  return zeile.anzahlBelege === 1 ? 'hat schon einen Beleg' : `hat schon ${zeile.anzahlBelege} Belege`
+}
+
+function KandidatZeile({ zeile, name, gewaehlt, onWaehlen }: { zeile: Zeile; name: string; gewaehlt: boolean; onWaehlen: () => void }) {
   return (
     <label className="flex cursor-pointer items-start gap-3 rounded-control border border-line px-3 py-2.5 hover:bg-sunken has-[:checked]:border-accent has-[:checked]:bg-accent-soft">
-      <input type="radio" name={name} value={kandidat.id} checked={gewaehlt} onChange={onWaehlen} className="mt-1 size-5 shrink-0 accent-accent" />
+      <input type="radio" name={name} value={zeile.id} checked={gewaehlt} onChange={onWaehlen} className="mt-1 size-5 shrink-0 accent-accent" />
       <span className="grid min-w-0 flex-1 gap-1">
         <span className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
-          <span className="min-w-0 font-semibold [overflow-wrap:anywhere]">{kandidat.partnerName}</span>
-          <Amount value={kandidat.brutto} />
+          <span className="min-w-0 font-semibold [overflow-wrap:anywhere]">{zeile.partnerName}</span>
+          <Amount value={zeile.brutto} />
         </span>
         <span className="text-sm text-ink-muted [overflow-wrap:anywhere]">
-          {formatDate(kandidat.belegdatum)} · {kandidat.art} · Nr. {kandidat.belegnummer} ·{' '}
-          {kandidat.anzahlBelege === 0 ? 'noch ohne Beleg' : kandidat.anzahlBelege === 1 ? 'hat schon einen Beleg' : `hat schon ${kandidat.anzahlBelege} Belege`}
+          {formatDate(zeile.belegdatum)} · {zeile.art} · Nr. {zeile.belegnummer} · {belegeText(zeile)}
         </span>
-        {kandidat.gruende.length > 0 ? (
-          <span className="flex flex-wrap gap-1.5">
-            {kandidat.gruende.map((grund) => (
-              <Badge key={grund} tone="accent">
-                {grund}
-              </Badge>
-            ))}
+        {zeile.passung ? (
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <StaerkeBadge staerke={zeile.passung.staerke} />
+            <Gruende gruende={zeile.passung.gruende} />
           </span>
         ) : null}
       </span>

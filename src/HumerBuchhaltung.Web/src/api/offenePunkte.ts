@@ -141,6 +141,11 @@ export interface OffenePunkte {
   bankzeilen: Wartend | null
   /** The Arbeitnehmerveranlagung of the year before today's that is open, or whose Lohnzettel are missing; only for a Privatperson. */
   veranlagung: VeranlagungOffen | null
+  /**
+   * The pairs of Buchungen of the year that likely count one business case twice (docs/DOPPELTE.md); null when there is
+   * none. A quiet hint, never the next step.
+   */
+  moeglicheDoppelte?: number | null
 }
 
 export const offenePunkteKeys = {

@@ -37,7 +37,6 @@ const statusHints: Record<BuchungStatus, string> = {
  * The filters of the Buchungsliste. Period, Art and search are always in view; Status, Partner,
  * Kategorie, „ohne Beleg“, „unbezahlt“ and „ohne Bankzeile“ open on demand and show as removable
  * chips while set, so that the active filters are always recognisable even with the panel closed.
- * The pair of a possible duplicate is chosen at the row and shows only as a chip.
  */
 export function BuchungenFilter({
   filter,
@@ -46,7 +45,6 @@ export function BuchungenFilter({
   options,
   partnerName,
   kategorieName,
-  doppeltName,
   searchRef,
   onChange,
 }: {
@@ -57,8 +55,6 @@ export function BuchungenFilter({
   options: FilterOptions
   partnerName: string | undefined
   kategorieName: string | undefined
-  /** The Buchung whose possible duplicates are shown: „RE-2026-0231 vom 24.09.2026“. */
-  doppeltName: string | undefined
   searchRef: Ref<HTMLInputElement>
   onChange: (patch: Partial<BuchungenSuche>) => void
 }) {
@@ -81,7 +77,6 @@ export function BuchungenFilter({
   if (filter.ohneBeleg) chips.push({ key: 'ohneBeleg', label: 'Nur ohne Beleg' })
   if (filter.unbezahlt) chips.push({ key: 'unbezahlt', label: 'Nur unbezahlte' })
   if (filter.ohneBankzeile) chips.push({ key: 'ohneBankzeile', label: 'Nur ohne Bankzeile' })
-  if (filter.doppelt) chips.push({ key: 'doppelt', label: `Möglicherweise doppelt: ${doppeltName ?? 'unbekannte Buchung'}` })
 
   const art = filter.art ?? 'alle'
   const einnahmeKategorien = options.kategorien.filter((kategorie) => kategorie.art === 'Einnahme')

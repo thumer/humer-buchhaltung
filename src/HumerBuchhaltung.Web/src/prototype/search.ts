@@ -40,7 +40,7 @@ function flag(value: unknown): true | undefined {
  * Filters and order of the Buchungsliste. `zeitraum` is a Meldezeitraum ID ("2026-Q3");
  * `markiert` is the Buchung just saved, marked in the list until the filters change.
  * `unbezahlt`: only Buchungen without payment; `ohneBankzeile`: paid by bank, but no bank line
- * proves it; `doppelt`: a Buchung ID, shown together with the rows that may be the same case.
+ * proves it. Possible duplicates have their own page (src/doppelte); an old address with `doppelt` simply shows the list.
  */
 export interface BuchungenSuche {
   zeitraum?: string
@@ -52,7 +52,6 @@ export interface BuchungenSuche {
   ohneBeleg?: boolean
   unbezahlt?: boolean
   ohneBankzeile?: boolean
-  doppelt?: string
   /** Left out for the usual order by date, oldest first. */
   sortierung?: Sortierung
   markiert?: string
@@ -69,7 +68,6 @@ export function validateBuchungenSuche(search: Search): BuchungenSuche {
     ohneBeleg: flag(search['ohneBeleg']),
     unbezahlt: flag(search['unbezahlt']),
     ohneBankzeile: flag(search['ohneBankzeile']),
-    doppelt: text(search['doppelt']),
     sortierung: oneOf(search['sortierung'], sortierungen),
     markiert: text(search['markiert']),
   })

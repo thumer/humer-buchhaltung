@@ -10,6 +10,7 @@ import type {
   KeinGeschaeftsfallGrund,
 } from '../api/bank.ts'
 import type { BuchungEingabe, SteuerschluesselKey } from '../prototype/model.ts'
+import { formatEuro } from '../ui/format.ts'
 
 // Words and small helpers of the bank page. Nothing here matches lines or calculates an amount: proposals, counts and sums
 // come from the server.
@@ -75,6 +76,13 @@ export const merkmalText: Record<BankregelMerkmal, string> = {
   Text: 'Text',
 }
 
+/** Whether the Buchungen of a proposal go both ways: a line that nets a credit and its invoice (`Saldo` on the server). */
+export const gemischt = (vorschlag: Pick<BankVorschlag, 'posten'>) =>
+  vorschlag.posten.some((posten) => posten.betrag > 0) && vorschlag.posten.some((posten) => posten.betrag < 0)
+
+/** The name of a proposal; a net of both directions is a „Verrechnung“, not a Sammelzahlung. */
+export const vorschlagName = (vorschlag: Pick<BankVorschlag, 'art' | 'posten'>) => (gemischt(vorschlag) ? 'Verrechnung' : vorschlagTitel[vorschlag.art])
+
 /** Whether a proposal assigns the line to Buchungen that exist. */
 export const istZuordnung = (vorschlag: BankVorschlag) =>
   vorschlag.art === 'Zuordnung' || vorschlag.art === 'Sammelzahlung' || vorschlag.art === 'Teilzahlung'
@@ -100,6 +108,12 @@ export function teileListe(teile: BankzeileTeile): { label: string; wert: string
     ['Vorspann', teile.vorspann],
   ]
   return liste.flatMap(([label, wert]) => (wert?.trim() ? [{ label, wert }] : []))
+}
+
+/** „+80,00 €“, „−17,14 €“: an amount of the account with its direction, as the server's sentences write it. */
+export function mitVorzeichen(betrag: number): string {
+  const ohne = formatEuro(Math.abs(betrag))
+  return betrag > 0 ? `+${ohne}` : betrag < 0 ? `−${ohne}` : ohne
 }
 
 /** „Eingang“ or „Ausgang“ by the sign of the account. */

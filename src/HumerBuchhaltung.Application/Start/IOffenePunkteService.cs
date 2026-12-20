@@ -104,6 +104,9 @@ public enum NaechsterSchritt
 /// quiet hint, never the next step before a deadline. <see cref="Bankzeilen"/> are the imported bank lines nobody has cleared
 /// yet, whatever their year (null for a Mandant without imported lines). <see cref="Veranlagung"/> is what is open about the
 /// Arbeitnehmerveranlagung of the year before today's, for a Privatperson only (<see cref="IVeranlagungService.OffenAsync"/>).
+/// <see cref="MoeglicheDoppelte"/> counts the pairs of Buchungen of <see cref="Jahr"/> that are likely the same business case
+/// (<see cref="Buchhaltung.IDoppelteService.MoeglicheDoppelteAsync"/>), null when there is none: a quiet hint, never the next
+/// step.
 /// </summary>
 public sealed record OffenePunkteView(
     int Jahr,
@@ -122,7 +125,8 @@ public sealed record OffenePunkteView(
     NaechsterSchritt NaechsterSchritt,
     Wartend? Bankzeilen = null,
     int? AbschliessbaresJahr = null,
-    VeranlagungOffen? Veranlagung = null);
+    VeranlagungOffen? Veranlagung = null,
+    int? MoeglicheDoppelte = null);
 
 /// <summary>What is open in the Mandant of the current request, for the start page. Reads only.</summary>
 public interface IOffenePunkteService

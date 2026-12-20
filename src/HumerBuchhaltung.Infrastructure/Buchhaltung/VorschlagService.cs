@@ -205,8 +205,12 @@ internal sealed class VorschlagService(AppDbContext context, MandantScope scope,
         var vorschlaege = await LoadTrackedAsync(bestaetigungen!.Select(entry => entry.Id), cancellationToken);
         var perioden = await BuchungenQuery.PeriodenAsync(context, cancellationToken);
 
+        // What each Vorschlag has besides its fields – its Belege, the bank line it was made from – for the rule of the same
+        // business case (docs/DOPPELTE.md).
+        var kurzformen = (await Geschaeftsfaelle.KurzformenAsync(context, [.. vorschlaege.Values], perioden, cancellationToken)).ToDictionary(kurz => kurz.Id);
         var problems = new List<VorschlagProblem>();
         var plan = new List<(Buchung Buchung, int Version, BuchungData? Geaendert, BuchungStichtag Stichtag)>();
+        var geplant = new List<(BuchungKurzform Kurz, GeschaeftsfallSeite Seite)>();
         foreach (var bestaetigung in bestaetigungen!)
         {
             var vorschlag = vorschlaege.GetValueOrDefault(bestaetigung.Id);
@@ -248,13 +252,29 @@ internal sealed class VorschlagService(AppDbContext context, MandantScope scope,
 
             stichtag = eingeordnet;
 
-            if (!bestaetigung.TrotzdemSpeichern && (await _checks.DuplicateAsync(data, perioden, cancellationToken) ?? ImSelbenSchritt(data)) is { } existing)
+            var kurz = kurzformen[vorschlag!.Id];
+            var seite = Geschaeftsfaelle.Seite(data, kurz.HatBeleg, kurz.HatBankzeile || kurz.Herkunft == Herkunft.Bank, [.. kurz.Bankzeilen.Select(zeile => zeile.Text)]);
+            if (!bestaetigung.TrotzdemSpeichern)
             {
-                problems.Add(new VorschlagProblem(bestaetigung.Id, BuchungResult.Duplicate(existing)));
-                continue;
+                var doppelte = await _checks.DoppelteAsync(seite, perioden, cancellationToken);
+                if (doppelte.Count == 0)
+                {
+                    // Two Vorschläge of the same business case confirmed together would count it twice as well.
+                    doppelte = [.. geplant
+                        .Select(entry => (entry.Kurz, Vergleich: Geschaeftsfall.Vergleichen(seite, entry.Seite)))
+                        .Where(entry => entry.Vergleich is { Staerke: >= GeschaeftsfallStaerke.Wahrscheinlich })
+                        .Select(entry => Geschaeftsfaelle.Treffer(entry.Kurz, entry.Vergleich!))];
+                }
+
+                if (doppelte.Count > 0)
+                {
+                    problems.Add(new VorschlagProblem(bestaetigung.Id, BuchungResult.Duplicate(doppelte)));
+                    continue;
+                }
             }
 
-            plan.Add((vorschlag!, bestaetigung.Version!.Value, bestaetigung.Buchung is null ? null : data, stichtag));
+            plan.Add((vorschlag, bestaetigung.Version!.Value, bestaetigung.Buchung is null ? null : data, stichtag));
+            geplant.Add((kurz, seite));
         }
 
         if (problems.Count > 0)
@@ -282,17 +302,6 @@ internal sealed class VorschlagService(AppDbContext context, MandantScope scope,
 
         var views = (await BuchungViews.ToViewsAsync(context, [.. plan.Select(entry => entry.Buchung)], perioden, cancellationToken)).ToDictionary(view => view.Id);
         return VorschlaegeResult<BuchungView>.Ok([.. plan.Select(entry => views[entry.Buchung.Id])]);
-
-        // Two Vorschläge of the same document confirmed together would count it twice as well.
-        BuchungVerweis? ImSelbenSchritt(BuchungData data)
-        {
-            var nummer = Checker.Clean(data.Belegnummer);
-            var frueher = plan.FirstOrDefault(entry =>
-                (entry.Geaendert ?? entry.Buchung.ToData()) is var other
-                && other.GeschaeftspartnerId == data.GeschaeftspartnerId
-                && string.Equals(Checker.Clean(other.Belegnummer), nummer, StringComparison.OrdinalIgnoreCase));
-            return frueher.Buchung is null ? null : new BuchungVerweis(frueher.Buchung.Id, frueher.Buchung.Belegnummer, frueher.Stichtag.Tag);
-        }
     }
 
     public async Task<VorschlaegeResult<VorschlagView>> RejectAsync(IReadOnlyList<VorschlagVersion> vorschlaege, CancellationToken cancellationToken)
@@ -594,7 +603,10 @@ internal sealed class VorschlagService(AppDbContext context, MandantScope scope,
                     vorschlag.Belegdatum,
                     vorschlag.Positionen.Sum(position => position.Brutto),
                     vorschlag.Art,
-                    vorschlag.Id)),
+                    vorschlag.Id,
+                    vorschlag.Zahlungsdatum,
+                    views[vorschlag.Id].BelegIds.Count > 0,
+                    views[vorschlag.Id].Bankzeilen.Count > 0 || vorschlag.Herkunft == Herkunft.Bank)),
             ],
             cancellationToken);
         var hinweise = await Uebernahmen.UebernahmeHinweise.FuerBuchungenAsync(context, [.. vorschlaege.Select(vorschlag => vorschlag.Id)], cancellationToken);

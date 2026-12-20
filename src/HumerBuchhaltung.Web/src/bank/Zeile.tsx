@@ -8,7 +8,7 @@ import { formatCount, formatDate, formatDateTime } from '../ui/format.ts'
 import { Amount } from '../ui/Layout.tsx'
 import { Menu, MenuItem } from '../ui/Menu.tsx'
 import { PostenZeile } from './Dialoge.tsx'
-import { grundText, istZuordnung, kurzText, richtung, standText, teileListe, vorschlagTitel } from './texte.ts'
+import { gemischt, grundText, istZuordnung, kurzText, richtung, standText, teileListe, vorschlagName } from './texte.ts'
 
 /** What the page does for a step chosen on a line; dialogs and messages live there. */
 export interface ZeileAktionen {
@@ -109,7 +109,7 @@ export function BankZeile({
           {weitere.length > 0 ? (
             <Disclosure
               label={`Weitere Vorschläge (${weitere.length})`}
-              summary={weitere.map((vorschlag) => vorschlagTitel[vorschlag.art]).join(', ')}
+              summary={weitere.map(vorschlagName).join(', ')}
               open={weitereOffen}
               onOpenChange={setWeitereOffen}
             >
@@ -146,7 +146,7 @@ function VorschlagAnsicht({ vorschlag }: { vorschlag: BankVorschlag }) {
   return (
     <div className="grid gap-2 rounded-control bg-sunken px-3.5 py-3">
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="font-semibold">Vorschlag: {vorschlagTitel[vorschlag.art]}</span>
+        <span className="font-semibold">Vorschlag: {vorschlagName(vorschlag)}</span>
         {vorschlag.eindeutig ? <Badge tone="accent">eindeutig</Badge> : null}
       </p>
       {vorschlag.begruendung.length > 0 ? (
@@ -160,7 +160,8 @@ function VorschlagAnsicht({ vorschlag }: { vorschlag: BankVorschlag }) {
         <ul className="grid gap-2">
           {vorschlag.posten.map((posten) => (
             <li key={posten.buchungId}>
-              <PostenZeile posten={posten} />
+              {/* A line that nets Buchungen of both directions: each part with its direction. */}
+              <PostenZeile posten={posten} vorzeichen={gemischt(vorschlag)} />
             </li>
           ))}
         </ul>

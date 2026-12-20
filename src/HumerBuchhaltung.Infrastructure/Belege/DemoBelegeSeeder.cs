@@ -141,7 +141,7 @@ internal static class DemoBelegeSeeder
     ]);
 
     /// <summary>An invoice or credit note on one A4 page, marked as an example all over.</summary>
-    private static byte[] Invoice(
+    internal static byte[] Invoice(
         string aussteller,
         string anschrift,
         string titel,

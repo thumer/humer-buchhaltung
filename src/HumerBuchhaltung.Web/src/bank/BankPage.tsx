@@ -26,7 +26,7 @@ import { Card, PageHeader, RowButton, RowList, RowTitle, Section, Toolbar } from
 import { Segmented } from '../ui/Segmented.tsx'
 import { useToast } from '../ui/Toast.tsx'
 import { GelernteRegeln, OffenePosten } from './Abgleich.tsx'
-import { AlleEindeutigenDialog, AndereBuchungDialog, KeinGeschaeftsfallDialog, NeueBuchungDialog, ZuordnenDialog } from './Dialoge.tsx'
+import { AlleEindeutigenDialog, AndereBuchungDialog, KeinGeschaeftsfallDialog, NeueBuchungDialog, ZuordnenDialog, ZuruecknehmenDialog } from './Dialoge.tsx'
 import { AuszugImport } from './Import.tsx'
 import { formatIban, grundText } from './texte.ts'
 import { BankZeile, type ZeileAktionen } from './Zeile.tsx'
@@ -43,6 +43,7 @@ type Dialog =
   | { art: 'neu'; zeile: Bankbewegung; neueBuchung: BankNeueBuchung }
   | { art: 'kein'; zeile: Bankbewegung; grund: KeinGeschaeftsfallGrund | null }
   | { art: 'alle'; kontoId: string }
+  | { art: 'zuruecknehmen'; zeile: Bankbewegung }
 
 const lead = 'Kontoauszüge importieren und jede Zeile klären: einer Buchung zuordnen, eine neue anlegen oder als kein Geschäftsfall markieren.'
 
@@ -214,6 +215,11 @@ function Konto({
       )
     },
     zuruecknehmen: (zeile) => {
+      // When the server has a sentence about what taking back does, the person reads it first.
+      if (zeile.hinweis) {
+        setDialog({ art: 'zuruecknehmen', zeile })
+        return
+      }
       setLaufend(zeile.id)
       zuruecknehmen.mutate(
         { id: zeile.id, version: zeile.version },
@@ -382,6 +388,17 @@ function Konto({
         />
       ) : null}
       {dialog?.art === 'alle' ? <AlleEindeutigenDialog mandantId={mandantId} kontoId={dialog.kontoId} onDone={zugeordnet} onClose={() => setDialog(null)} /> : null}
+      {dialog?.art === 'zuruecknehmen' ? (
+        <ZuruecknehmenDialog
+          mandantId={mandantId}
+          zeile={dialog.zeile}
+          onDone={() => {
+            setDialog(null)
+            toast({ text: 'Zurückgenommen. Die Zeile ist wieder ungeklärt.' })
+          }}
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
     </>
   )
 }

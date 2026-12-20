@@ -43,7 +43,7 @@ internal static class BuchungAnswers
             BuchungFailure.Stale => Conflict(
                 "Inzwischen geändert",
                 texts.Stale ?? "Diese Buchung wurde inzwischen an anderer Stelle geändert. Bitte die Seite neu laden und die Änderung noch einmal eintragen."),
-            BuchungFailure.Duplicate => Duplicate(result.Dublette!),
+            BuchungFailure.Duplicate => Duplicate(result),
             BuchungFailure.AlreadyCancelled => Conflict(
                 "Schon storniert",
                 "Diese Buchung ist bereits storniert. Ein zweites Storno würde sie doppelt aufheben."),
@@ -140,20 +140,26 @@ internal static class BuchungAnswers
             $"Das Jahr {jahr} ist abgeschlossen. Dort wird nichts mehr gebucht, geändert oder gelöscht. Korrekturen laufen als Storno oder als neue Buchung mit einem Datum im offenen Jahr.");
 
     /// <summary>
-    /// The same Beleg seems booked already. The answer names the Buchung found and, as field errors,
+    /// The same business case seems booked already (docs/DOPPELTE.md). The answer names the best Buchung found as
+    /// <c>bestehendeBuchung</c> and every one found, best first, with how sure and why as <c>doppelte</c>; as field errors it
     /// says so at the Belegnummer and at the flag that saves anyway.
     /// </summary>
-    private static Refusal Duplicate(BuchungVerweis existing)
+    private static Refusal Duplicate(BuchungResult result)
     {
-        var detail = string.Create(
-            CultureInfo.InvariantCulture,
-            $"Zu diesem Partner gibt es schon eine Buchung mit der Belegnummer {existing.Belegnummer} vom {existing.Datum:dd.MM.yyyy}. Ein Beleg, der zweimal gebucht wird, zählt doppelt. Ist es wirklich ein anderer Beleg, bitte „Trotzdem speichern“ wählen.");
+        var doppelte = result.Doppelte ?? [];
+        var erste = doppelte.Count > 0 ? doppelte[0] : null;
+        var gleicheNummer = erste is null || erste.Gruende.Any(grund => grund.Grund == GeschaeftsfallGrund.GleicheBelegnummer);
+        var detail = erste is not null
+            ? DoppelteTexte.Gestoppt(erste.Buchung, gleicheNummer)
+            : string.Create(
+                CultureInfo.InvariantCulture,
+                $"Zu diesem Partner gibt es schon eine Buchung mit der Belegnummer {result.Dublette!.Belegnummer} vom {result.Dublette.Datum:dd.MM.yyyy}. Ein Beleg, der zweimal gebucht wird, zählt doppelt. Ist es wirklich ein anderer Beleg, bitte „Trotzdem speichern“ wählen.");
         return new Refusal(
             StatusCodes.Status409Conflict,
-            "Beleg schon gebucht",
+            gleicheNummer ? "Beleg schon gebucht" : "Wahrscheinlich schon gebucht",
             detail,
             new Dictionary<string, string[]> { ["belegnummer"] = [detail], [TrotzdemField] = [detail] },
-            new Dictionary<string, object?> { ["bestehendeBuchung"] = existing });
+            new Dictionary<string, object?> { ["bestehendeBuchung"] = result.Dublette, ["doppelte"] = doppelte });
     }
 
     /// <summary>The Buchung belongs to a yearly transfer and is changed or taken back only there.</summary>
