@@ -37,7 +37,8 @@ export function UvaHinweis({ mandantId, uva }: { mandantId: string; uva: Buchung
         <span className="mt-1 block font-medium">
           {verschoben
             ? `Seit der Meldung geändert: Sie zählt jetzt ${uva.bezeichnung ? `im ${uva.bezeichnung}` : 'in keinem Zeitraum'} – die UVA zeigt den Unterschied.`
-            : 'Seit der Meldung geändert – die UVA zeigt den Unterschied.'}
+            : /* A change that moves no reported figure (the net amount of an Ausgabe) shows no difference there. */
+              'Seit der Meldung geändert. Ändert das einen gemeldeten Wert, zeigt die UVA den Unterschied.'}
         </span>
       ) : null}
       <span className="mt-1 block">

@@ -1,6 +1,6 @@
 # Doppelt gebuchte Geschäftsfälle
 
-Stand 20.12.2026
+Stand 21.12.2026
 
 Derselbe Geschäftsfall wird leicht zweimal gebucht: einmal auf der Bankseite aus der Zeile, später noch einmal aus dem Beleg – oder zweimal aus demselben Beleg. Dann zählt er in UVA und Einnahmen-Ausgaben-Rechnung doppelt. Die Anwendung hält die zweite Buchung auf, findet Paare, die schon gebucht sind, und führt zwei Buchungen zu einer zusammen. Sie entscheidet nie selbst: Zusammenführen und „ist nicht doppelt“ sind Schritte einer Person.
 
@@ -55,6 +55,18 @@ Abgelehnt (409 „Nicht zusammenführbar“ mit `ablehnung.grund` und einem Satz
 ## Ist nicht doppelt
 
 `POST …/buchungen/nicht-doppelt` (`buchungId`, `andereBuchungId`) merkt sich ein Paar als verschieden (Tabelle `core.NichtDoppelt`, Migration `AddNichtDoppelt`); es verschwindet aus der Liste und steht dort unter `nichtDoppelt`. `DELETE …/buchungen/nicht-doppelt/{id}` nimmt das zurück. Die Entscheidung gilt nur dem Paar: eine dritte Buchung desselben Falls wird weiter aufgehalten. Sie steht im Änderungsprotokoll und in der Sicherung.
+
+## Bereinigen, Schritt für Schritt
+
+Für Bücher, in denen schon doppelt gebucht wurde. Nichts davon geschieht von selbst; jede Änderung bestätigt eine Person, und jede steht im Änderungsprotokoll.
+
+1. **„Buchungen“ → „Doppelte prüfen“** öffnen und das Jahr wählen. Je Paar die Vorschau lesen und „Zusammenführen“ wählen: Es bleibt die Buchung mit dem Beleg, sie bekommt Bankzeile und Zahlung der anderen. Ist es doch nicht derselbe Fall: „Ist nicht doppelt“.
+2. **Ein Paar mit verschiedenen Beträgen** wird nicht zusammengeführt. Zuerst den Betrag der falschen Buchung berichtigen (öffnen, ändern, speichern), dann zusammenführen – oder die falsche Buchung löschen und die Bankzeile auf der Bankseite der richtigen zuordnen.
+3. **Eine Buchung, die schon storniert wurde:** Ihre Bankzeile gilt wieder als ungeklärt. Auf der Bankseite die Zeile öffnen und der Buchung mit dem Beleg zuordnen. Das Storno-Paar bleibt stehen und zählt zusammen null.
+4. **„Bank“ → ungeklärte Zeilen:** Den Vorschlag lesen. Nennt er eine Buchung, die schon bezahlt ist, stehen beide Tage dabei; „Zahlungsdatum der Bank übernehmen“ angehakt lassen, wenn der Tag der Bank stimmt. Eine Zeile, die Gutschrift und Rückrechnung verrechnet, zeigt beide Teile mit Vorzeichen. „Buchung anlegen“ nur wählen, wenn es zu der Zeile wirklich noch keine Buchung gibt – die Anwendung fragt sonst nach.
+5. **Zum Schluss die Probe:** „Doppelte prüfen“ ist leer, auf der Bankseite ist keine Zeile mehr ungeklärt, und in der Buchungsliste hat jede bezahlte Buchung des Zeitraums eine Bankzeile – der Filter „Nur ohne Bankzeile“ zeigt, was über die Bank bezahlt ist und noch keine hat. Erst danach die UVA des Zeitraums ansehen.
+
+Ist der Zeitraum schon gemeldet, ändert das Bereinigen die Meldung nicht; die Seite „UVA“ zeigt danach den Unterschied (`docs/AENDERN-STATT-STORNO.md`).
 
 ## Demo
 
