@@ -1,4 +1,4 @@
-import type { UvaErgebnis, UvaKennzahl, UvaPosten, UvaZeitraum } from '../../../api/uva.ts'
+import type { UvaBuchungAbweichung, UvaErgebnis, UvaKennzahl, UvaPosten, UvaZeitraum } from '../../../api/uva.ts'
 import { formatAmount, formatDate, formatEuro } from '../../../ui/format.ts'
 import type { Einzelposten } from '../../model.ts'
 
@@ -39,7 +39,7 @@ export function alsEinzelposten(posten: readonly UvaPosten[]): Einzelposten[] {
     datum: entry.datum,
     belegnummer: entry.belegnummer,
     partnerName: entry.partnerName,
-    // An Ausgabe caught up from a reported period keeps its own date and says where it comes from.
+    // Only older data: an Ausgabe caught up under the former rule keeps its own date and says where it comes from.
     bezeichnung: entry.nachgeholtAus ? `${entry.bezeichnung} · nachgeholt aus ${entry.nachgeholtAus}` : entry.bezeichnung,
     betrag: entry.betrag,
   }))
@@ -74,6 +74,27 @@ export function fuerFinanzOnline(betrag: number): string {
 /** „Guthaben 101,00 €“, „Zahllast 52,00 €“ or „nichts zu zahlen“. */
 export function ergebnisText(ergebnis: UvaErgebnis): string {
   return ergebnis.betrag === 0 ? 'nichts zu zahlen' : `${ergebnis.art} ${formatEuro(ergebnis.betrag)}`
+}
+
+/**
+ * Which way a difference of Kennzahl 095 goes, in words: „2,40 € zugunsten der Firma“. The difference is the server's,
+ * by the books minus as reported (positive: more to pay or less credit); here it is only compared with zero.
+ */
+export function unterschiedText(differenz: number): string {
+  if (differenz === 0) return 'kein Unterschied'
+  return `${formatEuro(Math.abs(differenz))} ${differenz < 0 ? 'zugunsten der Firma' : 'zugunsten des Finanzamts'}`
+}
+
+/** Why a Buchung makes the books differ from the report, in words. */
+export function abweichungsgrundText(abweichung: UvaBuchungAbweichung): string {
+  switch (abweichung.grund) {
+    case 'NichtGemeldet':
+      return 'nach der Meldung dazugekommen'
+    case 'Geaendert':
+      return 'seit der Meldung geändert'
+    case 'Verschoben':
+      return abweichung.jetztIn ? `zählt jetzt im ${abweichung.jetztIn}` : 'zählt jetzt in keinem Zeitraum'
+  }
 }
 
 /**

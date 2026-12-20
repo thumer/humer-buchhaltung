@@ -1,23 +1,24 @@
-import { ChevronRight } from 'lucide-react'
 import { useState, type Ref } from 'react'
 import { ApiError } from '../../../api/client.ts'
-import { useBerichtigeUva, type UvaAbweichung, type UvaAuswertung, type UvaMeldung } from '../../../api/uva.ts'
+import { useBerichtigeUva, type UvaAuswertung, type UvaMeldung } from '../../../api/uva.ts'
 import { useMandantId } from '../../../app/mandantContext.ts'
 import { Button } from '../../../ui/Button.tsx'
 import { Dialog, DialogActions } from '../../../ui/Dialog.tsx'
 import { Notice } from '../../../ui/Feedback.tsx'
 import { DateField } from '../../../ui/Field.tsx'
-import { formatCount, formatDate } from '../../../ui/format.ts'
-import { Amount, Section } from '../../../ui/Layout.tsx'
-import { DataTable } from '../../../ui/Table.tsx'
+import { formatDate } from '../../../ui/format.ts'
+import { Section } from '../../../ui/Layout.tsx'
 import { useToast } from '../../../ui/Toast.tsx'
-import { anzahlBuchungen, ergebnisText, zeitraumWort } from './uva.ts'
+import { ergebnisText } from './uva.ts'
 
 /** The reports of a period, oldest first: the first one and every Berichtigung, by whom and when. */
 export function Verlauf({ meldungen }: { meldungen: readonly UvaMeldung[] }) {
   if (meldungen.length === 0) return null
   return (
-    <Section title="Meldungen" lead="Was hier gemeldet ist, bleibt so stehen. Eine Korrektur ist eine Berichtigung, die als eigene Meldung dazukommt.">
+    <Section
+      title="Meldungen"
+      lead="Was gemeldet ist, bleibt so stehen. Eine Berichtigung kommt als eigene Meldung dazu; die Meldung davor bleibt, wie sie war. Verglichen wird mit der neuesten."
+    >
       <ol className="grid gap-2">
         {meldungen.map((meldung) => (
           <li key={meldung.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-card border border-line bg-surface px-4 py-3">
@@ -37,99 +38,33 @@ export function Verlauf({ meldungen }: { meldungen: readonly UvaMeldung[] }) {
 }
 
 /**
- * Today's data differ from what was reported: per Kennzahl reported, today and the difference,
- * each with the Buchungen behind it.
- */
-export function Abweichung({ auswertung, onOpen }: { auswertung: UvaAuswertung; onOpen: (abweichung: UvaAbweichung) => void }) {
-  const { zeitraum, abweichungen, nachtraege, ergebnis } = auswertung
-  const wort = zeitraumWort(zeitraum)
-  const letzte = zeitraum.gemeldet
-  if (!zeitraum.abweichung || !letzte || !ergebnis) return null
-  const ursachen = anzahlBuchungen(abweichungen.flatMap((entry) => entry.posten))
-
-  return (
-    <Section
-      title="Weicht von der Meldung ab"
-      lead={
-        <>
-          Gemeldet ist {ergebnisText(letzte.ergebnis)}; mit den Buchungen von heute ergibt sich {ergebnisText(ergebnis)}.{' '}
-          {nachtraege.length > 0
-            ? `Der Grund: ${formatCount(anzahlBuchungen(nachtraege), 'Buchung', 'Buchungen')} in diesem ${wort}, die in keiner Meldung enthalten ${anzahlBuchungen(nachtraege) === 1 ? 'ist' : 'sind'}.`
-            : 'Die Abweichung kommt nicht von einzelnen Buchungen, etwa nach einer Änderung im Steuerprofil.'}{' '}
-          Damit die Meldung stimmt, wird in FinanzOnline eine Berichtigung mit den Werten unten abgegeben und danach hier markiert.
-        </>
-      }
-    >
-      <DataTable
-        caption={`Abweichungen ${zeitraum.bezeichnung}`}
-        dense
-        rows={abweichungen}
-        rowKey={(entry) => entry.nummer}
-        onOpen={onOpen}
-        columns={[
-          {
-            key: 'kennzahl',
-            header: 'Kennzahl',
-            cell: (entry) => (
-              <span className="grid">
-                <span className="font-semibold tabular-nums">KZ {entry.nummer}</span>
-                <span className="text-sm text-ink-muted">{entry.label}</span>
-              </span>
-            ),
-          },
-          { key: 'gemeldet', header: 'Gemeldet', align: 'right', hideOnPhone: true, cell: (entry) => <Amount value={entry.gemeldet} /> },
-          { key: 'heute', header: 'Heute', align: 'right', hideOnPhone: true, cell: (entry) => <Amount value={entry.heute} /> },
-          {
-            key: 'differenz',
-            header: 'Unterschied',
-            align: 'right',
-            cell: (entry) => (
-              <span className="inline-flex items-center gap-1">
-                <span className="grid justify-items-end">
-                  <Amount value={entry.differenz} emphasis />
-                  {entry.steuerDifferenz ? (
-                    <span className="text-sm text-ink-muted">
-                      Steuer <Amount value={entry.steuerDifferenz} />
-                    </span>
-                  ) : null}
-                  <span className="text-sm text-ink-muted sm:hidden">
-                    gemeldet <Amount value={entry.gemeldet} />
-                  </span>
-                </span>
-                <ChevronRight aria-hidden="true" className="size-4 text-ink-muted" />
-              </span>
-            ),
-          },
-        ]}
-      />
-      <p className="mt-2 text-sm text-ink-muted">
-        {ursachen > 0 ? `Jede Zeile zeigt die ${ursachen === 1 ? 'Buchung, die' : 'Buchungen, die'} den Unterschied ausmach${ursachen === 1 ? 't' : 'en'}.` : null}
-      </p>
-    </Section>
-  )
-}
-
-/**
- * Once the Berichtigung is sent in FinanzOnline, it is marked here with the day it was sent;
- * that is a report of its own, and the first one stays as it was.
+ * Once a Berichtigung with the figures by the books is sent in FinanzOnline, it is marked here with the day it was sent.
+ * It is a report of its own; the one before stays as it was, and from then on the books are compared with the Berichtigung.
+ * Only while the books differ from the newest report: the server refuses otherwise.
  */
 export function BerichtigungMelden({
   auswertung,
+  unterschied,
   heute,
   buttonRef,
   onBerichtigt,
 }: {
   auswertung: UvaAuswertung
+  /** Whether the books differ from the newest report. */
+  unterschied: boolean
   heute: string
   buttonRef: Ref<HTMLButtonElement>
   onBerichtigt: () => void
 }) {
   const [fragen, setFragen] = useState(false)
   const letzte = auswertung.zeitraum.gemeldet
-  if (!auswertung.zeitraum.abweichung || !letzte) return null
+  if (!unterschied || !letzte) return null
 
   return (
-    <Section title="Berichtigung abgeschickt?" lead="Ist die berichtigte UVA in FinanzOnline abgeschickt, hier markieren. Das sperrt auch die Buchungen, die dazugekommen sind.">
+    <Section
+      title="Berichtigung abgeschickt?"
+      lead="Wer den Unterschied jetzt melden will, gibt in FinanzOnline eine berichtigte UVA mit den Werten laut Büchern ab. Ist sie abgeschickt, hier markieren."
+    >
       <Button ref={buttonRef} variant="primary" onClick={() => setFragen(true)} className="max-sm:w-full">
         Berichtigung als gemeldet markieren …
       </Button>
@@ -198,8 +133,9 @@ function BerichtigungDialog({
       >
         <p>Bitte erst markieren, wenn die berichtigte UVA in FinanzOnline abgeschickt ist. Danach gilt:</p>
         <ul className="grid list-disc gap-2 pl-5">
-          <li>Die Berichtigung wird als eigene Meldung gespeichert; die Meldung vom {formatDate(letzte.gemeldetAm)} bleibt, wie sie war.</li>
-          <li>Die Buchungen, die seit der Meldung dazugekommen sind, sind dann ebenfalls gesperrt.</li>
+          <li>Die Berichtigung wird mit den Werten laut Büchern als eigene Meldung gespeichert.</li>
+          <li>Die Meldung vom {formatDate(letzte.gemeldetAm)} bleibt, wie sie war, und steht weiter unter „Meldungen“.</li>
+          <li>Ab dann vergleicht diese Seite die Bücher mit der Berichtigung. Die Buchungen bleiben änderbar, bis das Jahr abgeschlossen ist.</li>
         </ul>
         <DateField
           label="Berichtigung abgeschickt am"
@@ -211,8 +147,8 @@ function BerichtigungDialog({
           error={feldFehler}
         />
         <p>
-          Berichtigt auf: <strong className="tabular-nums">{ergebnis ? ergebnisText(ergebnis) : '–'}</strong> statt {ergebnisText(letzte.ergebnis)}. Das lässt sich nicht
-          rückgängig machen.
+          Berichtigt auf: <strong className="tabular-nums">{ergebnis ? ergebnisText(ergebnis) : '–'}</strong> statt {ergebnisText(letzte.ergebnis)}. Das Markieren lässt
+          sich nicht rückgängig machen.
         </p>
         {fehler && !feldFehler ? <Notice kind="error">{fehler.message}</Notice> : null}
         <DialogActions>

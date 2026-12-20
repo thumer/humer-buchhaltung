@@ -13,9 +13,10 @@ import { ergebnisText, zeitraumWort } from './uva.ts'
 
 /**
  * The last step: once the figures are sent in FinanzOnline, the period is marked as reported,
- * with the day it was sent. That locks its Buchungen for good, so here, and only here, a
- * question with the consequences comes first instead of an undo. A period can be marked from the
- * day after it ended (the server says from when): until then something may still fall into it.
+ * with the day it was sent. The figures reported are stored for good and cannot be taken back, so
+ * here a question with the consequences comes first instead of an undo. Its Buchungen stay
+ * changeable until the year is closed; the page then shows the difference to the report. A period
+ * can be marked from the day after it ended (the server says from when).
  */
 export function Melden({
   zeitraum,
@@ -30,7 +31,7 @@ export function Melden({
   heute: string
   /** Today's result, which is what gets reported. */
   ergebnis: UvaErgebnis
-  /** Vorschläge and Belege dated in the period, which could not be booked there afterwards. */
+  /** Vorschläge and Belege dated in the period, missing from what gets reported. */
   wartend: { vorschlaege: number; belege: number }
   buttonRef: Ref<HTMLButtonElement>
   onGemeldet: () => void
@@ -89,15 +90,17 @@ export function Melden({
       >
         <p>Bitte erst markieren, wenn die UVA in FinanzOnline abgeschickt ist. Danach gilt:</p>
         <ul className="grid list-disc gap-2 pl-5">
-          <li>Die Buchungen dieses {wort === 'Quartal' ? 'Quartals' : 'Monats'} sind gesperrt und lassen sich nicht mehr ändern.</li>
-          <li>Fehler in einer gemeldeten Buchung werden als Storno im laufenden Zeitraum korrigiert. Fehlt ein Beleg, wird er als Nachtrag erfasst und mit einer Berichtigung nachgemeldet.</li>
+          <li>Die gemeldeten Werte werden gespeichert und bleiben so stehen.</li>
+          <li>
+            Die Buchungen {wort === 'Quartal' ? 'dieses Quartals' : 'dieses Monats'} lassen sich weiter ändern, bis das Jahr abgeschlossen ist. Ändert sich etwas, zeigt die
+            UVA den Unterschied zur Meldung.
+          </li>
           {wartend.vorschlaege + wartend.belege > 0 ? (
             <li>
               {[wartend.vorschlaege > 0 && `${formatCount(wartend.vorschlaege, 'Vorschlag', 'Vorschläge')} im Eingang`, wartend.belege > 0 && formatCount(wartend.belege, 'Beleg', 'Belege')]
                 .filter(Boolean)
                 .join(' und ')}{' '}
-              aus diesem {wort} {wartend.vorschlaege + wartend.belege === 1 ? 'ist' : 'sind'} dann nur noch als Nachtrag möglich
-              {wartend.vorschlaege > 0 ? '; in den gemeldeten Werten fehlen sie' : ''}.
+              aus diesem {wort} {wartend.vorschlaege + wartend.belege === 1 ? 'fehlt' : 'fehlen'} in den gemeldeten Werten. Später gebucht, {wartend.vorschlaege + wartend.belege === 1 ? 'zeigt er sich' : 'zeigen sie sich'} als Unterschied zur Meldung.
             </li>
           ) : null}
         </ul>
@@ -137,7 +140,7 @@ export function Melden({
         lead={
           laufend
             ? `${wort === 'Quartal' ? 'Das Quartal' : 'Der Monat'} läuft noch bis ${formatDate(zeitraum.bis)}. Als gemeldet markieren lässt ${wort === 'Quartal' ? 'es' : 'er'} sich ab ${formatDate(zeitraum.meldbarAb)}, gemeldet und bezahlt wird spätestens am ${formatDate(zeitraum.faelligAm)}.`
-            : `Sind die Werte in FinanzOnline abgeschickt, hier als gemeldet markieren. Das sperrt die Buchungen des ${wort === 'Quartal' ? 'Quartals' : 'Monats'}.`
+            : `Sind die Werte in FinanzOnline abgeschickt, hier als gemeldet markieren. Die Buchungen des ${wort === 'Quartal' ? 'Quartals' : 'Monats'} bleiben danach änderbar; die UVA zeigt dann den Unterschied zur Meldung.`
         }
       >
         {laufend ? null : (
