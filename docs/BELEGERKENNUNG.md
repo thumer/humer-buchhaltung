@@ -148,7 +148,7 @@ Gelesen am 01.12.2026 in der offiziellen Dokumentation; „gesehen“ heißt wö
 Ändert nur `infra/` und die zwei Workflows (eine optionale Variable). Das Ausrollen legt an:
 
 - `ai-humer-buchhaltung`: Foundry-Ressource (AIServices, S0) in **Sweden Central**, eigene Subdomain, `disableLocalAuth`, öffentlich erreichbar (wie App Service und Speicher).
-- Zwei Bereitstellungen „Data Zone Standard“ mit je 50.000 Token je Minute: `gpt-6.1-sol` (Version 2026-09-29) und `text-embedding-3-large` (Version 1). Eine Bereitstellung einer früheren Wahl (`gpt-6-luna`) entfernt das Ausrollen nicht von selbst.
+- Zwei Bereitstellungen „Data Zone Standard“ mit je 50.000 Token je Minute: `gpt-6.1-sol` (Version 2026-09-29) und `text-embedding-3-large` (Version 1). Eine Bereitstellung einer früheren Wahl (`gpt-6-luna`) entfernt das Ausrollen nicht von selbst; seit dem Postfachimport ist sie wieder vorgesehen, als günstige Stufe für die Beurteilung von Anhängen (`docs/POSTFACH.md`, Abschnitt 5), und entsteht nur mit der GitHub-Variablen `ASSISTENT_GUENSTIGES_DEPLOYMENT`.
 - Rolle „Cognitive Services User“ für die Identität der Anwendung; optional dieselbe Rolle für ein Entra-Benutzerkonto aus der GitHub-Variable `BELEGERKENNUNG_DEVELOPER_PRINCIPAL_ID`.
 - Diagnoseeinstellung (Audit, Metriken) in den bestehenden Arbeitsbereich.
 - App-Einstellungen `Belegerkennung__*` am App Service.
