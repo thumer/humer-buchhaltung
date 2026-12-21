@@ -52,17 +52,26 @@ internal sealed partial class BelegService(
             return BelegUploadResult.Failed(BelegFailure.InvalidHerkunft);
         }
 
-        return await StoreAsync(mandantId, upload, cancellationToken);
+        return await StoreAsync(mandantId, upload, urheber: null, eingegangenAm: null, cancellationToken);
     }
 
     public async Task<BelegUploadResult> ErzeugtAblegenAsync(Stream content, string fileName, Guid buchungId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(content);
-        return await StoreAsync(MandantId, new BelegUpload(content, fileName, Herkunft.Erzeugt, buchungId), cancellationToken);
+        return await StoreAsync(MandantId, new BelegUpload(content, fileName, Herkunft.Erzeugt, buchungId), urheber: null, eingegangenAm: null, cancellationToken);
     }
 
-    /// <summary>Checks, writes and records a file of an allowed Herkunft (see the remarks on this class for the order).</summary>
-    private async Task<BelegUploadResult> StoreAsync(Guid mandantId, BelegUpload upload, CancellationToken cancellationToken)
+    public async Task<BelegUploadResult> AusPostfachAblegenAsync(Stream content, string? fileName, DateTimeOffset? eingegangenAm, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return await StoreAsync(MandantId, new BelegUpload(content, fileName, Herkunft.Email, BuchungId: null), IBelegService.PostfachUrheber, eingegangenAm, cancellationToken);
+    }
+
+    /// <summary>
+    /// Checks, writes and records a file of an allowed Herkunft (see the remarks on this class for the order).
+    /// <paramref name="eingegangenAm"/> null: now.
+    /// </summary>
+    private async Task<BelegUploadResult> StoreAsync(Guid mandantId, BelegUpload upload, string? urheber, DateTimeOffset? eingegangenAm, CancellationToken cancellationToken)
     {
         Buchung? buchung = null;
         if (upload.BuchungId is { } buchungId && (buchung = await FindBuchungAsync(buchungId, cancellationToken)) is null)
@@ -103,8 +112,8 @@ internal sealed partial class BelegService(
             spool.Length,
             spool.Sha256,
             upload.Herkunft,
-            urheber: null,
-            time.GetUtcNow());
+            urheber,
+            eingegangenAm ?? time.GetUtcNow());
         if (buchung is not null)
         {
             created.LinkTo(buchung);
@@ -187,11 +196,13 @@ internal sealed partial class BelegService(
         var uebernahmen = await Buchhaltung.Jahresuebernahmen.FuerBuchungenAsync(context, erzeugt, cancellationToken);
         var aufbewahren = await AufbewahrenBisAsync([.. belege.Select(beleg => beleg.BuchungId).OfType<Guid>().Distinct()], cancellationToken);
         var erkannt = await ErkanntJeBeleg.LesenAsync(context, ids, cancellationToken);
+        var postfach = await PostfachJeBeleg.LesenAsync(context, [.. belege.Where(beleg => beleg.Herkunft == Herkunft.Email).Select(beleg => beleg.Id)], cancellationToken);
         return
         [
             .. belege.Select(beleg => BelegInfo.From(beleg) with
             {
                 Erkannt = erkannt.GetValueOrDefault(beleg.Id),
+                Postfach = postfach.GetValueOrDefault(beleg.Id),
                 Rechnung = rechnungFuer.GetValueOrDefault(beleg.Id),
                 Jahresuebernahme = beleg is { Herkunft: Herkunft.Erzeugt, BuchungId: { } buchungId } ? uebernahmen.GetValueOrDefault(buchungId) : null,
                 AufbewahrenBis = beleg.BuchungId is { } id && aufbewahren.TryGetValue(id, out var bis) ? bis : null,
@@ -399,23 +410,36 @@ internal sealed partial class BelegService(
         }
     }
 
-    private async Task<BelegResult> DeleteUnlockedAsync(Guid id, bool mitVorschlag, CancellationToken cancellationToken)
+    public async Task<BelegFailure?> LoeschbarAsync(Guid id, bool mitVorschlag, CancellationToken cancellationToken)
+    {
+        _ = MandantId;
+        return (await LoeschenPruefenAsync(id, mitVorschlag, cancellationToken)).Failure;
+    }
+
+    /// <summary>What <see cref="DeleteAsync"/> decides before it deletes: the Beleg as read, and the Vorschlag that goes with it.</summary>
+    private sealed record Loeschpruefung(Beleg? Beleg, BelegFailure? Failure, VorschlagVersion? Vorschlag);
+
+    /// <summary>
+    /// The checks of <see cref="DeleteAsync"/>, in its order, without changing anything: what else points to the Beleg, its
+    /// origin, its Buchung, and whether it ever proved a Buchung reported or locked by a closed year.
+    /// </summary>
+    private async Task<Loeschpruefung> LoeschenPruefenAsync(Guid id, bool mitVorschlag, CancellationToken cancellationToken)
     {
         var beleg = await context.Set<Beleg>().AsNoTracking().SingleOrDefaultAsync(candidate => candidate.Id == id, cancellationToken);
         if (beleg is null)
         {
-            return BelegResult.Failed(BelegFailure.NotFound);
+            return new Loeschpruefung(null, BelegFailure.NotFound, null);
         }
 
         // What else points to the Beleg keeps it, each with its own reason; the database refuses the rest anyway (below).
         if (await VerwendetAsync(beleg.Id, cancellationToken) is { } verwendet)
         {
-            return BelegResult.Failed(verwendet);
+            return new Loeschpruefung(beleg, verwendet, null);
         }
 
         if (beleg.Herkunft == Herkunft.Erzeugt)
         {
-            return BelegResult.Failed(BelegFailure.Erzeugt);
+            return new Loeschpruefung(beleg, BelegFailure.Erzeugt, null);
         }
 
         VorschlagVersion? vorschlag = null;
@@ -427,19 +451,19 @@ internal sealed partial class BelegService(
                 .SingleAsync(cancellationToken);
             if (buchung.Status != BuchungStatus.Vorschlag)
             {
-                return BelegResult.Failed(BelegFailure.BelegtBuchung);
+                return new Loeschpruefung(beleg, BelegFailure.BelegtBuchung, null);
             }
 
             // Only the Vorschlag the recognition made of this one Beleg goes along; any other is rejected by a person first.
             var belegeDesVorschlags = await context.Set<Beleg>().CountAsync(entry => entry.BuchungId == buchungId, cancellationToken);
             if (buchung.Herkunft != Herkunft.Erkennung || belegeDesVorschlags != 1)
             {
-                return BelegResult.Failed(BelegFailure.GehoertZuVorschlag);
+                return new Loeschpruefung(beleg, BelegFailure.GehoertZuVorschlag, null);
             }
 
             if (!mitVorschlag)
             {
-                return BelegResult.Failed(BelegFailure.VorschlagDerErkennung);
+                return new Loeschpruefung(beleg, BelegFailure.VorschlagDerErkennung, null);
             }
 
             vorschlag = new VorschlagVersion(buchungId, buchung.Version);
@@ -447,13 +471,21 @@ internal sealed partial class BelegService(
 
         if (await BelegteGemeldeteBuchungAsync(beleg.Id, cancellationToken))
         {
-            return BelegResult.Failed(BelegFailure.BelegteGemeldeteBuchung);
+            return new Loeschpruefung(beleg, BelegFailure.BelegteGemeldeteBuchung, null);
         }
 
         // A Beleg that once proved a Buchung of a closed year is kept, also when it was laid off before the closing (S1-14).
-        if (await BelegteGesperrteBuchungAsync(beleg.Id, cancellationToken))
+        return await BelegteGesperrteBuchungAsync(beleg.Id, cancellationToken)
+            ? new Loeschpruefung(beleg, BelegFailure.Festgeschrieben, null)
+            : new Loeschpruefung(beleg, null, vorschlag);
+    }
+
+    private async Task<BelegResult> DeleteUnlockedAsync(Guid id, bool mitVorschlag, CancellationToken cancellationToken)
+    {
+        var (beleg, verweigert, vorschlag) = await LoeschenPruefenAsync(id, mitVorschlag, cancellationToken);
+        if (verweigert is not null || beleg is null)
         {
-            return BelegResult.Failed(BelegFailure.Festgeschrieben);
+            return BelegResult.Failed(verweigert ?? BelegFailure.NotFound);
         }
 
         // Rejecting the Vorschlag, removing the kept recognition and the row are one step; the file goes after it.

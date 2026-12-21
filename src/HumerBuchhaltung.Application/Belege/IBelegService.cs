@@ -258,6 +258,9 @@ public interface IBelegService
     /// <summary>The most a list returns in one answer.</summary>
     public const int MaxListSize = 500;
 
+    /// <summary>The <see cref="Beleg.Urheber"/> of a Beleg fetched from the mailbox.</summary>
+    public const string PostfachUrheber = "Postfach";
+
     /// <summary>
     /// Checks the file by its content, stores it and records it. The same file again (same
     /// SHA-256 in this Mandant) stores nothing and answers with the existing Beleg. With a
@@ -273,6 +276,14 @@ public interface IBelegService
     /// Beleg is answered and nothing is laid.
     /// </summary>
     Task<BelegUploadResult> ErzeugtAblegenAsync(Stream content, string fileName, Guid buchungId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Stores an attachment fetched from the mailbox of the open Mandant exactly as an uploaded file (checked by its content,
+    /// the same file again stores nothing and answers with the existing Beleg), with the Herkunft <see cref="Herkunft.Email"/>
+    /// and the Urheber <see cref="PostfachUrheber"/>. Never reachable from an upload. <paramref name="eingegangenAm"/>: when
+    /// it arrived, null for now (a Beleg moved from another Mandant keeps its time).
+    /// </summary>
+    Task<BelegUploadResult> AusPostfachAblegenAsync(Stream content, string? fileName, DateTimeOffset? eingegangenAm, CancellationToken cancellationToken);
 
     /// <summary>Belege by state (see <see cref="BelegFilter"/>), or those of one Buchung in the order they arrived.</summary>
     Task<IReadOnlyList<BelegInfo>> ListAsync(BelegFilter filter, Guid? buchungId, int take, CancellationToken cancellationToken);
@@ -304,6 +315,13 @@ public interface IBelegService
     /// its technical name and checksum. Answers with the Beleg as it was.
     /// </summary>
     Task<BelegResult> DeleteAsync(Guid id, bool mitVorschlag, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Whether <see cref="DeleteAsync"/> would delete the Beleg for good right now, by the same checks, without deleting
+    /// anything: null when it would, otherwise its refusal (<see cref="BelegFailure.NotFound"/> included). A recognition
+    /// running at that moment is not looked at; the delete itself still waits for it.
+    /// </summary>
+    Task<BelegFailure?> LoeschbarAsync(Guid id, bool mitVorschlag, CancellationToken cancellationToken);
 
     /// <summary>
     /// Existing Buchungen, Vorschläge included, that may stand for the same business case (requirement C-06), by the rule
