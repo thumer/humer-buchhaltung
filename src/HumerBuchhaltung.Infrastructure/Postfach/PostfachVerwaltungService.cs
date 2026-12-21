@@ -1,8 +1,10 @@
+using HumerBuchhaltung.Application.Assistent;
 using HumerBuchhaltung.Application.Audit;
 using HumerBuchhaltung.Application.Mandanten;
 using HumerBuchhaltung.Application.Postfach;
 using HumerBuchhaltung.Domain.Audit;
 using HumerBuchhaltung.Domain.Postfach;
+using HumerBuchhaltung.Infrastructure.Backup;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -18,6 +20,12 @@ namespace HumerBuchhaltung.Infrastructure.Postfach;
 /// own that opens exactly that Mandant (like the seeders). Only whether a folder of one connection is assigned anywhere is
 /// asked past the filter by Mandant, limited to that connection and to assigned folders, and only for the Mandant and the
 /// identifier of the folder.
+/// </para>
+/// <para>
+/// A folder is either one Mandant's or shared by several (<see cref="PostfachSammelordner"/>), never both. The two tables
+/// cannot share a unique index, so whoever gives a folder away checks both under a lock per connection
+/// (<see cref="PostfachOrdnerSperre"/>) and saves before releasing it; the unique index of each table stays the last line of
+/// defence. Of what waits in a shared folder the administration shows only the number.
 /// </para>
 /// <para>
 /// Connecting stores the token before the row says „Verbunden“: if storing fails, nothing is saved; if saving fails
@@ -36,6 +44,8 @@ internal sealed partial class PostfachVerwaltungService(
     IGeheimnisspeicher geheimnisse,
     IEnumerable<IPostfach> postfaecher,
     IActorProvider actors,
+    IAssistentModell modell,
+    DatabaseConnectionString connectionString,
     IOptions<PostfachOptions> options,
     TimeProvider time,
     ILogger<PostfachVerwaltungService> logger) : IPostfachVerwaltungService
@@ -82,8 +92,26 @@ internal sealed partial class PostfachVerwaltungService(
                 [.. ordner.Select(eintrag => ToView(eintrag, konten.GetValueOrDefault(eintrag.VerbindungId, string.Empty)))]));
         }
 
+        var sammelordner = await context.Set<PostfachSammelordner>().AsNoTracking()
+            .Include(ordner => ordner.Mandanten)
+            .Where(ordner => ordner.GeloestAm == null)
+            .OrderBy(ordner => ordner.Pfad)
+            .ToListAsync(cancellationToken);
+        foreach (var ordner in sammelordner)
+        {
+            aktiveJeVerbindung[ordner.VerbindungId] = aktiveJeVerbindung.GetValueOrDefault(ordner.VerbindungId) + 1;
+        }
+
+        var namen = mandanten.ToDictionary(mandant => mandant.Id, mandant => mandant.Name);
+        var sammelordnerViews = new List<PostfachSammelordnerView>(sammelordner.Count);
+        foreach (var ordner in sammelordner)
+        {
+            sammelordnerViews.Add(await ToViewAsync(ordner, konten.GetValueOrDefault(ordner.VerbindungId, string.Empty), namen, cancellationToken));
+        }
+
         var eingerichtet = anmeldung.Eingerichtet;
         var hinweis = PostfachVerwaltungTexte.NichtVerfuegbar(geheimnisse.IsAvailable, eingerichtet.Count > 0);
+        var sammelordnerMoeglich = modell.IsAvailable;
         return new PostfachVerwaltungView(
             Verfuegbar: hinweis is null,
             Hinweis: hinweis,
@@ -91,7 +119,10 @@ internal sealed partial class PostfachVerwaltungService(
             Gestoert: verbindungen.Any(verbindung => verbindung.Stand == PostfachStand.Gestoert && aktiveJeVerbindung.GetValueOrDefault(verbindung.Id) > 0),
             Anbieter: [.. AlleAnbieter.Select(anbieter => new PostfachAnbieterView(anbieter, PostfachVerwaltungTexte.AnbieterName(anbieter), eingerichtet.Contains(anbieter)))],
             Verbindungen: [.. verbindungen.Select(verbindung => ToView(verbindung, aktiveJeVerbindung.GetValueOrDefault(verbindung.Id)))],
-            Mandanten: ordnerJeMandant);
+            Mandanten: ordnerJeMandant,
+            Sammelordner: sammelordnerViews,
+            SammelordnerMoeglich: sammelordnerMoeglich,
+            SammelordnerHinweis: sammelordnerMoeglich ? null : PostfachVerwaltungTexte.SammelordnerOhneSprachmodell);
     }
 
     public async Task<PostfachVerwaltungResult<PostfachAnmeldungBeginn>> VerbindenBeginnenAsync(PostfachAnbieter anbieter, CancellationToken cancellationToken)
@@ -272,12 +303,19 @@ internal sealed partial class PostfachVerwaltungService(
         var inhaber = vergeben
             .GroupBy(eintrag => eintrag.OrdnerKennung, StringComparer.Ordinal)
             .ToDictionary(gruppe => gruppe.Key, gruppe => gruppe.First().MandantId, StringComparer.Ordinal);
+        var gemeinsam = (await context.Set<PostfachSammelordner>().AsNoTracking()
+                .Where(ordner => ordner.VerbindungId == verbindung.Id && ordner.GeloestAm == null)
+                .Select(ordner => ordner.OrdnerKennung)
+                .ToListAsync(cancellationToken))
+            .ToHashSet(StringComparer.Ordinal);
 
         IReadOnlyList<PostfachOrdnerWahl> wahl =
         [
-            .. liste.Select(eintrag => inhaber.TryGetValue(eintrag.Kennung, out var mandantId)
-                ? new PostfachOrdnerWahl(eintrag.Kennung, eintrag.Pfad, mandantId, namen.GetValueOrDefault(mandantId))
-                : new PostfachOrdnerWahl(eintrag.Kennung, eintrag.Pfad, null, null)),
+            .. liste.Select(eintrag => gemeinsam.Contains(eintrag.Kennung)
+                ? new PostfachOrdnerWahl(eintrag.Kennung, eintrag.Pfad, null, null, Gemeinsam: true)
+                : inhaber.TryGetValue(eintrag.Kennung, out var mandantId)
+                    ? new PostfachOrdnerWahl(eintrag.Kennung, eintrag.Pfad, mandantId, namen.GetValueOrDefault(mandantId), Gemeinsam: false)
+                    : new PostfachOrdnerWahl(eintrag.Kennung, eintrag.Pfad, null, null, Gemeinsam: false)),
         ];
         return PostfachVerwaltungResult<IReadOnlyList<PostfachOrdnerWahl>>.Ok(wahl);
     }
@@ -322,7 +360,16 @@ internal sealed partial class PostfachVerwaltungService(
             return Failed<PostfachOrdnerView>(PostfachVerwaltungFailure.OrdnerNichtGefunden);
         }
 
-        if ((await VergebenAsync(verbindung.Id, cancellationToken, kennung)).Any(vergeben => vergeben.MandantId != mandantId))
+        // Check and save under the lock of the connection: the folder may meanwhile become a shared folder.
+        await using var sperre = await PostfachOrdnerSperre.HolenAsync(connectionString, verbindung.Id, cancellationToken);
+        if (sperre is null)
+        {
+            LogLockBusy(logger, verbindung.Id);
+            return Failed<PostfachOrdnerView>(PostfachVerwaltungFailure.NichtErreichbar);
+        }
+
+        if (await IstSammelordnerAsync(verbindung.Id, kennung, cancellationToken)
+            || (await VergebenAsync(verbindung.Id, cancellationToken, kennung)).Any(vergeben => vergeben.MandantId != mandantId))
         {
             return Failed<PostfachOrdnerView>(PostfachVerwaltungFailure.OrdnerVergeben);
         }
@@ -393,6 +440,137 @@ internal sealed partial class PostfachVerwaltungService(
         return PostfachVerwaltungResult<PostfachOrdnerView>.Ok(ToView(ordner, konto));
     }
 
+    public async Task<PostfachVerwaltungResult<PostfachSammelordnerView>> SammelordnerEinrichtenAsync(PostfachSammelordnerEinrichten eingabe, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(eingabe);
+
+        // Whose a Beleg of a shared folder is, the language model judges per attachment; without it nothing could be sorted.
+        if (!modell.IsAvailable)
+        {
+            return Failed<PostfachSammelordnerView>(PostfachVerwaltungFailure.SprachmodellFehlt);
+        }
+
+        var verbindung = await context.Set<PostfachVerbindung>().SingleOrDefaultAsync(candidate => candidate.Id == eingabe.VerbindungId, cancellationToken);
+        if (verbindung is null)
+        {
+            return Failed<PostfachSammelordnerView>(PostfachVerwaltungFailure.NotFound);
+        }
+
+        var mandantIds = (eingabe.MandantIds ?? []).Distinct().ToList();
+        var kennung = eingabe.OrdnerKennung;
+        var heute = Heute();
+        var abholenAb = eingabe.AbholenAb ?? heute;
+        if (mandantIds.Count == 0 || mandantIds.Contains(Guid.Empty)
+            || string.IsNullOrWhiteSpace(kennung) || kennung.Length > PostfachOrdner.OrdnerKennungMaxLength || abholenAb > heute)
+        {
+            return Failed<PostfachSammelordnerView>(PostfachVerwaltungFailure.Ungueltig);
+        }
+
+        var namen = await NamenAsync(mandantIds, cancellationToken);
+        if (namen.Count != mandantIds.Count)
+        {
+            return Failed<PostfachSammelordnerView>(PostfachVerwaltungFailure.NotFound);
+        }
+
+        // Changing the Mandanten or the day of a shared folder in use needs no mailbox: it keeps its stored path, so the
+        // change works while the connection is disturbed. A new or released one takes its path from the mailbox, never
+        // from the request; reading it before the lock keeps the lock short.
+        string? pfad = null;
+        if (!await IstSammelordnerAsync(verbindung.Id, kennung, cancellationToken))
+        {
+            (pfad, var failure) = await PfadImPostfachAsync(verbindung, kennung, cancellationToken);
+            if (pfad is null)
+            {
+                return Failed<PostfachSammelordnerView>(failure);
+            }
+        }
+
+        // Check and save under the lock of the connection: the folder may meanwhile be assigned to a Mandant.
+        await using var sperre = await PostfachOrdnerSperre.HolenAsync(connectionString, verbindung.Id, cancellationToken);
+        if (sperre is null)
+        {
+            LogLockBusy(logger, verbindung.Id);
+            return Failed<PostfachSammelordnerView>(PostfachVerwaltungFailure.NichtErreichbar);
+        }
+
+        if ((await VergebenAsync(verbindung.Id, cancellationToken, kennung)).Count > 0)
+        {
+            return Failed<PostfachSammelordnerView>(PostfachVerwaltungFailure.OrdnerVergeben);
+        }
+
+        // A shared folder in use gets its new Mandanten and day; a released one of the same folder continues, so that no
+        // mail is looked at twice.
+        var vorhanden = (await context.Set<PostfachSammelordner>()
+                .Include(ordner => ordner.Mandanten)
+                .Where(ordner => ordner.VerbindungId == verbindung.Id && ordner.OrdnerKennung == kennung)
+                .ToListAsync(cancellationToken))
+            .Where(ordner => string.Equals(ordner.OrdnerKennung, kennung, StringComparison.Ordinal))
+            .ToList();
+        var zeile = vorhanden.FirstOrDefault(ordner => ordner.Aktiv) ?? vorhanden.OrderByDescending(ordner => ordner.GeloestAm).FirstOrDefault();
+        if (zeile is { Aktiv: true })
+        {
+            pfad = zeile.Pfad;
+        }
+        else if (pfad is null)
+        {
+            // Released by someone else since it was looked at: like any re-activation, the path comes from the mailbox.
+            (pfad, var failure) = await PfadImPostfachAsync(verbindung, kennung, cancellationToken);
+            if (pfad is null)
+            {
+                return Failed<PostfachSammelordnerView>(failure);
+            }
+        }
+
+        var administratorId = AdministratorId;
+        var now = time.GetUtcNow();
+        if (zeile is null)
+        {
+            zeile = PostfachSammelordner.Create(Guid.CreateVersion7(), verbindung.Id, kennung, pfad, abholenAb, mandantIds, now, administratorId);
+            context.Add(zeile);
+        }
+        else
+        {
+            zeile.Einrichten(pfad, abholenAb, mandantIds, now, administratorId);
+        }
+
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: UniqueIndexViolation or UniqueConstraintViolation })
+        {
+            // The last line of defence: the folder was set up as shared at the same moment past the lock.
+            LogSammelordnerTaken(logger, verbindung.Id);
+            return Failed<PostfachSammelordnerView>(PostfachVerwaltungFailure.OrdnerVergeben);
+        }
+
+        LogSammelordnerSetUp(logger, zeile.Id, verbindung.Id, mandantIds.Count, administratorId);
+        return PostfachVerwaltungResult<PostfachSammelordnerView>.Ok(await ToViewAsync(zeile, verbindung.Konto, namen, cancellationToken));
+    }
+
+    public async Task<PostfachVerwaltungResult<PostfachSammelordnerView>> SammelordnerLoesenAsync(Guid sammelordnerId, CancellationToken cancellationToken)
+    {
+        var ordner = await context.Set<PostfachSammelordner>()
+            .Include(candidate => candidate.Mandanten)
+            .SingleOrDefaultAsync(candidate => candidate.Id == sammelordnerId, cancellationToken);
+        if (ordner is null)
+        {
+            return Failed<PostfachSammelordnerView>(PostfachVerwaltungFailure.NotFound);
+        }
+
+        var administratorId = AdministratorId;
+        ordner.Loesen(time.GetUtcNow());
+        await context.SaveChangesAsync(cancellationToken);
+        LogSammelordnerReleased(logger, ordner.Id, administratorId);
+
+        var konto = await context.Set<PostfachVerbindung>().AsNoTracking()
+            .Where(verbindung => verbindung.Id == ordner.VerbindungId)
+            .Select(verbindung => verbindung.Konto)
+            .SingleAsync(cancellationToken);
+        var namen = await NamenAsync([.. ordner.Mandanten.Select(mandant => mandant.MandantId)], cancellationToken);
+        return PostfachVerwaltungResult<PostfachSammelordnerView>.Ok(await ToViewAsync(ordner, konto, namen, cancellationToken));
+    }
+
     private static PostfachVerwaltungResult<T> Failed<T>(PostfachVerwaltungFailure failure) => PostfachVerwaltungResult<T>.Failed(failure);
 
     private static PostfachVerbindungView ToView(PostfachVerbindung verbindung, int aktiveOrdner) =>
@@ -442,9 +620,91 @@ internal sealed partial class PostfachVerwaltungService(
         return [.. zeilen.Select(zeile => (zeile.OrdnerKennung, zeile.MandantId))];
     }
 
-    private Task<int> AnzahlAktiveOrdnerAsync(Guid verbindungId, CancellationToken cancellationToken) =>
-        context.Set<PostfachOrdner>().IgnoreQueryFilters()
+    /// <summary>The folders in use of a connection: those of one Mandant and the shared ones.</summary>
+    private async Task<int> AnzahlAktiveOrdnerAsync(Guid verbindungId, CancellationToken cancellationToken) =>
+        await context.Set<PostfachOrdner>().IgnoreQueryFilters()
+            .CountAsync(ordner => ordner.VerbindungId == verbindungId && ordner.GeloestAm == null, cancellationToken)
+        + await context.Set<PostfachSammelordner>()
             .CountAsync(ordner => ordner.VerbindungId == verbindungId && ordner.GeloestAm == null, cancellationToken);
+
+    /// <summary>The path of a folder as the mailbox names it; only a connected mailbox is asked.</summary>
+    private async Task<(string? Pfad, PostfachVerwaltungFailure Failure)> PfadImPostfachAsync(PostfachVerbindung verbindung, string kennung, CancellationToken cancellationToken)
+    {
+        if (!verbindung.IstVerbunden)
+        {
+            return (null, PostfachVerwaltungFailure.NichtVerbunden);
+        }
+
+        var (liste, failure) = await OrdnerImPostfachAsync(verbindung, cancellationToken);
+        if (liste is null)
+        {
+            return (null, failure);
+        }
+
+        var eintrag = liste.FirstOrDefault(candidate => string.Equals(candidate.Kennung, kennung, StringComparison.Ordinal));
+        return eintrag is null || string.IsNullOrWhiteSpace(eintrag.Pfad)
+            ? (null, PostfachVerwaltungFailure.OrdnerNichtGefunden)
+            : (eintrag.Pfad, PostfachVerwaltungFailure.NotFound);
+    }
+
+    private Task<bool> IstSammelordnerAsync(Guid verbindungId, string kennung, CancellationToken cancellationToken) =>
+        context.Set<PostfachSammelordner>().AsNoTracking()
+            .AnyAsync(ordner => ordner.VerbindungId == verbindungId && ordner.OrdnerKennung == kennung && ordner.GeloestAm == null, cancellationToken);
+
+    private Task<Dictionary<Guid, string>> NamenAsync(IReadOnlyCollection<Guid> mandantIds, CancellationToken cancellationToken) =>
+        context.Mandanten.AsNoTracking()
+            .Where(mandant => mandantIds.Contains(mandant.Id))
+            .ToDictionaryAsync(mandant => mandant.Id, mandant => mandant.Name, cancellationToken);
+
+    /// <summary>
+    /// What the page shows of a shared folder: its Mandanten in order, and of what waits only the number. The hint names a
+    /// folder error, and that nobody can decide what waits when no active user is assigned to every one of its Mandanten.
+    /// </summary>
+    private async Task<PostfachSammelordnerView> ToViewAsync(PostfachSammelordner ordner, string konto, IReadOnlyDictionary<Guid, string> namen, CancellationToken cancellationToken)
+    {
+        var mandantIds = ordner.Mandanten.OrderBy(mandant => mandant.Reihenfolge).Select(mandant => mandant.MandantId).ToList();
+        var wartend = await context.Set<PostfachZuordnung>().AsNoTracking()
+            .CountAsync(zuordnung => zuordnung.SammelordnerId == ordner.Id && zuordnung.Stand == PostfachZuordnungStand.Offen, cancellationToken);
+        var niemandFuerAlle = !await JemandFuerAlleAsync(mandantIds, cancellationToken);
+        return new PostfachSammelordnerView(
+            ordner.Id,
+            ordner.VerbindungId,
+            ordner.OrdnerKennung,
+            konto,
+            ordner.Pfad,
+            ordner.AbholenAb,
+            ordner.LetzterAbrufAm,
+            PostfachVerwaltungTexte.SammelordnerHinweis(ordner.LetzterFehler, niemandFuerAlle),
+            [.. mandantIds.Select(mandantId => new PostfachSammelordnerMandantView(mandantId, namen.GetValueOrDefault(mandantId, string.Empty)))],
+            wartend);
+    }
+
+    /// <summary>Whether an active user is assigned to every one of these Mandanten (only such a person sees what waits).</summary>
+    private async Task<bool> JemandFuerAlleAsync(IReadOnlyCollection<Guid> mandantIds, CancellationToken cancellationToken)
+    {
+        if (mandantIds.Count == 0)
+        {
+            return false;
+        }
+
+        var zuordnungen = await context.MandantAccess.AsNoTracking()
+            .Where(access => mandantIds.Contains(access.MandantId))
+            .Select(access => new { access.UserId, access.MandantId })
+            .ToListAsync(cancellationToken);
+        var kandidaten = zuordnungen
+            .GroupBy(access => access.UserId)
+            .Where(gruppe => gruppe.Select(access => access.MandantId).Distinct().Count() == mandantIds.Count)
+            .Select(gruppe => gruppe.Key)
+            .ToList();
+        if (kandidaten.Count == 0)
+        {
+            return false;
+        }
+
+        var now = time.GetUtcNow();
+        var personen = await context.Users.AsNoTracking().Where(user => kandidaten.Contains(user.Id)).ToListAsync(cancellationToken);
+        return personen.Exists(person => !person.IsDeactivatedAt(now));
+    }
 
     /// <summary>The folders of the mailbox; a consent that no longer holds marks the connection as disturbed.</summary>
     private async Task<(IReadOnlyList<PostfachOrdnerEintrag>? Liste, PostfachVerwaltungFailure Failure)> OrdnerImPostfachAsync(PostfachVerbindung verbindung, CancellationToken cancellationToken)
@@ -551,6 +811,18 @@ internal sealed partial class PostfachVerwaltungService(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "A folder of connection {VerbindungId} was assigned elsewhere at the same moment; not assigned to Mandant {MandantId}.")]
     private static partial void LogOrdnerTaken(ILogger logger, Guid mandantId, Guid verbindungId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Postfach shared folder {SammelordnerId} of connection {VerbindungId} set up for {Mandanten} Mandanten by {AdministratorId}.")]
+    private static partial void LogSammelordnerSetUp(ILogger logger, Guid sammelordnerId, Guid verbindungId, int mandanten, Guid administratorId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Postfach shared folder {SammelordnerId} released by {AdministratorId}.")]
+    private static partial void LogSammelordnerReleased(ILogger logger, Guid sammelordnerId, Guid administratorId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "A folder of connection {VerbindungId} was set up as shared elsewhere at the same moment; not set up again.")]
+    private static partial void LogSammelordnerTaken(ILogger logger, Guid verbindungId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The lock on the folders of Postfach connection {VerbindungId} could not be had in time.")]
+    private static partial void LogLockBusy(ILogger logger, Guid verbindungId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Postfach sign-in step {Schritt} refused: {Problem} ({Fehlercode}).")]
     private static partial void LogAnmeldungRefused(ILogger logger, PostfachProblem? problem, string? fehlercode, string schritt);

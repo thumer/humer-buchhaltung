@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using HumerBuchhaltung.Application.Assistent;
 using HumerBuchhaltung.Application.Postfach;
 using HumerBuchhaltung.Domain.Postfach;
 using HumerBuchhaltung.Infrastructure.Persistence;
@@ -30,6 +31,7 @@ public sealed class PostfachVerwaltungTests
 
     private static readonly CapturingLoggerProvider s_logs = new();
     private static readonly PostfachFakes s_fakes = new();
+    private static readonly SchaltbaresModell s_modell = new();
     private static StoerbareAnmeldung s_anmeldung = null!;
     private static ApiFactory s_factory = null!;
 
@@ -52,9 +54,33 @@ public sealed class PostfachVerwaltungTests
 
     private sealed record MandantRow(Guid MandantId, string Name, OrdnerRow[] Ordner);
 
-    private sealed record UebersichtBody(bool Verfuegbar, string? Hinweis, int AbholenAlleMinuten, bool Gestoert, AnbieterRow[] Anbieter, VerbindungRow[] Verbindungen, MandantRow[] Mandanten);
+    private sealed record SammelordnerMandantRow(Guid MandantId, string Name);
 
-    private sealed record WahlRow(string Kennung, string Pfad, Guid? MandantId, string? MandantName);
+    private sealed record SammelordnerRow(
+        Guid Id,
+        Guid VerbindungId,
+        string OrdnerKennung,
+        string Konto,
+        string Pfad,
+        DateOnly AbholenAb,
+        DateTimeOffset? LetzterAbrufAm,
+        string? Hinweis,
+        SammelordnerMandantRow[] Mandanten,
+        int Wartend);
+
+    private sealed record UebersichtBody(
+        bool Verfuegbar,
+        string? Hinweis,
+        int AbholenAlleMinuten,
+        bool Gestoert,
+        AnbieterRow[] Anbieter,
+        VerbindungRow[] Verbindungen,
+        MandantRow[] Mandanten,
+        SammelordnerRow[] Sammelordner,
+        bool SammelordnerMoeglich,
+        string? SammelordnerHinweis);
+
+    private sealed record WahlRow(string Kennung, string Pfad, Guid? MandantId, string? MandantName, bool Gemeinsam);
 
     private sealed record BeginnBody(string Adresse);
 
@@ -70,7 +96,8 @@ public sealed class PostfachVerwaltungTests
     public static async Task StartAsync(TestContext context)
     {
         // As talkative as the framework can be: whatever it writes must not name an account, a folder, a state or a code.
-        s_factory = new ApiFactory(("Logging:LogLevel:Microsoft.AspNetCore", "Trace"))
+        // No fetch in the background: these tests look at the administration only.
+        s_factory = new ApiFactory(("Logging:LogLevel:Microsoft.AspNetCore", "Trace"), ("Postfach:AbholenAlleMinuten", "0"))
         {
             ConfigureTestServices = services =>
             {
@@ -78,6 +105,8 @@ public sealed class PostfachVerwaltungTests
                 s_anmeldung = new StoerbareAnmeldung(s_fakes.Anmeldung);
                 services.RemoveAll<IPostfachAnmeldung>();
                 services.AddSingleton<IPostfachAnmeldung>(s_anmeldung);
+                services.RemoveAllKeyed<IAssistentModell>(AssistentModellAnbindung.Schluessel);
+                services.AddKeyedSingleton<IAssistentModell>(AssistentModellAnbindung.Schluessel, s_modell);
                 services.AddLogging(logging => logging
                     .AddProvider(s_logs)
                     .SetMinimumLevel(LogLevel.Trace)
@@ -95,6 +124,7 @@ public sealed class PostfachVerwaltungTests
     {
         s_anmeldung.SpeicherFaelltBeimUebernehmen = false;
         s_anmeldung.SpeicherFaelltBeimVergessen = false;
+        s_modell.IsAvailable = true;
     }
 
     private static async Task<HttpClient> AdminAsync() => (await s_factory.SignInNewUserAsync(isAdmin: true)).Client;
@@ -173,6 +203,8 @@ public sealed class PostfachVerwaltungTests
         yield return (HttpMethod.Get, $"{Basis}/verbindungen/{id}/ordner", null);
         yield return (HttpMethod.Put, $"{Basis}/mandanten/{id}/ordner", new { verbindungId = id, ordnerKennung = "ordner" });
         yield return (HttpMethod.Delete, $"{Basis}/mandanten/{id}/ordner/{id}", null);
+        yield return (HttpMethod.Put, $"{Basis}/sammelordner", new { verbindungId = id, ordnerKennung = "ordner", mandantIds = new[] { id } });
+        yield return (HttpMethod.Delete, $"{Basis}/sammelordner/{id}", null);
     }
 
     private static async Task<HttpStatusCode> SendenAsync(HttpClient client, (HttpMethod Method, string Path, object? Body) route)
@@ -218,7 +250,7 @@ public sealed class PostfachVerwaltungTests
         Assert.AreEqual(HttpStatusCode.OK, antwort.StatusCode);
         Assert.IsTrue(uebersicht.Verfuegbar);
         Assert.IsNull(uebersicht.Hinweis);
-        Assert.AreEqual(15, uebersicht.AbholenAlleMinuten);
+        Assert.AreEqual(0, uebersicht.AbholenAlleMinuten, "The overview does not show the configured interval (switched off for these tests).");
         CollectionAssert.AreEqual(new[] { "Microsoft", "Google" }, uebersicht.Anbieter.Select(anbieter => anbieter.Name).ToArray());
         Assert.IsTrue(uebersicht.Anbieter.All(anbieter => anbieter.Eingerichtet));
         var gezeigt = uebersicht.Verbindungen.Single(candidate => candidate.Id == verbindung.Id);
@@ -403,7 +435,7 @@ public sealed class PostfachVerwaltungTests
         Assert.AreEqual(vergebenPfad, eins.Pfad);
         Assert.AreEqual(mandant.Id, eins.MandantId);
         Assert.AreEqual(mandant.Name, eins.MandantName);
-        Assert.AreEqual(new WahlRow(frei, freiPfad, null, null), liste.Single(eintrag => eintrag.Kennung == frei));
+        Assert.AreEqual(new WahlRow(frei, freiPfad, null, null, false), liste.Single(eintrag => eintrag.Kennung == frei));
     }
 
     [TestMethod]
@@ -596,15 +628,322 @@ public sealed class PostfachVerwaltungTests
         }
 
         await ZugeordnetAsync(admin, mandant.Id, verbindung.Id, kennung);
+        var (gemeinsamKennung, gemeinsamPfad) = NeuerOrdner("Gemeinsam");
+        var gemeinsam = await EingerichtetAsync(admin, verbindung.Id, gemeinsamKennung, [mandant.Id]);
+        using (await admin.DeleteAsync($"{Basis}/sammelordner/{gemeinsam.Id}"))
+        {
+        }
+
         var zeilen = s_logs.Lines.ToArray();
 
         Assert.IsNotEmpty(zeilen);
         Assert.IsTrue(zeilen.Any(zeile => zeile.Contains(verbindung.Id.ToString(), StringComparison.Ordinal)), "Connecting is not logged by its identifier.");
-        string[] geheim = [verworfen, state, falscherCode, FakePostfachAnmeldung.GueltigerCode, MicrosoftKonto, kennung, pfad, $"refresh-{verbindung.Id:N}"];
+        Assert.IsTrue(zeilen.Any(zeile => zeile.Contains(gemeinsam.Id.ToString(), StringComparison.Ordinal)), "Setting up a shared folder is not logged by its identifier.");
+        string[] geheim = [verworfen, state, falscherCode, FakePostfachAnmeldung.GueltigerCode, MicrosoftKonto, kennung, pfad, gemeinsamKennung, gemeinsamPfad, mandant.Name, $"refresh-{verbindung.Id:N}"];
         foreach (var wert in geheim)
         {
             Assert.IsNull(zeilen.FirstOrDefault(zeile => zeile.Contains(wert, StringComparison.Ordinal)), $"A log line contains a value it must not name.");
         }
+    }
+
+    private static Task<HttpResponseMessage> EinrichtenAsync(HttpClient admin, Guid verbindungId, string? ordnerKennung, Guid[] mandantIds, DateOnly? abholenAb = null) =>
+        admin.PutAsJsonAsync($"{Basis}/sammelordner", new { verbindungId, ordnerKennung, abholenAb, mandantIds });
+
+    private static async Task<SammelordnerRow> EingerichtetAsync(HttpClient admin, Guid verbindungId, string ordnerKennung, Guid[] mandantIds, DateOnly? abholenAb = null)
+    {
+        using var antwort = await EinrichtenAsync(admin, verbindungId, ordnerKennung, mandantIds, abholenAb);
+        Assert.AreEqual(HttpStatusCode.OK, antwort.StatusCode, await antwort.Content.ReadAsStringAsync());
+        return (await antwort.Content.ReadFromJsonAsync<SammelordnerRow>())!;
+    }
+
+    private static async Task<SammelordnerRow?> GezeigterSammelordnerAsync(HttpClient admin, Guid id) =>
+        (await UebersichtAsync(admin)).Sammelordner.SingleOrDefault(ordner => ordner.Id == id);
+
+    private static async Task PersonenZuordnenAsync(HttpClient admin, Guid mandantId, params Guid[] userIds)
+    {
+        using var antwort = await admin.PutAsJsonAsync($"/api/admin/mandanten/{mandantId}/users", new { userIds });
+        Assert.AreEqual(HttpStatusCode.OK, antwort.StatusCode);
+    }
+
+    [TestMethod]
+    public async Task Sammelordner_IsSetUpWithItsMandantenInOrder_ChangedReleasedAndContinued()
+    {
+        using var admin = await AdminAsync();
+        var erster = await MandantAsync(admin, "Muster Gemeinsam Eins");
+        var zweiter = await MandantAsync(admin, "Muster Gemeinsam Zwei");
+        var dritter = await MandantAsync(admin, "Muster Gemeinsam Drei");
+        var verbindung = await VerbindenAsync(admin);
+        var (kennung, pfad) = NeuerOrdner("Posteingang");
+        var frueher = HeuteInWien().AddDays(-10);
+
+        var eingerichtet = await EingerichtetAsync(admin, verbindung.Id, kennung, [zweiter.Id, erster.Id]);
+        var gezeigt = await GezeigterSammelordnerAsync(admin, eingerichtet.Id);
+        var liste = (await admin.GetFromJsonAsync<WahlRow[]>($"{Basis}/verbindungen/{verbindung.Id}/ordner"))!;
+        var geaendert = await EingerichtetAsync(admin, verbindung.Id, kennung, [dritter.Id, zweiter.Id], frueher);
+        using var loesen = await admin.DeleteAsync($"{Basis}/sammelordner/{eingerichtet.Id}");
+        var geloest = (await loesen.Content.ReadFromJsonAsync<SammelordnerRow>())!;
+        var nachLoesen = await GezeigterSammelordnerAsync(admin, eingerichtet.Id);
+        var wieder = await EingerichtetAsync(admin, verbindung.Id, kennung, [erster.Id]);
+
+        Assert.AreEqual(pfad, eingerichtet.Pfad, "The path does not come from the mailbox.");
+        Assert.AreEqual(MicrosoftKonto, eingerichtet.Konto);
+        Assert.AreEqual(HeuteInWien(), eingerichtet.AbholenAb, "Without a day, mails are looked at from today on.");
+        CollectionAssert.AreEqual(new[] { zweiter.Id, erster.Id }, eingerichtet.Mandanten.Select(mandant => mandant.MandantId).ToArray(), "The order of the Mandanten is not kept.");
+        CollectionAssert.AreEqual(new[] { zweiter.Name, erster.Name }, eingerichtet.Mandanten.Select(mandant => mandant.Name).ToArray());
+        Assert.AreEqual(0, eingerichtet.Wartend);
+        Assert.IsNotNull(gezeigt, "The overview does not show the shared folder.");
+        Assert.AreEqual((verbindung.Id, pfad, eingerichtet.AbholenAb), (gezeigt.VerbindungId, gezeigt.Pfad, gezeigt.AbholenAb));
+        CollectionAssert.AreEqual(eingerichtet.Mandanten, gezeigt.Mandanten, "The overview shows other Mandanten than were set up.");
+        var wahl = liste.Single(eintrag => eintrag.Kennung == kennung);
+        Assert.IsTrue(wahl.Gemeinsam);
+        Assert.IsNull(wahl.MandantId);
+        Assert.IsNull(wahl.MandantName);
+        Assert.AreEqual(eingerichtet.Id, geaendert.Id, "Changing the Mandanten made a second shared folder.");
+        Assert.AreEqual(frueher, geaendert.AbholenAb);
+        CollectionAssert.AreEqual(new[] { dritter.Id, zweiter.Id }, geaendert.Mandanten.Select(mandant => mandant.MandantId).ToArray());
+        Assert.AreEqual(HttpStatusCode.OK, loesen.StatusCode);
+        Assert.AreEqual(eingerichtet.Id, geloest.Id);
+        Assert.IsNull(nachLoesen, "A released shared folder is still shown.");
+        Assert.AreEqual(eingerichtet.Id, wieder.Id, "Setting a released shared folder up again made a second row.");
+        CollectionAssert.AreEqual(new[] { erster.Id }, wieder.Mandanten.Select(mandant => mandant.MandantId).ToArray());
+        await using var context = StandaloneAppDbContext.Create(s_factory.ConnectionString);
+        Assert.AreEqual(1, await context.Set<PostfachSammelordner>().CountAsync(ordner => ordner.OrdnerKennung == kennung));
+        Assert.AreEqual(1, await context.Set<PostfachSammelordnerMandant>().CountAsync(mandant => mandant.SammelordnerId == eingerichtet.Id));
+    }
+
+    [TestMethod]
+    public async Task Sammelordner_IsRefused_WithoutLanguageModel_MandantFolderDayOrConnection()
+    {
+        using var admin = await AdminAsync();
+        var mandant = await MandantAsync(admin, "Muster Gemeinsam Pruefung");
+        var verbindung = await VerbindenAsync(admin);
+        var (kennung, _) = NeuerOrdner("Pruefung");
+
+        s_modell.IsAvailable = false;
+        var ohneModellUebersicht = await UebersichtAsync(admin);
+        using var ohneModell = await EinrichtenAsync(admin, verbindung.Id, kennung, [mandant.Id]);
+        s_modell.IsAvailable = true;
+        var mitModellUebersicht = await UebersichtAsync(admin);
+        using var ohneMandant = await EinrichtenAsync(admin, verbindung.Id, kennung, []);
+        using var unbekannterMandant = await EinrichtenAsync(admin, verbindung.Id, kennung, [mandant.Id, Guid.NewGuid()]);
+        using var zukunft = await EinrichtenAsync(admin, verbindung.Id, kennung, [mandant.Id], HeuteInWien().AddDays(2));
+        using var unbekannterOrdner = await EinrichtenAsync(admin, verbindung.Id, $"AAMk-{Guid.NewGuid():N}", [mandant.Id]);
+        using var unbekannteVerbindung = await EinrichtenAsync(admin, Guid.NewGuid(), kennung, [mandant.Id]);
+        using var unbekanntLoesen = await admin.DeleteAsync($"{Basis}/sammelordner/{Guid.NewGuid()}");
+
+        Assert.IsFalse(ohneModellUebersicht.SammelordnerMoeglich);
+        Assert.Contains("Sprachmodell", ohneModellUebersicht.SammelordnerHinweis!);
+        var abgelehnt = await AbgelehntAsync(ohneModell);
+        Assert.AreEqual((HttpStatusCode.Conflict, "SprachmodellFehlt"), (abgelehnt.Status, abgelehnt.Grund));
+        Assert.Contains("Sprachmodell", abgelehnt.Detail!);
+        Assert.IsTrue(mitModellUebersicht.SammelordnerMoeglich);
+        Assert.IsNull(mitModellUebersicht.SammelordnerHinweis);
+        var ohneMandantAbgelehnt = await AbgelehntAsync(ohneMandant);
+        Assert.AreEqual((HttpStatusCode.BadRequest, "Ungueltig"), (ohneMandantAbgelehnt.Status, ohneMandantAbgelehnt.Grund));
+        Assert.Contains("Mandanten", ohneMandantAbgelehnt.Detail!);
+        Assert.AreEqual((HttpStatusCode.NotFound, "NotFound"), await StatusUndGrundAsync(unbekannterMandant));
+        Assert.AreEqual((HttpStatusCode.BadRequest, "Ungueltig"), await StatusUndGrundAsync(zukunft));
+        Assert.AreEqual((HttpStatusCode.Conflict, "OrdnerNichtGefunden"), await StatusUndGrundAsync(unbekannterOrdner));
+        Assert.AreEqual((HttpStatusCode.NotFound, "NotFound"), await StatusUndGrundAsync(unbekannteVerbindung));
+        Assert.AreEqual((HttpStatusCode.NotFound, "NotFound"), await StatusUndGrundAsync(unbekanntLoesen));
+        await using var context = StandaloneAppDbContext.Create(s_factory.ConnectionString);
+        Assert.IsFalse(await context.Set<PostfachSammelordner>().AnyAsync(ordner => ordner.OrdnerKennung == kennung), "A refused shared folder was stored.");
+    }
+
+    [TestMethod]
+    public async Task Sammelordner_InUse_ChangesWhileTheConnectionIsDisturbed_KeepingItsPath()
+    {
+        using var admin = await AdminAsync();
+        var erster = await MandantAsync(admin, "Muster Gestoert Eins");
+        var zweiter = await MandantAsync(admin, "Muster Gestoert Zwei");
+        var verbindung = await VerbindenAsync(admin);
+        var (kennung, pfad) = NeuerOrdner("Gestoert");
+        var (neuer, _) = NeuerOrdner("Gestoert Neu");
+        var ordner = await EingerichtetAsync(admin, verbindung.Id, kennung, [erster.Id]);
+        var frueher = HeuteInWien().AddDays(-3);
+
+        try
+        {
+            s_fakes.Anmeldung.Ungueltig[verbindung.Id] = true;
+            using (await admin.GetAsync($"{Basis}/verbindungen/{verbindung.Id}/ordner"))
+            {
+            }
+
+            var stand = (await UebersichtAsync(admin)).Verbindungen.Single(candidate => candidate.Id == verbindung.Id).Stand;
+            var geaendert = await EingerichtetAsync(admin, ordner.VerbindungId, ordner.OrdnerKennung, [zweiter.Id, erster.Id], frueher);
+            using var neu = await EinrichtenAsync(admin, verbindung.Id, neuer, [erster.Id]);
+
+            Assert.AreEqual("Gestoert", stand);
+            Assert.AreEqual(kennung, ordner.OrdnerKennung, "The view does not carry the folder's identifier.");
+            Assert.AreEqual(ordner.Id, geaendert.Id);
+            Assert.AreEqual(pfad, geaendert.Pfad, "A change of a shared folder in use lost its path.");
+            Assert.AreEqual(frueher, geaendert.AbholenAb);
+            CollectionAssert.AreEqual(new[] { zweiter.Id, erster.Id }, geaendert.Mandanten.Select(mandant => mandant.MandantId).ToArray());
+            Assert.AreEqual((HttpStatusCode.Conflict, "NichtVerbunden"), await StatusUndGrundAsync(neu), "A new shared folder was set up without the mailbox.");
+        }
+        finally
+        {
+            await VerbindenAsync(admin);
+        }
+    }
+
+    [TestMethod]
+    public async Task Sammelordner_OfADisconnectedMailbox_IsRefused()
+    {
+        using var admin = await AdminAsync();
+        var mandant = await MandantAsync(admin, "Muster Gemeinsam Getrennt");
+        var verbindung = await VerbindenAsync(admin);
+        var (kennung, _) = NeuerOrdner("Getrennt");
+        using (await admin.DeleteAsync($"{Basis}/verbindungen/{verbindung.Id}"))
+        {
+        }
+
+        try
+        {
+            using var antwort = await EinrichtenAsync(admin, verbindung.Id, kennung, [mandant.Id]);
+
+            Assert.AreEqual((HttpStatusCode.Conflict, "NichtVerbunden"), await StatusUndGrundAsync(antwort));
+        }
+        finally
+        {
+            await VerbindenAsync(admin);
+        }
+    }
+
+    [TestMethod]
+    public async Task AFolder_IsEitherOneMandantsOrShared_NeverBoth()
+    {
+        using var admin = await AdminAsync();
+        var erster = await MandantAsync(admin, "Muster Entweder Eins");
+        var zweiter = await MandantAsync(admin, "Muster Entweder Zwei");
+        var verbindung = await VerbindenAsync(admin);
+        var (eigener, _) = NeuerOrdner("Eigener");
+        var (gemeinsamer, _) = NeuerOrdner("Gemeinsamer");
+        await ZugeordnetAsync(admin, erster.Id, verbindung.Id, eigener);
+        await EingerichtetAsync(admin, verbindung.Id, gemeinsamer, [erster.Id, zweiter.Id]);
+
+        using var alsGemeinsam = await EinrichtenAsync(admin, verbindung.Id, eigener, [erster.Id, zweiter.Id]);
+        using var alsEigener = await ZuordnenAsync(admin, erster.Id, verbindung.Id, gemeinsamer);
+
+        Assert.AreEqual((HttpStatusCode.Conflict, "OrdnerVergeben"), await StatusUndGrundAsync(alsGemeinsam));
+        Assert.AreEqual((HttpStatusCode.Conflict, "OrdnerVergeben"), await StatusUndGrundAsync(alsEigener));
+        await using var context = StandaloneAppDbContext.Create(s_factory.ConnectionString);
+        Assert.IsFalse(await context.Set<PostfachSammelordner>().AnyAsync(ordner => ordner.OrdnerKennung == eigener));
+        Assert.IsFalse(await context.Set<PostfachOrdner>().IgnoreQueryFilters().AnyAsync(ordner => ordner.OrdnerKennung == gemeinsamer));
+    }
+
+    [TestMethod]
+    public async Task AFolder_AssignedAndSharedAtTheSameMoment_GoesOneWayOnly()
+    {
+        using var admin = await AdminAsync();
+        var erster = await MandantAsync(admin, "Muster Wettlauf Eigen");
+        var zweiter = await MandantAsync(admin, "Muster Wettlauf Geteilt");
+        var verbindung = await VerbindenAsync(admin);
+
+        for (var runde = 0; runde < 6; runde++)
+        {
+            var (kennung, _) = NeuerOrdner("Wettlauf");
+
+            var antworten = await Task.WhenAll(
+                ZuordnenAsync(admin, erster.Id, verbindung.Id, kennung),
+                EinrichtenAsync(admin, verbindung.Id, kennung, [erster.Id, zweiter.Id]));
+
+            var codes = antworten.Select(antwort => antwort.StatusCode).OrderBy(code => code).ToArray();
+            CollectionAssert.AreEqual(new[] { HttpStatusCode.OK, HttpStatusCode.Conflict }, codes, $"Round {runde}");
+            Assert.AreEqual("OrdnerVergeben", (await AbgelehntAsync(antworten.Single(antwort => antwort.StatusCode == HttpStatusCode.Conflict))).Grund);
+            foreach (var antwort in antworten)
+            {
+                antwort.Dispose();
+            }
+
+            await using var context = StandaloneAppDbContext.Create(s_factory.ConnectionString);
+            var eigen = await context.Set<PostfachOrdner>().IgnoreQueryFilters().CountAsync(ordner => ordner.OrdnerKennung == kennung && ordner.GeloestAm == null);
+            var geteilt = await context.Set<PostfachSammelordner>().CountAsync(ordner => ordner.OrdnerKennung == kennung && ordner.GeloestAm == null);
+            Assert.AreEqual(1, eigen + geteilt, $"Round {runde}: the folder went both ways.");
+        }
+    }
+
+    [TestMethod]
+    public async Task Wartend_CountsOpenAttachmentsOnly_AndTheOverviewShowsNothingOfThem()
+    {
+        using var admin = await AdminAsync();
+        var erster = await MandantAsync(admin, "Muster Wartend Eins");
+        var zweiter = await MandantAsync(admin, "Muster Wartend Zwei");
+        var verbindung = await VerbindenAsync(admin);
+        var (kennung, _) = NeuerOrdner("Wartend");
+        var ordner = await EingerichtetAsync(admin, verbindung.Id, kennung, [erster.Id, zweiter.Id]);
+        var absender = $"lieferant-{Guid.NewGuid():N}@example.invalid";
+        var betreff = $"Rechnung Beispiel {Guid.NewGuid():N}";
+        var dateiname = $"rechnung-{Guid.NewGuid():N}.pdf";
+        await using (var context = StandaloneAppDbContext.Create(s_factory.ConnectionString))
+        {
+            PostfachZuordnung Neu() => PostfachZuordnung.Create(
+                Guid.CreateVersion7(), ordner.Id, $"mail-{Guid.NewGuid():N}", "anhang-1", DateTimeOffset.UtcNow, absender, betreff, dateiname, 1234, PostfachBelegArt.Rechnung, erster.Id, DateTimeOffset.UtcNow);
+            var entschieden = Neu();
+            entschieden.Zuordnen(erster.Id, DateTimeOffset.UtcNow, Guid.NewGuid());
+            var verworfen = Neu();
+            verworfen.Verwerfen(DateTimeOffset.UtcNow, Guid.NewGuid());
+            context.AddRange(Neu(), Neu(), entschieden, verworfen);
+            await context.SaveChangesAsync();
+        }
+
+        // Taking a Mandant away keeps what waits waiting for the others.
+        var weniger = await EingerichtetAsync(admin, verbindung.Id, kennung, [zweiter.Id]);
+        var text = await admin.GetStringAsync(Basis);
+        var gezeigt = await GezeigterSammelordnerAsync(admin, ordner.Id);
+
+        Assert.AreEqual(2, weniger.Wartend);
+        Assert.AreEqual(2, gezeigt!.Wartend, "Only open attachments count as waiting.");
+        Assert.DoesNotContain(absender, text, "The administration shows a sender.");
+        Assert.DoesNotContain(betreff, text, "The administration shows a subject.");
+        Assert.DoesNotContain(dateiname, text, "The administration shows a file name.");
+    }
+
+    [TestMethod]
+    public async Task Hinweis_SaysWhenNobodyIsAssignedToEveryMandant_UntilSomeoneIs()
+    {
+        using var admin = await AdminAsync();
+        var erster = await MandantAsync(admin, "Muster Hinweis Eins");
+        var zweiter = await MandantAsync(admin, "Muster Hinweis Zwei");
+        var verbindung = await VerbindenAsync(admin);
+        var (kennung, _) = NeuerOrdner("Hinweis");
+        var person = await s_factory.CreateUserAsync(ApiFactory.NewEmail(), ApiFactory.GoodPassword);
+        var andere = await s_factory.CreateUserAsync(ApiFactory.NewEmail(), ApiFactory.GoodPassword);
+        var ordner = await EingerichtetAsync(admin, verbindung.Id, kennung, [erster.Id, zweiter.Id]);
+
+        await PersonenZuordnenAsync(admin, erster.Id, person.Id);
+        await PersonenZuordnenAsync(admin, zweiter.Id, andere.Id);
+        var getrennt = await GezeigterSammelordnerAsync(admin, ordner.Id);
+        await PersonenZuordnenAsync(admin, zweiter.Id, andere.Id, person.Id);
+        var gemeinsam = await GezeigterSammelordnerAsync(admin, ordner.Id);
+
+        Assert.Contains("Niemand ist allen Firmen", ordner.Hinweis!, "Nobody is assigned at all, and the hint is missing.");
+        Assert.Contains("Niemand ist allen Firmen", getrennt!.Hinweis!, "Two people with one Mandant each cannot decide.");
+        Assert.IsNull(gemeinsam!.Hinweis, "Someone is assigned to every Mandant, and the hint stays.");
+    }
+
+    [TestMethod]
+    public async Task ChangeLog_RecordsSettingUpChangingAndReleasingASharedFolder()
+    {
+        using var admin = await AdminAsync();
+        var erster = await MandantAsync(admin, "Muster Protokoll Eins");
+        var zweiter = await MandantAsync(admin, "Muster Protokoll Zwei");
+        var verbindung = await VerbindenAsync(admin);
+        var (kennung, pfad) = NeuerOrdner("Protokoll");
+        var ordner = await EingerichtetAsync(admin, verbindung.Id, kennung, [erster.Id, zweiter.Id]);
+        await EingerichtetAsync(admin, verbindung.Id, kennung, [erster.Id]);
+        using (await admin.DeleteAsync($"{Basis}/sammelordner/{ordner.Id}"))
+        {
+        }
+
+        var protokoll = (await admin.GetFromJsonAsync<AuditPageBody>("/api/admin/audit?take=200"))!.Entries;
+
+        var eintraege = protokoll.Where(entry => entry.EntityType == "PostfachSammelordner" && entry.EntityLabel == pfad).ToList();
+        Assert.IsTrue(eintraege.Any(entry => entry.Action == "Created"), "Setting up is not recorded.");
+        Assert.IsTrue(eintraege.Any(entry => entry.Action == "Changed" && entry.Changes.Any(change => change.Field == "GeloestAm")), "Releasing is not recorded.");
+        Assert.IsTrue(protokoll.Any(entry => entry.EntityType == "PostfachSammelordnerMandant" && entry.EntityLabel == zweiter.Name && entry.Action == "Created"), "Adding a Mandant is not recorded.");
+        Assert.IsTrue(protokoll.Any(entry => entry.EntityType == "PostfachSammelordnerMandant" && entry.EntityLabel == zweiter.Name && entry.Action == "Deleted"), "Taking a Mandant away is not recorded.");
+        Assert.IsTrue(eintraege.All(entry => entry.ActorName == "Testperson"));
     }
 
     /// <summary>Disconnects the connection of a provider if one is connected, so a test starts without it.</summary>
@@ -640,5 +979,22 @@ public sealed class PostfachVerwaltungTests
 
         public Task<PostfachProblem?> VergessenAsync(Guid verbindungId, PostfachAnbieter anbieter, CancellationToken cancellationToken) =>
             SpeicherFaelltBeimVergessen ? throw new GeheimnisspeicherException("fake_unavailable") : anmeldung.VergessenAsync(verbindungId, anbieter, cancellationToken);
+    }
+
+    /// <summary>A language model that is set up or not; the administration only asks whether it is, and never calls it.</summary>
+    private sealed class SchaltbaresModell : IAssistentModell
+    {
+        public bool IsAvailable { get; set; } = true;
+
+        public string Quelle => "Test";
+
+        public Task<ModellAntwort> AntwortenAsync(ModellAnfrage anfrage, CancellationToken cancellationToken) =>
+            Task.FromResult(ModellAntwort.Failed(ModellProblem.NichtEingerichtet));
+
+        public Task<StrukturierteAntwort> StrukturiertAsync(StrukturierteAnfrage anfrage, CancellationToken cancellationToken) =>
+            Task.FromResult(new StrukturierteAntwort(null, ModellVerbrauch.Keiner, ModellProblem.NichtEingerichtet));
+
+        public Task<EinbettungsAntwort> EinbettenAsync(EinbettungsAnfrage anfrage, CancellationToken cancellationToken) =>
+            Task.FromResult(EinbettungsAntwort.Failed(ModellProblem.NichtEingerichtet));
     }
 }

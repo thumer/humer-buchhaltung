@@ -84,10 +84,40 @@ public static class PostfachVerwaltungTexte
             "Diesen Ordner gibt es im Postfach nicht (mehr). Bitte die Liste der Ordner neu laden und einen wählen."),
         PostfachVerwaltungFailure.OrdnerVergeben => new(
             "Ordner schon vergeben",
-            "Dieser Ordner gehört schon einem anderen Mandanten. Bitte dort zuerst lösen oder einen anderen Ordner wählen."),
+            "Dieser Ordner gehört schon einem anderen Mandanten oder ist ein gemeinsamer Ordner. Bitte ihn dort zuerst lösen oder einen anderen Ordner wählen."),
         PostfachVerwaltungFailure.Ungueltig => new(
             "Nicht übernommen",
             "Bitte einen Ordner wählen; „Abholen ab“ ist heute oder ein früherer Tag."),
+        PostfachVerwaltungFailure.SprachmodellFehlt => new(
+            "Sprachmodell fehlt",
+            SammelordnerOhneSprachmodell),
         _ => throw new ArgumentOutOfRangeException(nameof(failure), failure, "Unknown failure."),
     };
+
+    /// <summary>Why no shared folder can be set up: the judgement per attachment needs the language model.</summary>
+    public const string SammelordnerOhneSprachmodell =
+        "Ein gemeinsamer Ordner braucht das Sprachmodell (Assistent), das je Anhang beurteilt, ob er ein Beleg ist und zu welchem Mandanten er gehört. Bitte zuerst den Assistenten einrichten; wie das geht, steht in docs/ASSISTENT.md.";
+
+    /// <summary>What the order of the Mandanten of a shared folder means, for the page.</summary>
+    public const string SammelordnerReihenfolge =
+        "Der erste Mandant in der Reihenfolge trägt den Verbrauch des Sprachmodells für diesen Ordner.";
+
+    /// <summary>When nobody can decide what waits in a shared folder.</summary>
+    public const string SammelordnerNiemandFuerAlle =
+        "Niemand ist allen Firmen dieses Ordners zugeordnet; was auf eine Zuordnung wartet, kann derzeit niemand entscheiden.";
+
+    /// <summary>When setting up a shared folder lacks a folder, a Mandant or a valid day.</summary>
+    public static readonly PostfachVerwaltungFehlertext SammelordnerUnvollstaendig = new(
+        "Nicht übernommen",
+        "Bitte einen Ordner und mindestens einen Mandanten wählen; „Abholen ab“ ist heute oder ein früherer Tag.");
+
+    /// <summary>The sentences about a shared folder that needs attention, or null.</summary>
+    public static string? SammelordnerHinweis(string? letzterFehler, bool niemandFuerAlle) =>
+        (OrdnerHinweis(letzterFehler), niemandFuerAlle) switch
+        {
+            (null, false) => null,
+            (null, true) => SammelordnerNiemandFuerAlle,
+            ({ } fehler, false) => fehler,
+            ({ } fehler, true) => $"{SammelordnerNiemandFuerAlle} {fehler}",
+        };
 }

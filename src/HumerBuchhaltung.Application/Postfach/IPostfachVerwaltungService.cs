@@ -35,10 +35,33 @@ public sealed record PostfachOrdnerView(
 /// <summary>A Mandant with the folders its mails are fetched from; every Mandant is listed, also one without a folder.</summary>
 public sealed record PostfachMandantView(Guid MandantId, string Name, IReadOnlyList<PostfachOrdnerView> Ordner);
 
+/// <summary>A Mandant a shared folder serves.</summary>
+public sealed record PostfachSammelordnerMandantView(Guid MandantId, string Name);
+
+/// <summary>
+/// A folder several Mandanten share. <see cref="Mandanten"/> in the administrator's order: the first carries the use of the
+/// language model for the folder. <see cref="Wartend"/>: how many attachments wait for a person to choose their Mandant –
+/// a number only, nothing of the mails. <see cref="Hinweis"/>: a sentence when the folder could not be read last time or
+/// nobody can decide what waits. <see cref="OrdnerKennung"/>: the mailbox's identifier of the folder, to send a change of
+/// Mandanten or day back with.
+/// </summary>
+public sealed record PostfachSammelordnerView(
+    Guid Id,
+    Guid VerbindungId,
+    string OrdnerKennung,
+    string Konto,
+    string Pfad,
+    DateOnly AbholenAb,
+    DateTimeOffset? LetzterAbrufAm,
+    string? Hinweis,
+    IReadOnlyList<PostfachSammelordnerMandantView> Mandanten,
+    int Wartend);
+
 /// <summary>
 /// Everything the page „Postfach“ of the administration shows. <see cref="Verfuegbar"/>: the Postfachimport is set up at
 /// all (otherwise <see cref="Hinweis"/> says what is missing); <see cref="Gestoert"/>: a connection with folders has to be
-/// connected again.
+/// connected again. <see cref="Sammelordner"/>: the shared folders in use; <see cref="SammelordnerMoeglich"/>: one can be
+/// set up (the language model is there), otherwise <see cref="SammelordnerHinweis"/> says why not.
 /// </summary>
 public sealed record PostfachVerwaltungView(
     bool Verfuegbar,
@@ -47,13 +70,25 @@ public sealed record PostfachVerwaltungView(
     bool Gestoert,
     IReadOnlyList<PostfachAnbieterView> Anbieter,
     IReadOnlyList<PostfachVerbindungView> Verbindungen,
-    IReadOnlyList<PostfachMandantView> Mandanten);
+    IReadOnlyList<PostfachMandantView> Mandanten,
+    IReadOnlyList<PostfachSammelordnerView> Sammelordner,
+    bool SammelordnerMoeglich,
+    string? SammelordnerHinweis);
 
-/// <summary>A folder of a mailbox to choose from, and the Mandant that has it already.</summary>
-public sealed record PostfachOrdnerWahl(string Kennung, string Pfad, Guid? MandantId, string? MandantName);
+/// <summary>
+/// A folder of a mailbox to choose from, and the Mandant that has it already. <see cref="Gemeinsam"/>: it is a shared
+/// folder in use (then no single Mandant is named).
+/// </summary>
+public sealed record PostfachOrdnerWahl(string Kennung, string Pfad, Guid? MandantId, string? MandantName, bool Gemeinsam);
 
 /// <summary>Which folder a Mandant gets, and from which day on its mails are fetched (default: today).</summary>
 public sealed record PostfachOrdnerZuordnen(Guid VerbindungId, string? OrdnerKennung, DateOnly? AbholenAb);
+
+/// <summary>
+/// Which folder several Mandanten share, from which day on its mails are looked at (default: today), and which Mandanten
+/// those are, in order: the first carries the use of the language model for the folder.
+/// </summary>
+public sealed record PostfachSammelordnerEinrichten(Guid VerbindungId, string? OrdnerKennung, DateOnly? AbholenAb, IReadOnlyList<Guid>? MandantIds);
 
 public enum PostfachVerwaltungFailure
 {
@@ -77,11 +112,14 @@ public enum PostfachVerwaltungFailure
     /// <summary>The folder is not in the mailbox (any more).</summary>
     OrdnerNichtGefunden,
 
-    /// <summary>The folder belongs to another Mandant already.</summary>
+    /// <summary>The folder belongs to a Mandant or is a shared folder already.</summary>
     OrdnerVergeben,
 
     /// <summary>The request is incomplete or the day lies in the future.</summary>
     Ungueltig,
+
+    /// <summary>A shared folder needs the language model, and none is set up.</summary>
+    SprachmodellFehlt,
 }
 
 public sealed record PostfachVerwaltungResult<T>(T? Value, PostfachVerwaltungFailure? Failure = null)
@@ -123,11 +161,21 @@ public interface IPostfachVerwaltungService
     Task<PostfachVerwaltungResult<IReadOnlyList<PostfachOrdnerWahl>>> OrdnerListeAsync(Guid verbindungId, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Assigns a folder to a Mandant, or changes from which day on it is read. Refused when another Mandant has it. The
-    /// path is read from the mailbox, never taken from the request.
+    /// Assigns a folder to a Mandant, or changes from which day on it is read. Refused when another Mandant has it or it is
+    /// a shared folder. The path is read from the mailbox, never taken from the request.
     /// </summary>
     Task<PostfachVerwaltungResult<PostfachOrdnerView>> OrdnerZuordnenAsync(Guid mandantId, PostfachOrdnerZuordnen eingabe, CancellationToken cancellationToken);
 
     /// <summary>Releases a folder: nothing is fetched from it any more; what was fetched stays.</summary>
     Task<PostfachVerwaltungResult<PostfachOrdnerView>> OrdnerLoesenAsync(Guid mandantId, Guid ordnerId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Sets a folder up as shared by several Mandanten, or changes its Mandanten or its day. Refused without the language
+    /// model and when a Mandant has the folder. A released shared folder of the same folder is continued, so nothing is
+    /// looked at twice; what waits stays waiting for the remaining Mandanten.
+    /// </summary>
+    Task<PostfachVerwaltungResult<PostfachSammelordnerView>> SammelordnerEinrichtenAsync(PostfachSammelordnerEinrichten eingabe, CancellationToken cancellationToken);
+
+    /// <summary>Releases a shared folder: nothing is looked at any more; what waits for a person stays decidable.</summary>
+    Task<PostfachVerwaltungResult<PostfachSammelordnerView>> SammelordnerLoesenAsync(Guid sammelordnerId, CancellationToken cancellationToken);
 }

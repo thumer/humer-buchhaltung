@@ -64,6 +64,18 @@ public sealed class PostfachAdministrationController(IPostfachVerwaltungService 
     public async Task<Results<Ok<PostfachOrdnerView>, ProblemHttpResult>> ReleaseOrdnerAsync(Guid id, Guid ordnerId, CancellationToken cancellationToken) =>
         Answer(await verwaltung.OrdnerLoesenAsync(id, ordnerId, cancellationToken));
 
+    [HttpPut("sammelordner", Name = "SetUpPostfachSammelordner")]
+    [EndpointSummary("Sets up a folder of a connected mailbox as shared by several Mandanten, or changes its Mandanten (in order: the first carries the use of the language model for the folder) or its day; needs the language model, refused when a Mandant has the folder. A change of a shared folder in use keeps its path and works without the mailbox.")]
+    public async Task<Results<Ok<PostfachSammelordnerView>, ProblemHttpResult>> SetUpSammelordnerAsync(
+        PostfachSammelordnerEinrichten request,
+        CancellationToken cancellationToken) =>
+        Answer(await verwaltung.SammelordnerEinrichtenAsync(request, cancellationToken), PostfachVerwaltungTexte.SammelordnerUnvollstaendig);
+
+    [HttpDelete("sammelordner/{sammelordnerId:guid}", Name = "ReleasePostfachSammelordner")]
+    [EndpointSummary("Releases a shared folder: nothing is looked at any more; what waits for a person to choose its Mandant stays decidable.")]
+    public async Task<Results<Ok<PostfachSammelordnerView>, ProblemHttpResult>> ReleaseSammelordnerAsync(Guid sammelordnerId, CancellationToken cancellationToken) =>
+        Answer(await verwaltung.SammelordnerLoesenAsync(sammelordnerId, cancellationToken));
+
     /// <summary>The value, or the refusal with its German sentence; <paramref name="ungueltig"/> replaces the general one for incomplete input.</summary>
     private static Results<Ok<T>, ProblemHttpResult> Answer<T>(PostfachVerwaltungResult<T> result, PostfachVerwaltungFehlertext? ungueltig = null) =>
         result.Failure is { } failure
@@ -84,7 +96,8 @@ public sealed class PostfachAdministrationController(IPostfachVerwaltungService 
                     or PostfachVerwaltungFailure.AnmeldungAbgelehnt
                     or PostfachVerwaltungFailure.NichtVerbunden
                     or PostfachVerwaltungFailure.OrdnerNichtGefunden
-                    or PostfachVerwaltungFailure.OrdnerVergeben => StatusCodes.Status409Conflict,
+                    or PostfachVerwaltungFailure.OrdnerVergeben
+                    or PostfachVerwaltungFailure.SprachmodellFehlt => StatusCodes.Status409Conflict,
                 _ => throw UnexpectedOutcome.Of(failure),
             },
             title: titel,
