@@ -42,7 +42,22 @@ public sealed record BelegErkannt(string? PartnerName, string? Belegnummer, Date
 /// The mail a Beleg was fetched with from the mailbox (<see cref="Herkunft.Email"/>): from whom, its subject, when the
 /// mailbox received it. Shown with the Beleg; never the text of the mail.
 /// </summary>
-public sealed record BelegPostfach(string? Absender, string? Betreff, DateTimeOffset EmpfangenAm);
+/// <param name="Zuordnung">How it came to this Mandant: by its folder, by the language model, or by a person.</param>
+/// <param name="Hinweis">
+/// A sentence to show with the Beleg when the Mandant deserves a look: it was assigned by the language model, or it lay
+/// in the folder of this Mandant but looks like a Beleg of another. Null when there is nothing to say.
+/// </param>
+/// <param name="HinweisMandantId">
+/// The other Mandant the sentence means – only when the person asking works in that Mandant too, so that moving can be
+/// offered; otherwise null, and the sentence names no Mandant.
+/// </param>
+public sealed record BelegPostfach(
+    string? Absender,
+    string? Betreff,
+    DateTimeOffset EmpfangenAm,
+    Domain.Postfach.PostfachZuordnungsart Zuordnung = Domain.Postfach.PostfachZuordnungsart.Ordner,
+    string? Hinweis = null,
+    Guid? HinweisMandantId = null);
 
 /// <summary>
 /// What the application knows about a stored Beleg. The file itself comes separately. A Beleg that goes only with what wrote

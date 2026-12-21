@@ -52,7 +52,16 @@ public sealed class PostfachAnhang : IMandantOwned
 
     public int ErkennungVersuche { get; private set; }
 
-    public static PostfachAnhang Create(Guid id, Guid mandantId, Guid nachrichtId, int nr, string anhangKennung, string? dateiname, long groesse, PostfachAnhangErgebnis ergebnis, PostfachBelegArt? art = null, Guid? belegId = null)
+    /// <summary>How it came to this Mandant: by its folder, by the language model, or by a person.</summary>
+    public PostfachZuordnungsart Zuordnung { get; private set; }
+
+    /// <summary>
+    /// Another Mandant the language model takes the document for, confirmed by its text. Only a hint: the folder decided,
+    /// nothing is moved by itself. Null once a person moved the Beleg or said it is right here.
+    /// </summary>
+    public Guid? HinweisMandantId { get; private set; }
+
+    public static PostfachAnhang Create(Guid id, Guid mandantId, Guid nachrichtId, int nr, string anhangKennung, string? dateiname, long groesse, PostfachAnhangErgebnis ergebnis, PostfachBelegArt? art = null, Guid? belegId = null, PostfachZuordnungsart zuordnung = PostfachZuordnungsart.Ordner)
     {
         if (id == Guid.Empty || mandantId == Guid.Empty || nachrichtId == Guid.Empty)
         {
@@ -84,6 +93,7 @@ public sealed class PostfachAnhang : IMandantOwned
             Art = art,
             BelegId = hatBeleg ? belegId : null,
             Erkennung = ergebnis == PostfachAnhangErgebnis.Uebernommen ? PostfachErkennung.Ausstehend : PostfachErkennung.Keine,
+            Zuordnung = zuordnung,
         };
     }
 
@@ -134,10 +144,25 @@ public sealed class PostfachAnhang : IMandantOwned
         }
     }
 
+    /// <summary>The language model takes the document for one of another Mandant, and its text confirms that.</summary>
+    public void Hinweisen(Guid andererMandantId)
+    {
+        if (andererMandantId == Guid.Empty || andererMandantId == MandantId)
+        {
+            throw new ArgumentException("A hint names another Mandant.", nameof(andererMandantId));
+        }
+
+        HinweisMandantId = andererMandantId;
+    }
+
+    /// <summary>A person said the Beleg is right here.</summary>
+    public void HinweisErledigen() => HinweisMandantId = null;
+
     /// <summary>A person moved the Beleg to another Mandant; here only the record of the fetch stays.</summary>
     public void Verschieben()
     {
         Ergebnis = PostfachAnhangErgebnis.Verschoben;
+        HinweisMandantId = null;
         BelegId = null;
         Erkennung = PostfachErkennung.Keine;
     }

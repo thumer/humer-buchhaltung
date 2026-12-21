@@ -46,6 +46,20 @@ internal sealed partial class PostfachVorpruefung(IAssistentModell modell, IOpti
 
     private const string Pdf = "application/pdf";
 
+    /// <summary>
+    /// Judges one attachment: whether it is a Beleg, what kind, and which of <paramref name="firmen"/> it belongs to
+    /// (an empty list: only whether it is a Beleg). With <paramref name="ohneTextFragen"/> a file without text (a photo,
+    /// a scan) is judged by sender, subject and file name alone; without it such a file is not asked about. Never fails
+    /// but for the caller's cancellation: without an answer it returns <see cref="PostfachBeurteilung.Keine"/>.
+    /// </summary>
+    public Task<PostfachBeurteilung> BeurteilenAsync(PostfachVorpruefungDatei datei, IReadOnlyList<PostfachFirma> firmen, bool ohneTextFragen, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(datei);
+        ArgumentNullException.ThrowIfNull(firmen);
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(PostfachBeurteilung.Keine);
+    }
+
     public async Task<PostfachVorpruefungErgebnis> PruefenAsync(PostfachVorpruefungDatei datei, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(datei);

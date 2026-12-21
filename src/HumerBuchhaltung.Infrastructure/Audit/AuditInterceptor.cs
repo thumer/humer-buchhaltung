@@ -65,6 +65,9 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
         // What became of an attachment from the mailbox is a line of the record of that fetch. What a person does with it
         // shows elsewhere: the Beleg that is created, deleted or moved, and the mail that is ticked off (below).
         typeof(Domain.Postfach.PostfachAnhang),
+
+        // That a mail of a shared folder was looked at is a line of that record as well, and holds nothing of the mail.
+        typeof(Domain.Postfach.PostfachSichtung),
     ];
 
     public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result) =>
@@ -275,6 +278,41 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
             nachricht.MandantId,
             IsAdministrative: false,
             entry.State == EntityState.Modified ? FieldChanges(entry, nameof(Domain.Postfach.PostfachNachricht.ErledigtAm)) : []),
+
+        // A folder several Mandanten share, and which Mandanten those are: an administrator's decision. When it was last
+        // read is no change by a person.
+        Domain.Postfach.PostfachSammelordner sammelordner => new Description(
+            "PostfachSammelordner",
+            sammelordner.Id.ToString(),
+            sammelordner.Pfad,
+            MandantId: null,
+            IsAdministrative: true,
+            FieldChanges(
+                entry,
+                nameof(Domain.Postfach.PostfachSammelordner.Pfad),
+                nameof(Domain.Postfach.PostfachSammelordner.AbholenAb),
+                nameof(Domain.Postfach.PostfachSammelordner.GeloestAm))),
+
+        Domain.Postfach.PostfachSammelordnerMandant teilnehmer => new Description(
+            "PostfachSammelordnerMandant",
+            $"{teilnehmer.SammelordnerId}/{teilnehmer.MandantId}",
+            names.Mandant(teilnehmer.MandantId),
+            teilnehmer.MandantId,
+            IsAdministrative: true,
+            PresenceChanges(entry, ("Mandant", names.Mandant(teilnehmer.MandantId)))),
+
+        // An attachment of a shared folder that waited for a person: which Mandant the person chose, or that it is no
+        // Beleg. That it started to wait is a line of the record of the fetch; sender, subject and file name never
+        // reach the log.
+        Domain.Postfach.PostfachZuordnung zuordnung => new Description(
+            "PostfachZuordnung",
+            zuordnung.Id.ToString(),
+            $"Anhang einer E-Mail vom {zuordnung.EmpfangenAm.ToUniversalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}",
+            zuordnung.MandantId,
+            IsAdministrative: false,
+            entry.State == EntityState.Modified
+                ? FieldChanges(entry, nameof(Domain.Postfach.PostfachZuordnung.Stand), nameof(Domain.Postfach.PostfachZuordnung.MandantId))
+                : []),
 
         _ => null,
     };
@@ -634,6 +672,9 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
             {
                 switch (entry.Entity)
                 {
+                    case Domain.Postfach.PostfachSammelordnerMandant teilnehmer:
+                        mandantIds.Add(teilnehmer.MandantId);
+                        break;
                     case MandantAccess access:
                         userIds.Add(access.UserId);
                         mandantIds.Add(access.MandantId);

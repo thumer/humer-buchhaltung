@@ -17,7 +17,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261221120408_AddPostfach";
+    public override string LastMigrationId => "20261221145925_AddPostfachSammelordner";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1701,6 +1701,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("Groesse")
                     .HasColumnType("bigint");
 
+                b.Property<Guid?>("HinweisMandantId")
+                    .HasColumnType("uniqueidentifier");
+
                 b.Property<Guid>("MandantId")
                     .HasColumnType("uniqueidentifier");
 
@@ -1709,6 +1712,13 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<int>("Nr")
                     .HasColumnType("int");
+
+                b.Property<string>("Zuordnung")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)")
+                    .HasDefaultValue("Ordner");
 
                 b.HasKey("Id");
 
@@ -1822,6 +1832,99 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("PostfachOrdner", "core");
             });
 
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Postfach.PostfachSammelordner", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateOnly>("AbholenAb")
+                    .HasColumnType("date");
+
+                b.Property<DateTimeOffset>("EingerichtetAm")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("EingerichtetVon")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset?>("GeloestAm")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset?>("LetzterAbrufAm")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("LetzterFehler")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<string>("OrdnerKennung")
+                    .IsRequired()
+                    .HasMaxLength(400)
+                    .HasColumnType("nvarchar(400)");
+
+                b.Property<string>("Pfad")
+                    .IsRequired()
+                    .HasMaxLength(400)
+                    .HasColumnType("nvarchar(400)");
+
+                b.Property<Guid>("VerbindungId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("VerbindungId", "OrdnerKennung")
+                    .IsUnique()
+                    .HasFilter("[GeloestAm] IS NULL");
+
+                b.ToTable("PostfachSammelordner", "ops");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Postfach.PostfachSammelordnerMandant", b =>
+            {
+                b.Property<Guid>("SammelordnerId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Reihenfolge")
+                    .HasColumnType("int");
+
+                b.HasKey("SammelordnerId", "MandantId");
+
+                b.HasIndex("MandantId");
+
+                b.ToTable("PostfachSammelordnerMandanten", "ops");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Postfach.PostfachSichtung", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Ergebnis")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)");
+
+                b.Property<DateTimeOffset>("GesichtetAm")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("NachrichtKennung")
+                    .IsRequired()
+                    .HasMaxLength(400)
+                    .HasColumnType("nvarchar(400)");
+
+                b.Property<Guid>("SammelordnerId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("SammelordnerId", "NachrichtKennung")
+                    .IsUnique();
+
+                b.ToTable("PostfachSichtungen", "ops");
+            });
+
         modelBuilder.Entity("HumerBuchhaltung.Domain.Postfach.PostfachVerbindung", b =>
             {
                 b.Property<Guid>("Id")
@@ -1872,6 +1975,73 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("PostfachVerbindungen", "ops");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Postfach.PostfachZuordnung", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Absender")
+                    .HasMaxLength(320)
+                    .HasColumnType("nvarchar(320)");
+
+                b.Property<string>("AnhangKennung")
+                    .IsRequired()
+                    .HasMaxLength(1000)
+                    .HasColumnType("nvarchar(1000)");
+
+                b.Property<string>("Art")
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)");
+
+                b.Property<string>("Betreff")
+                    .HasMaxLength(400)
+                    .HasColumnType("nvarchar(400)");
+
+                b.Property<string>("Dateiname")
+                    .HasMaxLength(255)
+                    .HasColumnType("nvarchar(255)");
+
+                b.Property<DateTimeOffset>("EmpfangenAm")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset?>("EntschiedenAm")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid?>("EntschiedenVon")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("ErfasstAm")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<long>("Groesse")
+                    .HasColumnType("bigint");
+
+                b.Property<Guid?>("MandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("NachrichtKennung")
+                    .IsRequired()
+                    .HasMaxLength(400)
+                    .HasColumnType("nvarchar(400)");
+
+                b.Property<Guid>("SammelordnerId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Stand")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)");
+
+                b.Property<Guid?>("VorschlagMandantId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("SammelordnerId", "Stand");
+
+                b.ToTable("PostfachZuordnungen", "ops");
             });
 
         modelBuilder.Entity("HumerBuchhaltung.Domain.Pruefung.PruefDurchsicht", b =>
@@ -4231,6 +4401,48 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Postfach.PostfachSammelordner", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Postfach.PostfachVerbindung", null)
+                    .WithMany()
+                    .HasForeignKey("VerbindungId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Postfach.PostfachSammelordnerMandant", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
+                    .WithMany()
+                    .HasForeignKey("MandantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("HumerBuchhaltung.Domain.Postfach.PostfachSammelordner", null)
+                    .WithMany("Mandanten")
+                    .HasForeignKey("SammelordnerId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Postfach.PostfachSichtung", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Postfach.PostfachSammelordner", null)
+                    .WithMany()
+                    .HasForeignKey("SammelordnerId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Postfach.PostfachZuordnung", b =>
+            {
+                b.HasOne("HumerBuchhaltung.Domain.Postfach.PostfachSammelordner", null)
+                    .WithMany()
+                    .HasForeignKey("SammelordnerId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("HumerBuchhaltung.Domain.Pruefung.PruefDurchsicht", b =>
             {
                 b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
@@ -4658,6 +4870,11 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Quellen");
 
                 b.Navigation("Rechnungszeilen");
+            });
+
+        modelBuilder.Entity("HumerBuchhaltung.Domain.Postfach.PostfachSammelordner", b =>
+            {
+                b.Navigation("Mandanten");
             });
 
         modelBuilder.Entity("HumerBuchhaltung.Domain.Rechnungen.Rechnung", b =>

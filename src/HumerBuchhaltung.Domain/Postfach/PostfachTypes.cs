@@ -78,3 +78,44 @@ public enum PostfachBelegArt
     Werbung,
     Sonstiges,
 }
+
+/// <summary>How an attachment came to its Mandant.</summary>
+public enum PostfachZuordnungsart
+{
+    /// <summary>It lay in the folder of the Mandant.</summary>
+    Ordner,
+
+    /// <summary>It lay in a folder shared by several Mandanten; the language model named the Mandant and the text of the document confirmed it.</summary>
+    Modell,
+
+    /// <summary>It lay in a shared folder and a person chose the Mandant.</summary>
+    Person,
+}
+
+/// <summary>What the look at one mail of a shared folder ended in. Nothing else of the mail is kept with it.</summary>
+public enum PostfachSichtungErgebnis
+{
+    /// <summary>No PDF or picture attached; the mail was not looked at any further.</summary>
+    OhneAnhang,
+
+    /// <summary>Nothing in it is a Beleg (private mail, advertising).</summary>
+    KeinBeleg,
+
+    /// <summary>Every Beleg in it went to its Mandant.</summary>
+    Zugeordnet,
+
+    /// <summary>At least one attachment waits for a person to choose its Mandant.</summary>
+    ZuKlaeren,
+}
+
+/// <summary>Where an attachment of a shared folder stands that the application could not assign by itself.</summary>
+public enum PostfachZuordnungStand
+{
+    Offen,
+
+    /// <summary>A person chose its Mandant; it is a Beleg there.</summary>
+    Zugeordnet,
+
+    /// <summary>A person found it is no Beleg.</summary>
+    Verworfen,
+}
