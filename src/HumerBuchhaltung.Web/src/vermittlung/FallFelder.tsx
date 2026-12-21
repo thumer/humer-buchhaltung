@@ -10,14 +10,12 @@ import { DateField, MoneyField, PercentField, SelectField, TextField } from '../
 import { formatAmount, formatEuro, formatNumber } from '../ui/format.ts'
 import { cx } from '../ui/cx.ts'
 import { Card } from '../ui/Layout.tsx'
-import { Segmented } from '../ui/Segmented.tsx'
 
 export const fallSchema = z
   .object({
     bezeichnung: z.string().trim().min(1, 'Bitte das Projekt nennen, zum Beispiel „PV-Dach Musterhof“.'),
     endkunde: z.string(),
     endkundeOrt: z.string(),
-    stand: z.enum(['Beraten', 'AuftragErteilt']),
     auftraggeberId: z.string(),
     auftragsnummer: z.string(),
     auftragsdatum: z.string(),
@@ -27,8 +25,9 @@ export const fallSchema = z
     provisionBetrag: z.number().nullable(),
     notiz: z.string(),
   })
+  // Every case is entered with its order (`AuftragErteilt`): the server then wants who pays and what the commission is
+  // based on – order sum and rate, or an amount set by hand. The sentences are the server's for the same fields.
   .superRefine((werte, context) => {
-    if (werte.stand !== 'AuftragErteilt') return
     if (werte.auftraggeberId === '') {
       context.addIssue({
         code: 'custom',
@@ -50,14 +49,14 @@ export const fallSchema = z
       context.addIssue({
         code: 'custom',
         path: ['auftragssumme'],
-        message: 'Bitte die Auftragssumme ohne Umsatzsteuer angeben, zum Beispiel 20.000.',
+        message: 'Bitte die Auftragssumme ohne Umsatzsteuer angeben, oder unten einen anderen Betrag als Provision festsetzen.',
       })
     }
     if (werte.provisionssatzProzent === null) {
       context.addIssue({
         code: 'custom',
         path: ['provisionssatzProzent'],
-        message: 'Bitte den vereinbarten Satz angeben, zum Beispiel 3 oder 2,5.',
+        message: 'Bitte den vereinbarten Provisionssatz angeben, zum Beispiel 3 oder 2,5, oder unten einen anderen Betrag festsetzen.',
       })
     }
   })
@@ -69,7 +68,6 @@ export const feldVomServer: Record<string, keyof FallWerte> = {
   bezeichnung: 'bezeichnung',
   endkunde: 'endkunde',
   endkundeOrt: 'endkundeOrt',
-  stand: 'stand',
   auftraggeberId: 'auftraggeberId',
   auftragsnummer: 'auftragsnummer',
   auftragsdatum: 'auftragsdatum',
@@ -84,7 +82,6 @@ export function werteAus(fall: VermittlungsfallView | null, vorlage?: Partial<Fa
     bezeichnung: fall?.bezeichnung ?? '',
     endkunde: fall?.endkunde ?? '',
     endkundeOrt: fall?.endkundeOrt ?? '',
-    stand: fall?.stand ?? 'Beraten',
     auftraggeberId: fall?.auftraggeberId ?? vorlage?.auftraggeberId ?? '',
     auftragsnummer: fall?.auftragsnummer ?? '',
     auftragsdatum: fall?.auftragsdatum ?? vorlage?.auftragsdatum ?? '',
@@ -97,14 +94,17 @@ export function werteAus(fall: VermittlungsfallView | null, vorlage?: Partial<Fa
   }
 }
 
-/** What goes to the server. Order details stay as typed also for an advised case; the server keeps them. */
+/**
+ * What goes to the server. A case is always saved as `AuftragErteilt`: the form has no other state, and an older case
+ * still „Beraten“ becomes one with its order when saved.
+ */
 export function eingabeAusWerten(werte: FallWerte, version?: number): VermittlungsfallEingabe {
   const leer = (text: string) => (text.trim() === '' ? null : text.trim())
   return {
     bezeichnung: werte.bezeichnung.trim(),
     endkunde: leer(werte.endkunde),
     endkundeOrt: leer(werte.endkundeOrt),
-    stand: werte.stand,
+    stand: 'AuftragErteilt',
     auftraggeberId: leer(werte.auftraggeberId),
     auftragsnummer: leer(werte.auftragsnummer),
     auftragsdatum: leer(werte.auftragsdatum),
@@ -117,8 +117,8 @@ export function eingabeAusWerten(werte: FallWerte, version?: number): Vermittlun
 }
 
 /**
- * The fields of a case in the order a visit goes: project and end customer, then – once the order came through – the
- * installer, order and commission. `gesperrt`: the case is settled, only the note can change.
+ * The fields of a case: project and end customer, then the installer, the order and the commission.
+ * `gesperrt`: the case is settled, only the note can change.
  */
 export function FallFelder({
   form,
@@ -138,7 +138,6 @@ export function FallFelder({
     control,
     formState: { errors },
   } = form
-  const stand = useWatch({ control, name: 'stand' })
 
   return (
     <fieldset disabled={gesperrt} className="contents">
@@ -162,90 +161,64 @@ export function FallFelder({
           <TextField label="Ort des Endkunden" autoComplete="off" error={errors.endkundeOrt?.message} {...register('endkundeOrt')} />
         </div>
 
-        <Controller
-          control={control}
-          name="stand"
-          render={({ field }) => (
-            <Segmented
-              label="Stand"
-              value={field.value}
-              onValueChange={field.onChange}
-              disabled={gesperrt}
-              options={[
-                { value: 'Beraten', label: 'Beraten' },
-                { value: 'AuftragErteilt', label: 'Auftrag erteilt' },
-              ]}
-              hint={
-                field.value === 'Beraten'
-                  ? 'Noch kein Auftrag. Bestellt der Endkunde beim Anlagenbauer, hier „Auftrag erteilt“ wählen.'
-                  : 'Der Endkunde hat beim Anlagenbauer bestellt: Dafür steht dem Vermittler die Provision zu.'
-              }
-            />
-          )}
-        />
-
-        {stand === 'AuftragErteilt' ? (
-          <>
-            <div className="grid items-start gap-4 sm:grid-cols-2">
-              <SelectField
-                label="Auftraggeber"
-                hint="Der Anlagenbauer, der die Provision bezahlt."
-                error={errors.auftraggeberId?.message}
-                {...register('auftraggeberId')}
-              >
-                <option value="">Bitte wählen …</option>
-                {partner.map((eintrag) => (
-                  <option key={eintrag.id} value={eintrag.id}>
-                    {String(eintrag.data['name'] ?? '')}
-                  </option>
-                ))}
-              </SelectField>
-              <TextField
-                label="Auftragsnummer"
-                autoComplete="off"
-                hint="Wie sie auf der Rechnung stehen soll."
-                error={errors.auftragsnummer?.message}
-                {...register('auftragsnummer')}
+        <div className="grid items-start gap-4 sm:grid-cols-2">
+          <SelectField
+            label="Auftraggeber"
+            hint="Der Anlagenbauer, der die Provision bezahlt."
+            error={errors.auftraggeberId?.message}
+            {...register('auftraggeberId')}
+          >
+            <option value="">Bitte wählen …</option>
+            {partner.map((eintrag) => (
+              <option key={eintrag.id} value={eintrag.id}>
+                {String(eintrag.data['name'] ?? '')}
+              </option>
+            ))}
+          </SelectField>
+          <TextField
+            label="Auftragsnummer"
+            autoComplete="off"
+            hint="Die Nummer, unter der der Auftraggeber den Auftrag führt; so findet er ihn auf der Rechnung wieder. Darf leer bleiben."
+            error={errors.auftragsnummer?.message}
+            {...register('auftragsnummer')}
+          />
+        </div>
+        <div className="grid items-start gap-4 sm:grid-cols-[11rem_minmax(0,1fr)_9rem]">
+          <DateField label="Auftragsdatum" error={errors.auftragsdatum?.message} {...register('auftragsdatum')} />
+          <Controller
+            control={control}
+            name="auftragssumme"
+            render={({ field }) => (
+              <MoneyField
+                label="Auftragssumme netto"
+                hint="Ohne Umsatzsteuer, wie im Auftrag."
+                allowNegative={false}
+                value={field.value}
+                onValueChange={field.onChange}
+                onBlur={field.onBlur}
+                name={field.name}
+                ref={field.ref}
+                error={errors.auftragssumme?.message}
               />
-            </div>
-            <div className="grid items-start gap-4 sm:grid-cols-[11rem_minmax(0,1fr)_9rem]">
-              <DateField label="Auftragsdatum" error={errors.auftragsdatum?.message} {...register('auftragsdatum')} />
-              <Controller
-                control={control}
-                name="auftragssumme"
-                render={({ field }) => (
-                  <MoneyField
-                    label="Auftragssumme netto"
-                    hint="Ohne Umsatzsteuer, wie im Auftrag."
-                    allowNegative={false}
-                    value={field.value}
-                    onValueChange={field.onChange}
-                    onBlur={field.onBlur}
-                    name={field.name}
-                    ref={field.ref}
-                    error={errors.auftragssumme?.message}
-                  />
-                )}
+            )}
+          />
+          <Controller
+            control={control}
+            name="provisionssatzProzent"
+            render={({ field }) => (
+              <PercentField
+                label="Provisionssatz"
+                value={field.value}
+                onValueChange={field.onChange}
+                onBlur={field.onBlur}
+                name={field.name}
+                ref={field.ref}
+                error={errors.provisionssatzProzent?.message}
               />
-              <Controller
-                control={control}
-                name="provisionssatzProzent"
-                render={({ field }) => (
-                  <PercentField
-                    label="Provisionssatz"
-                    value={field.value}
-                    onValueChange={field.onChange}
-                    onBlur={field.onBlur}
-                    name={field.name}
-                    ref={field.ref}
-                    error={errors.provisionssatzProzent?.message}
-                  />
-                )}
-              />
-            </div>
-            <Provisionsrechner form={form} mandantId={mandantId} gesperrt={gesperrt} />
-          </>
-        ) : null}
+            )}
+          />
+        </div>
+        <Provisionsrechner form={form} mandantId={mandantId} gesperrt={gesperrt} />
       </div>
     </fieldset>
   )
