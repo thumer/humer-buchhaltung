@@ -32,6 +32,7 @@ internal static class PostfachAnbindungSetup
             .RemoveAllLoggers();
 
         services.AddSingleton<IPostfach, GraphPostfach>();
+        services.AddSingleton<IPostfach, GmailPostfach>();
 
         // A singleton: it holds started sign-ins and access tokens in memory.
         services.AddSingleton<IPostfachAnmeldung, PostfachAnmeldung>();
