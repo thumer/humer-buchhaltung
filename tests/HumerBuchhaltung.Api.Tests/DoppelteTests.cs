@@ -241,6 +241,9 @@ public sealed class DoppelteTests
         var buchung = zusammen.GetProperty("buchung");
 
         Assert.AreEqual("2026-10-12", buchung.GetProperty("zahlungsdatum").GetString());
+        Assert.AreEqual(1, buchung.GetProperty("bankzeilen").GetArrayLength(), "The line the Vorschlag was made from moves once, not as assignment and as Vorschlag.");
+        Assert.AreEqual(1, geklaert.GetProperty("zuordnungen").GetArrayLength(), "The line pays the staying Buchung once.");
+        Assert.AreEqual(Id(dokument), geklaert.GetProperty("zuordnungen")[0].GetProperty("buchungId").GetGuid());
         Assert.AreEqual(Id(zeile), Id(buchung.GetProperty("bankzeilen")[0]));
         Assert.IsTrue(buchung.GetProperty("bankzeilen")[0].GetProperty("zuruecknehmbar").GetBoolean(), "The line can be taken back like any assigned one.");
         Assert.AreEqual("Zugeordnet", geklaert.GetProperty("stand").GetString());
