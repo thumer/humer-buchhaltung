@@ -31,6 +31,11 @@ export interface EntwurfWerte {
   rechnungsdatum: string
   /** Kept with the draft; '' means the server's proposal (invoice date + payment term). */
   faelligAm: string
+  /**
+   * Order sum and commission rate under each commission line of the PDF. Only the draft form has it; a form without it
+   * (the take-over of an invoice written elsewhere) sends nothing and the server keeps its default.
+   */
+  auftragsangabenDrucken?: boolean
 }
 
 const text = (max: number, name: string) => z.string().max(max, `Bitte höchstens ${max} Zeichen für ${name}.`)
@@ -59,6 +64,7 @@ export const entwurfSchema = z
     positionen: z.array(positionSchema).max(100, 'Eine Rechnung hat höchstens 100 Positionen.'),
     rechnungsdatum: z.string(),
     faelligAm: z.string(),
+    auftragsangabenDrucken: z.boolean().optional(),
   })
   .refine((werte) => !werte.leistungVon || !werte.leistungBis || werte.leistungVon <= werte.leistungBis, {
     path: ['leistungBis'],
@@ -137,6 +143,7 @@ export function zuEingabe(werte: EntwurfWerte): {
       positionen,
       rechnungsdatum: oderNull(werte.rechnungsdatum),
       faelligAm: oderNull(werte.faelligAm),
+      ...(werte.auftragsangabenDrucken === undefined ? {} : { auftragsangabenDrucken: werte.auftragsangabenDrucken }),
     },
     index,
   }
@@ -157,6 +164,7 @@ export function werteAus(rechnung: RechnungView | null): EntwurfWerte {
       positionen: [leerePosition()],
       rechnungsdatum: '',
       faelligAm: '',
+      auftragsangabenDrucken: true,
     }
   return {
     geschaeftspartnerId: rechnung.empfaenger.geschaeftspartnerId ?? '',
@@ -166,6 +174,8 @@ export function werteAus(rechnung: RechnungView | null): EntwurfWerte {
     text: rechnung.text ?? '',
     rechnungsdatum: rechnung.rechnungsdatum ?? '',
     faelligAm: rechnung.faelligAm ?? '',
+    // Kept as stored also while no line is of a case: the choice then has no effect and is not shown.
+    auftragsangabenDrucken: rechnung.auftragsangabenDrucken !== false,
     positionen:
       rechnung.positionen.length === 0
         ? [leerePosition()]

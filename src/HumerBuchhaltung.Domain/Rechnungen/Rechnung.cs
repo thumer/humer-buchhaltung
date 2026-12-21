@@ -29,6 +29,7 @@ public enum RechnungStatus
 /// An invoice as entered while it is a draft. Everything may still be missing; what an issued invoice must have is checked
 /// when it is issued (<see cref="Pflichtangaben"/>). <see cref="Rechnungsdatum"/> and <see cref="FaelligAm"/> are the
 /// dates the draft is meant to be issued with; issuing takes them unless it is given others, and checks them then.
+/// <see cref="AuftragsangabenDrucken"/>: whether the PDF prints the order details under a commission line.
 /// </summary>
 public sealed record RechnungData(
     Guid? GeschaeftspartnerId,
@@ -38,7 +39,8 @@ public sealed record RechnungData(
     string? Text,
     IReadOnlyList<RechnungPositionData>? Positionen,
     DateOnly? Rechnungsdatum = null,
-    DateOnly? FaelligAm = null);
+    DateOnly? FaelligAm = null,
+    bool AuftragsangabenDrucken = true);
 
 /// <summary>The number of an issued invoice: the text printed, its year, and its running number when it fits the pattern.</summary>
 public sealed record RechnungNummer(string Text, int Jahr, int? Laufend);
@@ -121,6 +123,12 @@ public sealed class Rechnung : IBuchhaltungsdaten
 
     /// <summary>A free text printed below the lines.</summary>
     public string? Text { get; private set; }
+
+    /// <summary>
+    /// Whether the PDF prints the small line with order number, order sum and rate under a commission line („Auftrag A-77 ·
+    /// Auftragssumme … · Provision 3 %“). The details stay stored on the lines either way; fixed with issuing like every field.
+    /// </summary>
+    public bool AuftragsangabenDrucken { get; private set; } = true;
 
     public string? EmpfaengerName { get; private set; }
 
@@ -392,6 +400,7 @@ public sealed class Rechnung : IBuchhaltungsdaten
             LeistungBis = original.LeistungBis,
             Betreff = original.Betreff,
             Text = Checker.Clean(text),
+            AuftragsangabenDrucken = original.AuftragsangabenDrucken,
             EmpfaengerName = original.EmpfaengerName,
             EmpfaengerZusatz = original.EmpfaengerZusatz,
             EmpfaengerStrasse = original.EmpfaengerStrasse,
@@ -501,7 +510,7 @@ public sealed class Rechnung : IBuchhaltungsdaten
     }
 
     public RechnungData ToData() =>
-        new(GeschaeftspartnerId, LeistungVon, LeistungBis, Betreff, Text, [.. Positionen.Select(position => position.ToData())], Rechnungsdatum, FaelligAm);
+        new(GeschaeftspartnerId, LeistungVon, LeistungBis, Betreff, Text, [.. Positionen.Select(position => position.ToData())], Rechnungsdatum, FaelligAm, AuftragsangabenDrucken);
 
     private void Festschreiben(RechnungAusstellung ausstellung)
     {
@@ -574,6 +583,7 @@ public sealed class Rechnung : IBuchhaltungsdaten
         Text = Checker.Clean(data.Text);
         Rechnungsdatum = data.Rechnungsdatum;
         FaelligAm = data.FaelligAm;
+        AuftragsangabenDrucken = data.AuftragsangabenDrucken;
 
         // Lines are changed in place by their number, so that the change log shows what changed in each.
         _positionen.Sort((left, right) => left.Nr.CompareTo(right.Nr));

@@ -56,15 +56,15 @@ internal static class DemoRechnungenSeeder
 
         var faelle = services.GetRequiredService<IVermittlungsfallService>();
         var rechnungen = Rechnungen(services);
-        async Task<VermittlungsfallView> FallAsync(string bezeichnung, string endkunde, string ort, VermittlungsfallStand stand, string? auftrag = null, DateOnly? am = null, decimal? summe = null, decimal? satz = null, string? notiz = null) =>
-            Erwartet(await faelle.CreateAsync(new VermittlungsfallEingabe(bezeichnung, endkunde, ort, stand == VermittlungsfallStand.Beraten ? null : anlagenbau.Id, auftrag, am, summe, satz, null, stand, notiz), cancellationToken));
+        // Every case is an order: the form offers nothing else, because a case without an order has no amount to invoice.
+        async Task<VermittlungsfallView> FallAsync(string bezeichnung, string endkunde, string ort, string auftrag, DateOnly am, decimal summe, decimal satz) =>
+            Erwartet(await faelle.CreateAsync(new VermittlungsfallEingabe(bezeichnung, endkunde, ort, anlagenbau.Id, auftrag, am, summe, satz, null, VermittlungsfallStand.AuftragErteilt, null), cancellationToken));
 
-        await FallAsync("PV-Anlage am Wohnhaus Probe", "Paula Probe", "Musterau", VermittlungsfallStand.Beraten, notiz: "Erstgespräch geführt, Angebot des Anlagenbauers abwarten.");
-        await FallAsync("Speichernachrüstung Beispielhof", "Hanna Beispielhof", "Beispielort", VermittlungsfallStand.AuftragErteilt, "AB-2026-118", new DateOnly(2026, 11, 25), 14_800m, 2.5m);
-        var musterhof = await FallAsync("PV-Dach Musterhof", "Erika Muster", "Musterhof", VermittlungsfallStand.AuftragErteilt, "AB-2026-131", new DateOnly(2026, 11, 12), 20_000m, 3m);
-        var carport = await FallAsync("PV-Carport Lindenau", "Lena Lindenbaum", "Lindenau", VermittlungsfallStand.AuftragErteilt, "AB-2026-140", new DateOnly(2026, 11, 19), 11_250m, 2m);
-        var gartenweg = await FallAsync("PV-Anlage Gartenweg", "Gerd Garten", "Gartenstadt", VermittlungsfallStand.AuftragErteilt, "AB-2026-097", new DateOnly(2026, 10, 21), 16_400m, 3m);
-        var feldblick = await FallAsync("PV-Anlage Feldblick", "Franz Feld", "Feldkirchen bei Muster", VermittlungsfallStand.AuftragErteilt, "AB-2026-085", new DateOnly(2026, 9, 28), 18_600m, 2.5m);
+        await FallAsync("Speichernachrüstung Beispielhof", "Hanna Beispielhof", "Beispielort", "AB-2026-118", new DateOnly(2026, 11, 25), 14_800m, 2.5m);
+        var musterhof = await FallAsync("PV-Dach Musterhof", "Erika Muster", "Musterhof", "AB-2026-131", new DateOnly(2026, 11, 12), 20_000m, 3m);
+        var carport = await FallAsync("PV-Carport Lindenau", "Lena Lindenbaum", "Lindenau", "AB-2026-140", new DateOnly(2026, 11, 19), 11_250m, 2m);
+        var gartenweg = await FallAsync("PV-Anlage Gartenweg", "Gerd Garten", "Gartenstadt", "AB-2026-097", new DateOnly(2026, 10, 21), 16_400m, 3m);
+        var feldblick = await FallAsync("PV-Anlage Feldblick", "Franz Feld", "Feldkirchen bei Muster", "AB-2026-085", new DateOnly(2026, 9, 28), 18_600m, 2.5m);
 
         // The first invoice of the business was written before the application, in the same pattern; the range continues after it.
         Erwartet(await rechnungen.UebernehmenAsync(
@@ -100,7 +100,7 @@ internal static class DemoRechnungenSeeder
 
         // The installer settled one order with its own credit note instead of waiting for an invoice; it is booked as an
         // Einnahme and waits to be assigned to its case (the way „Mit Gutschrift des Auftraggebers abgerechnet“ shows).
-        await FallAsync("PV-Anlage Wiesengrund", "Wilma Wiese", "Wiesenau", VermittlungsfallStand.AuftragErteilt, "AB-2026-126", new DateOnly(2026, 11, 5), 12_000m, 2.5m);
+        await FallAsync("PV-Anlage Wiesengrund", "Wilma Wiese", "Wiesenau", "AB-2026-126", new DateOnly(2026, 11, 5), 12_000m, 2.5m);
         var gutschrift = await ActivatorUtilities.CreateInstance<BuchungService>(services, new DemoAkteur()).CreateAsync(
             new BuchungEingabe(
                 BuchungArt.Einnahme,

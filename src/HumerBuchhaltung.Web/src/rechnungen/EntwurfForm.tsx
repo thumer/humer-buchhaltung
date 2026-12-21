@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { FileStack, Plus } from 'lucide-react'
+import { Eye, FileStack, Plus } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { FormProvider, useFieldArray, useForm, useWatch, type FieldPath } from 'react-hook-form'
 import { ApiError } from '../api/client.ts'
@@ -22,7 +22,7 @@ import { useFokusDanach } from '../prototype/buchung/useFokusDanach.ts'
 import { useVerzoegert } from '../prototype/buchung/useVerzoegert.ts'
 import { Button, TextButton } from '../ui/Button.tsx'
 import { Notice } from '../ui/Feedback.tsx'
-import { DateField, SelectField, TextAreaField, TextField } from '../ui/Field.tsx'
+import { CheckField, DateField, SelectField, TextAreaField, TextField } from '../ui/Field.tsx'
 import { formatDate } from '../ui/format.ts'
 import { Kbd, keyShortcuts, useHotkey } from '../ui/Keyboard.tsx'
 import { useToast } from '../ui/Toast.tsx'
@@ -31,9 +31,13 @@ import { FallWahlDialog, KundeDialog } from './EntwurfDialoge.tsx'
 import { PositionZeile, type KategorieOption } from './Positionen.tsx'
 import { Summen, VorDemAusstellen } from './Pruefung.tsx'
 import { heute } from './texte.ts'
+import { VorschauDialog } from './VorschauDialog.tsx'
 import { entwurfSchema, fallPosition, formFeld, istLeer, leerePosition, werteAus, zeileVon, zuEingabe, type EntwurfWerte } from './werte.ts'
 
-type Offen = { art: 'fall' } | { art: 'kunde'; partner: StoredRecord | null } | { art: 'ausstellen'; id: string; version: number } | null
+/** What a step on the saved draft opens: the confirmation to issue, or the PDF it would become. */
+export type Sofort = 'ausstellen' | 'vorschau'
+
+type Offen = { art: 'fall' } | { art: 'kunde'; partner: StoredRecord | null } | { art: Sofort; id: string; version: number } | null
 
 const locale = 'de-AT'
 
@@ -41,7 +45,8 @@ const locale = 'de-AT'
  * Writing an invoice as a draft: customer, service period, lines (free or from a Vermittlungsfall),
  * text. While typing the server completes the lines and returns the amounts, what is still missing
  * and the number the invoice would get; nothing is calculated here. „Ausstellen …“ is the one main
- * action: it saves what was typed and asks once more in plain words.
+ * action: it saves what was typed and asks once more in plain words. „Vorschau“ saves the same way and
+ * shows the PDF the invoice would become, without issuing it.
  *
  * Keys: Mod+Enter saves the draft, Alt+N adds a line, Enter in the last field of a line goes on to
  * the next (a new one after the last). Enter alone never sends the form.
@@ -49,15 +54,15 @@ const locale = 'de-AT'
 export function EntwurfForm({
   mandantId,
   entwurf,
-  sofortAusstellen = false,
-  onSofortAusstellenGelesen,
+  sofort,
+  onSofortGelesen,
 }: {
   mandantId: string
   /** The saved draft, or null for a new one. Read once; the form keeps what is typed. */
   entwurf: RechnungView | null
-  /** „Ausstellen …“ was chosen on the new draft just saved: the confirmation opens at once. */
-  sofortAusstellen?: boolean
-  onSofortAusstellenGelesen?: () => void
+  /** „Ausstellen …“ or „Vorschau“ was chosen on the new draft just saved: the confirmation or the preview opens at once. */
+  sofort?: Sofort
+  onSofortGelesen?: () => void
 }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -86,7 +91,7 @@ export function EntwurfForm({
     id: string
     version: number
   } | null>(entwurf ? { id: entwurf.id, version: entwurf.version } : null)
-  const [offen, setOffen] = useState<Offen>(sofortAusstellen && entwurf ? { art: 'ausstellen', id: entwurf.id, version: entwurf.version } : null)
+  const [offen, setOffen] = useState<Offen>(sofort && entwurf ? { art: sofort, id: entwurf.id, version: entwurf.version } : null)
   const [fehlschlag, setFehlschlag] = useState<{
     text: string
     /** Someone else changed the draft: offer to load theirs or to keep these values and save them again. */
@@ -94,10 +99,10 @@ export function EntwurfForm({
   } | null>(null)
   const [laeuft, setLaeuft] = useState(false)
 
-  // The wish to issue at once is read once; the address forgets it.
+  // The wish to issue or preview at once is read once; the address forgets it.
   useEffect(() => {
-    if (sofortAusstellen) onSofortAusstellenGelesen?.()
-  }, [sofortAusstellen, onSofortAusstellenGelesen])
+    if (sofort) onSofortGelesen?.()
+  }, [sofort, onSofortGelesen])
 
   const zielTage = einstellungen.data?.zahlungszielTage ?? 14
 
@@ -231,11 +236,15 @@ export function EntwurfForm({
   }
 
   /** A new draft gets its own address once saved, so that a reload opens it and no second one follows. */
-  function zurEigenenAdresse(view: RechnungView, ausstellen: boolean) {
+  function zurEigenenAdresse(view: RechnungView, danach?: Sofort) {
     void navigate({
       to: '/m/$mandantId/rechnungen/$rechnungId',
       params: { mandantId, rechnungId: view.id },
-      search: (vorher) => ({ jahr: vorher.jahr, ausstellen: ausstellen ? true : undefined }),
+      search: (vorher) => ({
+        jahr: vorher.jahr,
+        ausstellen: danach === 'ausstellen' ? true : undefined,
+        vorschau: danach === 'vorschau' ? true : undefined,
+      }),
       replace: true,
     })
   }
@@ -275,26 +284,27 @@ export function EntwurfForm({
     setLaeuft(false)
     if (!view) return
     toast({ text: 'Entwurf gespeichert.' })
-    if (!entwurf) zurEigenenAdresse(view, false)
+    if (!entwurf) zurEigenenAdresse(view)
   }
 
-  async function ausstellenBeginnen() {
+  /** Issuing and its preview both start from the saved draft: what is typed is saved first. */
+  async function gespeichertWeiter(art: Sofort) {
     if (laeuft) return
     let ziel = gespeichert
     if (formState.isDirty || !ziel) {
-      // What is typed is saved first: the draft is issued as it stands on the screen.
+      // The draft is issued (or shown) as it stands on the screen.
       setLaeuft(true)
       const view = await speichern()
       setLaeuft(false)
       if (!view) return
       if (!entwurf) {
-        // The new draft moves to its own address; the confirmation opens there.
-        zurEigenenAdresse(view, true)
+        // The new draft moves to its own address; the confirmation or the preview opens there.
+        zurEigenenAdresse(view, art)
         return
       }
       ziel = { id: view.id, version: view.version }
     }
-    setOffen({ art: 'ausstellen', ...ziel })
+    setOffen({ art, ...ziel })
   }
 
   function loeschen() {
@@ -401,6 +411,8 @@ export function EntwurfForm({
       event.preventDefault()
   }
 
+  // The choice of order details matters only with a line of a case; otherwise it is kept as stored and not shown.
+  const mitFall = alle.positionen.some((position) => position.fallId)
   const fehlerPositionen = formState.errors.positionen?.root?.message ?? formState.errors.positionen?.message
   const vorschauFehler = vorschau.error instanceof ApiError ? Object.values(vorschau.error.fieldErrors).flat() : []
 
@@ -538,6 +550,17 @@ export function EntwurfForm({
                 Position aus Vermittlungsfall …
               </Button>
             </div>
+            {mitFall ? (
+              <CheckField
+                label="Auftragssumme und Provisionssatz auf der Rechnung anführen"
+                hint={
+                  alle.auftragsangabenDrucken === false
+                    ? 'Auftragssumme und Provisionssatz stehen nicht auf der Rechnung. Was die Positionen oben dazu zeigen, ist nur zur eigenen Information.'
+                    : 'Unter jeder Provisionszeile steht dann klein: Auftrag, Auftragssumme und Provisionssatz.'
+                }
+                {...register('auftragsangabenDrucken')}
+              />
+            ) : null}
             {anzeige ? <Summen rechnung={anzeige} rechnet={rechnet} jahr={Number((alle.rechnungsdatum || heute()).slice(0, 4)) || undefined} /> : null}
           </section>
 
@@ -619,13 +642,18 @@ export function EntwurfForm({
             <Notice kind="error">{errorText(vorschau.error, 'Die Prüfung ist gerade nicht möglich.')}</Notice>
           ) : null}
           <div className="grid gap-2">
-            <Button variant="primary" onClick={() => void ausstellenBeginnen()} disabled={laeuft || blockiert || !anzeige} className="w-full">
+            {/* One below the other: side by side the narrow panel breaks „Ausstellen …“ into two lines. */}
+            <Button onClick={() => void gespeichertWeiter('vorschau')} disabled={laeuft || blockiert || !anzeige} className="w-full">
+              <Eye aria-hidden="true" className="size-5" />
+              Vorschau
+            </Button>
+            <Button variant="primary" onClick={() => void gespeichertWeiter('ausstellen')} disabled={laeuft || blockiert || !anzeige} className="w-full">
               Ausstellen …
             </Button>
             <p className="text-sm text-ink-muted">
               {blockiert
-                ? 'Ausstellen geht, sobald oben nichts mehr fehlt.'
-                : `Mit Nummer, Buchung und PDF; danach unveränderlich. Rechnungsdatum ${alle.rechnungsdatum ? formatDate(alle.rechnungsdatum) : 'heute'}.`}
+                ? 'Vorschau und Ausstellen gehen, sobald oben nichts mehr fehlt.'
+                : `„Vorschau“ zeigt das fertige PDF, ohne etwas auszustellen. Ausstellen: mit Nummer, Buchung und PDF; danach unveränderlich. Rechnungsdatum ${alle.rechnungsdatum ? formatDate(alle.rechnungsdatum) : 'heute'}.`}
             </p>
           </div>
         </aside>
@@ -656,6 +684,16 @@ export function EntwurfForm({
               text: offen.partner ? 'Anschrift gespeichert.' : `Kunde „${String(gespeicherterPartner.data['name'])}“ angelegt.`,
             })
           }}
+        />
+      ) : null}
+
+      {offen?.art === 'vorschau' ? (
+        <VorschauDialog
+          mandantId={mandantId}
+          id={offen.id}
+          version={offen.version}
+          onClose={() => setOffen(null)}
+          onAusstellen={() => setOffen({ art: 'ausstellen', id: offen.id, version: offen.version })}
         />
       ) : null}
 

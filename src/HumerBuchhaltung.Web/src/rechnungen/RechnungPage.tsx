@@ -9,7 +9,7 @@ import { stammdatenQuery } from '../api/stammdaten.ts'
 import { useMandantId } from '../app/mandantContext.ts'
 import { Loading, Notice } from '../ui/Feedback.tsx'
 import { PageHeader } from '../ui/Layout.tsx'
-import { EntwurfForm } from './EntwurfForm.tsx'
+import { EntwurfForm, type Sofort } from './EntwurfForm.tsx'
 import { RechnungAnsicht } from './RechnungAnsicht.tsx'
 const rechnungRoute = getRouteApi('/m/$mandantId/rechnungen/$rechnungId')
 
@@ -20,11 +20,11 @@ export function validateEntwurfSuche(): Record<string, never> {
 
 /**
  * `ausgestellt`: the invoice was just issued (its notice shows once); `ausstellen`: the new draft just saved is to be
- * issued, its confirmation opens at once. Both leave the address once read.
+ * issued, its confirmation opens at once; `vorschau`: the same for its preview. All leave the address once read.
  */
-export function validateRechnungSuche(search: Record<string, unknown>): { ausgestellt?: boolean; ausstellen?: boolean } {
+export function validateRechnungSuche(search: Record<string, unknown>): { ausgestellt?: boolean; ausstellen?: boolean; vorschau?: boolean } {
   const ja = (wert: unknown) => (wert === true || wert === 'true' ? true : undefined)
-  return { ausgestellt: ja(search['ausgestellt']), ausstellen: ja(search['ausstellen']) }
+  return { ausgestellt: ja(search['ausgestellt']), ausstellen: ja(search['ausstellen']), vorschau: ja(search['vorschau']) }
 }
 
 /** The way back to the list, above every page of an invoice. */
@@ -86,16 +86,17 @@ export function RechnungPage() {
   // Read once when the page opens; the address forgets them, so that a reload or a link does not repeat them.
   // Per invoice: moving to another invoice (a Stornorechnung just issued) starts anew; a flag arriving later for the
   // same invoice (the draft on screen was just issued) is taken too.
-  const [merker, setMerker] = useState({ id: rechnungId, ausgestellt: false, ausstellen: false })
+  const [merker, setMerker] = useState({ id: rechnungId, ausgestellt: false, ausstellen: false, vorschau: false })
   const andere = merker.id !== rechnungId
   const jetzt = {
     id: rechnungId,
     ausgestellt: (!andere && merker.ausgestellt) || suche.ausgestellt === true,
     ausstellen: (!andere && merker.ausstellen) || suche.ausstellen === true,
+    vorschau: (!andere && merker.vorschau) || suche.vorschau === true,
   }
-  if (andere || jetzt.ausgestellt !== merker.ausgestellt || jetzt.ausstellen !== merker.ausstellen) setMerker(jetzt)
+  if (andere || jetzt.ausgestellt !== merker.ausgestellt || jetzt.ausstellen !== merker.ausstellen || jetzt.vorschau !== merker.vorschau) setMerker(jetzt)
   const geradeAusgestellt = jetzt.ausgestellt
-  const sofortAusstellen = jetzt.ausstellen
+  const sofort: Sofort | undefined = jetzt.ausstellen ? 'ausstellen' : jetzt.vorschau ? 'vorschau' : undefined
   const adresseAufraeumen = useCallback(() => {
     void navigate({ to: '.', search: (vorher) => ({ jahr: vorher.jahr }), replace: true })
   }, [navigate])
@@ -137,7 +138,7 @@ export function RechnungPage() {
             {errorText(grundlagen.error)}
           </Notice>
         ) : (
-          <EntwurfForm key={daten.id} mandantId={mandantId} entwurf={daten} sofortAusstellen={sofortAusstellen} onSofortAusstellenGelesen={adresseAufraeumen} />
+          <EntwurfForm key={daten.id} mandantId={mandantId} entwurf={daten} sofort={sofort} onSofortGelesen={adresseAufraeumen} />
         )}
       </>
     )

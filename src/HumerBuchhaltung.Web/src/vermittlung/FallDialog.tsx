@@ -28,7 +28,7 @@ export type FallErgebnis = {
 }
 
 /**
- * Entering a case after a visit, or changing it. A new case can be followed by the next one at once
+ * Entering a case once its order came through, or changing it. A new case can be followed by the next one at once
  * („Speichern und nächster“): installer, rate and day stay, the rest starts empty. A settled case keeps
  * everything but its note; the dialog says why and links to what settles it.
  */
@@ -102,7 +102,6 @@ export function FallDialog({
           setAngelegt((anzahl) => anzahl + 1)
           reset(
             werteAus(null, {
-              stand: werte.stand,
               auftraggeberId: werte.auftraggeberId,
               provisionssatzProzent: werte.provisionssatzProzent,
               auftragsdatum: werte.auftragsdatum,
@@ -159,11 +158,13 @@ export function FallDialog({
     <Dialog
       title={fall ? fall.bezeichnung : 'Neuer Vermittlungsfall'}
       description={
-        fall
-          ? `${statusText[fall.status]}${fall.auftraggeberName ? ` · ${fall.auftraggeberName}` : ''}`
-          : angelegt > 0
-            ? `${angelegt === 1 ? 'Ein Fall' : `${angelegt} Fälle`} gespeichert. Weiter mit dem nächsten.`
-            : 'Nach einem Gespräch kurz festhalten; die Angaben zum Auftrag kommen dazu, sobald bestellt ist.'
+        fall?.status === 'Beraten'
+          ? 'Noch ohne Angaben zum Auftrag. Mit Auftraggeber und Provision gespeichert, gilt der Fall als „Auftrag erteilt“.'
+          : fall
+            ? `${statusText[fall.status]}${fall.auftraggeberName ? ` · ${fall.auftraggeberName}` : ''}`
+            : angelegt > 0
+              ? `${angelegt === 1 ? 'Ein Fall' : `${angelegt} Fälle`} gespeichert. Weiter mit dem nächsten.`
+              : 'Ein Auftrag, den ein Endkunde nach der Beratung beim Anlagenbauer erteilt hat, und die Provision dafür.'
       }
       size="lg"
       onClose={onClose}

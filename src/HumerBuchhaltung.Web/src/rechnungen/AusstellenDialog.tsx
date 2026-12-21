@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
+import { ExternalLink } from 'lucide-react'
 import { useState } from 'react'
 import { ApiError } from '../api/client.ts'
 import { errorText } from '../api/queries.ts'
-import { rechnungQuery, useAusstellen, type Pflichtangabe, type RechnungView } from '../api/rechnungen.ts'
+import { rechnungQuery, rechnungVorschauPdfUrl, useAusstellen, type Pflichtangabe, type RechnungView } from '../api/rechnungen.ts'
 import { Button } from '../ui/Button.tsx'
 import { Dialog, DialogActions } from '../ui/Dialog.tsx'
 import { Loading, Notice } from '../ui/Feedback.tsx'
@@ -103,6 +104,19 @@ export function AusstellenDialog({
             <dt className="text-ink-muted">Betrag</dt>
             <dd className="font-semibold tabular-nums">{betragText(daten)}</dd>
           </dl>
+
+          {blockiert.length === 0 ? (
+            <a
+              href={rechnungVorschauPdfUrl(mandantId, id, { version })}
+              target="_blank"
+              rel="noopener"
+              className="inline-flex items-center gap-1.5 justify-self-start text-sm"
+            >
+              <ExternalLink aria-hidden="true" className="size-4" />
+              Vorschau ansehen
+              <span className="sr-only"> (öffnet in neuem Tab)</span>
+            </a>
+          ) : null}
 
           {blockiert.length > 0 ? (
             <Notice kind="warning">

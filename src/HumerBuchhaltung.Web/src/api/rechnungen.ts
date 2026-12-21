@@ -1,7 +1,7 @@
 import { queryOptions, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { belegeKeys } from './belege.ts'
 import { buchungenKeys } from './buchungen.ts'
-import { ApiError, api, sessionEndedEvent } from './client.ts'
+import { ApiError, api, apiErrorFrom, sessionEndedEvent } from './client.ts'
 import { einnahmenAusgabenKeys } from './einnahmenAusgaben.ts'
 import { dateiname } from './export.ts'
 import { stammdatenKey } from './stammdaten.ts'
@@ -155,6 +155,8 @@ export interface RechnungView {
   zahlungUebertragenVon: RechnungVerweis | null
   /** On a paid invoice: whether and why its payment can be taken back; null while unpaid. */
   zahlungRuecknahme: ZahlungRuecknahme | null
+  /** Whether the PDF prints the small line „Auftrag … · Auftragssumme … · Provision … %“ under each commission line. Fixed with issuing. */
+  auftragsangabenDrucken: boolean
 }
 
 /**
@@ -188,6 +190,8 @@ export interface RechnungEingabe {
   /** Kept with the draft; issuing takes them unless it is given others. */
   rechnungsdatum?: string | null
   faelligAm?: string | null
+  /** Order sum and commission rate under each commission line of the PDF; missing or null: yes. */
+  auftragsangabenDrucken?: boolean | null
 }
 
 export interface AusstellenEingabe {
@@ -365,6 +369,45 @@ export const rechnungseinstellungenQuery = (mandantId: string) =>
 export function rechnungPdfUrl(mandantId: string, id: string, options: { download?: boolean } = {}): string {
   return `/api${base(mandantId)}/${id}/pdf${options.download ? '?download=true' : ''}`
 }
+
+/**
+ * The address of a saved draft as the PDF it would become if issued, marked „Vorschau“; stores nothing. `datum`: issued
+ * on that day (default: the draft's own date, else today). `version` only makes the address change after each save, so
+ * that a frame or tab never shows an earlier state.
+ */
+export function rechnungVorschauPdfUrl(mandantId: string, id: string, options: { datum?: string | null; version?: number } = {}): string {
+  const suche = new URLSearchParams()
+  if (options.datum) suche.set('datum', options.datum)
+  if (options.version !== undefined) suche.set('version', String(options.version))
+  const text = suche.toString()
+  return `/api${base(mandantId)}/${id}/vorschau-pdf${text ? `?${text}` : ''}`
+}
+
+/**
+ * Asks for the preview PDF once, before it is shown in a frame: a frame cannot tell a refusal (400 with what is
+ * missing, 404 once it is no draft) from a PDF. Resolves when the PDF is there; throws the server's ApiError otherwise.
+ */
+export const rechnungVorschauPdfQuery = (mandantId: string, id: string, options: { datum?: string | null; version?: number } = {}) =>
+  queryOptions({
+    queryKey: [...rechnungenKeys.all(mandantId), 'vorschau-pdf', id, options.datum ?? null, options.version ?? null] as const,
+    queryFn: async ({ signal }) => {
+      const url = rechnungVorschauPdfUrl(mandantId, id, options)
+      let response: Response
+      try {
+        response = await fetch(url, { headers: { Accept: 'application/pdf' }, credentials: 'same-origin', signal })
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') throw error
+        throw new ApiError(0, 'Die Anwendung ist nicht erreichbar. Bitte die Verbindung prüfen.')
+      }
+      if (!response.ok) throw await apiErrorFrom(response, url.slice('/api'.length))
+      // Only the answer counts here; the frame and the tab load the PDF themselves.
+      await response.body?.cancel()
+      return true
+    },
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  })
 
 /**
  * Everything an invoice touches reloads after a change: the invoices, the cases on them, and – once

@@ -167,6 +167,48 @@ internal sealed class RechnungService(
         return new RechnungDatei(Path.ChangeExtension(RechnungPdf.Dateiname(rechnung.Art, rechnung.Nummer!), endung), datei.Beleg.MediaType, datei.Content);
     }
 
+    /// <remarks>
+    /// Reads only: the draft is prepared and printed as <see cref="AusstellenInTransaktionAsync"/> would on that day (the same
+    /// <see cref="Vorbereiten"/>, <see cref="Faelligkeit"/>, <see cref="NaechsteAsync"/> and <see cref="Drucken"/>), but
+    /// nothing is tracked, booked or saved, so neither a number nor the change log is touched. The Kleinunternehmer counter is
+    /// not asked: what it finds is for the person to confirm when issuing, not a reason to hide the preview.
+    /// </remarks>
+    public async Task<RechnungResult<RechnungDatei>> VorschauPdfAsync(Guid id, DateOnly? datum, CancellationToken cancellationToken)
+    {
+        _ = MandantId;
+        var rechnung = await context.Set<Rechnung>().AsNoTracking().SingleOrDefaultAsync(candidate => candidate.Id == id, cancellationToken);
+        if (rechnung is null || !rechnung.IsEntwurf)
+        {
+            return RechnungResult<RechnungDatei>.Failed(RechnungFailure.NotFound);
+        }
+
+        var tag = datum ?? rechnung.Rechnungsdatum ?? Heute;
+        var datumFehler = Datumsfehler(tag, rechnung.FaelligAm);
+        if (datumFehler.Count > 0)
+        {
+            return RechnungResult<RechnungDatei>.Invalid(datumFehler);
+        }
+
+        var grundlagen = await GrundlagenAsync(cancellationToken);
+        var vorbereitung = Vorbereiten(rechnung.ToData(), grundlagen, tag, rechnung.Id);
+        if (vorbereitung.Pflichtangaben.Any(befund => befund.Blockiert))
+        {
+            return RechnungResult<RechnungDatei>.Unvollstaendig(vorbereitung.Pflichtangaben);
+        }
+
+        if (await LetztesDatumAsync(tag.Year, cancellationToken) is { } letztes && tag < letztes)
+        {
+            return RechnungResult<RechnungDatei>.Invalid([new FieldError("rechnungsdatum", FieldErrorCode.Inconsistent)]);
+        }
+
+        var nummer = await NaechsteAsync(grundlagen.Nummernkreis, tag.Year, cancellationToken);
+        var druck = Drucken(rechnung.Id, vorbereitung, grundlagen, nummer.Text, tag, Faelligkeit(rechnung.FaelligAm, tag, grundlagen), time.GetUtcNow(), vorschau: true);
+        return RechnungResult<RechnungDatei>.Ok(new RechnungDatei(
+            $"Vorschau {RechnungPdf.Dateiname(RechnungArt.Rechnung, nummer.Text)}",
+            "application/pdf",
+            new MemoryStream(RechnungPdf.Render(druck.Pdf), writable: false)));
+    }
+
     public Task<KleinunternehmerView?> KleinunternehmerAsync(int jahr, CancellationToken cancellationToken) =>
         KleinunternehmerAsync(jahr, nurFuerKleinunternehmer: false, cancellationToken);
 
@@ -248,7 +290,7 @@ internal sealed class RechnungService(
     {
         ArgumentNullException.ThrowIfNull(eingabe);
         var mandantId = MandantId;
-        var (data, errors) = await EingabeAsync(eingabe.GeschaeftspartnerId, eingabe.LeistungVon, eingabe.LeistungBis, eingabe.Betreff, eingabe.Text, eingabe.Positionen, eingabe.Rechnungsdatum, eingabe.FaelligAm, cancellationToken);
+        var (data, errors) = await EingabeAsync(eingabe.GeschaeftspartnerId, eingabe.LeistungVon, eingabe.LeistungBis, eingabe.Betreff, eingabe.Text, eingabe.Positionen, eingabe.Rechnungsdatum, eingabe.FaelligAm, eingabe.AuftragsangabenDrucken ?? true, cancellationToken);
         if (errors.Count > 0)
         {
             return RechnungResult<RechnungView>.Invalid(errors);
@@ -264,7 +306,7 @@ internal sealed class RechnungService(
     {
         ArgumentNullException.ThrowIfNull(eingabe);
         var mandantId = MandantId;
-        var (data, errors) = await EingabeAsync(eingabe.GeschaeftspartnerId, eingabe.LeistungVon, eingabe.LeistungBis, eingabe.Betreff, eingabe.Text, eingabe.Positionen, eingabe.Rechnungsdatum, eingabe.FaelligAm, cancellationToken);
+        var (data, errors) = await EingabeAsync(eingabe.GeschaeftspartnerId, eingabe.LeistungVon, eingabe.LeistungBis, eingabe.Betreff, eingabe.Text, eingabe.Positionen, eingabe.Rechnungsdatum, eingabe.FaelligAm, eingabe.AuftragsangabenDrucken ?? true, cancellationToken);
         if (errors.Count > 0)
         {
             return RechnungResult<RechnungView>.Invalid(errors);
@@ -300,7 +342,7 @@ internal sealed class RechnungService(
             return RechnungResult<RechnungView>.Failed(RechnungFailure.Stale);
         }
 
-        var (data, errors) = await EingabeAsync(eingabe.GeschaeftspartnerId, eingabe.LeistungVon, eingabe.LeistungBis, eingabe.Betreff, eingabe.Text, eingabe.Positionen, eingabe.Rechnungsdatum, eingabe.FaelligAm, cancellationToken);
+        var (data, errors) = await EingabeAsync(eingabe.GeschaeftspartnerId, eingabe.LeistungVon, eingabe.LeistungBis, eingabe.Betreff, eingabe.Text, eingabe.Positionen, eingabe.Rechnungsdatum, eingabe.FaelligAm, eingabe.AuftragsangabenDrucken ?? true, cancellationToken);
         if (errors.Count > 0)
         {
             return RechnungResult<RechnungView>.Invalid(errors);
@@ -437,7 +479,7 @@ internal sealed class RechnungService(
             uebertragung = gefunden;
         }
 
-        var faellig = eingabe.FaelligAm ?? datum.AddDays(grundlagen.Einstellungen.ZahlungszielTage ?? Rechnungseinstellungen.StandardZahlungszielTage);
+        var faellig = Faelligkeit(eingabe.FaelligAm, datum, grundlagen);
         var nummer = await NaechsteAsync(grundlagen.Nummernkreis, datum.Year, cancellationToken);
         rechnung.ChangeEntwurf(vorbereitung.Daten);
 
@@ -461,31 +503,8 @@ internal sealed class RechnungService(
             return RechnungResult<RechnungView>.Refused(buchung);
         }
 
-        var empfaenger = Empfaenger(grundlagen.Partner[vorbereitung.Daten.GeschaeftspartnerId!.Value]);
-        var status = vorbereitung.Status!.Value;
-        var hinweis = status == UmsatzsteuerStatus.Kleinunternehmer ? (vorbereitung.Regelwerk!.Rechnungen.Kleinunternehmer ?? throw new InvalidOperationException("The check refuses a Kleinunternehmer invoice in a year without the rule.")).Befreiungshinweis : null;
-        var pdf = RechnungPdf.Render(new RechnungPdfDaten(
-            rechnung.Id,
-            RechnungArt.Rechnung,
-            nummer.Text,
-            datum,
-            vorbereitung.Daten.LeistungVon,
-            vorbereitung.Daten.LeistungBis!.Value,
-            faellig,
-            vorbereitung.Daten.Betreff,
-            vorbereitung.Daten.Text,
-            grundlagen.Einstellungen.Schlusstext,
-            grundlagen.Briefkopf!,
-            empfaenger,
-            status,
-            hinweis,
-            PdfPositionen(vorbereitung.Daten.Positionen!),
-            betraege,
-            grundlagen.Konto,
-            null,
-            null,
-            confirmation.At));
-        var belegId = await AblegenAsync(pdf, RechnungPdf.Dateiname(RechnungArt.Rechnung, nummer.Text), gebucht.Id, cancellationToken);
+        var druck = Drucken(rechnung.Id, vorbereitung, grundlagen, nummer.Text, datum, faellig, confirmation.At, vorschau: false);
+        var belegId = await AblegenAsync(RechnungPdf.Render(druck.Pdf), RechnungPdf.Dateiname(RechnungArt.Rechnung, nummer.Text), gebucht.Id, cancellationToken);
         if (belegId is null)
         {
             return RechnungResult<RechnungView>.Failed(RechnungFailure.Beleg);
@@ -496,7 +515,7 @@ internal sealed class RechnungService(
             rechnung.ZahlungUebertragenVermerken();
         }
 
-        rechnung.Ausstellen(new RechnungAusstellung(nummer, datum, faellig, empfaenger, status, hinweis, betraege, gebucht.Id, belegId, confirmation));
+        rechnung.Ausstellen(new RechnungAusstellung(nummer, datum, faellig, druck.Empfaenger, druck.Status, druck.Befreiungshinweis, betraege, gebucht.Id, belegId, confirmation));
         if (uebertragung is { } bezahlt)
         {
             rechnung.Bezahlen(bezahlt.Tag, bezahlt.Weg);
@@ -754,7 +773,8 @@ internal sealed class RechnungService(
             grundlagen.Konto,
             original.Nummer,
             original.Rechnungsdatum,
-            confirmation.At));
+            confirmation.At,
+            original.AuftragsangabenDrucken));
         var belegId = await AblegenAsync(pdf, RechnungPdf.Dateiname(RechnungArt.Stornorechnung, nummer.Text), storniert.Id, cancellationToken);
         if (belegId is null)
         {
@@ -822,7 +842,7 @@ internal sealed class RechnungService(
             check.Add("zahlungsweg", FieldErrorCode.InvalidValue);
         }
 
-        var (data, errors) = await EingabeAsync(eingabe.GeschaeftspartnerId, eingabe.LeistungVon, eingabe.LeistungBis ?? eingabe.Rechnungsdatum, eingabe.Betreff, eingabe.Text, eingabe.Positionen, null, null, cancellationToken);
+        var (data, errors) = await EingabeAsync(eingabe.GeschaeftspartnerId, eingabe.LeistungVon, eingabe.LeistungBis ?? eingabe.Rechnungsdatum, eingabe.Betreff, eingabe.Text, eingabe.Positionen, null, null, true, cancellationToken);
         errors.InsertRange(0, check.Errors);
         if (eingabe.BelegId is { } wanted && await belege.GetAsync(wanted, cancellationToken) is not { Zustand: BelegZustand.Offen })
         {
@@ -917,8 +937,8 @@ internal sealed class RechnungService(
         }
 
         var status = vorbereitung.Status!.Value;
-        var hinweis = status == UmsatzsteuerStatus.Kleinunternehmer ? (vorbereitung.Regelwerk!.Rechnungen.Kleinunternehmer ?? throw new InvalidOperationException("The check refuses a Kleinunternehmer invoice in a year without the rule.")).Befreiungshinweis : null;
-        var faellig = eingabe.FaelligAm ?? datum.AddDays(grundlagen.Einstellungen.ZahlungszielTage ?? Rechnungseinstellungen.StandardZahlungszielTage);
+        var hinweis = Befreiungshinweis(vorbereitung);
+        var faellig = Faelligkeit(eingabe.FaelligAm, datum, grundlagen);
         var rechnung = Rechnung.Uebernehmen(
             id,
             mandantId,
@@ -1302,6 +1322,7 @@ internal sealed class RechnungService(
         IReadOnlyList<RechnungPositionEingabe>? positionen,
         DateOnly? rechnungsdatum,
         DateOnly? faelligAm,
+        bool auftragsangabenDrucken,
         CancellationToken cancellationToken)
     {
         var faelleIds = (positionen ?? []).OfType<RechnungPositionEingabe>().Select(position => position.VermittlungsfallId).OfType<Guid>().Distinct().ToList();
@@ -1322,7 +1343,8 @@ internal sealed class RechnungService(
                             : new RechnungPositionData(position.Bezeichnung, position.Menge, position.Einheit, position.Einzelpreis, position.Steuerschluessel, position.KategorieId, position.VermittlungsfallId)),
                 ],
             rechnungsdatum,
-            faelligAm);
+            faelligAm,
+            auftragsangabenDrucken);
         var errors = Rechnung.Validate(data).ToList();
         if (errors.Count > 0)
         {
@@ -1429,6 +1451,56 @@ internal sealed class RechnungService(
 
     private static RechnungEmpfaenger Empfaenger(Geschaeftspartner partner) =>
         new(partner.Name, partner.AddressAddition, partner.Street, partner.PostalCode, partner.City, partner.Country, partner.Uid);
+
+    /// <summary>The due day issuing takes: the one given (or stored with the draft), else the day plus the payment term of the settings.</summary>
+    private static DateOnly Faelligkeit(DateOnly? faelligAm, DateOnly datum, Grundlagen grundlagen) =>
+        faelligAm ?? datum.AddDays(grundlagen.Einstellungen.ZahlungszielTage ?? Rechnungseinstellungen.StandardZahlungszielTage);
+
+    /// <summary>The note on the exemption a Kleinunternehmer's invoice prints, as the rule set of its year words it; null otherwise.</summary>
+    private static string? Befreiungshinweis(Vorbereitung vorbereitung) =>
+        vorbereitung.Status == UmsatzsteuerStatus.Kleinunternehmer
+            ? (vorbereitung.Regelwerk!.Rechnungen.Kleinunternehmer ?? throw new InvalidOperationException("The check refuses a Kleinunternehmer invoice in a year without the rule.")).Befreiungshinweis
+            : null;
+
+    /// <summary>How a draft prints when it is issued: the content of its PDF, and what issuing fixes with it besides.</summary>
+    private sealed record Druckfassung(RechnungPdfDaten Pdf, RechnungEmpfaenger Empfaenger, UmsatzsteuerStatus Status, string? Befreiungshinweis);
+
+    /// <summary>
+    /// The PDF of a draft issued on <paramref name="datum"/> with <paramref name="nummer"/>, from its prepared lines
+    /// (<see cref="Vorbereiten"/>, without blocking findings). The one place that builds it, for issuing and for the preview
+    /// alike, so that the preview shows exactly what issuing stores.
+    /// </summary>
+    private static Druckfassung Drucken(Guid rechnungId, Vorbereitung vorbereitung, Grundlagen grundlagen, string nummer, DateOnly datum, DateOnly faellig, DateTimeOffset erstellt, bool vorschau)
+    {
+        var daten = vorbereitung.Daten;
+        var empfaenger = Empfaenger(grundlagen.Partner[daten.GeschaeftspartnerId!.Value]);
+        var status = vorbereitung.Status!.Value;
+        var hinweis = Befreiungshinweis(vorbereitung);
+        var pdf = new RechnungPdfDaten(
+            rechnungId,
+            RechnungArt.Rechnung,
+            nummer,
+            datum,
+            daten.LeistungVon,
+            daten.LeistungBis!.Value,
+            faellig,
+            daten.Betreff,
+            daten.Text,
+            grundlagen.Einstellungen.Schlusstext,
+            grundlagen.Briefkopf!,
+            empfaenger,
+            status,
+            hinweis,
+            PdfPositionen(daten.Positionen!),
+            vorbereitung.Betraege!,
+            grundlagen.Konto,
+            null,
+            null,
+            erstellt,
+            daten.AuftragsangabenDrucken,
+            vorschau);
+        return new Druckfassung(pdf, empfaenger, status, hinweis);
+    }
 
     private static List<RechnungPdfPosition> PdfPositionen(IReadOnlyList<RechnungPositionData> positionen) =>
     [
@@ -1762,9 +1834,10 @@ internal sealed class RechnungService(
             rechnung.KorrekturVonId is { } originalId && zusatz.Uebertragbar.Contains(originalId),
             !rechnung.IsEntwurf && (rechnung.BelegId is not null || (rechnung.BuchungId is { } pdfBuchung && zusatz.MitPdf.Contains(pdfBuchung))),
             rechnung is { Art: RechnungArt.Stornorechnung, Status: RechnungStatus.Ausgestellt, StornoVonId: { } bezahltesOriginal } && zusatz.OriginalBezahlt.Contains(bezahltesOriginal),
-            rechnung.IsEntwurf ? rechnung.FaelligAm ?? stichtag.AddDays(grundlagen.Einstellungen.ZahlungszielTage ?? Rechnungseinstellungen.StandardZahlungszielTage) : null,
+            rechnung.IsEntwurf ? Faelligkeit(rechnung.FaelligAm, stichtag, grundlagen) : null,
             rechnung is { Art: RechnungArt.Stornorechnung, StornoVonId: { } original } ? zusatz.UebertragenAuf.GetValueOrDefault(original) : null,
             rechnung is { ZahlungUebertragen: true, KorrekturVonId: { } korrigiert } ? verweise.GetValueOrDefault(korrigiert) : null,
-            rechnung.Status == RechnungStatus.Bezahlt && rechnung.BuchungId is { } bezahlteBuchung ? zusatz.Ruecknahme.GetValueOrDefault(bezahlteBuchung, ZahlungRuecknahme.Gemeldet) : null);
+            rechnung.Status == RechnungStatus.Bezahlt && rechnung.BuchungId is { } bezahlteBuchung ? zusatz.Ruecknahme.GetValueOrDefault(bezahlteBuchung, ZahlungRuecknahme.Gemeldet) : null,
+            rechnung.AuftragsangabenDrucken);
     }
 }
