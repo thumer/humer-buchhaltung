@@ -32,6 +32,10 @@ export function BuchungenLegend({ ohneUva }: { ohneUva?: boolean }) {
             ? 'Der Tag, der zählt: bei Einnahmen der Zahlungseingang, bei Ausgaben die Zahlung, frühestens aber das Belegdatum. Ist noch nicht bezahlt, steht das Belegdatum da – gezählt wird erst mit der Zahlung.'
             : 'Der Tag, der das Quartal bestimmt: bei Einnahmen der Zahlungseingang, bei Ausgaben die Zahlung, frühestens aber das Belegdatum. Ist noch nicht bezahlt, steht das Belegdatum da – das Quartal steht dann noch nicht fest.'}
         </Entry>
+        <Entry term={<span className="text-sm font-normal text-ink-muted">Beleg vom … – {ohneUva ? 'zählt im Jahr …' : 'zählt im …'}</span>}>
+          Das Belegdatum liegt {ohneUva ? 'in einem anderen Jahr' : 'in einem anderen Zeitraum'} als dem, in dem die Buchung zählt – etwa eine Rechnung vom
+          November, die erst im Jänner bezahlt wurde. Welcher Tag entscheidet, steht in der geöffneten Buchung.
+        </Entry>
         <Entry
           term={
             <>

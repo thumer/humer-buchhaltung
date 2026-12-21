@@ -632,7 +632,6 @@ function Angaben({
             sicherheit={daten ? sicherheitAusErkennung(daten) : undefined}
             stammdaten={stammdaten}
             regelwerkJahr={regelwerkJahr}
-            istbesteuerung
             hotkeys={aktiv && !erkennen.isPending}
             dublettenHinweise={{ mandantId, hatBeleg: true, herkunft: 'aus Beleg' }}
             zusammen={zusammen}

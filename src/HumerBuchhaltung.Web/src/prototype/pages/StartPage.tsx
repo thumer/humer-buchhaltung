@@ -94,11 +94,13 @@ function AusserdemOffen({ punkte, schritt }: { punkte: OffenePunkte; schritt: Sc
   const bankzeilen = punkte.bankzeilen && punkte.bankzeilen.anzahl > 0 ? punkte.bankzeilen : null
   const veranlagung = schritt.art === 'Veranlagung' ? null : punkte.veranlagung
   const doppelte = punkte.moeglicheDoppelte ?? 0
+  const jahreswechsel = punkte.jahreswechsel ?? 0
   if (
     !zeigeEingang &&
     !zeigeBelege &&
     !bankzeilen &&
     doppelte === 0 &&
+    jahreswechsel === 0 &&
     !zeigeOhneBeleg &&
     fehlend.length === 0 &&
     !zeigeAbrechnen &&
@@ -134,6 +136,15 @@ function AusserdemOffen({ punkte, schritt }: { punkte: OffenePunkte; schritt: Sc
           <RowButton onClick={() => gehe({ seite: 'doppelte' })}>
             <RowTitle title="Mögliche Doppelte" sub="Derselbe Geschäftsfall ist wohl zweimal gebucht, etwa aus der Bankzeile und aus dem Beleg. Vergleichen und entscheiden." />
             <Anzahl n={doppelte} />
+          </RowButton>
+        ) : null}
+        {jahreswechsel > 0 ? (
+          <RowButton onClick={() => gehe({ seite: 'jahreswechsel' })}>
+            <RowTitle
+              title={jahreswechsel === 1 ? 'Zahlung rund um den Jahreswechsel' : 'Zahlungen rund um den Jahreswechsel'}
+              sub={`${jahreswechsel === 1 ? 'In welchem Jahr zählt sie?' : 'In welchem Jahr zählen sie?'} Regelmäßig wiederkehrend und knapp vor oder nach dem Jahreswechsel bezahlt: dem anderen Jahr zuordnen oder im Jahr der Zahlung lassen.`}
+            />
+            <Anzahl n={jahreswechsel} />
           </RowButton>
         ) : null}
         {zeigeRechnungen ? (

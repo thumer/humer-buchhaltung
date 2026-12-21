@@ -146,6 +146,11 @@ export interface OffenePunkte {
    * none. A quiet hint, never the next step.
    */
   moeglicheDoppelte?: number | null
+  /**
+   * The payments around the turn of the year a person may assign to the neighbouring year of the Einnahmen-Ausgaben-Rechnung
+   * and nobody decided about (`jahreswechselOffenQuery` lists them); null when there is none. A quiet hint, never the next step.
+   */
+  jahreswechsel?: number | null
 }
 
 export const offenePunkteKeys = {

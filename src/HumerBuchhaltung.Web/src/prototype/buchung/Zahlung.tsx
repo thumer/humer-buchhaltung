@@ -14,8 +14,11 @@ import { useFokusDanach } from './useFokusDanach.ts'
 import { zahlungswege } from './werte.ts'
 import { bruttoVon, fehlerText, kannBankzeileBekommen, nochOhneBankzeile } from './zahlungRegeln.ts'
 
-/** The state of the payment in one sentence: paid when and how, or unpaid. */
-function zahlungsSatz(buchung: BuchungView): string {
+/**
+ * The state of the payment in one sentence: paid when and how, or unpaid. `zaehltGesagt`: the page says where the Buchung
+ * counts already (the server's sentence), so an unpaid one does not say it a second time.
+ */
+function zahlungsSatz(buchung: BuchungView, zaehltGesagt: boolean): string {
   const zeilen = buchung.bankzeilen.length
   if (buchung.zahlungsdatum) {
     const am = `Bezahlt am ${formatDate(buchung.zahlungsdatum)}`
@@ -24,9 +27,10 @@ function zahlungsSatz(buchung: BuchungView): string {
   }
   if (zeilen > 0) {
     const gedeckt = Math.abs(bruttoVon(buchung)) - Math.abs(nochOhneBankzeile(buchung))
-    return `Unbezahlt – bisher ${formatEuro(gedeckt)} von ${formatEuro(Math.abs(bruttoVon(buchung)))} über die Bank; zählt erst mit der vollen Zahlung.`
+    const bisher = `Unbezahlt – bisher ${formatEuro(gedeckt)} von ${formatEuro(Math.abs(bruttoVon(buchung)))} über die Bank`
+    return zaehltGesagt ? `${bisher}.` : `${bisher}; zählt erst mit der vollen Zahlung.`
   }
-  return 'Unbezahlt – zählt erst mit der Zahlung.'
+  return zaehltGesagt ? 'Unbezahlt.' : 'Unbezahlt – zählt erst mit der Zahlung.'
 }
 
 /**
@@ -37,10 +41,13 @@ function zahlungsSatz(buchung: BuchungView): string {
 export function Zahlung({
   mandantId,
   buchung,
+  zaehltGesagt = false,
   onZahlungsdatumEintragen,
 }: {
   mandantId: string
   buchung: BuchungView
+  /** The page shows the server's sentence where the Buchung counts; the payment does not repeat it. */
+  zaehltGesagt?: boolean
   /** Leads to the Zahlungsdatum of the form; absent while the Buchung cannot be changed here. */
   onZahlungsdatumEintragen?: () => void
 }) {
@@ -117,7 +124,7 @@ export function Zahlung({
         >
           Zahlung
         </h2>
-        <p className="text-lg">{zahlungsSatz(buchung)}</p>
+        <p className="text-lg">{zahlungsSatz(buchung, zaehltGesagt)}</p>
         {buchung.bankzeilen.length > 0 && fehlt !== 0 && !unbezahlt ? (
           <p className="text-sm text-ink-muted">Davon noch ohne Bankzeile: {formatEuro(Math.abs(fehlt))}</p>
         ) : null}

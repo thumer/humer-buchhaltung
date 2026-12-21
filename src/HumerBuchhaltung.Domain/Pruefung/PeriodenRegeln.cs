@@ -293,8 +293,17 @@ public sealed class ZahlungNachgetragenRegel() : Pruefregel("ZahlungNachgetragen
 /// year of payment unless a person assigns it to the year it belongs to (§ 19 EStG). Taken from the Einnahmen-Ausgaben-Rechnung.
 /// Whoever keeps it in the year of payment says so with „bewusst so“.
 /// </summary>
-public sealed class JahreswechselRegel() : Pruefregel("Jahreswechsel", "Jahr am Jahreswechsel offen")
+public sealed class JahreswechselRegel() : Pruefregel(RegelCode, "Jahr am Jahreswechsel offen")
 {
+    public const string RegelCode = "Jahreswechsel";
+
+    /// <summary>
+    /// The key of the hint about one Buchung (<see cref="Pruefhinweis.Schluessel"/>): a decision „bewusst so“ stored under it
+    /// keeps the Buchung in the year of payment, and the Buchung itself says so (<see cref="Regelwerk.Zaehlauskunft"/>).
+    /// </summary>
+    public static string SchluesselFuer(Guid buchungId) =>
+        new Pruefhinweis(RegelCode, PruefSchwere.Hinweis, "-", [PruefVerweis.Of(PruefVerweisArt.Buchung, buchungId, "-")]).Schluessel;
+
     protected override IEnumerable<Pruefhinweis> Finde(PruefGrundlagen grundlagen)
     {
         var buchungen = grundlagen.AlleBuchungen.ToDictionary(buchung => buchung.Id);

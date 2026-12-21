@@ -2,7 +2,8 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useEffect, useEffectEvent, type ReactNode } from 'react'
 import { Controller, useForm, useWatch } from 'react-hook-form'
-import type { BuchungEingabe, BuchungPositionView } from '../../../api/buchungen.ts'
+import { einordnungQuery, type BuchungEingabe, type BuchungPositionView, type BuchungView, type EinordnungFrage } from '../../../api/buchungen.ts'
+import { useMandantId } from '../../../app/mandantContext.ts'
 import { betraegeQuery } from '../../../api/regelwerke.ts'
 import type { VorschlagView } from '../../../api/vorschlaege.ts'
 import { TextButton } from '../../../ui/Button.tsx'
@@ -11,6 +12,7 @@ import { formatDate, formatEuro } from '../../../ui/format.ts'
 import { Amount, Card } from '../../../ui/Layout.tsx'
 import { zahlungswege } from '../../buchung/werte.ts'
 import { useVerzoegert } from '../../buchung/useVerzoegert.ts'
+import { zaehltLabel } from '../../buchung/Zaehlt.tsx'
 import type { PrototypStammdaten } from '../../model.ts'
 import { betragsAnfrage, eingabeMitKorrektur, korrekturSchema, regelJahrVon, type GepruefteKorrektur, type Korrektur } from './vorgang.ts'
 
@@ -50,6 +52,7 @@ export function BuchungAnsicht({
 }) {
   const buchung = vorschlag.buchung
   const anlage = stammdaten.anlagen.find((entry) => entry.id === buchung.technischeAnlageId)
+  const zaehlt = useZaehltDesVorschlags(buchung, korrektur)
 
   return (
     <Card className="px-5 py-5">
@@ -90,11 +93,17 @@ export function BuchungAnsicht({
               ? 'Dieser Zeitraum ist schon gemeldet. Bestätigt zählt die Buchung trotzdem hier; die Seite „UVA“ zeigt sie als Unterschied zur Meldung.'
               : vorschlag.zeitraum
                 ? 'Die Umsatzsteuer-Voranmeldung dieses Zeitraums.'
-                : 'Erst das Zahlungsdatum entscheidet, in welchen Zeitraum die Buchung fällt.'
+                : undefined
           }
         >
           {buchung.gemeldetIn ? `${buchung.gemeldetIn} – schon gemeldet` : (vorschlag.zeitraum ?? 'Noch keinem Zeitraum')}
         </Angabe>
+        {/* The server's sentence for the dates of the Vorschlag (or of the correction typed): which day decides. */}
+        {zaehlt?.satz ? (
+          <Angabe label={zaehltLabel} live strong={zaehlt.belegdatumWoanders}>
+            {zaehlt.satz}
+          </Angabe>
+        ) : null}
       </dl>
 
       {korrektur ? (
@@ -128,12 +137,39 @@ function summe(positionen: readonly BuchungPositionView[], feld: 'netto' | 'umsa
   return positionen.reduce((cents, position) => cents + Math.round(position[feld] * 100), 0) / 100
 }
 
-function Angabe({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+/**
+ * Where the Vorschlag would count, as the server says it for its dates – a Vorschlag itself has no `zaehlt` yet. While a
+ * correction is typed, for the corrected dates, asked once typing pauses.
+ */
+function useZaehltDesVorschlags(buchung: BuchungView, korrektur: Korrektur | undefined) {
+  const datum = (wert: string | undefined | null) => (wert && /^\d{4}-\d{2}-\d{2}$/.test(wert) ? wert : null)
+  const frage = useVerzoegert<EinordnungFrage>(
+    {
+      art: buchung.art,
+      belegdatum: datum(korrektur ? korrektur.belegdatum : buchung.belegdatum),
+      leistungsdatum: datum(korrektur ? korrektur.leistungsdatum : buchung.leistungsdatum),
+      zahlungsdatum: datum(buchung.zahlungsdatum),
+      positionen: buchung.positionen.map((position) => ({
+        kategorieId: position.kategorieId,
+        netto: position.netto,
+        steuerschluessel: position.steuerschluessel,
+        umsatzsteuer: position.umsatzsteuer,
+        privatanteilProzent: position.privatanteilProzent,
+      })),
+      exceptBuchungId: buchung.id,
+      geschaeftspartnerId: buchung.geschaeftspartnerId || null,
+    },
+    400,
+  )
+  return useQuery({ ...einordnungQuery(useMandantId(), frage), placeholderData: keepPreviousData }).data?.zaehlt
+}
+
+function Angabe({ label, hint, live, strong, children }: { label: string; hint?: string; live?: boolean; strong?: boolean; children: ReactNode }) {
   return (
     <div className="grid gap-0.5 sm:grid-cols-[8.5rem_minmax(0,1fr)] sm:gap-4">
       <dt className="text-ink-muted">{label}</dt>
-      <dd className="[overflow-wrap:anywhere]">
-        <span>{children}</span>
+      <dd className="[overflow-wrap:anywhere]" aria-live={live ? 'polite' : undefined}>
+        <span className={strong ? 'font-medium' : undefined}>{children}</span>
         {hint ? <span className="block text-sm text-ink-muted">{hint}</span> : null}
       </dd>
     </div>

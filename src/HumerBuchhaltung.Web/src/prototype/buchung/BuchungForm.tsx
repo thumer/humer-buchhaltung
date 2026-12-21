@@ -5,7 +5,7 @@ import { Plus } from 'lucide-react'
 import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Controller, FormProvider, useFieldArray, useForm, useWatch, type FieldErrors, type FieldPath } from 'react-hook-form'
 import { duplicateHintsQuery } from '../../api/belege.ts'
-import { doppelteAusFehler, einordnungQuery, istDoppelterBeleg, type BuchungEinordnung, type GeschaeftsfallTreffer } from '../../api/buchungen.ts'
+import { doppelteAusFehler, einordnungQuery, istDoppelterBeleg, type BuchungEinordnung, type GeschaeftsfallTreffer, type Zaehlauskunft } from '../../api/buchungen.ts'
 import { ApiError } from '../../api/client.ts'
 import { errorText } from '../../api/queries.ts'
 import { betraegeQuery } from '../../api/regelwerke.ts'
@@ -27,6 +27,8 @@ import { PositionFelder } from './PositionFelder.tsx'
 import { Summen, mitMarke } from './Teile.tsx'
 import { useFokusDanach } from './useFokusDanach.ts'
 import { useVerzoegert } from './useVerzoegert.ts'
+import { zaehltLabel } from './Zaehlt.tsx'
+import { jahreswechselAnker } from '../../auswertung/texte.ts'
 import {
   alsBetraege,
   betragsEingaben,
@@ -111,10 +113,10 @@ interface Bearbeiten extends Gemeinsam {
    */
   bekannterMeldezeitraum?: string
   /**
-   * The books are ist-taxed (the server's rule): the payment decides the period, not the day of
-   * the service. Changes the hints of the date fields.
+   * Where the opened Buchung counts as saved (`BuchungView.zaehlt`), which the page shows already: the sentence while typing
+   * appears only once the dates typed say something else, and so does the one about the turn of the year.
    */
-  istbesteuerung?: boolean
+  bekannteZaehlauskunft?: Zaehlauskunft | null
   /** The main action only works once something was changed; for an existing Buchung. */
   nurWennGeaendert?: boolean
   /** Puts the focus into the partner field when the form appears; for a new Buchung. */
@@ -166,7 +168,7 @@ function Formular({
   cancelLabel = 'Abbrechen',
   sicherheit,
   bekannterMeldezeitraum,
-  istbesteuerung = false,
+  bekannteZaehlauskunft,
   nurWennGeaendert,
   autoFocus,
   hotkeys = true,
@@ -300,6 +302,8 @@ function Formular({
   )
   const einordnung = useQuery({ ...einordnungQuery(dublettenHinweise?.mandantId ?? '', einordnungFrage), placeholderData: keepPreviousData })
   const hinweis = dublettenHinweise ? einordnung.data : undefined
+  // A date the form refuses: what the server said for the dates before is no longer true.
+  const datumFehler = Boolean(errors.belegdatum || errors.leistungsdatum || errors.zahlungsdatum)
 
   // A Kleinunternehmer deducts no Vorsteuer: the positions say that the tax is part of the expense. The server decides it
   // by its one rule (the Steuerprofil of the day of payment, else performance, else the Beleg) and says it in the Einordnung.
@@ -579,7 +583,7 @@ function Formular({
             <DateField
               label="Belegdatum"
               error={errors.belegdatum?.message}
-              hint={mitMarke(marke('belegdatum'), undefined)}
+              hint={mitMarke(marke('belegdatum'), 'Das Datum auf dem Beleg. Wann die Buchung zählt, entscheidet es nicht allein.')}
               {...register('belegdatum', { onChange: () => bearbeiteKopf('belegdatum') })}
             />
           </div>
@@ -623,46 +627,48 @@ function Formular({
             />
           ) : null}
 
-          {hinweis && !errors.belegdatum && !errors.leistungsdatum && !errors.zahlungsdatum ? (
-            <ZeitraumHinweis mandantId={dublettenHinweise?.mandantId ?? ''} einordnung={hinweis} bekannterMeldezeitraum={bekannterMeldezeitraum} />
-          ) : null}
+          <div>
+            <Disclosure
+              label="Leistungs- und Zahlungsdatum"
+              open={datenOffen}
+              onOpenChange={setDatenOffen}
+              summary={`Leistung: ${leistungsdatum ? formatDate(leistungsdatum) : 'wie Belegdatum'} · Zahlung: ${zahlungsdatum ? formatDate(zahlungsdatum) : 'nicht angegeben'}`}
+            >
+              <div className="grid items-start gap-5 sm:grid-cols-2">
+                <DateField
+                  label="Leistungsdatum"
+                  error={errors.leistungsdatum?.message}
+                  hint={mitMarke(marke('leistungsdatum'), 'Wann geliefert oder gearbeitet wurde. Leer: Es gilt das Belegdatum.')}
+                  {...register('leistungsdatum', { onChange: () => bearbeiteKopf('leistungsdatum') })}
+                />
+                <DateField
+                  label="Zahlungsdatum"
+                  error={errors.zahlungsdatum?.message}
+                  hint={
+                    ohneBetrieb
+                      ? 'Wann bezahlt wurde. Bestimmt das Jahr, in dem die Ausgabe zählt; ohne Zahlungsdatum zählt sie in der Veranlagung nicht.'
+                      : 'Wann das Geld geflossen ist; leer, solange die Buchung unbezahlt ist.'
+                  }
+                  {...register('zahlungsdatum', {
+                    onChange: () => {
+                      zahlungFolgtBeleg.current = false
+                    },
+                  })}
+                />
+              </div>
+            </Disclosure>
+            {/* Below all three dates, so that the sentence growing never pushes a date field while it is typed in. */}
+            {dublettenHinweise ? <ZaehltBeimTippen zaehlt={datumFehler ? null : hinweis?.zaehlt} bekannt={bekannteZaehlauskunft} /> : null}
+          </div>
 
-          <Disclosure
-            label="Leistungs- und Zahlungsdatum"
-            open={datenOffen}
-            onOpenChange={setDatenOffen}
-            summary={`Leistung: ${leistungsdatum ? formatDate(leistungsdatum) : 'wie Belegdatum'} · Zahlung: ${zahlungsdatum ? formatDate(zahlungsdatum) : 'nicht angegeben'}`}
-          >
-            <div className="grid items-start gap-5 sm:grid-cols-2">
-              <DateField
-                label="Leistungsdatum"
-                error={errors.leistungsdatum?.message}
-                hint={mitMarke(
-                  marke('leistungsdatum'),
-                  istbesteuerung
-                    ? 'Wann geliefert oder gearbeitet wurde. Leer: Es gilt das Belegdatum.'
-                    : 'Wann geliefert oder gearbeitet wurde. Leer: Es gilt das Belegdatum. Bestimmt das Quartal.',
-                )}
-                {...register('leistungsdatum', { onChange: () => bearbeiteKopf('leistungsdatum') })}
-              />
-              <DateField
-                label="Zahlungsdatum"
-                error={errors.zahlungsdatum?.message}
-                hint={
-                  ohneBetrieb
-                    ? 'Wann bezahlt wurde. Bestimmt das Jahr, in dem die Ausgabe zählt; ohne Zahlungsdatum zählt sie in der Veranlagung nicht.'
-                    : istbesteuerung
-                      ? 'Wann das Geld geflossen ist; leer, solange offen. Bestimmt das Quartal, bei Ausgaben frühestens ab dem Belegdatum.'
-                      : 'Wann das Geld geflossen ist; leer, solange offen.'
-                }
-                {...register('zahlungsdatum', {
-                  onChange: () => {
-                    zahlungFolgtBeleg.current = false
-                  },
-                })}
-              />
-            </div>
-          </Disclosure>
+          {hinweis && !datumFehler ? (
+            <ZeitraumHinweis
+              mandantId={dublettenHinweise?.mandantId ?? ''}
+              einordnung={hinweis}
+              bekannterMeldezeitraum={bekannterMeldezeitraum}
+              bekannteZaehlauskunft={bekannteZaehlauskunft}
+            />
+          ) : null}
 
           <Controller
             control={control}
@@ -813,13 +819,48 @@ function Formular({
 }
 
 /**
+ * Which day decides where the Buchung counts, for the dates typed so far: the server's sentence (`BuchungEinordnung.zaehlt`),
+ * announced politely as it changes, never taking the focus. A Belegdatum in another period than the one it counts in makes
+ * the sentence a little more visible – it names both days. Nothing while the server has no sentence (a Privatperson) or,
+ * for an opened Buchung, while it says what the page shows already (`bekannt`). The region itself is always there, without
+ * height while empty, so that a screen reader hears the first sentence too.
+ */
+function ZaehltBeimTippen({ zaehlt, bekannt }: { zaehlt: Zaehlauskunft | null | undefined; bekannt: Zaehlauskunft | null | undefined }) {
+  const satz = zaehlt?.satz && zaehlt.satz !== bekannt?.satz ? zaehlt.satz : null
+  return (
+    <div aria-live="polite" aria-atomic="true" className="mt-3 empty:mt-0">
+      {satz ? (
+        <p className="text-sm [overflow-wrap:anywhere]">
+          <span className="text-ink-muted">{bekannt ? `${zaehltLabel}, mit diesen Daten: ` : `${zaehltLabel}: `}</span>
+          <span className={zaehlt?.belegdatumWoanders ? 'font-medium text-ink' : 'text-ink-muted'}>{satz}</span>
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+/**
  * Where the Buchung goes, in the server's words: into a reported period it counts there all the same, and the UVA page shows
  * it as a difference to the report – a calm note, never a refusal. An Ausgabe caught up under the earlier rule keeps its
  * label while the server still names the later period. Below it a payment around the turn of the year that may count in
- * the other year.
+ * the other year, in the server's sentence; for an opened Buchung only when the dates typed change what the page says.
  */
-function ZeitraumHinweis({ mandantId, einordnung, bekannterMeldezeitraum }: { mandantId: string; einordnung: BuchungEinordnung; bekannterMeldezeitraum?: string }) {
-  const { gemeldet, nachgeholtIn, jahreswechsel, erwerbAus, erwerbGemischt } = einordnung
+function ZeitraumHinweis({
+  mandantId,
+  einordnung,
+  bekannterMeldezeitraum,
+  bekannteZaehlauskunft,
+}: {
+  mandantId: string
+  einordnung: BuchungEinordnung
+  bekannterMeldezeitraum?: string
+  bekannteZaehlauskunft?: Zaehlauskunft | null
+}) {
+  const { gemeldet, nachgeholtIn, erwerbAus, erwerbGemischt } = einordnung
+  const bekannterJahreswechsel = bekannteZaehlauskunft?.jahreswechsel ?? null
+  // The server's sentence about the turn of the year (`zaehlt.jahreswechsel`), unless the page shows the same one already.
+  const neuerJahreswechsel = einordnung.zaehlt?.jahreswechsel ?? null
+  const jahreswechsel = neuerJahreswechsel && neuerJahreswechsel.satz !== bekannterJahreswechsel?.satz ? neuerJahreswechsel : null
   return (
     <>
       {nachgeholtIn ? (
@@ -834,10 +875,8 @@ function ZeitraumHinweis({ mandantId, einordnung, bekannterMeldezeitraum }: { ma
       ) : null}
       {jahreswechsel ? (
         <Notice>
-          {jahreswechsel.zugeordnet
-            ? `In der Einnahmen-Ausgaben-Rechnung ist diese Zahlung dem Jahr ${jahreswechsel.zieljahr} zugeordnet. `
-            : `Regelmäßig wiederkehrend und innerhalb von 15 Tagen um den Jahreswechsel bezahlt: Sie zählt im Jahr der Zahlung (${jahreswechsel.zahlungsjahr}). Gehört sie wirtschaftlich zu ${jahreswechsel.zieljahr}, lässt sie sich dort bewusst diesem Jahr zuordnen. `}
-          <Link to="/m/$mandantId/einnahmen-ausgaben" params={{ mandantId }} search={{ jahr: jahreswechsel.zahlungsjahr }}>
+          {jahreswechsel.satz}{' '}
+          <Link to="/m/$mandantId/einnahmen-ausgaben" params={{ mandantId }} search={{ jahr: jahreswechsel.zahlungsjahr }} hash={jahreswechselAnker}>
             Zur Einnahmen-Ausgaben-Rechnung {jahreswechsel.zahlungsjahr}
           </Link>
         </Notice>

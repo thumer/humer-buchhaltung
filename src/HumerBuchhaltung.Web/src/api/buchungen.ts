@@ -106,6 +106,55 @@ export interface BuchungView {
   zeitraum: string | null
   /** The lines of bank statements that belong to it (assigned on the bank page, or the line it was proposed from), oldest first; empty when none. */
   bankzeilen: BuchungBankzeile[]
+  /** Where it counts (UVA period, year of the Einnahmen-Ausgaben-Rechnung), which day decided it, and the sentence; null for a Vorschlag. */
+  zaehlt?: Zaehlauskunft | null
+}
+
+/** Which day decides where a Buchung counts. `Frist`: a latest day the law sets; `Zuordnung`: a person assigned the year. */
+export type Massgeblich = 'Zahlungsdatum' | 'Belegdatum' | 'Leistungsdatum' | 'Frist' | 'Zuordnung'
+
+/** Why a Buchung counts nowhere yet in the UVA or the Einnahmen-Ausgaben-Rechnung. */
+export type ZaehltNicht = 'Unbezahlt' | 'KeineKennzahl' | 'KeineUva' | 'KeineGewinnermittlung'
+
+/**
+ * Whether a person decided about a payment around the turn of the year: `Offen` (counts in the year of payment, may be
+ * assigned), `Zugeordnet` (to the year it belongs to), `ImZahlungsjahr` (kept there „bewusst so“ in the Prüfung).
+ */
+export type JahreswechselEntscheidung = 'Offen' | 'Zugeordnet' | 'ImZahlungsjahr'
+
+/**
+ * Where a Buchung counts and why, decided by the server (docs/WELCHER-TAG-ZAEHLT.md); the screens show `satz` and never
+ * work out a period themselves. `uvaZeitraum`/`uvaBezeichnung`: the period („2027-Q1“, „1. Quartal 2027“), else null and
+ * `uvaNicht` says why; `uvaNach`/`uvaTag`: the day that decided it. `eaJahr`: the year of the Einnahmen-Ausgaben-Rechnung,
+ * else null and `eaNicht` says why; `eaNach` is the payment or a person's assignment (`eaJahrZugeordnet`).
+ * `belegdatumWoanders`: the Belegdatum lies in another period than the one it counts in – the sentence names both days.
+ * `jahreswechsel`: the 15-day rule applies (§ 19 EStG), with its own sentence; the decision stays with a person
+ * (`useSetEaJahr`). `satz` is null when neither UVA nor Einnahmen-Ausgaben-Rechnung read it (a Privatperson).
+ */
+export interface Zaehlauskunft {
+  uvaZeitraum: string | null
+  uvaBezeichnung: string | null
+  uvaNicht: ZaehltNicht | null
+  uvaNach: Massgeblich | null
+  uvaTag: string | null
+  eaJahr: number | null
+  eaNicht: ZaehltNicht | null
+  eaNach: Massgeblich | null
+  eaJahrZugeordnet: boolean
+  belegdatumWoanders: boolean
+  jahreswechsel: {
+    zahlungsjahr: number
+    zieljahr: number
+    entscheidung: JahreswechselEntscheidung
+    satz: string
+  } | null
+  satz: string | null
+}
+
+/** The Buchungen of a year (paid in it or belonging to it) a person may assign to the neighbouring year and has not decided about. */
+export interface JahreswechselOffen {
+  jahr: number
+  buchungen: BuchungView[]
 }
 
 /**
@@ -267,6 +316,11 @@ export interface BuchungEinordnung {
    * Leistungsdatum, else the Belegdatum): an Ausgabe counts with its Umsatzsteuer. The one rule of the server.
    */
   ohneVorsteuerabzug: boolean
+  /**
+   * Where the Buchung would count by the dates typed so far and which day decides, with the finished sentence – as
+   * `BuchungView.zaehlt` says it once saved; null without Art or Belegdatum.
+   */
+  zaehlt?: Zaehlauskunft | null
 }
 
 /** Asked once typing pauses; nothing is saved. Without Art or Belegdatum there is nothing to say. */
@@ -451,6 +505,17 @@ export const moeglicheDoppelteQuery = (mandantId: string, jahr: number) =>
   queryOptions({
     queryKey: [...buchungenKeys.all(mandantId), 'moegliche-doppelte', jahr] as const,
     queryFn: ({ signal }) => api<MoeglicheDoppelte>(`${base(mandantId)}/moegliche-doppelte?jahr=${jahr}`, { signal }),
+  })
+
+/**
+ * The payments around the turn of the year a person may still assign to the neighbouring year of the
+ * Einnahmen-Ausgaben-Rechnung (`zaehlt.jahreswechsel.entscheidung` is `Offen`), in the order of payment. Under the key of the
+ * Buchungen, so that an assignment (`useSetEaJahr`) or any change reloads it; assigning stays a person's step.
+ */
+export const jahreswechselOffenQuery = (mandantId: string, jahr: number) =>
+  queryOptions({
+    queryKey: [...buchungenKeys.all(mandantId), 'jahreswechsel', jahr] as const,
+    queryFn: ({ signal }) => api<JahreswechselOffen>(`${base(mandantId)}/jahreswechsel?jahr=${jahr}`, { signal }),
   })
 
 /** The waiting Belege that could be the document of a Buchung, most certain first. */
