@@ -43,6 +43,8 @@ import {
   validateEingangSuche,
   validateUvaSuche,
 } from '../prototype/search.ts'
+import { PostfachVerbundenPage } from '../postfach/PostfachVerbundenPage.tsx'
+import { PostfachVerwaltungPage } from '../postfach/PostfachVerwaltungPage.tsx'
 import { PruefungPage } from '../pruefung/PruefungPage.tsx'
 import { validatePruefungSuche } from '../pruefung/suche.ts'
 import { NeueRechnungPage, RechnungPage, validateEntwurfSuche, validateRechnungSuche } from '../rechnungen/RechnungPage.tsx'
@@ -180,6 +182,9 @@ const adminUsersRoute = createRoute({ getParentRoute: () => adminRoute, path: 'b
 const adminMandantenRoute = createRoute({ getParentRoute: () => adminRoute, path: 'mandanten', component: MandantenAdminPage })
 const adminAuditRoute = createRoute({ getParentRoute: () => adminRoute, path: 'protokoll', component: AdminAuditPage })
 const adminBackupRoute = createRoute({ getParentRoute: () => adminRoute, path: 'sicherung', component: BackupPage })
+const adminPostfachRoute = createRoute({ getParentRoute: () => adminRoute, path: 'postfach', component: PostfachVerwaltungPage })
+// Where the provider sends the browser back after signing in; code and state arrive in the fragment.
+const adminPostfachVerbundenRoute = createRoute({ getParentRoute: () => adminRoute, path: 'postfach/verbunden', component: PostfachVerbundenPage })
 const adminUnterlagenRoute = createRoute({ getParentRoute: () => adminRoute, path: 'unterlagen', component: AdminUnterlagenPage })
 const adminUnterlageRoute = createRoute({ getParentRoute: () => adminRoute, path: 'unterlagen/$unterlageId', component: AdminUnterlagePage })
 
@@ -195,7 +200,16 @@ const routeTree = rootRoute.addChildren([
   ]),
   accountRoute,
   galleryRoute,
-  adminRoute.addChildren([adminUsersRoute, adminMandantenRoute, adminAuditRoute, adminBackupRoute, adminUnterlagenRoute, adminUnterlageRoute]),
+  adminRoute.addChildren([
+    adminUsersRoute,
+    adminMandantenRoute,
+    adminAuditRoute,
+    adminBackupRoute,
+    adminPostfachRoute,
+    adminPostfachVerbundenRoute,
+    adminUnterlagenRoute,
+    adminUnterlageRoute,
+  ]),
 ])
 
 export function createAppRouter(context: RouterContext) {

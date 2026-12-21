@@ -44,7 +44,7 @@ export function StapelKopf({
         <h2 ref={headingRef} tabIndex={-1} className="mt-1 scroll-mt-24 [overflow-wrap:anywhere]">
           {belegName(beleg)}
         </h2>
-        <p className="mt-1 text-ink-muted">{belegHerkunft(beleg)}</p>
+        <p className="mt-1 text-ink-muted [overflow-wrap:anywhere]">{belegHerkunft(beleg)}</p>
         {zuletzt ? (
           <p role="status" className="mt-2 text-sm text-ink-muted">
             {zuletzt.text}{' '}
@@ -55,6 +55,10 @@ export function StapelKopf({
             ) : zuletzt.vorschlagId ? (
               <Link to="/m/$mandantId/eingang" params={{ mandantId }} search={{ vorgang: zuletzt.vorschlagId }}>
                 Im Eingang prüfen
+              </Link>
+            ) : zuletzt.verschoben ? (
+              <Link to="/m/$mandantId/belege" params={{ mandantId: zuletzt.verschoben.mandantId }} search={{ beleg: zuletzt.verschoben.belegId }}>
+                Dort ansehen
               </Link>
             ) : null}
           </p>

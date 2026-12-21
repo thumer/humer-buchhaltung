@@ -26,6 +26,7 @@ import {
   Laptop,
   ListChecks,
   Lock,
+  Mail,
   Menu as MenuIcon,
   MessagesSquare,
   ReceiptText,
@@ -39,6 +40,7 @@ import { useState, type ReactNode } from 'react'
 import { useEingangAnzahl } from '../api/offenePunkte.ts'
 import { backupStatusQuery, ownMandantenQuery } from '../api/queries.ts'
 import { useSession } from '../auth/session.tsx'
+import { PostfachWarnung } from '../postfach/PostfachWarnung.tsx'
 import { Button } from '../ui/Button.tsx'
 import { cx } from '../ui/cx.ts'
 import { Badge, Notice } from '../ui/Feedback.tsx'
@@ -95,6 +97,7 @@ export function AppShell() {
         {/* The calm reading width; a work screen with a document beside its fields asks for more (WidePage). */}
         <main className="mx-auto w-full max-w-5xl flex-1 px-4 pt-6 pb-16 sm:px-6 lg:px-10 lg:pt-4 has-[[data-wide-page]]:max-w-[110rem]">
           <BackupWarning />
+          <PostfachBanner />
           <Outlet />
         </main>
       </div>
@@ -159,6 +162,9 @@ function Sidebar({ mandantId, onNavigate }: { mandantId: string | undefined; onN
               </NavItem>
               <NavItem icon={<DatabaseBackup />} onNavigate={onNavigate}>
                 <Link to="/verwaltung/sicherung">Sicherung</Link>
+              </NavItem>
+              <NavItem icon={<Mail />} onNavigate={onNavigate}>
+                <Link to="/verwaltung/postfach">Postfach</Link>
               </NavItem>
               <NavItem icon={<BookOpen />} onNavigate={onNavigate}>
                 <Link to="/verwaltung/unterlagen">Unterlagen</Link>
@@ -398,6 +404,12 @@ function BackupWarning() {
       {text} <Link to="/verwaltung/sicherung">Zur Sicherung</Link>
     </Notice>
   )
+}
+
+/** Tells administrators when a mailbox of the Postfachimport has to be connected again. */
+function PostfachBanner() {
+  const { user } = useRouteContext({ from: '__root__' })
+  return <PostfachWarnung isAdmin={user.isAdmin} />
 }
 
 /** One entry of the navigation. The link inside marks itself as the current page. */

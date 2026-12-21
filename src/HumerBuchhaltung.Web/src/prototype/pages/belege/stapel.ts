@@ -7,11 +7,12 @@ import type { BuchungEingabe } from '../../model.ts'
 export const tastenWeiter = ['j', 'Alt+j'] as const
 export const tastenZurueck = ['k', 'Alt+k'] as const
 
-/** What was just done, with the way to the Buchung or the Vorschlag in the Eingang it became, if any. */
+/** What was just done, with the way to the Buchung or the Vorschlag in the Eingang it became, or to the Beleg in the Mandant it was moved to. */
 export interface Zuletzt {
   text: string
   buchungId?: string
   vorschlagId?: string
+  verschoben?: { mandantId: string; belegId: string }
 }
 
 /**

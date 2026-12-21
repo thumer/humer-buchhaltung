@@ -46,6 +46,15 @@ export interface Beleg {
    * a Beleg never starts a recognition). Filled like `rechnung`.
    */
   erkannt?: BelegErkannt | null
+  /** The mail a Beleg with the Herkunft `Email` was fetched with from the mailbox; never its text. Filled like `rechnung`. */
+  postfach?: BelegPostfach | null
+}
+
+/** From whom the mail came, its subject and when the mailbox received it (ISO date-time); sender and subject may be missing. */
+export interface BelegPostfach {
+  absender: string | null
+  betreff: string | null
+  empfangenAm: string
 }
 
 /**

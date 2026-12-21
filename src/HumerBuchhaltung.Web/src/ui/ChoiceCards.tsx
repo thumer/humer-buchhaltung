@@ -6,6 +6,8 @@ export interface ChoiceCardOption<T extends string> {
   title: string
   /** One or two sentences what the choice means; may carry live details such as a size. */
   description?: ReactNode
+  /** This one choice cannot be taken (yet); its description should say why. */
+  disabled?: boolean
 }
 
 /**
@@ -44,7 +46,7 @@ export function ChoiceCards<T extends string>({
             name={group}
             title={option.title}
             checked={value === option.value}
-            disabled={disabled}
+            disabled={disabled || option.disabled}
             onChange={() => onChange(option.value)}
           >
             {option.description}

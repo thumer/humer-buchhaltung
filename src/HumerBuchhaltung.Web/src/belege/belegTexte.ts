@@ -22,9 +22,26 @@ const herkunftTexte: Record<BelegHerkunft, string> = {
   Erzeugt: 'von der Anwendung erstellt',
 }
 
-/** Kind and origin in one line: „PDF · hochgeladen am 05.11.2026“. */
-export function belegHerkunft(beleg: Pick<Beleg, 'mediaType' | 'herkunft' | 'eingegangenAm'>): string {
-  return `${belegArt(beleg)} · ${herkunftTexte[beleg.herkunft]} am ${formatDate(beleg.eingegangenAm)}`
+/**
+ * Kind and origin in one line: „PDF · hochgeladen am 05.11.2026“. A Beleg fetched from the mailbox names its mail:
+ * „PDF · per E-Mail am 18.12.2026 von rechnung@beispiel.example – Rechnung 2026-117“.
+ */
+export function belegHerkunft(beleg: Pick<Beleg, 'mediaType' | 'herkunft' | 'eingegangenAm' | 'postfach'>): string {
+  return `${belegArt(beleg)} · ${herkunftSatz(beleg)}`
+}
+
+/**
+ * Only the origin: „hochgeladen am 05.11.2026“, or for a Beleg from the mailbox „per E-Mail am 18.12.2026 von
+ * rechnung@beispiel.example – Rechnung 2026-117“ (sender and subject only where the mail had them).
+ */
+export function herkunftSatz(beleg: Pick<Beleg, 'herkunft' | 'eingegangenAm' | 'postfach'>): string {
+  const mail = beleg.herkunft === 'Email' ? beleg.postfach : null
+  if (!mail) return `${herkunftTexte[beleg.herkunft]} am ${formatDate(beleg.eingegangenAm)}`
+  return (
+    `per E-Mail am ${formatDate(mail.empfangenAm)}` +
+    (mail.absender ? ` von ${mail.absender}` : '') +
+    (mail.betreff ? ` – ${mail.betreff}` : '')
+  )
 }
 
 /** The state as the badge says it, and its tone: warning for what waits, accent for what is done. */

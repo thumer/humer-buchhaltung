@@ -91,7 +91,8 @@ export function WartendeBelege({
       cell: (beleg) => (
         <span className="grid min-w-0 gap-0.5">
           <span className="font-semibold [overflow-wrap:anywhere]">{belegName(beleg)}</span>
-          <span className="text-sm text-ink-muted">{belegHerkunft(beleg)}</span>
+          {/* A Beleg from the mailbox names its mail; long addresses and subjects wrap. */}
+          <span className="text-sm text-ink-muted [overflow-wrap:anywhere]">{belegHerkunft(beleg)}</span>
         </span>
       ),
     },
@@ -130,7 +131,7 @@ export function WartendeBelege({
                 <Vorschau mandantId={mandantId} beleg={beleg} />
                 <span className="grid min-w-0 gap-0.5">
                   <span className="font-semibold [overflow-wrap:anywhere]">{belegName(beleg)}</span>
-                  <span className="text-sm text-ink-muted">{belegHerkunft(beleg)}</span>
+                  <span className="text-sm text-ink-muted [overflow-wrap:anywhere]">{belegHerkunft(beleg)}</span>
                 </span>
               </div>
               <ErkanntKurz beleg={beleg} />
