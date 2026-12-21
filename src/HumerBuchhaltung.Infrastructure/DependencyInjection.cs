@@ -133,6 +133,7 @@ public static class DependencyInjection
         services.AddScoped<Application.Veranlagung.IVeranlagungService, Veranlagung.VeranlagungService>();
 
         Assistent.AssistentSetup.AddAssistent(services, configuration);
+        Postfach.PostfachSetup.AddPostfach(services, configuration);
 
         // Bank statements; the fixed rules are the one proposer for now, an assistant may join as a further IBankVorschlaggeber.
         services.AddScoped<Application.Bank.IBankService, Bank.BankService>();

@@ -143,9 +143,17 @@ public sealed record ModellAntwort(
 /// <summary>
 /// One structured answer: instructions, the input as text, a name and a JSON Schema the answer is to follow.
 /// <see cref="Zeitlimit"/>: how long this call may take, for a caller that sends more than a question does; null keeps the time
-/// of the settings.
+/// of the settings. <see cref="Stufe"/>: which model answers – the cheap one for small decisions made in great number; it
+/// counts against a monthly limit of its own.
 /// </summary>
-public sealed record StrukturierteAnfrage(string Anweisungen, string Eingabe, string SchemaName, string Schema, int MaxAusgabeTokens, TimeSpan? Zeitlimit = null);
+public sealed record StrukturierteAnfrage(
+    string Anweisungen,
+    string Eingabe,
+    string SchemaName,
+    string Schema,
+    int MaxAusgabeTokens,
+    TimeSpan? Zeitlimit = null,
+    Domain.Assistent.ModellStufe Stufe = Domain.Assistent.ModellStufe.Standard);
 
 /// <summary>The JSON as the model wrote it (unchecked), the tokens, or a problem.</summary>
 public sealed record StrukturierteAntwort(string? Json, ModellVerbrauch Verbrauch, ModellProblem? Problem = null);

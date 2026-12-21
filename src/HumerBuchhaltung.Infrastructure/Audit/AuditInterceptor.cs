@@ -61,6 +61,10 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
         typeof(Domain.Steuerwissen.UnterlageAbschnitt),
         typeof(Domain.Steuerwissen.MandantUnterlageAbschnitt),
         typeof(Domain.Steuerwissen.AllgemeinerVerbrauch),
+
+        // What became of an attachment from the mailbox is a line of the record of that fetch. What a person does with it
+        // shows elsewhere: the Beleg that is created, deleted or moved, and the mail that is ticked off (below).
+        typeof(Domain.Postfach.PostfachAnhang),
     ];
 
     public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result) =>
@@ -231,6 +235,46 @@ internal sealed class AuditInterceptor(IActorProvider actors, TimeProvider time)
             MandantId: null,
             IsAdministrative: true,
             FieldChanges(entry, nameof(BackupToken.Name), nameof(BackupToken.RevokedAt))),
+
+        // Which mailbox the application may read, and whether it still can. Never a token (none is stored here); when it
+        // last answered and the code of a passing error change with every run and are no change by a person.
+        Domain.Postfach.PostfachVerbindung verbindung => new Description(
+            "PostfachVerbindung",
+            verbindung.Id.ToString(),
+            verbindung.Konto,
+            MandantId: null,
+            IsAdministrative: true,
+            FieldChanges(
+                entry,
+                nameof(Domain.Postfach.PostfachVerbindung.Anbieter),
+                nameof(Domain.Postfach.PostfachVerbindung.Konto),
+                nameof(Domain.Postfach.PostfachVerbindung.Stand),
+                nameof(Domain.Postfach.PostfachVerbindung.VerbundenAm),
+                nameof(Domain.Postfach.PostfachVerbindung.GetrenntAm))),
+
+        // Which folder belongs to which Mandant decides where a Beleg lands: an administrator's decision, shown with the
+        // Mandant. When it was last read is no change by a person.
+        Domain.Postfach.PostfachOrdner ordner => new Description(
+            "PostfachOrdner",
+            ordner.Id.ToString(),
+            ordner.Pfad,
+            ordner.MandantId,
+            IsAdministrative: true,
+            FieldChanges(
+                entry,
+                nameof(Domain.Postfach.PostfachOrdner.Pfad),
+                nameof(Domain.Postfach.PostfachOrdner.AbholenAb),
+                nameof(Domain.Postfach.PostfachOrdner.GeloestAm))),
+
+        // A fetched mail is itself a line of a record and never changes, but for being ticked off by a person – that is
+        // recorded, by when it was received. Sender and subject stay in the row.
+        Domain.Postfach.PostfachNachricht nachricht => new Description(
+            "PostfachNachricht",
+            nachricht.Id.ToString(),
+            $"E-Mail vom {nachricht.EmpfangenAm.ToUniversalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}",
+            nachricht.MandantId,
+            IsAdministrative: false,
+            entry.State == EntityState.Modified ? FieldChanges(entry, nameof(Domain.Postfach.PostfachNachricht.ErledigtAm)) : []),
 
         _ => null,
     };
