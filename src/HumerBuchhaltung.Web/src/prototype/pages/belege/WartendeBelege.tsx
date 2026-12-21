@@ -93,6 +93,7 @@ export function WartendeBelege({
           <span className="font-semibold [overflow-wrap:anywhere]">{belegName(beleg)}</span>
           {/* A Beleg from the mailbox names its mail; long addresses and subjects wrap. */}
           <span className="text-sm text-ink-muted [overflow-wrap:anywhere]">{belegHerkunft(beleg)}</span>
+          <PostfachHinweis beleg={beleg} />
         </span>
       ),
     },
@@ -132,6 +133,7 @@ export function WartendeBelege({
                 <span className="grid min-w-0 gap-0.5">
                   <span className="font-semibold [overflow-wrap:anywhere]">{belegName(beleg)}</span>
                   <span className="text-sm text-ink-muted [overflow-wrap:anywhere]">{belegHerkunft(beleg)}</span>
+                  <PostfachHinweis beleg={beleg} />
                 </span>
               </div>
               <ErkanntKurz beleg={beleg} />
@@ -155,6 +157,12 @@ function Leer() {
 }
 
 const artText = { Einnahme: 'Einnahme', Ausgabe: 'Ausgabe' } as const
+
+/** The server's hint that a Beleg from the mailbox may belong to another Mandant, as one quiet line; the actions are in „Prüfen“. */
+function PostfachHinweis({ beleg }: { beleg: Beleg }) {
+  const hinweis = beleg.postfach?.hinweis
+  return hinweis ? <span className="text-sm text-warning [overflow-wrap:anywhere]">{hinweis}</span> : null
+}
 
 /** The partner the recognition found or read, with the kind; or that the Beleg was not read. */
 function ErkanntPartner({ beleg }: { beleg: Beleg }) {

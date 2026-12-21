@@ -26,6 +26,7 @@ import { DateField, SelectField } from '../ui/Field.tsx'
 import { formatDate } from '../ui/format.ts'
 import { Card, PageHeader, Section } from '../ui/Layout.tsx'
 import { useToast } from '../ui/Toast.tsx'
+import { GemeinsamerOrdner } from './GemeinsamerOrdner.tsx'
 import { abholTakt, heute, zuletztAbgeholt } from './texte.ts'
 
 /**
@@ -128,6 +129,8 @@ export function PostfachVerwaltungPage() {
           </ul>
         )}
       </Section>
+
+      <GemeinsamerOrdner stand={stand} verbindungen={verbunden} />
 
       {verbinden ? <VerbindenDialog anbieter={stand.anbieter} onClose={() => setVerbinden(false)} /> : null}
       {trennen ? (
@@ -484,9 +487,15 @@ function OrdnerWaehlenDialog({
               const fremd = wahl.mandantId !== null && wahl.mandantId !== mandant.mandantId
               const eigen = wahl.mandantId === mandant.mandantId
               return (
-                <option key={wahl.kennung} value={wahl.kennung} disabled={fremd}>
+                <option key={wahl.kennung} value={wahl.kennung} disabled={fremd || wahl.gemeinsam}>
                   {wahl.pfad}
-                  {fremd ? ` – bei ${wahl.mandantName ?? 'einem anderen Mandanten'}` : eigen ? ' – schon zugeordnet' : ''}
+                  {wahl.gemeinsam
+                    ? ' – gemeinsamer Ordner'
+                    : fremd
+                      ? ` – bei ${wahl.mandantName ?? 'einem anderen Mandanten'}`
+                      : eigen
+                        ? ' – schon zugeordnet'
+                        : ''}
                 </option>
               )
             })}

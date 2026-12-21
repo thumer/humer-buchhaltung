@@ -5,7 +5,7 @@ import { belegeKeys, type Beleg } from '../api/belege.ts'
 import { belegErkennungQuery, belegerkennungKeys } from '../api/belegerkennung.ts'
 import { ApiError } from '../api/client.ts'
 import type { Mandant } from '../api/mandanten.ts'
-import { usePostfachBelegVerschieben, type PostfachVerschoben } from '../api/postfach.ts'
+import { usePostfachBelegVerschieben, usePostfachHinweisErledigt, type PostfachVerschoben } from '../api/postfach.ts'
 import { errorText, ownMandantenQuery } from '../api/queries.ts'
 import { loeschbar } from '../belege/BelegLoeschen.tsx'
 import { belegName } from '../belege/belegTexte.ts'
@@ -41,12 +41,9 @@ export function BelegVerschieben({
   onVerschoben: (verschiebung: Verschiebung) => void
 }) {
   const [fragen, setFragen] = useState(false)
-  const eigene = useQuery(ownMandantenQuery)
-  const erkennung = useQuery({ ...belegErkennungQuery(mandantId, beleg.id), enabled: beleg.herkunft === 'Email' && beleg.zustand === 'Zugeordnet' })
-  const mitVorschlag = beleg.zustand === 'Zugeordnet' && erkennung.data?.vorschlagOffen === true
-  const ziele = (eigene.data ?? []).filter((mandant) => mandant.id !== mandantId)
+  const { ziele, mitVorschlag, moeglich } = useVerschiebbar(mandantId, beleg)
   // An open question stays while the Beleg is loaded anew (after the server named a Vorschlag, say).
-  if (!fragen && (beleg.herkunft !== 'Email' || ziele.length === 0 || !loeschbar(beleg, mitVorschlag))) return null
+  if (!fragen && !moeglich) return null
 
   return (
     <>
@@ -71,6 +68,80 @@ export function BelegVerschieben({
   )
 }
 
+/**
+ * Where a Beleg from the mailbox could go, and whether it can go at all: it came by e-mail, the person has another
+ * Mandant, and it could still be deleted for good. `mitVorschlag`: the recognition made a Vorschlag of it, rejected along.
+ */
+function useVerschiebbar(mandantId: string, beleg: Beleg) {
+  const eigene = useQuery(ownMandantenQuery)
+  const erkennung = useQuery({ ...belegErkennungQuery(mandantId, beleg.id), enabled: beleg.herkunft === 'Email' && beleg.zustand === 'Zugeordnet' })
+  const mitVorschlag = beleg.zustand === 'Zugeordnet' && erkennung.data?.vorschlagOffen === true
+  const ziele = (eigene.data ?? []).filter((mandant) => mandant.id !== mandantId)
+  return { ziele, mitVorschlag, moeglich: beleg.herkunft === 'Email' && ziele.length > 0 && loeschbar(beleg, mitVorschlag) }
+}
+
+/**
+ * The server's hint that a Beleg from the mailbox may belong to another Mandant (it lay in the folder of this one, but the
+ * language model read another firm in it): „Verschieben …“ – with that Mandant chosen when the hint names one of the
+ * person's – and „Passt hier“, which settles the hint. „Verschieben …“ is offered only where moving can work at all.
+ */
+export function BelegHinweis({
+  mandantId,
+  beleg,
+  disabled,
+  onVerschoben,
+}: {
+  mandantId: string
+  beleg: Beleg
+  disabled?: boolean
+  onVerschoben: (verschiebung: Verschiebung) => void
+}) {
+  const [fragen, setFragen] = useState(false)
+  const { ziele, mitVorschlag, moeglich } = useVerschiebbar(mandantId, beleg)
+  const erledigt = usePostfachHinweisErledigt(mandantId)
+  const hinweis = beleg.postfach?.hinweis
+  if (!hinweis && !fragen) return null
+
+  return (
+    <div className="grid gap-2">
+      {hinweis ? <Notice>{hinweis}</Notice> : null}
+      {erledigt.error ? <Notice kind="error">{errorText(erledigt.error)}</Notice> : null}
+      <div className="grid gap-2 sm:flex sm:flex-wrap">
+        {moeglich || fragen ? (
+          <Button size="sm" disabled={disabled || erledigt.isPending} className="max-sm:w-full" onClick={() => setFragen(true)}>
+            <ArrowRightLeft aria-hidden="true" className="size-4" />
+            Verschieben …
+          </Button>
+        ) : null}
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={disabled || erledigt.isPending}
+          aria-busy={erledigt.isPending}
+          className="max-sm:w-full"
+          onClick={() => erledigt.mutate(beleg.id)}
+        >
+          {erledigt.isPending ? 'Wird gespeichert …' : 'Passt hier'}
+        </Button>
+      </div>
+      {fragen ? (
+        <VerschiebenDialog
+          mandantId={mandantId}
+          beleg={beleg}
+          ziele={ziele}
+          vorgewaehlt={beleg.postfach?.hinweisMandantId ?? null}
+          mitVorschlag={mitVorschlag}
+          onClose={() => setFragen(false)}
+          onVerschoben={(verschiebung) => {
+            setFragen(false)
+            onVerschoben(verschiebung)
+          }}
+        />
+      ) : null}
+    </div>
+  )
+}
+
 /** The server's answer that a Vorschlag of the recognition goes with the Beleg and is rejected only on request. */
 function istVorschlagAntwort(error: unknown): boolean {
   return error instanceof ApiError && error.status === 409 && error.extensions.vorschlag === true
@@ -80,6 +151,7 @@ function VerschiebenDialog({
   mandantId,
   beleg,
   ziele,
+  vorgewaehlt,
   mitVorschlag: mitVorschlagBekannt,
   onClose,
   onVerschoben,
@@ -87,13 +159,17 @@ function VerschiebenDialog({
   mandantId: string
   beleg: Beleg
   ziele: Mandant[]
+  /** The Mandant to choose first (the one a hint names), when it is one of `ziele`. */
+  vorgewaehlt?: string | null
   mitVorschlag: boolean
   onClose: () => void
   onVerschoben: (verschiebung: Verschiebung) => void
 }) {
   const client = useQueryClient()
   const verschieben = usePostfachBelegVerschieben(mandantId)
-  const [zielId, setZielId] = useState(ziele.length === 1 ? (ziele[0]?.id ?? '') : '')
+  const [zielId, setZielId] = useState(() =>
+    ziele.some((mandant) => mandant.id === vorgewaehlt) ? (vorgewaehlt ?? '') : ziele.length === 1 ? (ziele[0]?.id ?? '') : '',
+  )
   const [ohneZiel, setOhneZiel] = useState(false)
   // As when deleting: the server says when a Vorschlag of the recognition came meanwhile; the dialog then says so, and the
   // next confirmation takes it along.

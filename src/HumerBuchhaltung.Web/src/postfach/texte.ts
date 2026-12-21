@@ -13,6 +13,28 @@ export function zuletztAbgeholt(zeitpunkt: string | null): string {
   return zeitpunkt ? `zuletzt abgeholt am ${formatDateTime(zeitpunkt)}` : 'noch nie abgeholt'
 }
 
+/** For a shared folder, where the application looks at every mail: „zuletzt angesehen am 21.12.2026, 10:15“, or „noch nie angesehen“. */
+export function zuletztAngesehen(zeitpunkt: string | null): string {
+  return zeitpunkt ? `zuletzt angesehen am ${formatDateTime(zeitpunkt)}` : 'noch nie angesehen'
+}
+
+/** „3 Anhänge warten auf eine Zuordnung.“ – the count of the server in words. */
+export function wartenAufZuordnung(anzahl: number): string {
+  return anzahl === 1 ? 'Ein Anhang wartet auf eine Zuordnung.' : `${anzahl} Anhänge warten auf eine Zuordnung.`
+}
+
+/** For a person who may not see the list „Zuordnen“: that someone else has to decide. */
+export function zuordnenVerborgenSatz(anzahl: number): string {
+  return anzahl === 1
+    ? 'Ein Anhang aus dem gemeinsamen Ordner wartet auf jemanden, der in allen Firmen dieses Postfachs arbeitet.'
+    : `${anzahl} Anhänge aus dem gemeinsamen Ordner warten auf jemanden, der in allen Firmen dieses Postfachs arbeitet.`
+}
+
+/** The shared folder offered first when setting one up: the inbox, as Outlook and Gmail name it. */
+export function istPosteingang(pfad: string): boolean {
+  return /^(posteingang|inbox)$/i.test(pfad.trim())
+}
+
 /** How often the background run fetches, as the administration configured it. */
 export function abholTakt(minuten: number): string {
   if (minuten <= 0) return 'Im Hintergrund wird nicht abgeholt.'

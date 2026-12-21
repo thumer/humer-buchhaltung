@@ -26,7 +26,7 @@ import type { BuchungEingabe } from '../model.ts'
 import { prototypRoutes } from '../routes.ts'
 import { BelegLoeschen } from '../../belege/BelegLoeschen.tsx'
 import { AusDemPostfach } from '../../postfach/AusDemPostfach.tsx'
-import { BelegVerschieben, type Verschiebung } from '../../postfach/BelegVerschieben.tsx'
+import { BelegHinweis, BelegVerschieben, type Verschiebung } from '../../postfach/BelegVerschieben.tsx'
 import { AllesGeprueft } from './belege/AllesGeprueft.tsx'
 import { BelegOriginal } from './belege/BelegOriginal.tsx'
 import { eingabeAusErkennung, ErkennungErgebnis, ErkennungLeiste, ImEingang, sicherheitAusErkennung } from './belege/Erkennung.tsx'
@@ -422,6 +422,18 @@ function Belegpruefung() {
             headingRef={hauptHeading}
             onBlaettern={blaettern}
           />
+
+          {aktuell.postfach?.hinweis ? (
+            <div className="mt-5">
+              <BelegHinweis
+                key={aktuell.id}
+                mandantId={mandantId}
+                beleg={aktuell}
+                disabled={beschaeftigt}
+                onVerschoben={(verschiebung) => void verschoben(verschiebung)}
+              />
+            </div>
+          ) : null}
 
           {/* The other ways with this Beleg, above the form, so that they need no scrolling also on a phone. */}
           <div className="mt-5 grid gap-2">

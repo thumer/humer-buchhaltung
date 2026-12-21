@@ -55,7 +55,18 @@ export interface BelegPostfach {
   absender: string | null
   betreff: string | null
   empfangenAm: string
+  /**
+   * How it came to this Mandant: from the folder of the Mandant, from a shared folder by the language model, or by a person
+   * who chose the Mandant in the list „Zuordnen“.
+   */
+  zuordnung?: BelegPostfachZuordnung
+  /** The server's sentence when the Beleg may belong elsewhere (the model named another Mandant); null when none. */
+  hinweis?: string | null
+  /** The Mandant the hint names, if any. */
+  hinweisMandantId?: string | null
 }
+
+export type BelegPostfachZuordnung = 'Ordner' | 'Modell' | 'Person'
 
 /**
  * The gist of the last recognition of a Beleg, each part null when not read. `partnerName`: the Geschäftspartner found (as in

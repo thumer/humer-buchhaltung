@@ -17,7 +17,8 @@ import { Disclosure } from '../ui/Disclosure.tsx'
 import { Notice } from '../ui/Feedback.tsx'
 import { formatBytes, formatDateTime } from '../ui/format.ts'
 import { useToast } from '../ui/Toast.tsx'
-import { mitHinweis, zuletztAbgeholt } from './texte.ts'
+import { mitHinweis, zuletztAbgeholt, zuordnenVerborgenSatz } from './texte.ts'
+import { Zuordnen } from './Zuordnen.tsx'
 
 /**
  * „Aus dem Postfach“ on the page of the Belege that are not booked yet: from which folder mails are fetched and when last,
@@ -47,7 +48,8 @@ export function AusDemPostfach({ mandantId }: { mandantId: string }) {
           <ul className="grid gap-0.5 text-sm text-ink-muted">
             {daten.ordner.map((ordner) => (
               <li key={ordner.id} className="[overflow-wrap:anywhere]">
-                <span className="font-medium text-ink">{ordner.pfad}</span> · {ordner.konto} · {zuletztAbgeholt(ordner.letzterAbrufAm)}
+                <span className="font-medium text-ink">{ordner.pfad}</span>
+                {ordner.gemeinsam ? ' (gemeinsam)' : ''} · {ordner.konto} · {zuletztAbgeholt(ordner.letzterAbrufAm)}
                 {ordner.hinweis ? <span className="block text-warning">{ordner.hinweis}</span> : null}
               </li>
             ))}
@@ -65,6 +67,12 @@ export function AusDemPostfach({ mandantId }: { mandantId: string }) {
       </p>
       {abholen.error ? <Notice kind="error">{errorText(abholen.error, 'Das Abholen hat nicht geklappt. Bitte später noch einmal versuchen.')}</Notice> : null}
       {daten.hinweis ? <Notice kind="warning">{daten.hinweis}</Notice> : null}
+
+      {daten.zuordnen.length > 0 ? (
+        <Zuordnen mandantId={mandantId} eintraege={daten.zuordnen} onErledigt={() => heading.current?.focus()} />
+      ) : daten.zuordnenVerborgen > 0 ? (
+        <p className="max-w-prose text-ink-muted">{zuordnenVerborgenSatz(daten.zuordnenVerborgen)}</p>
+      ) : null}
 
       {daten.zuKlaeren.length > 0 ? (
         <div className="grid gap-3">
@@ -93,7 +101,7 @@ export function AusDemPostfach({ mandantId }: { mandantId: string }) {
             ))}
           </ul>
         </Disclosure>
-      ) : daten.zuKlaeren.length === 0 ? (
+      ) : daten.zuKlaeren.length === 0 && daten.zuordnen.length === 0 ? (
         <p className="text-ink-muted">Noch keine E-Mail abgeholt.</p>
       ) : null}
     </section>

@@ -32,7 +32,8 @@ export function belegHerkunft(beleg: Pick<Beleg, 'mediaType' | 'herkunft' | 'ein
 
 /**
  * Only the origin: „hochgeladen am 05.11.2026“, or for a Beleg from the mailbox „per E-Mail am 18.12.2026 von
- * rechnung@beispiel.example – Rechnung 2026-117“ (sender and subject only where the mail had them).
+ * rechnung@beispiel.example – Rechnung 2026-117“ (sender and subject only where the mail had them), from a shared folder
+ * with „· vom Postfach zugeordnet“ or „· von Hand zugeordnet“.
  */
 export function herkunftSatz(beleg: Pick<Beleg, 'herkunft' | 'eingegangenAm' | 'postfach'>): string {
   const mail = beleg.herkunft === 'Email' ? beleg.postfach : null
@@ -40,7 +41,8 @@ export function herkunftSatz(beleg: Pick<Beleg, 'herkunft' | 'eingegangenAm' | '
   return (
     `per E-Mail am ${formatDate(mail.empfangenAm)}` +
     (mail.absender ? ` von ${mail.absender}` : '') +
-    (mail.betreff ? ` – ${mail.betreff}` : '')
+    (mail.betreff ? ` – ${mail.betreff}` : '') +
+    (mail.zuordnung === 'Modell' ? ' · vom Postfach zugeordnet' : mail.zuordnung === 'Person' ? ' · von Hand zugeordnet' : '')
   )
 }
 

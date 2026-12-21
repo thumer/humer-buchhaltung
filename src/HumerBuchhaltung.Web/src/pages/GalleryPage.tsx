@@ -618,6 +618,9 @@ export function GalleryPage() {
           </div>
           <div className="flex flex-wrap gap-3">
             <Button onClick={() => toast({ text: 'Änderungen gespeichert.' })}>Meldung ohne Rückgängig</Button>
+            <Button onClick={() => toast({ text: '„Rechnung 2026-117.pdf“ liegt jetzt bei Muster GmbH.', action: { label: 'Ansehen', onSelect: () => undefined } })}>
+              Meldung mit Weg dorthin
+            </Button>
           </div>
         </div>
       </Section>
