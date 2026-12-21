@@ -28,6 +28,8 @@ Punkte:
 | Zahlung 7 Tage vor bis 14 Tage nach dem Belegdatum der anderen / 15 bis 31 Tage danach | 20 / 10 |
 | ergänzen sich: eine hat nur den Beleg, die andere nur die Zahlung | 30 |
 
+Eine Buchung aus einer Bankzeile trägt als Belegnummer die Zahlungsreferenz der Zeile; fehlt sie, „Bank“ und den Tag (`Belegnummern.BankPlaceholder`). Das heißt „keine Nummer“ und wird nie als Belegnummer verglichen oder gesucht, auch nicht von der Prüfregel „Belegnummer doppelt“. Die Auftraggeberreferenz wird nicht zur Belegnummer: Bei einem Zahler ist sie die Nummer des Belegs, bei einem anderen eine Laufnummer der Überweisung, und die Zeile sagt nicht, was sie ist. In der ersten echten Nutzung stand sie neben der echten Nummer des später hochgeladenen Belegs, und die beiden Buchungen desselben Falls sahen verschieden aus. Wer es weiß, trägt die Nummer beim Bestätigen ein; gefunden wird der Beleg auch so, denn die Regel liest den ganzen Text der Zeile.
+
 Ab 90 Punkten „sicher“, ab 70 „wahrscheinlich“, ab 45 „möglich“. Die monatliche Gebühr mit gleichem Betrag und eigener Nummer bleibt höchstens „möglich“ und wird weder aufgehalten noch gelistet; eine Gutschrift gegen ihre Rechnung ist nie ein Treffer.
 
 ## Wo die Regel wirkt
@@ -38,6 +40,8 @@ Ab 90 Punkten „sicher“, ab 70 „wahrscheinlich“, ab 45 „möglich“. Di
 - **Hinweise in der Belegprüfung** (`DuplicateHints`): dieselbe Regel ab „möglich“, Vorschläge eingeschlossen.
 
 Stornierte Buchungen und ihre Stornos zählen nirgends mit.
+
+Die Seite „Mögliche Doppelte“ zeigt je Buchung auch den Text ihrer Bankzeilen, denn dort steht die Nummer, die beide verbindet; unter der Belegnummer einer Buchung aus der Bank ohne Beleg steht, dass sie aus der Bankzeile stammt und nicht von einem Beleg. Zur Seite führt von den Buchungen ein Satz unter der Suche („4 mögliche Doppelte – ansehen“, ohne offene Paare der Verweis auf die als „nicht doppelt“ entschiedenen), kein eigener Knopf.
 
 ## Zusammenführen
 

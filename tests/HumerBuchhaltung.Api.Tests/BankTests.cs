@@ -1206,6 +1206,24 @@ public sealed class BankTests
         Assert.AreEqual(JsonValueKind.Null, zinsen.GetProperty("neueBuchung").GetProperty("kategorieName").ValueKind);
     }
 
+    [TestMethod]
+    public async Task NeueBuchung_TakesThePaymentReferenceAsBelegnummer_NeverThePayersOwnReference()
+    {
+        using var books = await NewBooksAsync();
+        await ImportOkAsync(books, Datei(
+            Zeile("30.10.2026", 143.20m, "Auftraggeber: Stromabnehmer Muster AG Verwendungszweck: 7410: 5520817 30.10.2026/ IBAN Auftraggeber: AT320000000000000815 BIC Auftraggeber: BSPLATW1XXX Auftraggeberreferenz: 77003000112233"),
+            Zeile("02.11.2026", -48.00m, "Zahlungsempfänger: Netzbetreiber Beispiel GmbH Zahlungsreferenz: NB-2026-311 IBAN Zahlungsempfänger: DE89370400440532013000 BIC Zahlungsempfänger: BSPLDEF1XXX Auftraggeberreferenz: 88004000998877")));
+
+        var gutschrift = NeueBuchung(await ZeileAsync(books, 143.20m, "2026-10-30"));
+        var lastschrift = NeueBuchung(await ZeileAsync(books, -48.00m, "2026-11-02"));
+
+        Assert.AreEqual("Bank 30.10.2026", gutschrift.GetProperty("eingabe").GetProperty("belegnummer").GetString(), "The payer's reference is not the number of a Beleg; without a payment reference the Buchung says it comes from the bank.");
+        Assert.AreEqual("NB-2026-311", lastschrift.GetProperty("eingabe").GetProperty("belegnummer").GetString());
+
+        static JsonElement NeueBuchung(JsonElement zeile) =>
+            zeile.GetProperty("vorschlaege").EnumerateArray().Single(vorschlag => vorschlag.GetProperty("art").GetString() == "NeueBuchung").GetProperty("neueBuchung");
+    }
+
     // --- Mandantentrennung --------------------------------------------------------------------------------------------------
 
     [TestMethod]
