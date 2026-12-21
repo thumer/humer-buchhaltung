@@ -35,6 +35,14 @@ param embeddingModelVersion string = '1'
 @description('Rate limit of each deployment in thousands of tokens per minute. Capacity costs nothing; usage is paid per token.')
 param capacityThousandTokensPerMinute int = 50
 
+@description('Cheap chat model for simple decisions (the Vorprüfung of the Postfachimport, „Beleg oder nicht“), deployed next to the chat model. Empty: no second deployment; the application then uses the chat model for them. Optional because the Data Zone quota for it may be missing, which would stop the rollout.')
+param cheapModel string = ''
+
+param cheapModelVersion string = ''
+
+@description('Rate limit of the cheap deployment in thousands of tokens per minute.')
+param cheapCapacityThousandTokensPerMinute int = 50
+
 // Cognitive Services User: data actions Microsoft.CognitiveServices/* – analyse, read and delete results, create the analyzer.
 var cognitiveServicesUser = 'a97b65f3-24c7-4388-baec-2e87135dc908'
 
@@ -94,6 +102,25 @@ resource embedding 'Microsoft.CognitiveServices/accounts/deployments@2025-06-01'
   }
 }
 
+// Same shape as the chat deployment; created after the other two, one after the other.
+resource cheap 'Microsoft.CognitiveServices/accounts/deployments@2025-06-01' = if (!empty(cheapModel)) {
+  parent: account
+  name: empty(cheapModel) ? 'none' : cheapModel
+  dependsOn: [embedding]
+  sku: {
+    name: 'DataZoneStandard'
+    capacity: cheapCapacityThousandTokensPerMinute
+  }
+  properties: {
+    model: {
+      format: 'OpenAI'
+      name: cheapModel
+      version: cheapModelVersion
+    }
+    versionUpgradeOption: 'OnceNewDefaultVersionAvailable'
+  }
+}
+
 resource appMayAnalyse 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   scope: account
   name: guid(account.id, appPrincipalId, cognitiveServicesUser)
@@ -145,3 +172,5 @@ output completionModel string = completionModel
 output completionDeployment string = completion.name
 output embeddingModel string = embeddingModel
 output embeddingDeployment string = embedding.name
+// The deployment is named after its model, like the other two; empty when there is none.
+output cheapDeployment string = empty(cheapModel) ? '' : cheap!.name

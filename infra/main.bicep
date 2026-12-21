@@ -47,7 +47,49 @@ param belegerkennungLocation string = 'swedencentral'
 @description('Object ID of an Entra user who may run the recognition from a development machine (trial). Empty: nobody but the application.')
 param belegerkennungDeveloperPrincipalId string = ''
 
+@description('Cheap chat model deployed next to the chat model of the Belegerkennung (e.g. gpt-6-luna), for the Vorprüfung of the Postfachimport. Empty: no second deployment.')
+param assistentGuenstigesModell string = ''
+
+param assistentGuenstigesModellVersion string = '2026-09-22'
+
+@description('Rate limit of the cheap deployment in thousands of tokens per minute.')
+param assistentGuenstigeKapazitaet int = 50
+
+@description('List prices of the cheap model for the estimate (euro per million tokens, invariant culture, e.g. 0.11) and their date; empty: the value of appsettings.json applies.')
+param assistentGuenstigePreisEingabe string = ''
+param assistentGuenstigePreisGecacht string = ''
+param assistentGuenstigePreisAusgabe string = ''
+param assistentGuenstigePreisStand string = ''
+
+@description('Provision the Postfachimport: Key Vault for client secrets and tokens, and the Postfach settings of the application.')
+param deployPostfach bool = false
+
+@description('Client ID of the app registration at Microsoft (no secret). Empty: Microsoft cannot be connected.')
+param postfachMicrosoftClientId string = ''
+
+@description('Who may sign in at Microsoft: consumers (personal accounts), common, organizations or a tenant.')
+param postfachMicrosoftAuthority string = 'consumers'
+
+@description('OAuth response mode at Microsoft (fragment or query). Empty: the default of the application (fragment).')
+@allowed(['', 'fragment', 'query'])
+param postfachMicrosoftResponseMode string = ''
+
+@description('Client ID of the OAuth client at Google (no secret). Empty: Gmail cannot be connected.')
+param postfachGoogleClientId string = ''
+
+@description('OAuth response mode at Google (fragment or query). Empty: the default of the application (fragment).')
+@allowed(['', 'fragment', 'query'])
+param postfachGoogleResponseMode string = ''
+
+@description('Object ID of the Entra user who puts the two client secrets of the Postfachimport into the Key Vault. Empty: nobody but the application.')
+param postfachVaultAdminPrincipalId string = ''
+
 var compactName = replace(environmentName, '-', '')
+
+// Key Vault names are global, 3–24 characters, letters, digits and single hyphens, ending in a letter or digit;
+// without the hyphens of the environment name this holds for every environment name (like the storage account).
+var keyVaultName = 'kv-${take(compactName, 21)}'
+
 var tags = {
   application: 'humer-buchhaltung'
   environment: environmentName
@@ -113,6 +155,21 @@ module belegerkennung 'modules/belegerkennung.bicep' = if (deployBelegerkennung)
     appPrincipalId: appIdentity.properties.principalId
     developerPrincipalIds: empty(belegerkennungDeveloperPrincipalId) ? [] : [belegerkennungDeveloperPrincipalId]
     logWorkspaceId: monitoring.outputs.workspaceId
+    cheapModel: assistentGuenstigesModell
+    cheapModelVersion: assistentGuenstigesModellVersion
+    cheapCapacityThousandTokensPerMinute: assistentGuenstigeKapazitaet
+  }
+}
+
+module keyVault 'modules/key-vault.bicep' = if (deployPostfach) {
+  name: 'key-vault'
+  params: {
+    name: keyVaultName
+    location: location
+    tags: tags
+    appPrincipalId: appIdentity.properties.principalId
+    secretsAdminPrincipalIds: empty(postfachVaultAdminPrincipalId) ? [] : [postfachVaultAdminPrincipalId]
+    logWorkspaceId: monitoring.outputs.workspaceId
   }
 }
 
@@ -139,6 +196,17 @@ module app'modules/app-service.bicep' = {
     belegerkennungEmbeddingModel: deployBelegerkennung ? belegerkennung!.outputs.embeddingModel : ''
     belegerkennungEmbeddingDeployment: deployBelegerkennung ? belegerkennung!.outputs.embeddingDeployment : ''
     assistentEndpoint: deployBelegerkennung ? belegerkennung!.outputs.openAiEndpoint : ''
+    assistentGuenstigesDeployment: deployBelegerkennung ? belegerkennung!.outputs.cheapDeployment : ''
+    assistentGuenstigeEingabeJeMillion: assistentGuenstigePreisEingabe
+    assistentGuenstigeGecachteEingabeJeMillion: assistentGuenstigePreisGecacht
+    assistentGuenstigeAusgabeJeMillion: assistentGuenstigePreisAusgabe
+    assistentGuenstigeStand: assistentGuenstigePreisStand
+    postfachKeyVaultUri: deployPostfach ? keyVault!.outputs.uri : ''
+    postfachMicrosoftClientId: deployPostfach ? postfachMicrosoftClientId : ''
+    postfachMicrosoftAuthority: postfachMicrosoftAuthority
+    postfachMicrosoftResponseMode: postfachMicrosoftResponseMode
+    postfachGoogleClientId: deployPostfach ? postfachGoogleClientId : ''
+    postfachGoogleResponseMode: postfachGoogleResponseMode
   }
 }
 
@@ -161,3 +229,4 @@ output appIdentityName string = appIdentity.name
 output appIdentityClientId string = appIdentity.properties.clientId
 output storageAccountName string = storage.outputs.name
 output belegerkennungEndpoint string = deployBelegerkennung ? belegerkennung!.outputs.endpoint : ''
+output postfachKeyVaultName string = deployPostfach ? keyVault!.outputs.name : ''
