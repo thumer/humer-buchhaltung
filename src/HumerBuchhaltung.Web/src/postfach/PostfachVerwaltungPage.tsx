@@ -54,7 +54,7 @@ export function PostfachVerwaltungPage() {
     )
   }
 
-  const lead = 'Die Anwendung holt Belege aus einem Ordner je Mandant selbst ab. Sie liest nur: Im Postfach wird nichts gelöscht, verschoben oder verschickt.'
+  const lead = 'Die Anwendung holt Belege selbst ab: aus einem Ordner je Mandant oder aus einem gemeinsamen Ordner. Sie liest nur: Im Postfach wird nichts gelöscht, verschoben oder verschickt.'
 
   if (!stand) {
     return (
