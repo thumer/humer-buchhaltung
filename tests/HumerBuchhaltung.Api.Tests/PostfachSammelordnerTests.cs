@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using HumerBuchhaltung.Application.Belege;
 using HumerBuchhaltung.Application.Mandanten;
 using HumerBuchhaltung.Application.Postfach;
@@ -213,6 +214,16 @@ public sealed class PostfachSammelordnerTests
         Assert.IsEmpty(nurA.Zuordnen);
         Assert.AreEqual(1, nurA.ZuordnenVerborgen);
         Assert.AreEqual(PostfachTexte.ZuordnenVerborgen(1), nurA.Hinweis);
+
+        // The start page counts it for the person who may decide it, in either Mandant, and for nobody else.
+        foreach (var mandantId in new[] { familie.A, familie.B })
+        {
+            var start = await familie.Beide.GetFromJsonAsync<JsonElement>($"/api/mandanten/{mandantId}/offene-punkte?jahr=2026");
+            Assert.AreEqual(1, start.GetProperty("postfachZuordnen").GetInt32());
+        }
+
+        var startNurA = await familie.NurA.GetFromJsonAsync<JsonElement>($"/api/mandanten/{familie.A}/offene-punkte?jahr=2026");
+        Assert.AreEqual(JsonValueKind.Null, startNurA.GetProperty("postfachZuordnen").ValueKind);
         var zuordnungId = (await UebersichtAsync(familie.Beide, familie.PostfachA)).Zuordnen.Single().Id;
         var (admin, _) = await s_factory.SignInNewUserAsync(isAdmin: true);
         using (admin)

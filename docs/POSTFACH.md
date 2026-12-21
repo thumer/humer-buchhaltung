@@ -33,7 +33,7 @@ Was abgeholt wird, liegt wie ein hochgeladener Beleg unter „Noch nicht gebucht
 **Belege › „Aus dem Postfach“** (bei Mandanten mit Ordner oder gemeinsamem Ordner):
 
 - Ordner und letzter Abruf, dazu „Jetzt abholen“. Im Hintergrund wird alle 15 Minuten abgeholt.
-- **„Zuordnen“:** Anhänge aus dem gemeinsamen Ordner, die wahrscheinlich Belege sind, deren Firma aber nicht sicher ist – etwa das Foto eines Kassenbons. Je Zeile Eingangszeit, Absender, Betreff, Dateiname, „Ansehen“, ein Knopf je Firma (die Vermutung des Modells steht vorn) und „Kein Beleg“. **Die Liste sieht nur, wer allen Firmen dieses Ordners zugeordnet ist** – sie kann Post jeder dieser Firmen enthalten. Alle anderen sehen höchstens den Satz, dass etwas wartet.
+- **„Zuordnen“:** Anhänge aus dem gemeinsamen Ordner, die wahrscheinlich Belege sind, deren Firma aber nicht sicher ist – etwa das Foto eines Kassenbons. Je Zeile Eingangszeit, Absender, Betreff, Dateiname, „Ansehen“, ein Knopf je Firma (die Vermutung des Modells steht vorn) und „Kein Beleg“. **Die Liste sieht nur, wer allen Firmen dieses Ordners zugeordnet ist** – sie kann Post jeder dieser Firmen enthalten. Alle anderen sehen höchstens den Satz, dass etwas wartet. Wer die Liste sieht, findet ihre Zahl auch auf der Startseite unter „Außerdem zu erledigen“ („Aus dem Postfach zuordnen“, `postfachZuordnen`); für alle anderen steht dort nichts.
 - „Nicht übernommen“ (nur Ordner eines Mandanten): E-Mails, von denen etwas nicht Beleg wurde – ohne Anhang, eine Datei, die die Anwendung nicht ablegt, zu groß, oder laut Beurteilung kein Beleg. Je Zeile „Erledigt“; was die Beurteilung zurückgehalten hat, lässt sich mit „Doch übernehmen“ holen.
 - „Zuletzt abgeholt“: die letzten E-Mails mit dem, was aus jedem Anhang wurde.
 
@@ -265,7 +265,7 @@ Alles ist nach der Dokumentation der Anbieter gebaut (gelesen am 21.12.2026) und
 - Löschen, Verschieben oder Markieren im Postfach.
 - Ein Beleg, der endgültig gelöscht wurde, kommt nicht von selbst wieder: Die E-Mail gilt als abgeholt. Wer ihn doch braucht, lädt die Datei hoch.
 - Eine Liste dessen, was aus einem gemeinsamen Ordner als „kein Beleg“ übergangen wurde: Sie müsste Absender und Betreff privater Post speichern und zeigen. Ein übergangener Beleg wird von Hand hochgeladen.
-- „Zuordnen“ in „Was ist zu tun?“ auf der Startseite: Die Liste steht nur unter Belege › „Aus dem Postfach“.
+- „Zuordnen“ als nächster Schritt oder in der Zahl am Eingang: Die Startseite nennt die Zahl nur ruhig unter „Außerdem zu erledigen“.
 - Bilder und Scans selbst an das günstige Modell schicken (es bekäme dann auch private Fotos zu sehen).
 
 ## 13. Quellen

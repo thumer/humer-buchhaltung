@@ -167,6 +167,13 @@ public interface IPostfachImportService
     Task<PostfachUebersicht> UebersichtAsync(CancellationToken cancellationToken);
 
     /// <summary>
+    /// How many attachments of the shared folders of the open Mandant wait for a person and may be decided by the person
+    /// asking – who works in every Mandant of their folder. It is what the list „Zuordnen“ of <see cref="UebersichtAsync"/>
+    /// counts, for the start page; zero for everybody else, who learns nothing of them there.
+    /// </summary>
+    Task<int> ZuordnenAnzahlAsync(CancellationToken cancellationToken);
+
+    /// <summary>
     /// Fetches what is new in the folders of the open Mandant. A mail fetched before is never fetched again; a file that
     /// is a Beleg of the Mandant already is not stored again. Called by the background run and by „Jetzt abholen“.
     /// </summary>

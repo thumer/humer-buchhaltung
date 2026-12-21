@@ -162,6 +162,22 @@ internal sealed partial class PostfachImportService(
             verborgen);
     }
 
+    public async Task<int> ZuordnenAnzahlAsync(CancellationToken cancellationToken)
+    {
+        var sammelordner = await SammelordnerAsync(MandantId, nurAktive: false, cancellationToken);
+        if (sammelordner.Count == 0)
+        {
+            return 0;
+        }
+
+        // The same rule as the list in the overview: only folders whose every Mandant the person works in.
+        var meine = await MeineMandantenAsync(cancellationToken);
+        var sichtbarIds = sammelordner.Where(entry => entry.Mandanten.All(teilnehmer => meine.Contains(teilnehmer.MandantId))).Select(entry => entry.Id).ToList();
+        return sichtbarIds.Count == 0
+            ? 0
+            : await context.Set<PostfachZuordnung>().CountAsync(zuordnung => zuordnung.Stand == PostfachZuordnungStand.Offen && sichtbarIds.Contains(zuordnung.SammelordnerId), cancellationToken);
+    }
+
     /// <summary>The sentence for a folder that cannot be read as it should.</summary>
     private static string? OrdnerHinweis(PostfachVerbindung verbindung, string? letzterFehler) =>
         !verbindung.IstVerbunden ? PostfachTexte.NeuVerbinden

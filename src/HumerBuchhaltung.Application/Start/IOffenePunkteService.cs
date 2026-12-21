@@ -108,7 +108,9 @@ public enum NaechsterSchritt
 /// (<see cref="Buchhaltung.IDoppelteService.MoeglicheDoppelteAsync"/>), null when there is none: a quiet hint, never the next
 /// step. <see cref="Jahreswechsel"/> counts the Buchungen of <see cref="Jahr"/> that may be assigned to the neighbouring year of
 /// the Einnahmen-Ausgaben-Rechnung and nobody has decided about (<see cref="Buchhaltung.IBuchungService.JahreswechselOffenAsync"/>),
-/// null when there is none: a quiet hint too.
+/// null when there is none: a quiet hint too. <see cref="PostfachZuordnen"/> counts the attachments from a shared mailbox folder
+/// that wait for the person asking to say which Mandant they belong to (<see cref="Postfach.IPostfachImportService.ZuordnenAnzahlAsync"/>),
+/// null when there is none or the person may not decide them: a quiet hint as well.
 /// </summary>
 public sealed record OffenePunkteView(
     int Jahr,
@@ -129,7 +131,8 @@ public sealed record OffenePunkteView(
     int? AbschliessbaresJahr = null,
     VeranlagungOffen? Veranlagung = null,
     int? MoeglicheDoppelte = null,
-    int? Jahreswechsel = null);
+    int? Jahreswechsel = null,
+    int? PostfachZuordnen = null);
 
 /// <summary>What is open in the Mandant of the current request, for the start page. Reads only.</summary>
 public interface IOffenePunkteService
