@@ -91,17 +91,23 @@ internal sealed partial class AzureOpenAiAssistentModell : IAssistentModell
         }
     }
 
+    /// <summary>
+    /// A structured answer from the deployment of its tier: the cheap one (<see cref="AssistentOptions.GuenstigesDeployment"/>
+    /// with <see cref="AssistentOptions.GuenstigerReasoningEffort"/>) when asked for and set, else the standard one with its
+    /// reasoning effort – an effort of the cheap model the standard one might refuse never goes there.
+    /// </summary>
     public async Task<StrukturierteAntwort> StrukturiertAsync(StrukturierteAnfrage anfrage, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(anfrage);
+        var guenstig = anfrage.Stufe == Domain.Assistent.ModellStufe.Guenstig && _options.GuenstigEingerichtet;
         var body = new JsonObject
         {
-            ["model"] = _options.Deployment,
+            ["model"] = guenstig ? _options.GuenstigesDeployment.Trim() : _options.Deployment,
             ["instructions"] = anfrage.Anweisungen,
             ["input"] = new JsonArray(Nachricht("user", anfrage.Eingabe)),
             ["store"] = false,
             ["max_output_tokens"] = Math.Min(anfrage.MaxAusgabeTokens, _options.MaxAusgabeTokens),
-            ["reasoning"] = new JsonObject { ["effort"] = _options.ReasoningEffort },
+            ["reasoning"] = new JsonObject { ["effort"] = guenstig ? _options.GuenstigerReasoningEffort : _options.ReasoningEffort },
             ["text"] = new JsonObject
             {
                 ["format"] = new JsonObject
@@ -114,7 +120,7 @@ internal sealed partial class AzureOpenAiAssistentModell : IAssistentModell
             },
         };
 
-        var (antwort, verbrauch, problem) = await SendAsync("structured", ResponsesAddress, body, cancellationToken, anfrage.Zeitlimit);
+        var (antwort, verbrauch, problem) = await SendAsync(guenstig ? "structured, cheap" : "structured", ResponsesAddress, body, cancellationToken, anfrage.Zeitlimit);
         if (antwort is null)
         {
             return new StrukturierteAntwort(null, verbrauch, problem);

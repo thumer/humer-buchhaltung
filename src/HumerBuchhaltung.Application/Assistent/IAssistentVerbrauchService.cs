@@ -5,7 +5,8 @@ namespace HumerBuchhaltung.Application.Assistent;
 /// <see cref="Euro"/> is null while no prices are set; <see cref="PreisStand"/> names date and source of the prices.
 /// <see cref="Tokens"/> and <see cref="Limit"/> are the chat and every structured answer; the Steuerwissen (vectors of its
 /// Unterlagen and questions) counts apart against a limit of its own, so that an uploaded book never blocks the chat.
-/// <see cref="Euro"/> covers both.
+/// Likewise the cheap tier of the model (<see cref="GuenstigTokens"/>: the pre-check of attachments from the mailbox), so that
+/// fetching mail and the chat never block each other. <see cref="Euro"/> covers all of them, each where it has prices.
 /// </summary>
 public sealed record AssistentVerbrauchView(
     string Monat,
@@ -19,7 +20,10 @@ public sealed record AssistentVerbrauchView(
     bool SteuerwissenLimitErreicht = false,
     long TexterkennungSeiten = 0,
     long TexterkennungLimit = 0,
-    bool TexterkennungLimitErreicht = false);
+    bool TexterkennungLimitErreicht = false,
+    long GuenstigTokens = 0,
+    long GuenstigLimit = 0,
+    bool GuenstigLimitErreicht = false);
 
 /// <summary>
 /// The use of the language model by the open Mandant, from the one place every call is recorded in: the chat and every

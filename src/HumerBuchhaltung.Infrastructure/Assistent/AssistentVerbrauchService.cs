@@ -38,10 +38,11 @@ internal sealed class AssistentVerbrauchService(
         var ab = new DateTimeOffset(beginn, Wien.GetUtcOffset(beginn));
         var zwecke = await context.Set<AssistentVerbrauch>().AsNoTracking()
             .Where(verbrauch => verbrauch.Am >= ab)
-            .GroupBy(verbrauch => verbrauch.Zweck)
+            .GroupBy(verbrauch => new { verbrauch.Zweck, verbrauch.Stufe })
             .Select(gruppe => new
             {
-                Zweck = gruppe.Key,
+                gruppe.Key.Zweck,
+                gruppe.Key.Stufe,
                 Eingabe = gruppe.Sum(verbrauch => (long)verbrauch.EingabeTokens),
                 Gecacht = gruppe.Sum(verbrauch => (long)verbrauch.GecachteTokens),
                 Ausgabe = gruppe.Sum(verbrauch => (long)verbrauch.AusgabeTokens),
@@ -49,8 +50,10 @@ internal sealed class AssistentVerbrauchService(
             })
             .ToListAsync(cancellationToken);
 
-        // The Steuerwissen apart: vectors only, at their own price and against their own limit; the pages of scans as pages.
-        var chat = zwecke.Where(zweck => zweck.Zweck != Steuerwissen.SteuerwissenService.Zweck && zweck.Zweck != TexterkennungZweck).ToList();
+        // The Steuerwissen apart: vectors only, at their own price and against their own limit; the pages of scans as pages;
+        // the cheap tier at its own prices and against its own limit.
+        var guenstig = zwecke.Where(zweck => zweck.Stufe == ModellStufe.Guenstig).ToList();
+        var chat = zwecke.Where(zweck => zweck.Stufe == ModellStufe.Standard && zweck.Zweck != Steuerwissen.SteuerwissenService.Zweck && zweck.Zweck != TexterkennungZweck).ToList();
         var eingabe = chat.Sum(zweck => zweck.Eingabe);
         var gecacht = chat.Sum(zweck => zweck.Gecacht);
         var ausgabe = chat.Sum(zweck => zweck.Ausgabe);
@@ -59,20 +62,27 @@ internal sealed class AssistentVerbrauchService(
         var limitWissen = options.Value.MonatslimitTokensSteuerwissen;
         var seiten = zwecke.Where(zweck => zweck.Zweck == TexterkennungZweck).Sum(zweck => zweck.Seiten);
         var limitSeiten = options.Value.MonatslimitSeitenTexterkennung;
+        var guenstigeTokens = new GuenstigeTokens(
+            guenstig.Sum(zweck => zweck.Eingabe), guenstig.Sum(zweck => zweck.Gecacht), guenstig.Sum(zweck => zweck.Ausgabe), options.Value.GuenstigePreiseOderNichts);
+        var tokensGuenstig = guenstigeTokens.Eingabe + guenstigeTokens.Ausgabe;
+        var limitGuenstig = options.Value.MonatslimitTokensPostfach;
         var preise = options.Value.PreiseOderNichts;
         return new AssistentVerbrauchView(
             AssistentRegeln.Monat(heute),
             eingabe + ausgabe,
             limit,
             eingabe + ausgabe >= limit,
-            AssistentRegeln.Euro(eingabe, gecacht, ausgabe, preise, wissen, seiten),
-            preise?.Stand,
+            AssistentRegeln.Euro(eingabe, gecacht, ausgabe, preise, wissen, seiten, guenstigeTokens),
+            preise?.Stand ?? guenstigeTokens.Preise?.Stand,
             wissen,
             limitWissen,
             wissen >= limitWissen,
             seiten,
             limitSeiten,
-            seiten >= limitSeiten);
+            seiten >= limitSeiten,
+            tokensGuenstig,
+            limitGuenstig,
+            tokensGuenstig >= limitGuenstig);
     }
 
     /// <summary>
@@ -153,8 +163,11 @@ internal sealed class AssistentVerbrauchService(
         await zeilen.SaveChangesAsync(CancellationToken.None);
     }
 
-    /// <summary>Records the tokens of one call for <paramref name="mandantId"/>, in a scope and save of its own.</summary>
-    internal async Task ErfassenAsync(Guid mandantId, string zweck, ModellVerbrauch verbrauch)
+    /// <summary>
+    /// Records the tokens of one call for <paramref name="mandantId"/> in the tier it was asked for (<paramref name="stufe"/>:
+    /// its limit, and – with a deployment of its own – its prices), in a scope and save of its own.
+    /// </summary>
+    internal async Task ErfassenAsync(Guid mandantId, string zweck, ModellVerbrauch verbrauch, ModellStufe stufe = ModellStufe.Standard)
     {
         if (verbrauch.Eingabe == 0 && verbrauch.Ausgabe == 0)
         {
@@ -165,7 +178,7 @@ internal sealed class AssistentVerbrauchService(
         eigener.ServiceProvider.GetRequiredService<MandantScope>().Open(mandantId);
         var zeilen = eigener.ServiceProvider.GetRequiredService<AppDbContext>();
         zeilen.Add(AssistentVerbrauch.Erfassen(
-            Guid.CreateVersion7(), mandantId, time.GetUtcNow(), zweck, verbrauch.Eingabe, Math.Min(verbrauch.GecachteEingabe, verbrauch.Eingabe), verbrauch.Ausgabe));
+            Guid.CreateVersion7(), mandantId, time.GetUtcNow(), zweck, verbrauch.Eingabe, Math.Min(verbrauch.GecachteEingabe, verbrauch.Eingabe), verbrauch.Ausgabe, stufe: stufe));
         await zeilen.SaveChangesAsync(CancellationToken.None);
     }
 }

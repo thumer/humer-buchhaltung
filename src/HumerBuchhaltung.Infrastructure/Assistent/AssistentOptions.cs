@@ -103,6 +103,32 @@ public sealed class AssistentOptions
     /// <summary>Prices per million tokens for the estimate in euro; without them the page shows tokens only.</summary>
     public AssistentPreisOptions? Preise { get; set; }
 
+    /// <summary>
+    /// The deployment of the cheap model (<see cref="Domain.Assistent.ModellStufe.Guenstig"/>), for small decisions made in
+    /// great number: whether an attachment from the mailbox is a Beleg. Empty: requests of the cheap tier go to
+    /// <see cref="Deployment"/> with <see cref="ReasoningEffort"/>, are priced like it, and still count against
+    /// <see cref="MonatslimitTokensPostfach"/>.
+    /// </summary>
+    public string GuenstigesDeployment { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The <c>reasoning.effort</c> of requests to <see cref="GuenstigesDeployment"/>. The cheap model takes <c>none</c> and
+    /// would otherwise be charged for reasoning; the deployment of the Assistent refuses <c>none</c>, so the two are apart.
+    /// </summary>
+    public string GuenstigerReasoningEffort { get; set; } = "none";
+
+    /// <summary>
+    /// The most tokens (input and output) of the cheap tier a Mandant may use in a month. Its own limit beside
+    /// <see cref="MonatslimitTokens"/>, so that fetching the mailbox never blocks the chat and the chat never the fetching.
+    /// </summary>
+    public long MonatslimitTokensPostfach { get; set; } = 500_000;
+
+    /// <summary>Prices of <see cref="GuenstigesDeployment"/> per million tokens; the prices of vectors and pages play no part there.</summary>
+    public AssistentPreisOptions? GuenstigePreise { get; set; }
+
+    /// <summary>Whether a deployment of its own answers the cheap tier.</summary>
+    internal bool GuenstigEingerichtet => !string.IsNullOrWhiteSpace(GuenstigesDeployment);
+
     public bool IsConfigured =>
         Enabled
         && Uri.TryCreate(Endpoint, UriKind.Absolute, out var endpoint)
@@ -137,6 +163,7 @@ public sealed class AssistentOptions
         Positiv(nameof(MonatslimitTokens), MonatslimitTokens);
         Positiv(nameof(MonatslimitTokensAllgemein), MonatslimitTokensAllgemein);
         Positiv(nameof(MonatslimitTokensSteuerwissen), MonatslimitTokensSteuerwissen);
+        Positiv(nameof(MonatslimitTokensPostfach), MonatslimitTokensPostfach);
         Positiv(nameof(EmbeddingDimensionen), EmbeddingDimensionen);
         Positiv(nameof(TexterkennungMaxSeiten), TexterkennungMaxSeiten);
         Positiv(nameof(TexterkennungTimeout), TexterkennungTimeout.TotalSeconds);
@@ -161,11 +188,30 @@ public sealed class AssistentOptions
             fehler.Add("Assistent:Preise must not be negative.");
         }
 
+        if (string.IsNullOrWhiteSpace(GuenstigerReasoningEffort))
+        {
+            fehler.Add("Assistent:GuenstigerReasoningEffort must not be empty.");
+        }
+
+        if (GuenstigePreise is { } guenstig && (guenstig.EingabeJeMillion < 0 || guenstig.GecachteEingabeJeMillion < 0 || guenstig.AusgabeJeMillion < 0))
+        {
+            fehler.Add("Assistent:GuenstigePreise must not be negative.");
+        }
+
         return fehler;
     }
 
-    internal AssistentPreise? PreiseOderNichts =>
-        Preise is { EingabeJeMillion: > 0m, AusgabeJeMillion: > 0m, Stand.Length: > 0 } preise
+    internal AssistentPreise? PreiseOderNichts => Gueltig(Preise);
+
+    /// <summary>
+    /// The prices of the tokens of the cheap tier: those of <see cref="GuenstigesDeployment"/>; without a deployment of its own
+    /// the standard prices, because the standard deployment answered. Null when the cheap deployment has no prices: the
+    /// estimate in euro then covers only what has a price.
+    /// </summary>
+    internal AssistentPreise? GuenstigePreiseOderNichts => GuenstigEingerichtet ? Gueltig(GuenstigePreise) : PreiseOderNichts;
+
+    private static AssistentPreise? Gueltig(AssistentPreisOptions? preise) =>
+        preise is { EingabeJeMillion: > 0m, AusgabeJeMillion: > 0m, Stand.Length: > 0 }
             ? new AssistentPreise(preise.EingabeJeMillion, preise.GecachteEingabeJeMillion, preise.AusgabeJeMillion, preise.Stand, preise.EinbettungJeMillion, preise.TexterkennungJeTausendSeiten)
             : null;
 }
