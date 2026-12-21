@@ -124,15 +124,17 @@ internal static class NeueBuchungAusBank
     }
 
     /// <summary>
-    /// The number the bank line carries for the document (payment reference, else the payer's reference), else „Bank“ and the
-    /// day; at most as long as a Belegnummer may be.
+    /// The number the bank line carries for the document (the payment reference), else „Bank“ and the day; at most as long as
+    /// a Belegnummer may be. The payer's reference (Auftraggeberreferenz) is not taken: with one payer it is the number of
+    /// the document, with another a running number of the transfer, and nothing in the line says which. Taken as the
+    /// Belegnummer, it stood beside the real number of the Beleg that came later and hid that both were the same case.
     /// </summary>
     public static string Belegnummer(Bankbewegung zeile, string? gewaehlt)
     {
-        var nummer = Checker.Clean(gewaehlt) ?? Checker.Clean(zeile.Zahlungsreferenz) ?? Checker.Clean(zeile.Auftraggeberreferenz);
+        var nummer = Checker.Clean(gewaehlt) ?? Checker.Clean(zeile.Zahlungsreferenz);
         if (nummer is null || nummer.Length > Limits.Number)
         {
-            nummer = Checker.Clean(gewaehlt) is { Length: <= Limits.Number } eigene ? eigene : $"Bank {zeile.Buchungsdatum.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)}";
+            nummer = Checker.Clean(gewaehlt) is { Length: <= Limits.Number } eigene ? eigene : Belegnummern.BankPlaceholder(zeile.Buchungsdatum);
         }
 
         return nummer;

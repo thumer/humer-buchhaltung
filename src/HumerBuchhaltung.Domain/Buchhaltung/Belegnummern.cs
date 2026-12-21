@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace HumerBuchhaltung.Domain.Buchhaltung;
@@ -16,17 +17,26 @@ public static partial class Belegnummern
     private const int MinLaengeAmAnfang = 6;
 
     /// <summary>
-    /// The number as it is compared: letters and digits only, upper case, each group of digits without its leading zeros
-    /// („RE-2026/0042“ becomes „RE202642“, „0000123456“ becomes „123456“). Empty for nothing.
+    /// What a Buchung made from a bank line is called when the line names no document: „Bank“ and the day of the line. It
+    /// says that there is no number of a Beleg, so it is never compared or looked for as one
+    /// (<see cref="IsBankPlaceholder"/>).
     /// </summary>
-    public static string Vergleichsform(string? belegnummer)
-    {
-        if (string.IsNullOrWhiteSpace(belegnummer))
-        {
-            return string.Empty;
-        }
+    public static string BankPlaceholder(DateOnly day) => $"Bank {day.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)}";
 
-        var ohneNullen = FuehrendeNullen().Replace(belegnummer, string.Empty);
+    /// <summary>Whether this stands for „no number“ (<see cref="BankPlaceholder"/>): two such Buchungen of one day are not one document.</summary>
+    public static bool IsBankPlaceholder(string? belegnummer) => belegnummer is not null && BankUndTag().IsMatch(belegnummer.Trim());
+
+    /// <summary>
+    /// The number as it is compared: letters and digits only, upper case, each group of digits without its leading zeros
+    /// („RE-2026/0042“ becomes „RE202642“, „0000123456“ becomes „123456“). Empty for nothing and for
+    /// <see cref="BankPlaceholder"/>.
+    /// </summary>
+    public static string Vergleichsform(string? belegnummer) =>
+        string.IsNullOrWhiteSpace(belegnummer) || IsBankPlaceholder(belegnummer) ? string.Empty : Normalform(belegnummer);
+
+    private static string Normalform(string text)
+    {
+        var ohneNullen = FuehrendeNullen().Replace(text, string.Empty);
         return NichtAlphanumerisch().Replace(ohneNullen, string.Empty).ToUpperInvariant();
     }
 
@@ -59,7 +69,7 @@ public static partial class Belegnummern
         var nummer = Vergleichsform(belegnummer);
         if (!nummer.All(char.IsAsciiDigit))
         {
-            return Vergleichsform(text).Contains(nummer, StringComparison.Ordinal);
+            return Normalform(text).Contains(nummer, StringComparison.Ordinal);
         }
 
         if (Ziffernfolgen().Matches(text).Any(folge => OhneNullen(folge.Value) == nummer))
@@ -78,6 +88,9 @@ public static partial class Belegnummern
         var ohne = ziffern.TrimStart('0');
         return ohne.Length == 0 ? "0" : ohne;
     }
+
+    [GeneratedRegex(@"^Bank [0-9]{2}\.[0-9]{2}\.[0-9]{4}$")]
+    private static partial Regex BankUndTag();
 
     [GeneratedRegex("(?<![0-9])0+(?=[0-9])")]
     private static partial Regex FuehrendeNullen();

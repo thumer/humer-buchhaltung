@@ -105,4 +105,23 @@ public sealed class BelegnummernTests
         Assert.IsFalse(Belegnummern.ImText("482915", null));
         Assert.IsFalse(Belegnummern.ImText("482915", "  "));
     }
+
+    [TestMethod]
+    public void BankPlaceholder_SaysThereIsNoNumber_AndIsNeverComparedOrLookedFor()
+    {
+        var ohne = Belegnummern.BankPlaceholder(new DateOnly(2026, 10, 1));
+
+        Assert.AreEqual("Bank 01.10.2026", ohne);
+        Assert.IsTrue(Belegnummern.IsBankPlaceholder(ohne));
+        Assert.IsFalse(Belegnummern.Gleich(ohne, ohne), "Two Buchungen without a number are not one document.");
+        Assert.IsFalse(Belegnummern.Suchbar(ohne));
+        Assert.IsFalse(Belegnummern.ImText(ohne, "Auftraggeber: Beispielbank 01.10.2026"));
+    }
+
+    [TestMethod]
+    [DataRow("Bank 2026")]
+    [DataRow("Bankomat 01.10.2026")]
+    [DataRow("RE-2026-0042")]
+    [DataRow(null)]
+    public void IsBankPlaceholder_AnythingElse_IsANumber(string? belegnummer) => Assert.IsFalse(Belegnummern.IsBankPlaceholder(belegnummer));
 }

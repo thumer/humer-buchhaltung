@@ -4,7 +4,7 @@ import { useDeferredValue, useMemo, useRef, useState } from 'react'
 import { buchungenJahrQuery, moeglicheDoppelteQuery } from '../../api/buchungen.ts'
 import { useBereiche } from '../../app/bereiche.ts'
 import { useJahr, useMandantId } from '../../app/mandantContext.ts'
-import { Button, buttonLook, TextButton } from '../../ui/Button.tsx'
+import { Button, TextButton } from '../../ui/Button.tsx'
 import { Loading, Notice } from '../../ui/Feedback.tsx'
 import { Stat } from '../../ui/Figures.tsx'
 import { formatCount } from '../../ui/format.ts'
@@ -65,6 +65,7 @@ export function BuchungenPage() {
   const moeglicheDoppelte = useQuery(moeglicheDoppelteQuery(mandantId, jahr))
   const doppelte = useMemo(() => doppeltHinweise(moeglicheDoppelte.data?.paare ?? []), [moeglicheDoppelte.data])
   const paarAnzahl = moeglicheDoppelte.data?.paare.length ?? 0
+  const nichtDoppeltAnzahl = moeglicheDoppelte.data?.nichtDoppelt.length ?? 0
   const namen = useMemo(() => namenAus(allRows.map((row) => row.buchung)), [allRows])
 
   const [openSum, setOpenSum] = useState<SumKey | StatKey | null>(null)
@@ -227,15 +228,9 @@ export function BuchungenPage() {
         title="Buchungen"
         lead={`Alle Einnahmen und Ausgaben ${jahr} in Listenform. Jede Summe zeigt auf Klick, woraus sie besteht.`}
         actions={
-          <>
-            {/* Always there: the page also brings back pairs once called not double. */}
-            <Link to="/m/$mandantId/buchungen/doppelte" params={{ mandantId }} className={buttonLook()}>
-              Doppelte prüfen
-            </Link>
-            <Button variant="primary" onClick={newBuchung} aria-keyshortcuts={keyShortcuts('n')}>
-              Neue Buchung <Kbd combo="n" />
-            </Button>
-          </>
+          <Button variant="primary" onClick={newBuchung} aria-keyshortcuts={keyShortcuts('n')}>
+            Neue Buchung <Kbd combo="n" />
+          </Button>
         }
       />
 
@@ -289,10 +284,18 @@ export function BuchungenPage() {
           />
 
           <div className="grid gap-2">
+            {/* One way to the page, and only when there is something on it: pairs to decide, or pairs once called not double. */}
             {paarAnzahl > 0 ? (
               <p>
                 <Link to="/m/$mandantId/buchungen/doppelte" params={{ mandantId }}>
                   {formatCount(paarAnzahl, 'mögliches Doppel', 'mögliche Doppelte')} – ansehen
+                </Link>
+              </p>
+            ) : nichtDoppeltAnzahl > 0 ? (
+              <p className="text-sm text-ink-muted">
+                Keine möglichen Doppelten.{' '}
+                <Link to="/m/$mandantId/buchungen/doppelte" params={{ mandantId }}>
+                  {formatCount(nichtDoppeltAnzahl, 'Paar', 'Paare')} als „nicht doppelt“ entschieden – ansehen
                 </Link>
               </p>
             ) : null}
