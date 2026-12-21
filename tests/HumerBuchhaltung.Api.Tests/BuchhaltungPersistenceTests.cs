@@ -379,7 +379,7 @@ public sealed class BuchhaltungPersistenceTests
         CollectionAssert.IsSubsetOf(
             new[] { ("Beleg", "Rechnung Wartung.pdf"), ("Wirtschaftsgut", "Wechselrichter Musterwiese"), ("UvaMeldung", "UVA 3. Quartal 2026"), ("UvaMeldung", "Berichtigung UVA 3. Quartal 2026"), ("Vorlage", "Gutschrift Einspeisung") },
             entries.Select(entry => (entry.EntityType, entry.EntityLabel)).ToList());
-        // Other tests of this class assign the reported Buchung to another year and back, at the same time: look for the report.
+        // The one change of the shared reported Buchung is its report; no test of this class changes it.
         var reported = await AuditOfAsync(First, nameof(Buchung), s_first.Reported.Id.ToString());
         var gemeldet = reported.Single(entry => entry.Action == AuditAction.Changed && entry.Changes.Any(change => change.Field == "Status")).Changes.ToDictionary(change => change.Field);
         Assert.AreEqual(("Geprueft", "Gemeldet"), (gemeldet["Status"].Before, gemeldet["Status"].After));
@@ -466,22 +466,41 @@ public sealed class BuchhaltungPersistenceTests
     [TestMethod]
     public async Task ReportedBuchung_ItsYearInTheEinnahmenAusgabenRechnung_MayChange_AlsoWithAnotherField()
     {
+        // Arrange: a reported Buchung of its own, so that the shared one stays for the other tests.
+        var stammdaten = s_first.Stammdaten;
+        var id = await InMandantAsync(First, async context =>
+        {
+            var meldung = UvaMeldung.Create(Guid.CreateVersion7(), First, 2026, MeldezeitraumArt.Monat, 2, new DateOnly(2026, 4, 15), [new("095", 0m)], 0m, null, BuchhaltungSamples.ByTester);
+            var buchung = Buchung.Record(Guid.CreateVersion7(), First, BuchhaltungSamples.Wartung(stammdaten, "JAHR-1"), Herkunft.Manuell, BuchhaltungSamples.ByTester);
+            buchung.MarkGemeldet(meldung.Id);
+            context.AddRange(meldung, buchung);
+            await context.SaveChangesAsync();
+            return buchung.Id;
+        });
+        Task<Buchung> StoredAsync() => InMandantAsync(First, context => context.Set<Buchung>().AsNoTracking().SingleAsync(entry => entry.Id == id));
+
+        // Act: into the next year together with another field, and back again.
         await InMandantAsync(First, async context =>
         {
-            var buchung = await context.Set<Buchung>().SingleAsync(entry => entry.Id == s_first.Reported.Id);
-            var begruendung = buchung.Begruendung;
+            var buchung = await context.Set<Buchung>().SingleAsync(entry => entry.Id == id);
             context.Entry(buchung).Property(nameof(Buchung.EaJahr)).CurrentValue = 2027;
             context.Entry(buchung).Property(nameof(Buchung.Begruendung)).CurrentValue = "Nachträglich geändert";
             await context.SaveChangesAsync();
-            context.Entry(buchung).Property(nameof(Buchung.EaJahr)).CurrentValue = null;
-            context.Entry(buchung).Property(nameof(Buchung.Begruendung)).CurrentValue = begruendung;
-            await context.SaveChangesAsync();
-            return 0;
         });
+        var moved = await StoredAsync();
+        await InMandantAsync(First, async context =>
+        {
+            var buchung = await context.Set<Buchung>().SingleAsync(entry => entry.Id == id);
+            context.Entry(buchung).Property(nameof(Buchung.EaJahr)).CurrentValue = null;
+            await context.SaveChangesAsync();
+        });
+        var back = await StoredAsync();
 
-        var buchung = await InMandantAsync(First, context => context.Set<Buchung>().AsNoTracking().SingleAsync(entry => entry.Id == s_first.Reported.Id));
-        Assert.AreEqual((BuchungStatus.Gemeldet, (int?)null), (buchung.Status, buchung.EaJahr), "Still reported: „Gemeldet“ is an information, no lock.");
+        // Assert
+        Assert.AreEqual((BuchungStatus.Gemeldet, (int?)2027, "Nachträglich geändert"), (moved.Status, moved.EaJahr, moved.Begruendung), "Still reported: „Gemeldet“ is an information, no lock.");
+        Assert.AreEqual((BuchungStatus.Gemeldet, (int?)null), (back.Status, back.EaJahr));
     }
+
     [TestMethod]
     public async Task ReportedBuchung_CanStillBeFestgeschrieben()
     {
