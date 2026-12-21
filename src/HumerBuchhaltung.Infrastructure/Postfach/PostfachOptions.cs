@@ -76,8 +76,32 @@ public sealed class PostfachOptions
             fehler.Add("Postfach:Microsoft:Authority must be consumers, common, organizations or a tenant.");
         }
 
+        if (!PostfachResponseMode.IsValid(Microsoft.ResponseMode))
+        {
+            fehler.Add("Postfach:Microsoft:ResponseMode must be fragment or query.");
+        }
+
+        if (!PostfachResponseMode.IsValid(Google.ResponseMode))
+        {
+            fehler.Add("Postfach:Google:ResponseMode must be fragment or query.");
+        }
+
         return fehler;
     }
+}
+
+/// <summary>
+/// How a provider hands the code back to the return page: in the fragment of the address (the default, so the code never
+/// reaches a server log or the telemetry) or in its query. The return page reads both; <c>query</c> is the way out should a
+/// provider ignore or refuse the fragment for this flow.
+/// </summary>
+public static class PostfachResponseMode
+{
+    public const string Fragment = "fragment";
+
+    public const string Query = "query";
+
+    public static bool IsValid(string? mode) => mode is Fragment or Query;
 }
 
 /// <summary>The app registration at Microsoft. The client ID is no secret; the client secret lies in the Key Vault.</summary>
@@ -91,6 +115,9 @@ public sealed class PostfachMicrosoftOptions
     /// </summary>
     public string Authority { get; set; } = "consumers";
 
+    /// <summary>Sent as <c>response_mode</c>: <c>fragment</c> (default) or <c>query</c>; see <see cref="PostfachResponseMode"/>.</summary>
+    public string ResponseMode { get; set; } = PostfachResponseMode.Fragment;
+
     public bool IsConfigured => !string.IsNullOrWhiteSpace(ClientId);
 }
 
@@ -98,6 +125,13 @@ public sealed class PostfachMicrosoftOptions
 public sealed class PostfachGoogleOptions
 {
     public string? ClientId { get; set; }
+
+    /// <summary>
+    /// Sent as <c>response_mode</c>: <c>fragment</c> (default) or <c>query</c>; see <see cref="PostfachResponseMode"/>. Google's
+    /// guide for web server applications does not name the parameter (its discovery document lists both modes), so the
+    /// first real sign-in shows whether the fragment holds.
+    /// </summary>
+    public string ResponseMode { get; set; } = PostfachResponseMode.Fragment;
 
     public bool IsConfigured => !string.IsNullOrWhiteSpace(ClientId);
 }
