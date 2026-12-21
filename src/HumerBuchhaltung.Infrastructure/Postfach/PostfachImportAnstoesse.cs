@@ -9,7 +9,9 @@ namespace HumerBuchhaltung.Infrastructure.Postfach;
 /// </summary>
 internal sealed class PostfachImportAnstoesse
 {
-    private readonly Channel<Guid> _kanal = Channel.CreateUnbounded<Guid>(new UnboundedChannelOptions { SingleReader = true });
+    // Not a single-reader channel: there a second waiter cancels the first, which would end the loop of a service that was
+    // started twice.
+    private readonly Channel<Guid> _kanal = Channel.CreateUnbounded<Guid>();
 
     public void Erkennungen(Guid mandantId) => _kanal.Writer.TryWrite(mandantId);
 
