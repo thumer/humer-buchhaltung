@@ -251,6 +251,7 @@ public static class DemoDataExtensions
         services.AddSingleton<Application.Belege.IBelegErkennung, Belege.Erkennung.DemoBelegErkennung>();
         Assistent.AssistentSetup.AddDemoAssistent(services);
         services.AddSingleton<Application.Assistent.IDemoStrukturierteAntwort, Pruefung.PruefDurchsichtDemoAntwort>();
+        services.AddSingleton<Application.Assistent.IDemoStrukturierteAntwort, Postfach.PostfachVorpruefungDemoAntwort>();
         return services.AddHostedService<DemoDataSeeder>();
     }
 }
