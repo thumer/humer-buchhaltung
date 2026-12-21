@@ -81,13 +81,14 @@ public sealed class RechnungenTests
                      "Vermittlungsprovision PV-Dach", "(Erika Muster,", "Auftrag AB-118", "Auftragssumme 20.000,00 €", "Provision 3 %", "600,00",
                      "Provision 2,5 %", "250,00", "Gesamtbetrag", "850,00 €", "Umsatzsteuerbefreit – Kleinunternehmer gemäß § 6 Abs. 1 Z 27 UStG 1994",
                      "Leistungszeitraum", "01.11.2026 –", "30.11.2026", "Rechnungsdatum", "15.12.2026", "Zahlbar bis", "29.12.2026",
-                     "IBAN AT61 1904 3002 3457 3201", "Steuernummer 00 000/0099",
+                     "IBAN AT61 1904 3002 3457 3201", "Verwendungszweck", "„2026-001“",
                  })
         {
             Assert.Contains(expected, text);
         }
 
         Assert.DoesNotContain("Umsatzsteuer 20", text, "A Kleinunternehmer shows no tax.");
+        Assert.DoesNotContain("Steuernummer", text, "The footer names the issuer and a UID, not the tax number.");
 
         // Each case is settled now; a second invoice with the first case is refused.
         var fall = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Faelle}/{musterhof.GetProperty("id").GetGuid()}");

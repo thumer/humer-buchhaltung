@@ -85,6 +85,10 @@ export function EntwurfForm({
     shouldFocusError: false,
   })
   const { control, register, getValues, setValue, setError, setFocus, reset, trigger, formState } = form
+  // Read while rendering, never only inside a click: React Hook Form follows „changed“ from the first read on. Read
+  // first in the click on „Vorschau“ or „Ausstellen“, a change made before that click went unnoticed, and the draft was
+  // shown or issued as last saved instead of as it stood on the screen.
+  const { isDirty } = formState
   const positionen = useFieldArray({ control, name: 'positionen' })
 
   const [gespeichert, setGespeichert] = useState<{
@@ -291,7 +295,7 @@ export function EntwurfForm({
   async function gespeichertWeiter(art: Sofort) {
     if (laeuft) return
     let ziel = gespeichert
-    if (formState.isDirty || !ziel) {
+    if (isDirty || !ziel) {
       // The draft is issued (or shown) as it stands on the screen.
       setLaeuft(true)
       const view = await speichern()
