@@ -23,13 +23,6 @@ export function wartenAufZuordnung(anzahl: number): string {
   return anzahl === 1 ? 'Ein Anhang wartet auf eine Zuordnung.' : `${anzahl} Anhänge warten auf eine Zuordnung.`
 }
 
-/** For a person who may not see the list „Zuordnen“: that someone else has to decide. */
-export function zuordnenVerborgenSatz(anzahl: number): string {
-  return anzahl === 1
-    ? 'Ein Anhang aus dem gemeinsamen Ordner wartet auf jemanden, der in allen Firmen dieses Postfachs arbeitet.'
-    : `${anzahl} Anhänge aus dem gemeinsamen Ordner warten auf jemanden, der in allen Firmen dieses Postfachs arbeitet.`
-}
-
 /** The shared folder offered first when setting one up: the inbox, as Outlook and Gmail name it. */
 export function istPosteingang(pfad: string): boolean {
   return /^(posteingang|inbox)$/i.test(pfad.trim())

@@ -17,7 +17,7 @@ import { Disclosure } from '../ui/Disclosure.tsx'
 import { Notice } from '../ui/Feedback.tsx'
 import { formatBytes, formatDateTime } from '../ui/format.ts'
 import { useToast } from '../ui/Toast.tsx'
-import { mitHinweis, zuletztAbgeholt, zuordnenVerborgenSatz } from './texte.ts'
+import { mitHinweis, zuletztAbgeholt } from './texte.ts'
 import { Zuordnen } from './Zuordnen.tsx'
 
 /**
@@ -68,10 +68,9 @@ export function AusDemPostfach({ mandantId }: { mandantId: string }) {
       {abholen.error ? <Notice kind="error">{errorText(abholen.error, 'Das Abholen hat nicht geklappt. Bitte später noch einmal versuchen.')}</Notice> : null}
       {daten.hinweis ? <Notice kind="warning">{daten.hinweis}</Notice> : null}
 
+      {/* What waits for someone working in all firms of a shared folder is said by the server's hint above. */}
       {daten.zuordnen.length > 0 ? (
         <Zuordnen mandantId={mandantId} eintraege={daten.zuordnen} onErledigt={() => heading.current?.focus()} />
-      ) : daten.zuordnenVerborgen > 0 ? (
-        <p className="max-w-prose text-ink-muted">{zuordnenVerborgenSatz(daten.zuordnenVerborgen)}</p>
       ) : null}
 
       {daten.zuKlaeren.length > 0 ? (
