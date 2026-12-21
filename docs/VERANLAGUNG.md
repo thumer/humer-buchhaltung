@@ -132,6 +132,7 @@ Für 2024 (gelesen am 3. Dezember 2026, Fassungen jeweils mit `FassungVom=2024-0
 9. **Arbeitszimmer und Telearbeit:** Mit einem Arbeitszimmer entfällt die automatische Differenz; Mobiliar wird trotzdem gerechnet. Richtig?
 10. **Nebeneinkünfte bis 730 €:** Müssen sie in einer Antragsveranlagung mit E 1 erklärt werden, oder reicht das L 1?
 11. **Gemeinsame Versteuerung:** Zwei gleichzeitige Bezüge, die ein Arbeitgeber gemeinsam versteuert hat, sind kein Pflichtfall; die Lohnzettel sagen das hier nicht. Wie erkennen?
+12. **In einem früheren Jahr zu wenig abgeschrieben:** Ein Arbeitsmittel wird mit dem Buchwert übernommen, der sich aus den früheren Veranlagungen ergibt. Ist er höher als der Plan rechnet, weil in einem Jahr weniger abgesetzt wurde, setzt die Anwendung im ursprünglich letzten Jahr nur den Betrag des ursprünglichen Plans an (mit Halbjahresregel die halbe Jahresabschreibung) und den Rest im Jahr danach. Drei Lesarten: (a) wie gebaut, der Plan läuft länger; (b) der ganze Rest im ursprünglich letzten Jahr, höchstens eine volle Jahresabschreibung; (c) der zu wenig abgesetzte Betrag ist verloren und lässt sich nur im damaligen Jahr berichtigen. Welche gilt? Stand im Code und was davon abhängt: Zeile „Befund: Abschreibung …“ in `docs/UMSETZUNGSPLAN.md`.
 
 ## Anwendung
 
