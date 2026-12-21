@@ -204,7 +204,10 @@ internal sealed class DoppelteService(
             .ToListAsync(cancellationToken);
         var neu = new List<(Guid ZeileId, decimal Betrag, bool ZahlungGesetzt)>();
         neu.AddRange(zuordnungen.Select(zuordnung => (zuordnung.BankbewegungId, zuordnung.Betrag, zahlungGeaendert && zuordnung.ZahlungGesetzt)));
-        neu.AddRange(zeilenImEingang.Select(zeile => (zeile.Id, zeile.Betrag, false)));
+
+        // A Vorschlag made from a line carries the line twice – as its assignment and as the line's Vorschlag: it moves once.
+        var zugeordnet = zuordnungen.Select(zuordnung => zuordnung.BankbewegungId).ToHashSet();
+        neu.AddRange(zeilenImEingang.Where(zeile => !zugeordnet.Contains(zeile.Id)).Select(zeile => (zeile.Id, zeile.Betrag, false)));
         if (zahlungGeaendert && neu.Count > 0 && !neu.Any(entry => entry.ZahlungGesetzt))
         {
             var tage = await context.Set<Bankbewegung>().AsNoTracking()
