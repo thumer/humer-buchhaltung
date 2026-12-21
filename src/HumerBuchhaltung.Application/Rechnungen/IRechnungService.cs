@@ -55,6 +55,7 @@ public sealed record RechnungVerweis(Guid Id, RechnungArt Art, string? Nummer, D
 /// Stornorechnung: it was settled by carrying the payment of its original over to this correction (no money went back);
 /// <see cref="ZahlungUebertragenVon"/>, on such a correction: the cancelled invoice whose payment it took over.
 /// <see cref="ZahlungRuecknahme"/>, on a paid invoice: whether and why its payment can or cannot be taken back.
+/// <see cref="AuftragsangabenDrucken"/>: whether the PDF prints order number, order sum and rate under a commission line.
 /// </summary>
 public sealed record RechnungView(
     Guid Id,
@@ -98,7 +99,8 @@ public sealed record RechnungView(
     DateOnly? FaelligAmVorschlag = null,
     RechnungVerweis? ZahlungUebertragenAuf = null,
     RechnungVerweis? ZahlungUebertragenVon = null,
-    ZahlungRuecknahme? ZahlungRuecknahme = null);
+    ZahlungRuecknahme? ZahlungRuecknahme = null,
+    bool AuftragsangabenDrucken = true);
 
 /// <summary>Whether and how the confirmed payment of a paid invoice can be taken back, so that the page words it truthfully.</summary>
 public enum ZahlungRuecknahme
@@ -132,6 +134,7 @@ public sealed record RechnungPositionEingabe(
 /// <summary>
 /// A draft as a person enters or changes it; <see cref="Version"/> is required for a change. <see cref="Rechnungsdatum"/> and
 /// <see cref="FaelligAm"/> are kept with the draft and taken when it is issued without other dates.
+/// <see cref="AuftragsangabenDrucken"/>: whether the PDF prints the order details under a commission line; without it, yes.
 /// </summary>
 public sealed record RechnungEingabe(
     Guid? GeschaeftspartnerId,
@@ -142,7 +145,8 @@ public sealed record RechnungEingabe(
     IReadOnlyList<RechnungPositionEingabe>? Positionen,
     int? Version = null,
     DateOnly? Rechnungsdatum = null,
-    DateOnly? FaelligAm = null);
+    DateOnly? FaelligAm = null,
+    bool? AuftragsangabenDrucken = null);
 
 /// <summary>
 /// Issuing a draft: without <see cref="Rechnungsdatum"/> it is dated as stored with the draft (else today), without
@@ -351,6 +355,14 @@ public interface IRechnungService
 
     /// <summary>The PDF of an issued invoice; null when there is no such invoice or it has none (a draft).</summary>
     Task<RechnungDatei?> PdfAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The PDF a draft would get if issued on <paramref name="datum"/> (else its stored date, else today), built exactly as
+    /// issuing builds it – the number it would get included – and marked „Vorschau“ across every page. Stores nothing, books
+    /// nothing, takes no number. <see cref="RechnungFailure.NotFound"/> for anything but a draft; <see cref="RechnungFailure.Unvollstaendig"/>
+    /// while a blocking detail is missing (the Kleinunternehmer limit that issuing lets a person confirm does not block it).
+    /// </summary>
+    Task<RechnungResult<RechnungDatei>> VorschauPdfAsync(Guid id, DateOnly? datum, CancellationToken cancellationToken);
 
     /// <summary>The open invoices (issued, not paid, not cancelled) of the Mandant.</summary>
     Task<OffeneRechnungen> OffeneAsync(CancellationToken cancellationToken);

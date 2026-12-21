@@ -90,6 +90,24 @@ public sealed class RechnungenController(IRechnungService rechnungen) : MandantS
         return Datei(datei, download == true);
     }
 
+    /// <remarks>
+    /// Shown like the PDF of an issued invoice (<see cref="SecurityHeaders.ForStoredDocument"/>); never cached, like every
+    /// answer under /api. A GET because it stores nothing: no number, no Buchung, no Beleg, no entry in the change log.
+    /// </remarks>
+    [HttpGet("{id:guid}/vorschau-pdf", Name = "GetRechnungVorschauPdf")]
+    [EndpointSummary("Streams the PDF a draft would get if issued on datum (default its stored date, else today), marked as a preview; stores nothing and takes no number.")]
+    public async Task<IResult> VorschauPdfAsync(Guid id, [FromQuery] DateOnly? datum, CancellationToken cancellationToken)
+    {
+        var result = await rechnungen.VorschauPdfAsync(id, datum, cancellationToken);
+        if (result.Value is not { } datei)
+        {
+            return result.Failure == RechnungFailure.NotFound ? Unbekannt() : RechnungAnswers.From(result).Result;
+        }
+
+        SecurityHeaders.ForStoredDocument(Response);
+        return Datei(datei, download: false);
+    }
+
     [HttpPost("uebernahme", Name = "UebernehmenRechnung")]
     [EndpointSummary("Takes over an invoice written outside the application with its number; its uploaded PDF becomes its Beleg.")]
     public async Task<Results<Ok<RechnungView>, ValidationProblem, ProblemHttpResult>> UebernehmenAsync([FromBody] RechnungUebernahmeEingabe eingabe, CancellationToken cancellationToken) =>

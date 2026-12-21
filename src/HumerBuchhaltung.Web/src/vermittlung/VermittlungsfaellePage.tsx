@@ -15,6 +15,7 @@ import {
 } from '../api/vermittlungsfaelle.ts'
 import { useJahr, useMandantId } from '../app/mandantContext.ts'
 import { Button } from '../ui/Button.tsx'
+import { cx } from '../ui/cx.ts'
 import { Badge, EmptyState, Loading, Notice } from '../ui/Feedback.tsx'
 import { Stat } from '../ui/Figures.tsx'
 import { TextField } from '../ui/Field.tsx'
@@ -29,10 +30,10 @@ import { GutschriftDialog } from './GutschriftDialog.tsx'
 import { useZurRechnung } from './RechnungLink.tsx'
 import { faelleAnzahl, passtZurSuche, standText, statusText, statusTon } from './texte.ts'
 
-// The Vermittlungsfälle of a Mandant: a handful of advised end customers a month, each followed until the installer's
-// order and the commission for it. On top the three figures that matter – orders not invoiced yet (money waiting),
-// invoiced but not paid, advised – then „Abrechnen“ for the orders that came through, then the list. Every amount, each
-// sum included, comes from the server.
+// The Vermittlungsfälle of a Mandant: the orders end customers placed with an installer after being advised, each with
+// the commission for it. On top the figures that matter – orders not invoiced yet (money waiting), invoiced but not paid,
+// and, only while older cases are still „Beraten“, those – then „Abrechnen“ for the orders, then the list. Every amount,
+// each sum included, comes from the server.
 
 const route = getRouteApi('/m/$mandantId/vermittlungsfaelle')
 
@@ -110,7 +111,7 @@ export function VermittlungsfaellePage() {
   const kopf = (
     <PageHeader
       title="Vermittlungsfälle"
-      lead="Beratungen für PV-Anlagen, vom ersten Gespräch bis zum Auftrag beim Anlagenbauer, und die Provision dafür. Die Liste zeigt die Fälle aller Jahre."
+      lead="Aufträge für PV-Anlagen, die Endkunden nach der Beratung beim Anlagenbauer erteilt haben, und die Provision dafür. Die Liste zeigt die Fälle aller Jahre."
       actions={
         <Button variant="primary" onClick={() => setBearbeiten({ art: 'fall', fall: null })} disabled={partner.isPending}>
           Neuer Fall
@@ -156,7 +157,7 @@ export function VermittlungsfaellePage() {
             title="Noch kein Vermittlungsfall"
             action={<Button onClick={() => setBearbeiten({ art: 'fall', fall: null })}>Ersten Fall anlegen</Button>}
           >
-            Nach einem Beratungsgespräch das Projekt und den Endkunden festhalten. Bestellt der Endkunde beim Anlagenbauer, kommen Auftrag und Provision dazu.
+            Bestellt ein Endkunde nach der Beratung beim Anlagenbauer, hier Projekt, Auftraggeber, Auftrag und Provision festhalten.
           </EmptyState>
         </div>
       ) : (
@@ -190,11 +191,16 @@ export function VermittlungsfaellePage() {
                 onValueChange={setFilter}
                 options={[
                   { value: 'Alle', label: 'Alle', count: faelle.length },
-                  {
-                    value: 'Beraten',
-                    label: statusText.Beraten,
-                    count: anzahl('Beraten'),
-                  },
+                  // Only older cases can still be „Beraten“: the choice is there while one is (or the address asks for it).
+                  ...(anzahl('Beraten') > 0 || filter === 'Beraten'
+                    ? [
+                        {
+                          value: 'Beraten' as const,
+                          label: statusText.Beraten,
+                          count: anzahl('Beraten'),
+                        },
+                      ]
+                    : []),
                   {
                     value: 'AuftragErteilt',
                     label: statusText.AuftragErteilt,
@@ -291,7 +297,10 @@ function sortiert(partner: readonly StoredRecord[]): StoredRecord[] {
   return [...partner].sort((a, b) => Number(Boolean(b.data['isCustomer'])) - Number(Boolean(a.data['isCustomer'])) || name(a).localeCompare(name(b), 'de-AT'))
 }
 
-/** The three figures that matter, each opening its cases; counts and sums as the server reports them. */
+/**
+ * The figures that matter, each opening its cases; counts and sums as the server reports them. „Beraten“ only while the
+ * server reports such a case: new cases are always entered with their order.
+ */
 function Kennzahlen({
   summen,
   fehlgeschlagen,
@@ -310,10 +319,10 @@ function Kennzahlen({
   const wartet = fehlgeschlagen ? 'Die Summen ließen sich gerade nicht laden.' : 'Wird gezählt …'
   const erteilt = summen?.auftragErteilt
   const abgerechnet = summen?.abgerechnet
-  const beraten = summen?.beraten
+  const beraten = summen?.beraten && summen.beraten.anzahl > 0 ? summen.beraten : undefined
 
   return (
-    <div className="mt-8 grid gap-3 lg:grid-cols-3">
+    <div className={cx('mt-8 grid gap-3', beraten ? 'lg:grid-cols-3' : 'sm:grid-cols-2')}>
       <Stat
         size="sm"
         label="Auftrag erteilt, noch nicht abgerechnet"
@@ -343,14 +352,16 @@ function Kennzahlen({
         onOpen={() => onFilter('Abgerechnet')}
         openHint="Diese Fälle anzeigen"
       />
-      <Stat
-        size="sm"
-        label="Beraten"
-        value={beraten ? formatNumber(beraten.anzahl) : offen}
-        sub={beraten?.anzahl === 1 ? 'Fall ohne Auftrag bisher.' : 'Fälle ohne Auftrag bisher.'}
-        onOpen={() => onFilter('Beraten')}
-        openHint="Diese Fälle anzeigen"
-      />
+      {beraten ? (
+        <Stat
+          size="sm"
+          label="Beraten"
+          value={formatNumber(beraten.anzahl)}
+          sub={beraten.anzahl === 1 ? 'Älterer Fall noch ohne Auftrag.' : 'Ältere Fälle noch ohne Auftrag.'}
+          onOpen={() => onFilter('Beraten')}
+          openHint="Diese Fälle anzeigen"
+        />
+      ) : null}
     </div>
   )
 }

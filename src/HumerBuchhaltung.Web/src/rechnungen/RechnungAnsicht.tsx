@@ -296,6 +296,11 @@ export function RechnungAnsicht({ mandantId, rechnung, geradeAusgestellt }: { ma
                 </li>
               ))}
             </ul>
+            {rechnung.auftragsangabenDrucken === false && rechnung.positionen.some((position) => position.vermittlungsfallId) ? (
+              <p className="text-sm text-ink-muted">
+                Auftragssumme und Provisionssatz stehen nicht auf der Rechnung; hier sind sie nur zur eigenen Information.
+              </p>
+            ) : null}
             <Summen rechnung={rechnung} />
           </section>
 

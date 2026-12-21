@@ -13,8 +13,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace HumerBuchhaltung.Infrastructure.Persistence.Migrations;
 
 [DbContext(typeof(AppDbContext))]
-[Migration("20261221145925_AddPostfachSammelordner")]
-partial class _20261221145925_AddPostfachSammelordner
+[Migration("20261221200454_AddPostfach")]
+partial class _20261221200454_AddPostfach
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -2188,6 +2188,9 @@ partial class _20261221145925_AddPostfachSammelordner
                     .IsRequired()
                     .HasMaxLength(20)
                     .HasColumnType("nvarchar(20)");
+
+                b.Property<bool>("AuftragsangabenDrucken")
+                    .HasColumnType("bit");
 
                 b.Property<DateTimeOffset?>("AusgestelltAm")
                     .HasColumnType("datetimeoffset");

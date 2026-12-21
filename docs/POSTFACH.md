@@ -133,7 +133,7 @@ Ohne die Variable `ASSISTENT_GUENSTIGES_DEPLOYMENT` beurteilt die Standard-Berei
 | Anbindungen | `IPostfach` je Anbieter (`GraphPostfach`, `GmailPostfach`, im Demo-Modus `DemoPostfach`), `IPostfachAnmeldung` (OAuth mit PKCE), `IGeheimnisspeicher` (`KeyVaultGeheimnisspeicher`) |
 | Services | `IPostfachVerwaltungService` (Verwaltung), `IPostfachImportService` (im geöffneten Mandanten), `PostfachAbholung` (Hintergrund) |
 | Endpunkte | `/api/admin/postfach/…` (Verwaltung), `/api/mandanten/{mandantId}/postfach/…` |
-| Tabellen | `ops.PostfachVerbindungen`, `core.PostfachOrdner`, `core.PostfachNachrichten`, `core.PostfachAnhaenge` (Migration `AddPostfach`); `ops.PostfachSammelordner`, `ops.PostfachSammelordnerMandanten`, `ops.PostfachSichtungen`, `ops.PostfachZuordnungen` (Migration `AddPostfachSammelordner`) |
+| Tabellen | `ops.PostfachVerbindungen`, `core.PostfachOrdner`, `core.PostfachNachrichten`, `core.PostfachAnhaenge`, `ops.PostfachSammelordner`, `ops.PostfachSammelordnerMandanten`, `ops.PostfachSichtungen`, `ops.PostfachZuordnungen` (eine Migration `AddPostfach`, nur erweiternd) |
 
 **Anmeldung.** OAuth 2.0 mit Autorisierungscode und PKCE. Der Administrator startet in der Verwaltung; der Anbieter schickt den Browser zurück auf `/verwaltung/postfach/verbunden`. Der Code steht dabei im Teil der Adresse hinter `#`, den der Browser nicht an den Server schickt – er kommt so in kein Protokoll. Die Seite entfernt ihn sofort aus der Adresse und reicht ihn einmal per `POST` weiter. Ein begonnenes Anmelden gilt zehn Minuten und nur für den Administrator, der es begonnen hat. (Der Umweg über eine Seite ist nötig, weil das Sitzungs-Cookie `SameSite=Strict` ist und ändernde Anfragen den Kopf `X-HB-Client` brauchen.)
 

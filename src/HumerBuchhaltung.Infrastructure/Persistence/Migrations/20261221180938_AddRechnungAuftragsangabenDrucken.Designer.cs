@@ -13,8 +13,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace HumerBuchhaltung.Infrastructure.Persistence.Migrations;
 
 [DbContext(typeof(AppDbContext))]
-[Migration("20261221120408_AddPostfach")]
-partial class _20261221120408_AddPostfach
+[Migration("20261221180938_AddRechnungAuftragsangabenDrucken")]
+partial class _20261221180938_AddRechnungAuftragsangabenDrucken
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -323,13 +323,6 @@ partial class _20261221120408_AddPostfach
 
                 b.Property<int>("Seiten")
                     .HasColumnType("int");
-
-                b.Property<string>("Stufe")
-                    .IsRequired()
-                    .ValueGeneratedOnAdd()
-                    .HasMaxLength(40)
-                    .HasColumnType("nvarchar(40)")
-                    .HasDefaultValue("Standard");
 
                 b.Property<string>("Zweck")
                     .IsRequired()
@@ -1662,216 +1655,6 @@ partial class _20261221120408_AddPostfach
                 b.ToTable("UvaMeldungen", "core");
             });
 
-        modelBuilder.Entity("HumerBuchhaltung.Domain.Postfach.PostfachAnhang", b =>
-            {
-                b.Property<Guid>("Id")
-                    .HasColumnType("uniqueidentifier");
-
-                b.Property<string>("AnhangKennung")
-                    .IsRequired()
-                    .HasMaxLength(1000)
-                    .HasColumnType("nvarchar(1000)");
-
-                b.Property<string>("Art")
-                    .HasMaxLength(40)
-                    .HasColumnType("nvarchar(40)");
-
-                b.Property<Guid?>("BelegId")
-                    .HasColumnType("uniqueidentifier");
-
-                b.Property<string>("Dateiname")
-                    .HasMaxLength(255)
-                    .HasColumnType("nvarchar(255)");
-
-                b.Property<string>("Ergebnis")
-                    .IsRequired()
-                    .HasMaxLength(40)
-                    .HasColumnType("nvarchar(40)");
-
-                b.Property<string>("Erkennung")
-                    .IsRequired()
-                    .HasMaxLength(40)
-                    .HasColumnType("nvarchar(40)");
-
-                b.Property<int>("ErkennungVersuche")
-                    .HasColumnType("int");
-
-                b.Property<long>("Groesse")
-                    .HasColumnType("bigint");
-
-                b.Property<Guid>("MandantId")
-                    .HasColumnType("uniqueidentifier");
-
-                b.Property<Guid>("NachrichtId")
-                    .HasColumnType("uniqueidentifier");
-
-                b.Property<int>("Nr")
-                    .HasColumnType("int");
-
-                b.HasKey("Id");
-
-                b.HasIndex("MandantId", "BelegId");
-
-                b.HasIndex("MandantId", "Erkennung");
-
-                b.HasIndex("MandantId", "NachrichtId", "Nr")
-                    .IsUnique();
-
-                b.ToTable("PostfachAnhaenge", "core");
-            });
-
-        modelBuilder.Entity("HumerBuchhaltung.Domain.Postfach.PostfachNachricht", b =>
-            {
-                b.Property<Guid>("Id")
-                    .HasColumnType("uniqueidentifier");
-
-                b.Property<DateTimeOffset>("AbgeholtAm")
-                    .HasColumnType("datetimeoffset");
-
-                b.Property<string>("Absender")
-                    .HasMaxLength(320)
-                    .HasColumnType("nvarchar(320)");
-
-                b.Property<string>("Betreff")
-                    .HasMaxLength(400)
-                    .HasColumnType("nvarchar(400)");
-
-                b.Property<DateTimeOffset>("EmpfangenAm")
-                    .HasColumnType("datetimeoffset");
-
-                b.Property<DateTimeOffset?>("ErledigtAm")
-                    .HasColumnType("datetimeoffset");
-
-                b.Property<Guid?>("ErledigtVon")
-                    .HasColumnType("uniqueidentifier");
-
-                b.Property<Guid>("MandantId")
-                    .HasColumnType("uniqueidentifier");
-
-                b.Property<string>("NachrichtKennung")
-                    .IsRequired()
-                    .HasMaxLength(400)
-                    .HasColumnType("nvarchar(400)");
-
-                b.Property<Guid?>("OrdnerId")
-                    .HasColumnType("uniqueidentifier");
-
-                b.HasKey("Id");
-
-                b.HasIndex("MandantId", "AbgeholtAm");
-
-                b.HasIndex("MandantId", "ErledigtAm");
-
-                b.HasIndex("MandantId", "OrdnerId", "NachrichtKennung")
-                    .IsUnique()
-                    .HasFilter("[OrdnerId] IS NOT NULL");
-
-                b.ToTable("PostfachNachrichten", "core");
-            });
-
-        modelBuilder.Entity("HumerBuchhaltung.Domain.Postfach.PostfachOrdner", b =>
-            {
-                b.Property<Guid>("Id")
-                    .HasColumnType("uniqueidentifier");
-
-                b.Property<DateOnly>("AbholenAb")
-                    .HasColumnType("date");
-
-                b.Property<DateTimeOffset?>("GeloestAm")
-                    .HasColumnType("datetimeoffset");
-
-                b.Property<DateTimeOffset?>("LetzterAbrufAm")
-                    .HasColumnType("datetimeoffset");
-
-                b.Property<string>("LetzterFehler")
-                    .HasMaxLength(100)
-                    .HasColumnType("nvarchar(100)");
-
-                b.Property<Guid>("MandantId")
-                    .HasColumnType("uniqueidentifier");
-
-                b.Property<string>("OrdnerKennung")
-                    .IsRequired()
-                    .HasMaxLength(400)
-                    .HasColumnType("nvarchar(400)");
-
-                b.Property<string>("Pfad")
-                    .IsRequired()
-                    .HasMaxLength(400)
-                    .HasColumnType("nvarchar(400)");
-
-                b.Property<Guid>("VerbindungId")
-                    .HasColumnType("uniqueidentifier");
-
-                b.Property<DateTimeOffset>("ZugeordnetAm")
-                    .HasColumnType("datetimeoffset");
-
-                b.Property<Guid>("ZugeordnetVon")
-                    .HasColumnType("uniqueidentifier");
-
-                b.HasKey("Id");
-
-                b.HasIndex("MandantId", "GeloestAm");
-
-                b.HasIndex("VerbindungId", "OrdnerKennung")
-                    .IsUnique()
-                    .HasFilter("[GeloestAm] IS NULL");
-
-                b.ToTable("PostfachOrdner", "core");
-            });
-
-        modelBuilder.Entity("HumerBuchhaltung.Domain.Postfach.PostfachVerbindung", b =>
-            {
-                b.Property<Guid>("Id")
-                    .HasColumnType("uniqueidentifier");
-
-                b.Property<string>("Anbieter")
-                    .IsRequired()
-                    .HasMaxLength(40)
-                    .HasColumnType("nvarchar(40)");
-
-                b.Property<DateTimeOffset?>("GetrenntAm")
-                    .HasColumnType("datetimeoffset");
-
-                b.Property<string>("Konto")
-                    .IsRequired()
-                    .HasMaxLength(320)
-                    .HasColumnType("nvarchar(320)");
-
-                b.Property<string>("KontoKennung")
-                    .IsRequired()
-                    .HasMaxLength(200)
-                    .HasColumnType("nvarchar(200)");
-
-                b.Property<DateTimeOffset?>("LetzterErfolgAm")
-                    .HasColumnType("datetimeoffset");
-
-                b.Property<string>("LetzterFehler")
-                    .HasMaxLength(100)
-                    .HasColumnType("nvarchar(100)");
-
-                b.Property<DateTimeOffset?>("LetzterFehlerAm")
-                    .HasColumnType("datetimeoffset");
-
-                b.Property<string>("Stand")
-                    .IsRequired()
-                    .HasMaxLength(40)
-                    .HasColumnType("nvarchar(40)");
-
-                b.Property<DateTimeOffset>("VerbundenAm")
-                    .HasColumnType("datetimeoffset");
-
-                b.Property<Guid>("VerbundenVon")
-                    .HasColumnType("uniqueidentifier");
-
-                b.HasKey("Id");
-
-                b.HasIndex("Anbieter", "KontoKennung")
-                    .IsUnique();
-
-                b.ToTable("PostfachVerbindungen", "ops");
-            });
-
         modelBuilder.Entity("HumerBuchhaltung.Domain.Pruefung.PruefDurchsicht", b =>
             {
                 b.Property<Guid>("Id")
@@ -2018,6 +1801,9 @@ partial class _20261221120408_AddPostfach
                     .IsRequired()
                     .HasMaxLength(20)
                     .HasColumnType("nvarchar(20)");
+
+                b.Property<bool>("AuftragsangabenDrucken")
+                    .HasColumnType("bit");
 
                 b.Property<DateTimeOffset?>("AusgestelltAm")
                     .HasColumnType("datetimeoffset");
@@ -4181,52 +3967,6 @@ partial class _20261221120408_AddPostfach
                     .HasForeignKey("MandantId", "BerichtigtMeldungId")
                     .HasPrincipalKey("MandantId", "Id")
                     .OnDelete(DeleteBehavior.Restrict);
-            });
-
-        modelBuilder.Entity("HumerBuchhaltung.Domain.Postfach.PostfachAnhang", b =>
-            {
-                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
-                    .WithMany()
-                    .HasForeignKey("MandantId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-
-                b.HasOne("HumerBuchhaltung.Domain.Postfach.PostfachNachricht", null)
-                    .WithMany()
-                    .HasForeignKey("MandantId", "NachrichtId")
-                    .HasPrincipalKey("MandantId", "Id")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("HumerBuchhaltung.Domain.Postfach.PostfachNachricht", b =>
-            {
-                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
-                    .WithMany()
-                    .HasForeignKey("MandantId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-
-                b.HasOne("HumerBuchhaltung.Domain.Postfach.PostfachOrdner", null)
-                    .WithMany()
-                    .HasForeignKey("MandantId", "OrdnerId")
-                    .HasPrincipalKey("MandantId", "Id")
-                    .OnDelete(DeleteBehavior.Restrict);
-            });
-
-        modelBuilder.Entity("HumerBuchhaltung.Domain.Postfach.PostfachOrdner", b =>
-            {
-                b.HasOne("HumerBuchhaltung.Domain.Mandanten.Mandant", null)
-                    .WithMany()
-                    .HasForeignKey("MandantId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-
-                b.HasOne("HumerBuchhaltung.Domain.Postfach.PostfachVerbindung", null)
-                    .WithMany()
-                    .HasForeignKey("VerbindungId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
             });
 
         modelBuilder.Entity("HumerBuchhaltung.Domain.Pruefung.PruefDurchsicht", b =>

@@ -81,13 +81,14 @@ public sealed class RechnungenTests
                      "Vermittlungsprovision PV-Dach", "(Erika Muster,", "Auftrag AB-118", "Auftragssumme 20.000,00 €", "Provision 3 %", "600,00",
                      "Provision 2,5 %", "250,00", "Gesamtbetrag", "850,00 €", "Umsatzsteuerbefreit – Kleinunternehmer gemäß § 6 Abs. 1 Z 27 UStG 1994",
                      "Leistungszeitraum", "01.11.2026 –", "30.11.2026", "Rechnungsdatum", "15.12.2026", "Zahlbar bis", "29.12.2026",
-                     "IBAN AT61 1904 3002 3457 3201", "Steuernummer 00 000/0099",
+                     "IBAN AT61 1904 3002 3457 3201", "Verwendungszweck", "„2026-001“",
                  })
         {
             Assert.Contains(expected, text);
         }
 
         Assert.DoesNotContain("Umsatzsteuer 20", text, "A Kleinunternehmer shows no tax.");
+        Assert.DoesNotContain("Steuernummer", text, "The footer names the issuer and a UID, not the tax number.");
 
         // Each case is settled now; a second invoice with the first case is refused.
         var fall = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Faelle}/{musterhof.GetProperty("id").GetGuid()}");
@@ -199,7 +200,9 @@ public sealed class RechnungenTests
         var nummer = await RefusedAsync((rechnung, context) => context.Set(rechnung, nameof(Domain.Rechnungen.Rechnung.Nummer), "2026-999"));
         var position = await RefusedAsync((rechnung, context) => context.Set(rechnung.Positionen[0], nameof(Domain.Rechnungen.RechnungPosition.Netto), 1m));
         var geloescht = await RefusedAsync((rechnung, context) => context.Context.Remove(rechnung));
+        var auftragsangaben = await RefusedAsync((rechnung, context) => context.Set(rechnung, nameof(Domain.Rechnungen.Rechnung.AuftragsangabenDrucken), false));
 
+        StringAssert.Contains(auftragsangaben.Message, "Stornorechnung", "The choice of the order details is fixed with issuing like every field.");
         StringAssert.Contains(summe.Message, "Stornorechnung");
         StringAssert.Contains(nummer.Message, "Stornorechnung");
         StringAssert.Contains(position.Message, "Stornorechnung");
@@ -637,6 +640,273 @@ public sealed class RechnungenTests
         using var abgemeldet = s_factory.CreateWebClient();
         using var ohneSitzung = await abgemeldet.PostAsJsonAsync($"{books.Rechnungen}/vorschau", new { });
         Assert.AreEqual(HttpStatusCode.Unauthorized, ohneSitzung.StatusCode);
+    }
+
+    // --- Order details and the preview of the PDF ----------------------------------------------------------------------------
+
+    [TestMethod]
+    public async Task AuftragsangabenDrucken_False_PrintsNoOrderLine_OnTheInvoiceNorItsStornorechnung_AndTheCorrectionKeepsTheChoice()
+    {
+        using var books = await NewBooksAsync();
+        var fall = (await FallAsync(books, "PV-Dach Musterhof", 20_000m, 3m)).GetProperty("id").GetGuid();
+        var entwurf = await PostOkAsync(books.Client, books.Rechnungen, new
+        {
+            geschaeftspartnerId = books.Anlagenbau,
+            leistungVon = "2026-11-01",
+            leistungBis = "2026-11-30",
+            positionen = new[] { new { vermittlungsfallId = fall } },
+            auftragsangabenDrucken = false,
+        });
+        Assert.IsFalse(entwurf.GetProperty("auftragsangabenDrucken").GetBoolean());
+
+        var rechnung = await AusstellenAsync(books, entwurf);
+        var text = await PdfTextAsync(books, rechnung.GetProperty("id").GetGuid());
+
+        Assert.IsFalse(rechnung.GetProperty("auftragsangabenDrucken").GetBoolean());
+        Assert.Contains("Vermittlungsprovision PV-Dach", text);
+        Assert.Contains("600,00", text);
+        foreach (var unexpected in new[] { "Auftrag AB-118", "AB-118", "Auftragssumme", "Provision 3" })
+        {
+            Assert.DoesNotContain(unexpected, text);
+        }
+
+        // The order details stay stored on the line and in the books; only the PDF leaves them out.
+        Assert.AreEqual(("AB-118", 20_000m), (rechnung.GetProperty("positionen")[0].GetProperty("auftragsnummer").GetString(), rechnung.GetProperty("positionen")[0].GetProperty("auftragssumme").GetDecimal()));
+        var buchung = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/buchungen/{rechnung.GetProperty("buchungId").GetGuid()}");
+        StringAssert.Contains(buchung.GetProperty("positionen")[0].GetProperty("bezeichnung").GetString(), "Auftrag AB-118");
+
+        var storno = await PostOkAsync(books.Client, $"{books.Rechnungen}/{rechnung.GetProperty("id").GetGuid()}/storno", new { korrektur = true, version = rechnung.GetProperty("version").GetInt32() });
+        var stornoText = await PdfTextAsync(books, storno.GetProperty("stornorechnung").GetProperty("id").GetGuid());
+        Assert.IsFalse(storno.GetProperty("stornorechnung").GetProperty("auftragsangabenDrucken").GetBoolean());
+        Assert.IsFalse(storno.GetProperty("korrektur").GetProperty("auftragsangabenDrucken").GetBoolean());
+        Assert.Contains("Stornorechnung 2026-002", stornoText);
+        Assert.DoesNotContain("Auftragssumme", stornoText);
+    }
+
+    [TestMethod]
+    public async Task AuftragsangabenDrucken_WithoutIt_IsTrue_AndTheLineIsPrinted()
+    {
+        using var books = await NewBooksAsync();
+        var fall = (await FallAsync(books, "PV-Dach Musterhof", 20_000m, 3m)).GetProperty("id").GetGuid();
+        var entwurf = await EntwurfAsync(books, fall);
+        Assert.IsTrue(entwurf.GetProperty("auftragsangabenDrucken").GetBoolean());
+
+        // Changed back and forth on the draft like every field.
+        var aus = await PutOkAsync(books.Client, $"{books.Rechnungen}/{entwurf.GetProperty("id").GetGuid()}", new
+        {
+            geschaeftspartnerId = books.Anlagenbau,
+            leistungBis = "2026-11-30",
+            positionen = new[] { new { vermittlungsfallId = fall } },
+            auftragsangabenDrucken = false,
+            version = entwurf.GetProperty("version").GetInt32(),
+        });
+        Assert.IsFalse(aus.GetProperty("auftragsangabenDrucken").GetBoolean());
+        var wieder = await PutOkAsync(books.Client, $"{books.Rechnungen}/{entwurf.GetProperty("id").GetGuid()}", new
+        {
+            geschaeftspartnerId = books.Anlagenbau,
+            leistungBis = "2026-11-30",
+            positionen = new[] { new { vermittlungsfallId = fall } },
+            version = aus.GetProperty("version").GetInt32(),
+        });
+        Assert.IsTrue(wieder.GetProperty("auftragsangabenDrucken").GetBoolean(), "Without the field the line is printed.");
+
+        var text = await PdfTextAsync(books, (await AusstellenAsync(books, wieder)).GetProperty("id").GetGuid());
+        Assert.Contains("Auftrag AB-118", text);
+        Assert.Contains("Auftragssumme 20.000,00 €", text);
+    }
+
+    [TestMethod]
+    public async Task Pdf_PaymentNoteComesLast_AfterTheSchlusstext_AndTheIssuerIsNotRepeatedAboveTheRecipient()
+    {
+        using var books = await NewBooksAsync();
+        await PutOkAsync(books.Client, $"{books.Path}/stammdaten/rechnungen", new { schlusstext = "Vielen Dank für die gute Zusammenarbeit." });
+        var entwurf = await PostOkAsync(books.Client, books.Rechnungen, new
+        {
+            geschaeftspartnerId = books.Anlagenbau,
+            leistungBis = "2026-11-30",
+            text = "Leistung laut Vereinbarung.",
+            positionen = new[] { new { bezeichnung = "Beratungspauschale", menge = 1m, einzelpreis = 300m } },
+        });
+
+        var text = await PdfTextAsync(books, (await AusstellenAsync(books, entwurf)).GetProperty("id").GetGuid());
+
+        var schluss = text.IndexOf("Vielen Dank für die gute Zusammenarbeit.", StringComparison.Ordinal);
+        var zahlung = text.IndexOf("Bitte überweisen Sie", StringComparison.Ordinal);
+        Assert.IsTrue(text.IndexOf("Leistung laut Vereinbarung.", StringComparison.Ordinal) is > 0 and var eigener && eigener < schluss, text);
+        Assert.IsTrue(schluss > 0 && zahlung > schluss, "The payment note is the last thing to read.");
+        Assert.DoesNotContain("Bernd Beispiel, Musterweg 1", text, "The letterhead says who writes; no sender line above the recipient.");
+        Assert.DoesNotContain("Musterweg 1 · 4000", text, "Street and „PLZ Ort“ stand on lines of their own.");
+    }
+
+    [TestMethod]
+    public async Task VorschauPdf_ShowsTheDraftAsIssuingWouldPrintIt_AndStoresNothing()
+    {
+        using var books = await NewBooksAsync();
+        var fall = (await FallAsync(books, "PV-Dach Musterhof", 20_000m, 3m)).GetProperty("id").GetGuid();
+        var entwurf = await EntwurfAsync(books, fall);
+        var id = entwurf.GetProperty("id").GetGuid();
+        var vorher = await StandAsync(books);
+
+        using var response = await books.Client.GetAsync($"{books.Rechnungen}/{id}/vorschau-pdf");
+
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, await response.Content.ReadAsStringAsync());
+        Assert.AreEqual("application/pdf", response.Content.Headers.ContentType?.MediaType);
+        Assert.AreEqual("inline", response.Content.Headers.ContentDisposition?.DispositionType);
+        Assert.AreEqual("Vorschau Rechnung 2026-001.pdf", response.Content.Headers.ContentDisposition?.FileNameStar ?? response.Content.Headers.ContentDisposition?.FileName?.Trim('"'));
+        Assert.IsTrue(response.Headers.CacheControl?.NoStore, "A preview is never cached.");
+        Assert.AreEqual("SAMEORIGIN", response.Headers.GetValues("X-Frame-Options").Single(), "Shown in a frame of the application like the PDF of an invoice.");
+        var vorschau = PdfWords(await response.Content.ReadAsByteArrayAsync());
+        Assert.IsTrue(vorschau.Marken.All(marke => marke == "Vorschau"), "Every page is marked as a preview.");
+
+        // Nothing stored: no Beleg, no Buchung, no entry in the change log, the draft unchanged and the number still free.
+        Assert.AreEqual(vorher, await StandAsync(books));
+        var danach = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Rechnungen}/{id}");
+        Assert.AreEqual((entwurf.GetProperty("version").GetInt32(), "Entwurf", "2026-001"), (danach.GetProperty("version").GetInt32(), danach.GetProperty("status").GetString(), danach.GetProperty("naechsteNummer").GetString()));
+
+        // Issuing prints exactly what the preview showed, without the mark.
+        var rechnung = await AusstellenAsync(books, danach);
+        var ausgestellt = PdfWords(await books.Client.GetByteArrayAsync($"{books.Rechnungen}/{rechnung.GetProperty("id").GetGuid()}/pdf"));
+        Assert.IsTrue(ausgestellt.Marken.All(string.IsNullOrEmpty), "The issued invoice carries no mark.");
+        CollectionAssert.AreEqual(ausgestellt.Woerter, vorschau.Woerter);
+    }
+
+    [TestMethod]
+    public async Task VorschauPdf_OnlyForADraftWithEverythingIssuingNeeds_ButNotHeldUpByTheKleinunternehmerLimit()
+    {
+        using var books = await NewBooksAsync();
+        using var fremd = await NewBooksAsync("Fremde Vermittlung");
+        var ausgestellt = await AusstellenAsync(books, await EntwurfFreiAsync(books, 300m));
+        var ohneZeitraum = await PostOkAsync(books.Client, books.Rechnungen, new
+        {
+            geschaeftspartnerId = books.Anlagenbau,
+            positionen = new[] { new { bezeichnung = "Beratungspauschale", menge = 1m, einzelpreis = 300m } },
+        });
+        var ueberDerGrenze = await EntwurfFreiAsync(books, 70_000m);
+        Assert.IsTrue(ueberDerGrenze.GetProperty("pflichtangaben").EnumerateArray().Any(befund => befund.GetProperty("code").GetString() == "KleinunternehmerToleranzUeberschritten" && befund.GetProperty("blockiert").GetBoolean()));
+
+        using var issued = await books.Client.GetAsync($"{books.Rechnungen}/{ausgestellt.GetProperty("id").GetGuid()}/vorschau-pdf");
+        using var unknown = await books.Client.GetAsync($"{books.Rechnungen}/{Guid.NewGuid()}/vorschau-pdf");
+        using var foreign = await fremd.Client.GetAsync($"{fremd.Rechnungen}/{ohneZeitraum.GetProperty("id").GetGuid()}/vorschau-pdf");
+        using var incomplete = await books.Client.GetAsync($"{books.Rechnungen}/{ohneZeitraum.GetProperty("id").GetGuid()}/vorschau-pdf");
+        using var limit = await books.Client.GetAsync($"{books.Rechnungen}/{ueberDerGrenze.GetProperty("id").GetGuid()}/vorschau-pdf");
+        using var future = await books.Client.GetAsync($"{books.Rechnungen}/{ueberDerGrenze.GetProperty("id").GetGuid()}/vorschau-pdf?datum=2026-12-31");
+        using var abgemeldet = s_factory.CreateWebClient();
+        using var ohneSitzung = await abgemeldet.GetAsync($"{books.Rechnungen}/{ueberDerGrenze.GetProperty("id").GetGuid()}/vorschau-pdf");
+
+        Assert.AreEqual(HttpStatusCode.NotFound, issued.StatusCode, "An issued invoice has its own PDF.");
+        Assert.AreEqual(HttpStatusCode.NotFound, unknown.StatusCode);
+        Assert.AreEqual(HttpStatusCode.NotFound, foreign.StatusCode, "Another Mandant's draft is as if it did not exist.");
+        Assert.AreEqual(HttpStatusCode.BadRequest, incomplete.StatusCode);
+        var problem = await incomplete.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.IsTrue(problem.GetProperty("pflichtangaben").EnumerateArray().Any(befund => befund.GetProperty("code").GetString() == "Leistungszeitraum"), problem.ToString());
+        Assert.IsTrue(problem.GetProperty("errors").TryGetProperty("leistungBis", out _), problem.ToString());
+        Assert.AreEqual(HttpStatusCode.OK, limit.StatusCode, "The limit is for the person to confirm when issuing, not a reason to hide the preview.");
+        Assert.AreEqual(HttpStatusCode.BadRequest, future.StatusCode, "Issuing would refuse a day in the future too.");
+        Assert.AreEqual(HttpStatusCode.Unauthorized, ohneSitzung.StatusCode);
+    }
+
+    /// <summary>What a preview must not change: Belege, Buchungen and entries of the change log of the Mandant.</summary>
+    private static async Task<(int Belege, int Buchungen, int Protokoll)> StandAsync(Books books)
+    {
+        await using var context = StandaloneAppDbContext.Create(s_factory.ConnectionString);
+        return (
+            await context.Set<Domain.Buchhaltung.Beleg>().CountAsync(beleg => beleg.MandantId == books.MandantId),
+            await context.Set<Domain.Buchhaltung.Buchung>().CountAsync(buchung => buchung.MandantId == books.MandantId),
+            await context.AuditEntries.CountAsync(entry => entry.MandantId == books.MandantId));
+    }
+
+    /// <summary>The words of a PDF, and apart from them the letters of the large preview mark on each page.</summary>
+    private static (List<string> Woerter, List<string> Marken) PdfWords(byte[] pdf)
+    {
+        static bool Marke(UglyToad.PdfPig.Content.Letter letter) => letter.PointSize > 40;
+        using var document = PdfDocument.Open(pdf);
+        var seiten = document.GetPages().ToList();
+        return (
+            [.. seiten.SelectMany(page => page.GetWords().Where(word => !word.Letters.Any(Marke)).Select(word => word.Text))],
+            [.. seiten.Select(page => string.Concat(page.Letters.Where(Marke).Select(letter => letter.Value)))]);
+    }
+
+    // --- The one-time correction of the first invoice (migration RemoveMistakenlyIssuedRechnung) ------------------------------
+
+    [TestMethod]
+    [DataRow(true, DisplayName = "inside the transaction of a migration")]
+    [DataRow(false, DisplayName = "on its own")]
+    public async Task MistakenlyIssuedRechnung_IsRemovedAsAWhole_AndItsNumberIsGivenAgain(bool inTransaction)
+    {
+        using var books = await NewBooksAsync();
+        var fall = await FallAsync(books, "PV-Dach Musterhof", 20_000m, 3m);
+        var fallId = fall.GetProperty("id").GetGuid();
+        var rechnung = await AusstellenAsync(books, await EntwurfAsync(books, fallId));
+        var id = rechnung.GetProperty("id").GetGuid();
+        Assert.AreEqual("2026-001", rechnung.GetProperty("nummer").GetString());
+        var vorher = await StandAsync(books);
+        Assert.AreEqual((1, 1), (vorher.Belege, vorher.Buchungen));
+
+        await RemoveAsync(books.MandantId, id, "2026-001", inTransaction);
+
+        // Gone as a whole: invoice, Buchung and the entry of its PDF; the change log keeps what it had.
+        using var weg = await books.Client.GetAsync($"{books.Rechnungen}/{id}");
+        Assert.AreEqual(HttpStatusCode.NotFound, weg.StatusCode);
+        Assert.AreEqual(0, (await books.Client.GetFromJsonAsync<JsonElement>($"{books.Rechnungen}?jahr=2026")).GetArrayLength());
+        Assert.AreEqual((0, 0, vorher.Protokoll), await StandAsync(books));
+        Assert.AreEqual(0m, (await books.Client.GetFromJsonAsync<JsonElement>($"{books.Rechnungen}/offen")).GetProperty("summe").GetDecimal());
+
+        // The case is open again and the next invoice gets the number that was free again.
+        var fallJetzt = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Faelle}/{fallId}");
+        Assert.AreEqual(("AuftragErteilt", true), (fallJetzt.GetProperty("status").GetString(), fallJetzt.GetProperty("abrechenbar").GetBoolean()));
+        var entwurf = await EntwurfAsync(books, fallId);
+        Assert.AreEqual(0, entwurf.GetProperty("pflichtangaben").GetArrayLength(), entwurf.ToString());
+        var neu = await AusstellenAsync(books, entwurf);
+        Assert.AreEqual(("2026-001", "Ausgestellt"), (neu.GetProperty("nummer").GetString(), neu.GetProperty("status").GetString()));
+        Assert.AreNotEqual(id, neu.GetProperty("id").GetGuid());
+        Assert.Contains("Rechnung 2026-001", await PdfTextAsync(books, neu.GetProperty("id").GetGuid()));
+    }
+
+    [TestMethod]
+    public async Task MistakenlyIssuedRechnung_StaysWhenAnythingIsNotAsExpected()
+    {
+        // Paid: the money is in the books.
+        using var bezahlt = await NewBooksAsync();
+        var paid = await AusstellenAsync(bezahlt, await EntwurfFreiAsync(bezahlt, 300m));
+        await PutOkAsync(bezahlt.Client, $"{bezahlt.Rechnungen}/{paid.GetProperty("id").GetGuid()}/zahlung", new { bezahltAm = "2026-12-15", zahlungsweg = "Bank", version = paid.GetProperty("version").GetInt32() });
+        await RemoveAsync(bezahlt.MandantId, paid.GetProperty("id").GetGuid(), "2026-001", inTransaction: true);
+
+        // Not the last number of its year: removing it would leave a gap.
+        using var zwei = await NewBooksAsync("Zweite Vermittlung");
+        var erste = await AusstellenAsync(zwei, await EntwurfFreiAsync(zwei, 300m));
+        await AusstellenAsync(zwei, await EntwurfFreiAsync(zwei, 200m));
+        await RemoveAsync(zwei.MandantId, erste.GetProperty("id").GetGuid(), "2026-001", inTransaction: true);
+
+        // Another number than expected, and the invoice of another Mandant.
+        using var eine = await NewBooksAsync("Dritte Vermittlung");
+        var einzige = await AusstellenAsync(eine, await EntwurfFreiAsync(eine, 300m));
+        await RemoveAsync(eine.MandantId, einzige.GetProperty("id").GetGuid(), "2026-002", inTransaction: false);
+        await RemoveAsync(zwei.MandantId, einzige.GetProperty("id").GetGuid(), "2026-001", inTransaction: false);
+
+        foreach (var (books, rechnung, status) in new[] { (bezahlt, paid, "Bezahlt"), (zwei, erste, "Ausgestellt"), (eine, einzige, "Ausgestellt") })
+        {
+            var jetzt = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Rechnungen}/{rechnung.GetProperty("id").GetGuid()}");
+            Assert.AreEqual(("2026-001", status), (jetzt.GetProperty("nummer").GetString(), jetzt.GetProperty("status").GetString()));
+            Assert.IsTrue(jetzt.GetProperty("hatPdf").GetBoolean());
+            using var buchung = await books.Client.GetAsync($"{books.Path}/buchungen/{jetzt.GetProperty("buchungId").GetGuid()}");
+            Assert.AreEqual(HttpStatusCode.OK, buchung.StatusCode);
+        }
+    }
+
+    /// <summary>Runs the statement of the migration against one invoice, as the migrator does (in a transaction) or on its own.</summary>
+    private static async Task RemoveAsync(Guid mandantId, Guid rechnungId, string nummer, bool inTransaction)
+    {
+        var sql = Infrastructure.Persistence.Migrations.MistakenlyIssuedRechnung.RemoveSql(mandantId, rechnungId, nummer);
+        await using var context = StandaloneAppDbContext.Create(s_factory.ConnectionString);
+        if (!inTransaction)
+        {
+            await context.Database.ExecuteSqlRawAsync(sql);
+            return;
+        }
+
+        await using var transaction = await context.Database.BeginTransactionAsync();
+        await context.Database.ExecuteSqlRawAsync(sql);
+        await transaction.CommitAsync();
     }
 
     // --- Mandantentrennung --------------------------------------------------------------------------------------------------

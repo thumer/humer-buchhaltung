@@ -32,7 +32,7 @@ internal static class ZahlungserinnerungPdf
         var mehrere = daten.Rechnungen.Count > 1;
         return RechnungPdf.Dokument(daten.Aussteller, "Zahlungserinnerung", $"Zahlungserinnerung {daten.Kennung:D}", daten.Erstellt, column =>
         {
-            RechnungPdf.Kopfbereich(column, daten.Aussteller, daten.Empfaenger, [("Datum", Datum(daten.Datum))]);
+            RechnungPdf.Kopfbereich(column, daten.Empfaenger, [("Datum", Datum(daten.Datum))]);
             column.Item().PaddingTop(18).Text("Zahlungserinnerung").FontSize(16).SemiBold();
             column.Item().PaddingTop(6).Text("Sehr geehrte Damen und Herren,");
             column.Item().Text(mehrere
