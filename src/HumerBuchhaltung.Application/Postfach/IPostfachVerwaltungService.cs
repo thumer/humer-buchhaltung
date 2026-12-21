@@ -98,7 +98,7 @@ public sealed record PostfachVerwaltungResult<T>(T? Value, PostfachVerwaltungFai
 /// Shows no mail and no Beleg – the administrator right gives no access to data of a Mandant.
 /// </summary>
 /// <remarks>
-/// The sentence for a <see cref="PostfachVerwaltungFailure"/> comes from <see cref="PostfachTexte"/>.
+/// The sentence for a <see cref="PostfachVerwaltungFailure"/> comes from <see cref="PostfachVerwaltungTexte"/>.
 /// </remarks>
 public interface IPostfachVerwaltungService
 {
