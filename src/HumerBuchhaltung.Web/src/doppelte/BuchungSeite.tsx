@@ -104,7 +104,13 @@ export function BuchungSeite({
       </div>
       <dl className="grid gap-1.5">
         <Zeile term="Partner">{buchung.partnerName || 'Unbekannter Partner'}</Zeile>
-        <Zeile term="Beleg-Nr.">{buchung.belegnummer || '–'}</Zeile>
+        <Zeile term="Beleg-Nr.">
+          {buchung.belegnummer || '–'}
+          {/* A Buchung made from a bank line has no number of a Beleg: it carries what the bank line gave. */}
+          {buchung.herkunft === 'Bank' && buchung.belegIds.length === 0 ? (
+            <span className="block text-sm text-ink-muted">stammt aus der Bankzeile, nicht von einem Beleg</span>
+          ) : null}
+        </Zeile>
         <Zeile term="Belegdatum">{formatDate(buchung.belegdatum)}</Zeile>
         <Zeile term="Art">{buchung.art}</Zeile>
         {herkunft ? <Zeile term="Entstanden">{herkunft}</Zeile> : null}
@@ -115,6 +121,13 @@ export function BuchungSeite({
           <ZahlungZeile buchung={buchung} />
         </Zeile>
       </dl>
+      {/* What the bank wrote, in full: here a person finds the number of the Beleg on the other side. */}
+      {buchung.bankzeilen.map((zeile) => (
+        <p key={zeile.id} className="grid gap-0.5 rounded-control border border-line bg-surface px-3 py-2 text-sm [overflow-wrap:anywhere]">
+          <span className="text-ink-muted">Text der Bankzeile{buchung.bankzeilen.length > 1 ? ` vom ${formatDate(zeile.buchungsdatum)}` : ''}</span>
+          <span>{zeile.text}</span>
+        </p>
+      ))}
       <Link to="/m/$mandantId/buchungen/$buchungId" params={{ mandantId, buchungId: buchung.id }} className="justify-self-start">
         Buchung öffnen<span className="sr-only">: {buchung.belegnummer || 'ohne Beleg-Nr.'}</span>
       </Link>

@@ -181,4 +181,15 @@ public sealed class GeschaeftsfallTests
         Assert.IsFalse(Geschaeftsfall.ErsteBleibt(Bank(), Dokument()));
         Assert.IsTrue(Geschaeftsfall.ErsteBleibt(Bank() with { HatBankzeile = false }, Bank()), "Without Beleg on either side, the one without a bank line.");
     }
+
+    [TestMethod]
+    public void Vergleichen_TwoBuchungenWithoutNumberOfOneDay_AreNotTheSameDocumentByTheirPlaceholder()
+    {
+        // Two feed-in credits of one partner on one day, each made from its bank line; one line was taken back since.
+        var ohne = Belegnummern.BankPlaceholder(new DateOnly(2026, 10, 1));
+        var eine = Bank(brutto: 15.00m, belegnummer: ohne, zahlung: "2026-10-01", text: "Auftraggeber: Netzbetreiber Beispiel GmbH Verwendungszweck: Einspeisung Anlage Nord");
+        var andere = Bank(brutto: 16.80m, belegnummer: ohne, zahlung: "2026-10-01", text: "Auftraggeber: Netzbetreiber Beispiel GmbH Verwendungszweck: Einspeisung Anlage Süd") with { HatBankzeile = false, Bankzeilentexte = [] };
+
+        Assert.IsNull(Geschaeftsfall.Vergleichen(eine, andere), "„Bank“ and the day says there is no number; it is not a number both share.");
+    }
 }
