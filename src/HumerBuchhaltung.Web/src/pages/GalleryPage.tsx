@@ -476,6 +476,12 @@ export function GalleryPage() {
           <Notice kind="warning">Der Zugang ist angelegt, aber die Einladung konnte nicht gesendet werden.</Notice>
           <Notice kind="error">Das hat nicht funktioniert. Bitte die Verbindung prüfen und erneut versuchen.</Notice>
           <Notice>Ein neutraler Hinweis.</Notice>
+          <Notice kind="warning">
+            <ul className="grid list-disc gap-1 pl-5">
+              <li>Das Rechnungsdatum war schwer zu lesen.</li>
+              <li>Der Steuersatz steht nicht auf dem Beleg.</li>
+            </ul>
+          </Notice>
           <div className="flex flex-wrap gap-2">
             <Badge tone="accent">Administrator</Badge>
             <Badge tone="warning">Eingeladen</Badge>

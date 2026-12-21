@@ -10,15 +10,18 @@ const noticeKinds: Record<NoticeKind, string> = {
   info: 'bg-sunken text-ink',
 }
 
-/** A message in the flow of the page. Errors are announced at once, everything else politely. */
+/**
+ * A message in the flow of the page. Errors are announced at once, everything else politely.
+ * A `div`, not a `p`: the message may be a list of several points.
+ */
 export function Notice({ kind = 'info', className, children }: { kind?: NoticeKind; className?: string; children: ReactNode }) {
   return (
-    <p
+    <div
       role={kind === 'error' ? 'alert' : 'status'}
       className={cx('rounded-control px-3.5 py-3 [overflow-wrap:anywhere]', noticeKinds[kind], className)}
     >
       {children}
-    </p>
+    </div>
   )
 }
 
