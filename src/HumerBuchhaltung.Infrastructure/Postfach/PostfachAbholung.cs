@@ -124,7 +124,10 @@ internal sealed partial class PostfachAbholung(
             var provider = scope.ServiceProvider;
             provider.GetRequiredService<MandantScope>().Open(mandantId);
             var context = provider.GetRequiredService<AppDbContext>();
-            if (abholen && await context.Set<PostfachOrdner>().AnyAsync(ordner => ordner.GeloestAm == null, cancellationToken))
+            // A Mandant with a folder of its own or one that takes part in a shared folder.
+            if (abholen
+                && (await context.Set<PostfachOrdner>().AnyAsync(ordner => ordner.GeloestAm == null, cancellationToken)
+                    || await context.Set<PostfachSammelordner>().AnyAsync(sammelordner => sammelordner.GeloestAm == null && sammelordner.Mandanten.Any(teilnehmer => teilnehmer.MandantId == mandantId), cancellationToken)))
             {
                 var ergebnis = await provider.GetRequiredService<IPostfachImportService>().AbholenAsync(cancellationToken);
                 if (ergebnis.Failure is { } failure)

@@ -260,7 +260,7 @@ public sealed class PostfachTests
         using var work = await NewWorkspaceAsync();
         var marker = PostfachSamples.Neu();
         var agb = PostfachSamples.Pdf($"agb-{marker}");
-        s_vorpruefung.Antworten[agb.Dateiname!] = new PostfachVorpruefungErgebnis(true, PostfachBelegArt.Agb);
+        s_vorpruefung.Antworten[agb.Dateiname!] = FakeVorpruefung.Nein(PostfachBelegArt.Agb);
         s_fakes.Microsoft.Legen(work.OrdnerKennung, PostfachSamples.Mail($"mail-{marker}", agb, PostfachSamples.Pdf($"rechnung-{marker}")));
 
         var ergebnis = await AbholenAsync(work);
@@ -643,7 +643,7 @@ public sealed class PostfachTests
         var absender = $"absender-{marker}@example.invalid";
         var dateiname = $"Datei-{marker}.pdf";
         var gehalten = $"Gehalten-{marker}.pdf";
-        s_vorpruefung.Antworten[gehalten] = new PostfachVorpruefungErgebnis(true, PostfachBelegArt.Werbung);
+        s_vorpruefung.Antworten[gehalten] = FakeVorpruefung.Nein();
         s_fakes.Microsoft.Legen(work.OrdnerKennung, new FakeNachricht(
             $"mail-{marker}",
             PostfachSamples.Empfangen,

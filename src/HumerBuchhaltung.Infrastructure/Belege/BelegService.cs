@@ -1,4 +1,5 @@
 using System.Globalization;
+using HumerBuchhaltung.Application.Audit;
 using HumerBuchhaltung.Application.Backup;
 using HumerBuchhaltung.Application.Belege;
 using HumerBuchhaltung.Application.Buchhaltung;
@@ -33,6 +34,8 @@ internal sealed partial class BelegService(
     IDocumentStore documents,
     IVorschlagService vorschlaege,
     BelegerkennungSperre erkennungen,
+    IActorProvider actors,
+    IMandantAccessService zugriffe,
     TimeProvider time,
     ILogger<BelegService> logger) : IBelegService
 {
@@ -196,7 +199,8 @@ internal sealed partial class BelegService(
         var uebernahmen = await Buchhaltung.Jahresuebernahmen.FuerBuchungenAsync(context, erzeugt, cancellationToken);
         var aufbewahren = await AufbewahrenBisAsync([.. belege.Select(beleg => beleg.BuchungId).OfType<Guid>().Distinct()], cancellationToken);
         var erkannt = await ErkanntJeBeleg.LesenAsync(context, ids, cancellationToken);
-        var postfach = await PostfachJeBeleg.LesenAsync(context, [.. belege.Where(beleg => beleg.Herkunft == Herkunft.Email).Select(beleg => beleg.Id)], cancellationToken);
+        var gebucht = belege.Where(beleg => beleg.BuchungId is not null || lohnzettelFuer.ContainsKey(beleg.Id)).Select(beleg => beleg.Id).ToHashSet();
+        var postfach = await PostfachJeBeleg.LesenAsync(context, [.. belege.Where(beleg => beleg.Herkunft == Herkunft.Email).Select(beleg => beleg.Id)], gebucht, MeineMandantenAsync, cancellationToken);
         return
         [
             .. belege.Select(beleg => BelegInfo.From(beleg) with
@@ -209,6 +213,12 @@ internal sealed partial class BelegService(
             }).Select(info => lohnzettelFuer.TryGetValue(info.Id, out var lohnzettel) ? info with { Zustand = BelegZustand.Zugeordnet, Lohnzettel = lohnzettel } : info),
         ];
     }
+
+    /// <summary>The Mandanten the signed-in person works in, with their names; none for a run without a person.</summary>
+    private async Task<IReadOnlyDictionary<Guid, string>> MeineMandantenAsync(CancellationToken cancellationToken) =>
+        actors.Current is { Kind: Domain.Audit.AuditActorKind.User, Id: { } userId }
+            ? (await zugriffe.ListForUserAsync(userId, cancellationToken)).ToDictionary(mandant => mandant.Id, mandant => mandant.Name)
+            : new Dictionary<Guid, string>();
 
     /// <summary>The Lohnzettel whose PDF is one of <paramref name="belegIds"/>, by Beleg.</summary>
     private async Task<Dictionary<Guid, Application.Veranlagung.LohnzettelVerweis>> LohnzettelAsync(IReadOnlyList<Guid> belegIds, CancellationToken cancellationToken)

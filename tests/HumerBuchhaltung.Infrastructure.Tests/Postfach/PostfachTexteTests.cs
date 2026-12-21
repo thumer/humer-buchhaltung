@@ -51,4 +51,30 @@ public sealed class PostfachTexteTests
         StringAssert.Contains(PostfachTexte.Monatslimit(200), "200 abgeholte Belege");
         StringAssert.Contains(PostfachTexte.Monatslimit(1), "1 abgeholten Beleg");
     }
+
+    [TestMethod]
+    public void Abgeholt_NamesWhatWaitsInTheSharedFolder()
+    {
+        Assert.AreEqual("1 Anhang aus dem gemeinsamen Ordner ist einer Firma zuzuordnen.", PostfachTexte.Abgeholt(0, 0, 0, 1));
+        Assert.AreEqual("1 Beleg aus 1 E-Mail übernommen. 2 Anhänge aus dem gemeinsamen Ordner sind einer Firma zuzuordnen.", PostfachTexte.Abgeholt(1, 1, 0, 2));
+        Assert.AreEqual("Nichts Neues.", PostfachTexte.Abgeholt(0, 0, 0));
+    }
+
+    [TestMethod]
+    public void Hinweise_AtABeleg_NameTheOtherFirmOnlyWhenGiven()
+    {
+        Assert.AreEqual("Sieht nach einem Beleg für Vermittlung Beispiel aus.", PostfachTexte.AndereFirma("Vermittlung Beispiel"));
+    }
+
+    [TestMethod]
+    public void Zuordnung_HasASentenceForEveryKind_AndZuordnenVerborgenCounts()
+    {
+        foreach (var art in Enum.GetValues<PostfachBelegArt>().Select(art => (PostfachBelegArt?)art).Append(null))
+        {
+            Assert.IsFalse(string.IsNullOrWhiteSpace(PostfachTexte.Zuordnung(art)), art?.ToString() ?? "null");
+        }
+
+        StringAssert.StartsWith(PostfachTexte.ZuordnenVerborgen(1), "1 Anhang aus dem gemeinsamen Ordner wartet");
+        StringAssert.StartsWith(PostfachTexte.ZuordnenVerborgen(3), "3 Anhänge aus dem gemeinsamen Ordner warten");
+    }
 }

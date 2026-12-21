@@ -4,8 +4,11 @@ using HumerBuchhaltung.Domain.Postfach;
 
 namespace HumerBuchhaltung.Application.Postfach;
 
-/// <summary>A folder the mails of the open Mandant are fetched from. <see cref="Hinweis"/>: a sentence when it cannot be read.</summary>
-public sealed record PostfachOrdnerStand(Guid Id, string Konto, string Pfad, DateOnly AbholenAb, DateTimeOffset? LetzterAbrufAm, string? Hinweis);
+/// <summary>
+/// A folder the mails of the open Mandant are fetched from. <see cref="Hinweis"/>: a sentence when it cannot be read;
+/// <see cref="Gemeinsam"/>: a folder several Mandanten share, whose attachments are assigned per document.
+/// </summary>
+public sealed record PostfachOrdnerStand(Guid Id, string Konto, string Pfad, DateOnly AbholenAb, DateTimeOffset? LetzterAbrufAm, string? Hinweis, bool Gemeinsam = false);
 
 /// <summary>
 /// One attachment of a fetched mail. <see cref="Text"/> is the sentence for the page („Als Beleg übernommen.“, „Kein Beleg:
@@ -37,12 +40,47 @@ public sealed record PostfachNachrichtView(
     string? Hinweis,
     IReadOnlyList<PostfachAnhangView> Anhaenge);
 
+/// <summary>A Mandant an attachment of a shared folder can be assigned to.</summary>
+public sealed record PostfachMandantWahl(Guid MandantId, string Name);
+
 /// <summary>
-/// What „Aus dem Postfach“ shows for the open Mandant. <see cref="Eingerichtet"/>: a folder is assigned (without one the
-/// section is not shown). <see cref="ZuKlaeren"/>: mails with something not taken over, the oldest first;
-/// <see cref="ZuletztAbgeholt"/>: the last mails fetched, the newest first. <see cref="ErkennungAusstehend"/>: Belege the
-/// recognition has not read yet; <see cref="Hinweis"/>: a sentence when something needs attention (the mailbox has to be
-/// connected again, the monthly limit of recognitions is reached).
+/// An attachment of a shared folder that waits for a person to choose its Mandant (or to say it is no Beleg). <see cref="Text"/>
+/// is a fixed sentence per kind („Vermutlich eine Rechnung – die Firma ist nicht sicher.“), never words of the model;
+/// <see cref="VorschlagMandantId"/>: the Mandant the model named without the document confirming it; <see cref="Mandanten"/>:
+/// the Mandanten of the shared folder in the administrator's order. Its file is not stored; it is fetched for a look.
+/// </summary>
+public sealed record PostfachZuordnungView(
+    Guid Id,
+    DateTimeOffset EmpfangenAm,
+    string? Absender,
+    string? Betreff,
+    string? Dateiname,
+    long Groesse,
+    string Text,
+    Guid? VorschlagMandantId,
+    IReadOnlyList<PostfachMandantWahl> Mandanten);
+
+/// <summary>The Beleg an attachment of a shared folder became in the chosen Mandant.</summary>
+public sealed record PostfachZugeordnet(Guid MandantId, Guid BelegId);
+
+/// <summary>The body of „Zuordnen“: the Mandant a person chose.</summary>
+public sealed record PostfachZuordnen(Guid MandantId);
+
+/// <summary>
+/// The file of an attachment that waits to be assigned, fetched from the mailbox for a look and checked by its content; it is
+/// never stored. Whoever gets it disposes <see cref="Content"/>.
+/// </summary>
+public sealed record PostfachZuordnungDatei(Stream Content, string MediaType, string? FileName, string Sha256);
+
+/// <summary>
+/// What „Aus dem Postfach“ shows for the open Mandant. <see cref="Eingerichtet"/>: a folder of its own or a shared one is
+/// assigned (without one the section is not shown). <see cref="ZuKlaeren"/>: mails with something not taken over, the
+/// oldest first; <see cref="ZuletztAbgeholt"/>: the last mails fetched, the newest first. <see cref="ErkennungAusstehend"/>:
+/// Belege the recognition has not read yet; <see cref="Hinweis"/>: a sentence when something needs attention (the mailbox
+/// has to be connected again, nothing can be judged, the monthly limit of recognitions is reached).
+/// <see cref="Zuordnen"/>: attachments of the shared folders of this Mandant that wait for a person and that this person may
+/// decide, the oldest first; <see cref="ZuordnenVerborgen"/>: how many more wait that only someone working in every Mandant
+/// of their folder may see – a number, nothing of them.
 /// </summary>
 public sealed record PostfachUebersicht(
     bool Eingerichtet,
@@ -50,13 +88,16 @@ public sealed record PostfachUebersicht(
     IReadOnlyList<PostfachNachrichtView> ZuKlaeren,
     IReadOnlyList<PostfachNachrichtView> ZuletztAbgeholt,
     int ErkennungAusstehend,
-    string? Hinweis);
+    string? Hinweis,
+    IReadOnlyList<PostfachZuordnungView> Zuordnen,
+    int ZuordnenVerborgen);
 
 /// <summary>
 /// What one fetch did, with the sentence for the page („2 Belege aus 3 E-Mails übernommen.“, „Nichts Neues.“).
-/// <see cref="Weitere"/>: more mails wait than one run takes; the next run continues.
+/// <see cref="Weitere"/>: more mails wait than one run takes; the next run continues. Counts only what concerns the open
+/// Mandant; <see cref="Zuzuordnen"/>: attachments of a shared folder this run left waiting for a person.
 /// </summary>
-public sealed record PostfachAbholErgebnis(int Nachrichten, int Belege, int NichtUebernommen, bool Weitere, string Text, string? Hinweis);
+public sealed record PostfachAbholErgebnis(int Nachrichten, int Belege, int NichtUebernommen, bool Weitere, string Text, string? Hinweis, int Zuzuordnen = 0);
 
 /// <summary>Where a Beleg from the mailbox goes; <see cref="Version"/> as the page read it, <see cref="MitVorschlag"/> rejects the Vorschlag the recognition made of it.</summary>
 public sealed record PostfachBelegVerschieben(Guid ZielMandantId, int Version, bool MitVorschlag);
@@ -100,6 +141,9 @@ public enum PostfachImportFailure
 
     /// <summary>Changed meanwhile; read again.</summary>
     Conflict,
+
+    /// <summary>A person decided about the attachment of the shared folder already.</summary>
+    SchonEntschieden,
 }
 
 /// <summary><see cref="Problem"/>: the sentence for the person; the default per failure comes from <see cref="PostfachTexte"/>.</summary>
@@ -146,4 +190,24 @@ public interface IPostfachImportService
     /// answer is the same as for a Mandant that does not exist. The file is stored anew there and deleted here.
     /// </summary>
     Task<PostfachImportResult<PostfachVerschoben>> VerschiebenAsync(Guid belegId, PostfachBelegVerschieben eingabe, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// A person says the Beleg is right in this Mandant: the hint that it looks like one of another Mandant, or that the
+    /// language model assigned it, is not shown any more.
+    /// </summary>
+    Task<PostfachImportResult<BelegInfo>> HinweisErledigenAsync(Guid belegId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Assigns an attachment of a shared folder that waits for a person: fetches it from the mailbox again and stores it as a
+    /// Beleg of <paramref name="mandantId"/>, a Mandant of that folder. Only for a person working in every Mandant of the
+    /// folder, asked through one of them; for anyone else the attachment does not exist. A second attempt after an
+    /// interruption completes the first.
+    /// </summary>
+    Task<PostfachImportResult<PostfachZugeordnet>> ZuordnenAsync(Guid zuordnungId, Guid mandantId, CancellationToken cancellationToken);
+
+    /// <summary>A person found that an attachment of a shared folder is no Beleg; nothing is stored. Same access as <see cref="ZuordnenAsync"/>.</summary>
+    Task<PostfachImportResult<bool>> VerwerfenAsync(Guid zuordnungId, CancellationToken cancellationToken);
+
+    /// <summary>The file of an attachment that waits, fetched for a look before deciding and never stored. Same access as <see cref="ZuordnenAsync"/>.</summary>
+    Task<PostfachImportResult<PostfachZuordnungDatei>> ZuordnungDateiAsync(Guid zuordnungId, CancellationToken cancellationToken);
 }

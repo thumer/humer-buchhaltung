@@ -67,6 +67,41 @@ internal static class PostfachSamples
         return (verbindung.Id, ordner.Id, ordnerKennung);
     }
 
+    /// <summary>
+    /// A connected mailbox at <paramref name="postfach"/> with one folder shared by <paramref name="mandantIds"/> (in that order),
+    /// written straight into the database as the administration would, and its lasting access in the secret store.
+    /// </summary>
+    public static async Task<(Guid VerbindungId, Guid SammelordnerId, string OrdnerKennung)> SammelordnerAsync(
+        ApiFactory factory,
+        PostfachFakes fakes,
+        FakePostfach postfach,
+        IReadOnlyList<Guid> mandantIds,
+        string pfad = "Posteingang",
+        string konto = "familie@example.invalid")
+    {
+        var ordnerKennung = $"sammel-{Neu()}";
+        postfach.Ordner(ordnerKennung, pfad);
+        await using var books = StandaloneAppDbContext.Create(factory.ConnectionString);
+        var jetzt = DateTimeOffset.UtcNow;
+        var verbindung = PostfachVerbindung.Create(Guid.CreateVersion7(), postfach.Anbieter, $"konto-{Neu()}", konto, jetzt, Administrator);
+        var sammelordner = PostfachSammelordner.Create(Guid.CreateVersion7(), verbindung.Id, ordnerKennung, pfad, AbholenAb, mandantIds, jetzt, Administrator);
+        books.AddRange(verbindung, sammelordner);
+        await books.SaveChangesAsync();
+        await fakes.Geheimnisse.SetzenAsync(PostfachGeheimnisse.Token(verbindung.Id), $"refresh-{verbindung.Id:N}", CancellationToken.None);
+        return (verbindung.Id, sammelordner.Id, ordnerKennung);
+    }
+
+    /// <summary>One more folder of a Mandant on an existing connection, as the administration would assign it.</summary>
+    public static async Task<string> WeitererOrdnerAsync(ApiFactory factory, FakePostfach postfach, Guid verbindungId, Guid mandantId, string pfad = "Posteingang/Vermittlung")
+    {
+        var ordnerKennung = $"ordner-{Neu()}";
+        postfach.Ordner(ordnerKennung, pfad);
+        await using var books = StandaloneAppDbContext.Create(factory.ConnectionString);
+        books.Add(PostfachOrdner.Create(Guid.CreateVersion7(), mandantId, verbindungId, ordnerKennung, pfad, AbholenAb, DateTimeOffset.UtcNow, Administrator));
+        await books.SaveChangesAsync();
+        return ordnerKennung;
+    }
+
     /// <summary>A new Mandant, created by the administrator and assigned to the given people.</summary>
     public static async Task<Guid> MandantAsync(HttpClient admin, string name, params Guid[] userIds)
     {
@@ -131,26 +166,39 @@ internal static class PostfachSamples
 }
 
 /// <summary>
-/// The pre-check „Beleg oder nicht“ without a language model: answers by the name of the attachment, counts what it was
-/// asked, and leaves the content at its end, so that storing it has to start from the beginning again.
+/// The judgement „Beleg oder nicht“ without a language model: answers by the name of the attachment (else
+/// <see cref="Standard"/>), records what it was asked with, and leaves the content at its end, so that storing it has to start
+/// from the beginning again.
 /// </summary>
 internal sealed class FakeVorpruefung : IPostfachImportVorpruefung
 {
     private readonly ConcurrentDictionary<string, int> _gefragt = new(StringComparer.Ordinal);
 
-    /// <summary>By file name; a name not listed is taken over.</summary>
-    public ConcurrentDictionary<string, PostfachVorpruefungErgebnis> Antworten { get; } = new(StringComparer.Ordinal);
+    /// <summary>By file name.</summary>
+    public ConcurrentDictionary<string, PostfachBeurteilung> Antworten { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The answer for a name not listed; without a language model there is no judgement.</summary>
+    public PostfachBeurteilung Standard { get; set; } = PostfachBeurteilung.Keine;
+
+    /// <summary>What each question came with, in order: file name, the firms offered, and whether only text was to be read.</summary>
+    public ConcurrentQueue<(string? Dateiname, IReadOnlyList<PostfachFirma> Firmen, bool OhneTextFragen)> Fragen { get; } = new();
 
     public int Gefragt(string dateiname) => _gefragt.GetValueOrDefault(dateiname);
 
-    public async Task<PostfachVorpruefungErgebnis> PruefenAsync(PostfachVorpruefungDatei datei, CancellationToken cancellationToken)
+    public static PostfachBeurteilung Ja(Guid? mandantId = null, bool bestaetigt = false, PostfachBelegArt art = PostfachBelegArt.Rechnung) =>
+        new(true, PostfachBelegUrteil.Ja, art, mandantId, bestaetigt);
+
+    public static PostfachBeurteilung Nein(PostfachBelegArt art = PostfachBelegArt.Werbung) => new(true, PostfachBelegUrteil.Nein, art, null, false);
+
+    public async Task<PostfachBeurteilung> BeurteilenAsync(PostfachVorpruefungDatei datei, IReadOnlyList<PostfachFirma> firmen, bool ohneTextFragen, CancellationToken cancellationToken)
     {
-        Assert.IsTrue(datei.Inhalt.CanSeek, "The pre-check gets a content it can read more than once.");
+        Assert.IsTrue(datei.Inhalt.CanSeek, "The judgement gets a content it can read more than once.");
         using var gelesen = new MemoryStream();
         await datei.Inhalt.CopyToAsync(gelesen, cancellationToken);
-        Assert.IsGreaterThan(0L, gelesen.Length, "The pre-check gets the content from its start.");
+        Assert.IsGreaterThan(0L, gelesen.Length, "The judgement gets the content from its start.");
         _gefragt.AddOrUpdate(datei.Dateiname ?? string.Empty, 1, (_, count) => count + 1);
-        return Antworten.TryGetValue(datei.Dateiname ?? string.Empty, out var antwort) ? antwort : PostfachVorpruefungErgebnis.Uebernehmen;
+        Fragen.Enqueue((datei.Dateiname, firmen, ohneTextFragen));
+        return Antworten.TryGetValue(datei.Dateiname ?? string.Empty, out var antwort) ? antwort : Standard;
     }
 }
 

@@ -158,6 +158,18 @@ public sealed class PostfachAnhang : IMandantOwned
     /// <summary>A person said the Beleg is right here.</summary>
     public void HinweisErledigen() => HinweisMandantId = null;
 
+    /// <summary>
+    /// A person confirmed the Mandant the language model chose: from now on it counts as chosen by a person, and the Beleg
+    /// no longer asks for a look at its firm.
+    /// </summary>
+    public void ZuordnungBestaetigen()
+    {
+        if (Zuordnung == PostfachZuordnungsart.Modell)
+        {
+            Zuordnung = PostfachZuordnungsart.Person;
+        }
+    }
+
     /// <summary>A person moved the Beleg to another Mandant; here only the record of the fetch stays.</summary>
     public void Verschieben()
     {

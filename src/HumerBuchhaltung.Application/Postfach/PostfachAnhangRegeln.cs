@@ -52,6 +52,29 @@ public static class PostfachAnhangRegeln
         return auswahl;
     }
 
+    /// <summary>
+    /// Whether an attachment of a shared folder is looked at at all: a file (not embedded) that the mailbox states to be a
+    /// PDF or a picture the application stores (JPEG, PNG, WebP), by its media type or the extension of its name. Nothing
+    /// else is loaded from a mailbox that holds private mail too; what is loaded is checked by its content afterwards.
+    /// </summary>
+    public static bool PdfOderBild(PostfachAnhangEintrag anhang)
+    {
+        ArgumentNullException.ThrowIfNull(anhang);
+        if (anhang.Eingebettet || !anhang.IstDatei)
+        {
+            return false;
+        }
+
+        var medientyp = anhang.Medientyp?.Split(';')[0].Trim().ToLowerInvariant();
+        if (medientyp is "application/pdf" or "image/jpeg" or "image/jpg" or "image/pjpeg" or "image/png" or "image/webp")
+        {
+            return true;
+        }
+
+        var endung = Path.GetExtension(anhang.Dateiname?.Trim() ?? string.Empty).ToLowerInvariant();
+        return endung is ".pdf" or ".jpg" or ".jpeg" or ".png" or ".webp";
+    }
+
     /// <summary>Whether an identifier of the provider can be kept to find the mail or attachment again.</summary>
     public static bool KennungPasst(string? kennung, int maxLength) =>
         !string.IsNullOrWhiteSpace(kennung) && kennung.Length <= maxLength;

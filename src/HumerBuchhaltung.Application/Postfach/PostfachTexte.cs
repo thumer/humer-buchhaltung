@@ -20,6 +20,36 @@ public static class PostfachTexte
 
     public const string Weitere = "Es warten noch weitere E-Mails; sie kommen beim nächsten Abholen dazu.";
 
+    /// <summary>Nothing of a shared folder is taken without a judgement; the mails wait in the mailbox until one is possible.</summary>
+    public const string NichtBeurteilt = "Aus dem gemeinsamen Ordner wird erst wieder abgeholt, wenn die Prüfung „Beleg oder nicht“ wieder möglich ist – das Sprachmodell ist nicht eingerichtet, hat nicht geantwortet oder sein Monatslimit ist erreicht. Die E-Mails bleiben bis dahin im Postfach.";
+
+    /// <summary>At a Beleg the language model assigned to this Mandant from a shared folder.</summary>
+    public const string VomModellZugeordnet = "Vom Postfach dieser Firma zugeordnet. Bitte prüfen, ob die Firma stimmt.";
+
+    /// <summary>At a Beleg that looks like one of another Mandant the person does not work in: the other Mandant is not named.</summary>
+    public const string VielleichtAndereFirma = "Gehört vielleicht nicht zu dieser Firma.";
+
+    /// <summary>At a Beleg that looks like one of another Mandant the person works in too.</summary>
+    public static string AndereFirma(string name) => $"Sieht nach einem Beleg für {name} aus.";
+
+    /// <summary>Why an attachment of a shared folder waits for a person, one fixed sentence per kind the model took it for.</summary>
+    public static string Zuordnung(PostfachBelegArt? art) => art switch
+    {
+        PostfachBelegArt.Rechnung => "Vermutlich eine Rechnung – die Firma ist nicht sicher.",
+        PostfachBelegArt.Gutschrift => "Vermutlich eine Gutschrift – die Firma ist nicht sicher.",
+        PostfachBelegArt.Kassenbon => "Vermutlich ein Kassenbon – die Firma ist nicht sicher.",
+        PostfachBelegArt.Zahlungsbestaetigung => "Vermutlich eine Zahlungsbestätigung – die Firma ist nicht sicher.",
+        PostfachBelegArt.Mahnung => "Vermutlich eine Mahnung – die Firma ist nicht sicher.",
+        PostfachBelegArt.Lieferschein => "Vermutlich ein Lieferschein – die Firma ist nicht sicher.",
+        PostfachBelegArt.Angebot => "Vermutlich ein Angebot – die Firma ist nicht sicher.",
+        null => "Ein Bild oder Scan ohne lesbaren Text – ob und zu welcher Firma er gehört, ist nicht sicher.",
+        _ => "Vielleicht ein Beleg – die Firma ist nicht sicher.",
+    };
+
+    /// <summary>Attachments of a shared folder wait that this person may not decide: only someone working in all its firms may.</summary>
+    public static string ZuordnenVerborgen(int anzahl) =>
+        $"{Zahl(anzahl, "Anhang aus dem gemeinsamen Ordner wartet", "Anhänge aus dem gemeinsamen Ordner warten")} darauf, einer Firma zugeordnet zu werden. Das kann nur jemand, der für alle Firmen dieses Ordners zuständig ist.";
+
     private static readonly CultureInfo Deutsch = CultureInfo.GetCultureInfo("de-AT");
 
     /// <summary>What became of one attachment, as one sentence.</summary>
@@ -53,22 +83,28 @@ public static class PostfachTexte
     };
 
     /// <summary>
-    /// What one fetch did: „2 Belege aus 3 E-Mails übernommen.“, „Nichts Neues.“, with a second sentence when something was
-    /// not taken over.
+    /// What one fetch did: „2 Belege aus 3 E-Mails übernommen.“, „Nichts Neues.“, with a further sentence when something was
+    /// not taken over and when attachments of a shared folder now wait to be assigned to a firm.
     /// </summary>
-    public static string Abgeholt(int nachrichten, int belege, int nichtUebernommen)
+    public static string Abgeholt(int nachrichten, int belege, int nichtUebernommen, int zuzuordnen = 0)
     {
+        var zuordnen = zuzuordnen == 0
+            ? null
+            : $"{Zahl(zuzuordnen, "Anhang aus dem gemeinsamen Ordner ist", "Anhänge aus dem gemeinsamen Ordner sind")} einer Firma zuzuordnen.";
         if (nachrichten == 0)
         {
-            return "Nichts Neues.";
+            return zuordnen ?? "Nichts Neues.";
         }
 
         var satz = belege == 0
             ? $"{Zahl(nachrichten, "neue E-Mail", "neue E-Mails")}, kein Beleg übernommen."
             : $"{Zahl(belege, "Beleg", "Belege")} aus {Zahl(nachrichten, "E-Mail", "E-Mails")} übernommen.";
-        return nichtUebernommen == 0
-            ? satz
-            : $"{satz} {Zahl(nichtUebernommen, "Anhang ist", "Anhänge sind")} unter „Aus dem Postfach“ zu klären.";
+        if (nichtUebernommen > 0)
+        {
+            satz = $"{satz} {Zahl(nichtUebernommen, "Anhang ist", "Anhänge sind")} unter „Aus dem Postfach“ zu klären.";
+        }
+
+        return zuordnen is null ? satz : $"{satz} {zuordnen}";
     }
 
     /// <summary>The monthly limit of recognitions of fetched Belege is reached; the rest waits.</summary>
@@ -79,7 +115,7 @@ public static class PostfachTexte
     public static string Fehler(PostfachImportFailure failure) => failure switch
     {
         PostfachImportFailure.NotFound => "Das gibt es in diesem Mandanten nicht (mehr).",
-        PostfachImportFailure.KeinOrdner => "Diesem Mandanten ist kein Ordner eines Postfachs zugeordnet. Das macht ein Administrator unter Verwaltung › Postfach.",
+        PostfachImportFailure.KeinOrdner => "Diesem Mandanten ist weder ein eigener noch ein gemeinsamer Ordner eines Postfachs zugeordnet. Das macht ein Administrator unter Verwaltung › Postfach.",
         PostfachImportFailure.LaeuftGerade => "Gerade wird schon abgeholt. Bitte einen Moment warten und die Seite neu laden.",
         PostfachImportFailure.PostfachGestoert => NeuVerbinden,
         PostfachImportFailure.NichtErreichbar => "Das Postfach antwortet gerade nicht. Bitte später noch einmal versuchen; im Hintergrund wird regelmäßig abgeholt.",
@@ -90,6 +126,7 @@ public static class PostfachTexte
         PostfachImportFailure.VorschlagDerErkennung => "Aus diesem Beleg liegt ein Vorschlag der Belegerkennung im Eingang. Verschieben lehnt diesen Vorschlag mit ab.",
         PostfachImportFailure.ZielNichtGefunden => "Diesen Mandanten gibt es nicht, oder er ist diesem Zugang nicht zugeordnet.",
         PostfachImportFailure.Conflict => "Der Beleg wurde gerade anderswo geändert. Bitte die Seite neu laden und es noch einmal versuchen.",
+        PostfachImportFailure.SchonEntschieden => "Über diesen Anhang hat schon jemand entschieden. Bitte die Seite neu laden.",
         _ => throw new ArgumentOutOfRangeException(nameof(failure), failure, "Unknown failure of the Postfachimport."),
     };
 

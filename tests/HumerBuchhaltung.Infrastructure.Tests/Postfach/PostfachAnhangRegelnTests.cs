@@ -93,4 +93,25 @@ public sealed class PostfachAnhangRegelnTests
             new[] { PostfachAnhangErgebnis.KeinBeleg, PostfachAnhangErgebnis.NichtUnterstuetzt, PostfachAnhangErgebnis.ZuGross, PostfachAnhangErgebnis.ZuViele, PostfachAnhangErgebnis.NichtLesbar },
             zuKlaeren);
     }
+
+    [TestMethod]
+    [DataRow("rechnung.pdf", "application/pdf", true)]
+    [DataRow("scan", "application/PDF; name=scan", true)]
+    [DataRow("foto.jpeg", null, true)]
+    [DataRow("bild", "image/webp", true)]
+    [DataRow("BON.PNG", "application/octet-stream", true)]
+    [DataRow("notiz.txt", "text/plain", false)]
+    [DataRow("tabelle.xlsx", null, false)]
+    [DataRow(null, null, false)]
+    public void PdfOderBild_ByStatedTypeOrExtension(string? dateiname, string? medientyp, bool erwartet)
+    {
+        Assert.AreEqual(erwartet, PostfachAnhangRegeln.PdfOderBild(new PostfachAnhangEintrag("a", dateiname, medientyp, 100, false, true)));
+    }
+
+    [TestMethod]
+    public void PdfOderBild_NeverForAnEmbeddedPictureOrSomethingThatIsNoFile()
+    {
+        Assert.IsFalse(PostfachAnhangRegeln.PdfOderBild(new PostfachAnhangEintrag("a", "logo.png", "image/png", 100, true, true)));
+        Assert.IsFalse(PostfachAnhangRegeln.PdfOderBild(new PostfachAnhangEintrag("b", "weiter.pdf", "application/pdf", 100, false, false)));
+    }
 }

@@ -102,6 +102,14 @@ public sealed class BackupRestoreTests
                 nachricht,
                 PostfachAnhang.Create(Guid.CreateVersion7(), mandantId, nachricht.Id, 1, "t10-anhang", "agb.pdf", 4096, PostfachAnhangErgebnis.KeinBeleg, PostfachBelegArt.Agb, null));
             await books.SaveChangesAsync();
+
+            // A folder shared by the Mandant, a mail looked at in it and an attachment that waits for a person.
+            var sammelordner = PostfachSammelordner.Create(Guid.CreateVersion7(), verbindung.Id, "t10-sammelordner", "Posteingang", new DateOnly(2026, 12, 1), [mandantId], jetzt, BuchhaltungSamples.ByTester.UserId);
+            books.AddRange(
+                sammelordner,
+                PostfachSichtung.Create(Guid.CreateVersion7(), sammelordner.Id, "t10-gesichtet", jetzt, PostfachSichtungErgebnis.ZuKlaeren),
+                PostfachZuordnung.Create(Guid.CreateVersion7(), sammelordner.Id, "t10-gesichtet", "t10-wartet", jetzt, "kasse@markt.example.invalid", "Ihr Einkauf", "bon.jpg", 2048, PostfachBelegArt.Kassenbon, null, jetzt));
+            await books.SaveChangesAsync();
         }
 
         var documents = s_factory.Services.GetRequiredService<IDocumentStore>();
@@ -234,6 +242,11 @@ public sealed class BackupRestoreTests
             }
 
             Assert.IsNotEmpty(before["[ops].[PostfachVerbindungen]"], "The rehearsal must cover the connections to the mailboxes.");
+            foreach (var table in new[] { "PostfachSammelordner", "PostfachSammelordnerMandanten", "PostfachSichtungen", "PostfachZuordnungen" })
+            {
+                Assert.IsNotEmpty(before[$"[ops].[{table}]"], $"The rehearsal must cover the shared folders: {table}.");
+            }
+
             Assert.AreEqual(before.Sum(entry => (long)entry.Value.Length) - 1, restored.Rows);
 
             // The fixed-length checksums of the takeover come back exactly, without padding or trimming.

@@ -30,10 +30,19 @@ internal sealed class PostfachImportSperre : IAsyncDisposable
     }
 
     /// <summary>The lock for the Mandant, or null when a fetch for it runs right now.</summary>
-    public static async Task<PostfachImportSperre?> TryAsync(DatabaseConnectionString connectionString, Guid mandantId, CancellationToken cancellationToken)
+    public static Task<PostfachImportSperre?> TryAsync(DatabaseConnectionString connectionString, Guid mandantId, CancellationToken cancellationToken) =>
+        TryAsync(connectionString, string.Create(CultureInfo.InvariantCulture, $"postfach/{mandantId:N}"), cancellationToken);
+
+    /// <summary>
+    /// The lock for a folder several Mandanten share, or null when one of them reads it right now: the fetch of each of its
+    /// Mandanten reads it, one at a time.
+    /// </summary>
+    public static Task<PostfachImportSperre?> FuerSammelordnerAsync(DatabaseConnectionString connectionString, Guid sammelordnerId, CancellationToken cancellationToken) =>
+        TryAsync(connectionString, string.Create(CultureInfo.InvariantCulture, $"postfach-sammelordner/{sammelordnerId:N}"), cancellationToken);
+
+    private static async Task<PostfachImportSperre?> TryAsync(DatabaseConnectionString connectionString, string resource, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(connectionString);
-        var resource = string.Create(CultureInfo.InvariantCulture, $"postfach/{mandantId:N}");
         var connection = new SqlConnection(new SqlConnectionStringBuilder(connectionString.Value) { Pooling = false }.ConnectionString);
         try
         {
