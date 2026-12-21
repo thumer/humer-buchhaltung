@@ -1,5 +1,5 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
-import type { BuchungEingabe as ApiEingabe, BuchungUva, BuchungView } from '../../api/buchungen.ts'
+import type { BuchungEingabe as ApiEingabe, BuchungUva, BuchungView, Zaehlauskunft } from '../../api/buchungen.ts'
 import { regelwerkDesJahres, regelwerkeQuery } from '../../api/regelwerke.ts'
 import { stammdatenQuery, type StoredRecord } from '../../api/stammdaten.ts'
 import type { BuchungAusVorlage } from '../../api/vorlagen.ts'
@@ -39,6 +39,8 @@ export interface EchteBuchung extends Buchung {
   rechnung: NonNullable<BuchungView['rechnung']> | null
   /** Kategorie names by ID, as the server sent them with the positions. */
   kategorieNamen: Readonly<Record<string, string>>
+  /** Where it counts and which day decided it, with the server's sentence; none for a Vorschlag. */
+  zaehlt?: Zaehlauskunft
 }
 
 const bekannteSchluessel: readonly SteuerschluesselKey[] = ['USt20', 'USt10', 'USt0', 'RC', 'VSt20', 'VSt10', 'VSt0']
@@ -93,6 +95,7 @@ export function zuBuchung(view: BuchungView): EchteBuchung {
     jahresuebernahme: view.jahresuebernahme,
     rechnung: view.rechnung ?? null,
     kategorieNamen: Object.fromEntries(view.positionen.map((position) => [position.kategorieId, position.kategorieName])),
+    zaehlt: view.zaehlt ?? undefined,
   }
 }
 

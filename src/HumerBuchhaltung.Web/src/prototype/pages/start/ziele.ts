@@ -1,5 +1,6 @@
 import { useNavigate } from '@tanstack/react-router'
 import { useMandantId } from '../../../app/mandantContext.ts'
+import { jahreswechselAnker } from '../../../auswertung/texte.ts'
 
 /** Where a number or the next step on the start page leads. The year stays as chosen unless a target names its own. */
 export type Ziel =
@@ -26,6 +27,8 @@ export type Ziel =
   | { seite: 'bank' }
   /** The pairs of Buchungen that likely count one business case twice. */
   | { seite: 'doppelte' }
+  /** The payments around the turn of the year nobody decided about, on the Einnahmen-Ausgaben-Rechnung of the chosen year. */
+  | { seite: 'jahreswechsel' }
   /** The Arbeitnehmerveranlagung of a year (usually the year before the chosen one). */
   | { seite: 'veranlagung'; jahr: number }
   /** The Lohnzettel of a year. */
@@ -74,6 +77,9 @@ export function useGeheZu(): (ziel: Ziel) => void {
         return
       case 'doppelte':
         void navigate({ to: '/m/$mandantId/buchungen/doppelte', params })
+        return
+      case 'jahreswechsel':
+        void navigate({ to: '/m/$mandantId/einnahmen-ausgaben', params, hash: jahreswechselAnker })
         return
       case 'veranlagung':
         void navigate({ to: '/m/$mandantId/veranlagung', params, search: { jahr: ziel.jahr } })

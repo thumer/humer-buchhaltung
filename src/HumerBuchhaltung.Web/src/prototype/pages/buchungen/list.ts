@@ -56,6 +56,17 @@ export function fehltBankzeile(row: Pick<BuchungRow, 'buchung' | 'bankzeilen'>):
   return Boolean(buchung.zahlungsdatum) && buchung.zahlungsweg === 'Bank' && row.bankzeilen.length === 0 && !imStornoPaar(buchung)
 }
 
+/**
+ * Where a row counts when its Belegdatum lies in another period, in a few words from the server's data: „zählt im 1. Quartal
+ * 2027“, without UVA „zählt im Jahr 2027“. None while the Belegdatum lies where it counts (`zaehlt.belegdatumWoanders`).
+ */
+export function zaehltWoanders(buchung: Pick<EchteBuchung, 'zaehlt'>): string | undefined {
+  const zaehlt = buchung.zaehlt
+  if (!zaehlt?.belegdatumWoanders) return undefined
+  if (zaehlt.uvaBezeichnung) return `zählt im ${zaehlt.uvaBezeichnung}`
+  return zaehlt.eaJahr !== null ? `zählt im Jahr ${zaehlt.eaJahr}` : undefined
+}
+
 /** What the list says about the Privatanteil: „40 % privat“, or just „Privatanteil“ when the positions differ. */
 export function privatanteilText(positionen: readonly Pick<Position, 'privatanteilProzent'>[]): string | undefined {
   const prozente = new Set(positionen.map((position) => position.privatanteilProzent ?? 0))
