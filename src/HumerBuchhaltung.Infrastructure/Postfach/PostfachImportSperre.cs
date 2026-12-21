@@ -40,6 +40,13 @@ internal sealed class PostfachImportSperre : IAsyncDisposable
     public static Task<PostfachImportSperre?> FuerSammelordnerAsync(DatabaseConnectionString connectionString, Guid sammelordnerId, CancellationToken cancellationToken) =>
         TryAsync(connectionString, string.Create(CultureInfo.InvariantCulture, $"postfach-sammelordner/{sammelordnerId:N}"), cancellationToken);
 
+    /// <summary>
+    /// The lock for one attachment that waits for a person, or null when someone decides about it right now: assigned or
+    /// discarded once, by one person.
+    /// </summary>
+    public static Task<PostfachImportSperre?> FuerZuordnungAsync(DatabaseConnectionString connectionString, Guid zuordnungId, CancellationToken cancellationToken) =>
+        TryAsync(connectionString, string.Create(CultureInfo.InvariantCulture, $"postfach-zuordnung/{zuordnungId:N}"), cancellationToken);
+
     private static async Task<PostfachImportSperre?> TryAsync(DatabaseConnectionString connectionString, string resource, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(connectionString);

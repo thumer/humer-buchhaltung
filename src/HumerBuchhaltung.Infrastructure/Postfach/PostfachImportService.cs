@@ -1182,6 +1182,14 @@ internal sealed partial class PostfachImportService(
         }
 
         var person = Person();
+
+        // One decision at a time: two people choosing different Mandanten at once must not leave a Beleg in both.
+        await using var sperre = await PostfachImportSperre.FuerZuordnungAsync(datenbank, zuordnung.Id, cancellationToken);
+        if (sperre is null || !await NochOffenAsync(zuordnung.Id, cancellationToken))
+        {
+            return PostfachImportResult<PostfachZugeordnet>.Failed(PostfachImportFailure.SchonEntschieden);
+        }
+
         var (geholt, fehler) = await HolenAsync<PostfachZugeordnet>(zuordnung, sammelordner, cancellationToken);
         if (geholt is null)
         {
@@ -1221,6 +1229,12 @@ internal sealed partial class PostfachImportService(
         }
 
         var person = Person();
+        await using var sperre = await PostfachImportSperre.FuerZuordnungAsync(datenbank, zuordnung.Id, cancellationToken);
+        if (sperre is null || !await NochOffenAsync(zuordnung.Id, cancellationToken))
+        {
+            return PostfachImportResult<bool>.Failed(PostfachImportFailure.SchonEntschieden);
+        }
+
         var jetzt = time.GetUtcNow();
         await AendernAsync<PostfachZuordnung>(zuordnung.Id, entry => entry.Verwerfen(jetzt, person), cancellationToken);
         LogDiscarded(logger, zuordnung.Id);
@@ -1249,6 +1263,10 @@ internal sealed partial class PostfachImportService(
         // The temporary file goes with the stream once the answer is sent; nothing is kept.
         return PostfachImportResult<PostfachZuordnungDatei>.Ok(new PostfachZuordnungDatei(geholt.Spool.OpenContent(), geholt.MediaType, zuordnung.Dateiname, geholt.Spool.Sha256));
     }
+
+    /// <summary>Whether nobody decided about the waiting attachment yet – asked again once its lock is held.</summary>
+    private Task<bool> NochOffenAsync(Guid zuordnungId, CancellationToken cancellationToken) =>
+        context.Set<PostfachZuordnung>().AsNoTracking().AnyAsync(entry => entry.Id == zuordnungId && entry.Stand == PostfachZuordnungStand.Offen, cancellationToken);
 
     /// <summary>
     /// An attachment that waits, with its shared folder – only for a person working in every Mandant of the folder and asking

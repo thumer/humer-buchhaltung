@@ -300,6 +300,38 @@ public sealed class PostfachSammelordnerTests
     }
 
     [TestMethod]
+    public async Task Zuordnen_WhileSomeoneElseDecides_IsRefused_AndStoresNothing()
+    {
+        using var familie = await FamilieAsync();
+        var marker = PostfachSamples.Neu();
+        var anhang = PostfachSamples.Pdf($"bon-{marker}");
+        s_urteil.Antworten[anhang.Dateiname!] = FakeVorpruefung.Ja();
+        s_fakes.Microsoft.Legen(familie.OrdnerKennung, Mail($"mail-{marker}", anhang));
+        await AbholenAsync(familie.Beide, familie.PostfachA);
+        var zuordnungId = (await UebersichtAsync(familie.Beide, familie.PostfachA)).Zuordnen.Single().Id;
+        var datenbank = new HumerBuchhaltung.Infrastructure.Backup.DatabaseConnectionString(s_factory.ConnectionString);
+
+        // Another request holds the decision about this attachment, as it does while it stores the Beleg.
+        await using (var andere = await PostfachImportSperre.FuerZuordnungAsync(datenbank, zuordnungId, CancellationToken.None))
+        {
+            Assert.IsNotNull(andere);
+            using var zuordnen = await ZuordnenAsync(familie.Beide, familie.PostfachB, zuordnungId, familie.B);
+            using var verwerfen = await familie.Beide.PostAsync($"{familie.PostfachA}/zuordnungen/{zuordnungId}/verwerfen", null);
+
+            Assert.AreEqual((HttpStatusCode.Conflict, HttpStatusCode.Conflict), (zuordnen.StatusCode, verwerfen.StatusCode));
+            Assert.AreEqual(PostfachTexte.Fehler(PostfachImportFailure.SchonEntschieden), (await zuordnen.Content.ReadFromJsonAsync<ProblemDetails>())!.Detail);
+            Assert.IsEmpty(await BelegeAsync(familie.Beide, familie.B), "Nothing is stored while someone else decides.");
+            Assert.AreEqual(zuordnungId, (await UebersichtAsync(familie.Beide, familie.PostfachA)).Zuordnen.Single().Id, "It still waits.");
+        }
+
+        // Once that request is through without a decision, the next one decides.
+        using var danach = await ZuordnenAsync(familie.Beide, familie.PostfachA, zuordnungId, familie.A);
+        Assert.AreEqual(HttpStatusCode.OK, danach.StatusCode, await danach.Content.ReadAsStringAsync());
+        Assert.HasCount(1, await BelegeAsync(familie.Beide, familie.A));
+        Assert.IsEmpty(await BelegeAsync(familie.Beide, familie.B));
+    }
+
+    [TestMethod]
     public async Task Zuordnen_ASecondAttempt_CompletesWhatTheFirstLeftHalfDone()
     {
         using var familie = await FamilieAsync();

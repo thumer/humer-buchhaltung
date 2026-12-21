@@ -74,7 +74,7 @@ Er wird mit abgeholt, wenn für eine seiner Firmen abgeholt wird (Hintergrund od
 
 4. Ist über jeden Anhang entschieden, wird die E-Mail als angesehen festgehalten – nur Kennung, Zeitpunkt und Ergebnis.
 
-„Zuordnen“: Die Person wählt eine Firma des Ordners; die Anwendung holt die Datei noch einmal, legt sie dort ab („von Hand zugeordnet“) und leert Absender, Betreff und Dateiname in der wartenden Zeile. „Kein Beleg“ leert sie ebenso. Hat der Inhaber die E-Mail inzwischen gelöscht, sagt die Anwendung das; die Zeile lässt sich dann nur noch verwerfen.
+„Zuordnen“: Die Person wählt eine Firma des Ordners; die Anwendung holt die Datei noch einmal, legt sie dort ab („von Hand zugeordnet“) und leert Absender, Betreff und Dateiname in der wartenden Zeile. „Kein Beleg“ leert sie ebenso. Hat der Inhaber die E-Mail inzwischen gelöscht, sagt die Anwendung das; die Zeile lässt sich dann nur noch verwerfen. Über einen wartenden Anhang entscheidet immer nur eine Anfrage zugleich (Sperre je Anhang): Wählen zwei Personen im selben Augenblick verschiedene Firmen, gewinnt eine, und die andere liest „Über diesen Anhang hat schon jemand entschieden“.
 
 Es gibt bewusst keinen Merker „bis hierher gelesen“ beim Anbieter (kein Delta-Token): Jeder Lauf listet ab „Abholen ab“ und vergleicht mit den eigenen Zeilen. Das ist bei beiden Anbietern dieselbe Logik und findet auch eine alte E-Mail, die jemand später in den Ordner legt.
 
