@@ -37,7 +37,11 @@ internal sealed record RechnungPdfPosition(
     decimal? ProvisionssatzProzent,
     bool ProvisionVonHand = false);
 
-/// <summary>Everything an invoice or Stornorechnung prints; every figure comes from <see cref="Betraege"/>, the Fachkern's result.</summary>
+/// <summary>
+/// Everything an invoice or Stornorechnung prints; every figure comes from <see cref="Betraege"/>, the Fachkern's result.
+/// <see cref="AuftragsangabenDrucken"/>: the order details under a commission line are printed (otherwise none at all).
+/// <see cref="Vorschau"/>: a draft shown before issuing; every page carries a large, light „Vorschau“ behind the content.
+/// </summary>
 internal sealed record RechnungPdfDaten(
     Guid RechnungId,
     RechnungArt Art,
@@ -58,12 +62,15 @@ internal sealed record RechnungPdfDaten(
     Zahlungskonto? Konto,
     string? StornoVonNummer,
     DateOnly? StornoVonDatum,
-    DateTimeOffset Erstellt);
+    DateTimeOffset Erstellt,
+    bool AuftragsangabenDrucken = true,
+    bool Vorschau = false);
 
 /// <summary>
 /// An invoice as a calm A4 portrait PDF (requirement H-03): letterhead of the Mandant, the recipient, number and dates, the
-/// service period, the lines (a commission line with order number, order sum and rate), the sums per tax rate or the note
-/// on the exemption, the payment note and the mandatory details of the issuer in the footer. The PDF only lays out: every
+/// service period, the lines (a commission line with order number, order sum and rate, unless the invoice says not to), the
+/// sums per tax rate or the note on the exemption, the texts, the payment note last, and the mandatory details of the issuer
+/// in the footer. The PDF only lays out: every
 /// amount is the one the Fachkern calculated. The invoice's ID goes into the properties of the file, so that no two
 /// invoices are ever the same file (the Belege recognise a file by its checksum).
 /// </summary>
@@ -86,9 +93,10 @@ internal static class RechnungPdf
         var storno = daten.Art == RechnungArt.Stornorechnung;
         var titel = storno ? "Stornorechnung" : "Rechnung";
         var kleinunternehmer = daten.Umsatzsteuer == UmsatzsteuerStatus.Kleinunternehmer;
-        return Dokument(daten.Aussteller, $"{titel} {daten.Nummer}", $"Rechnung {daten.RechnungId:D}", daten.Erstellt, column =>
+        var kennung = daten.Vorschau ? $"Vorschau Rechnung {daten.RechnungId:D}" : $"Rechnung {daten.RechnungId:D}";
+        return Dokument(daten.Aussteller, $"{(daten.Vorschau ? "Vorschau " : string.Empty)}{titel} {daten.Nummer}", kennung, daten.Erstellt, vorschau: daten.Vorschau, inhalt: column =>
         {
-            Kopfbereich(column, daten.Aussteller, daten.Empfaenger,
+            Kopfbereich(column, daten.Empfaenger,
             [
                 (storno ? "Stornorechnung Nr." : "Rechnung Nr.", daten.Nummer),
                 ("Rechnungsdatum", Datum(daten.Rechnungsdatum)),
@@ -122,19 +130,25 @@ internal static class RechnungPdf
                 column.Item().PaddingTop(6).Text(text);
             }
 
-            column.Item().PaddingTop(10).Text(storno
-                ? "Der Betrag wird mit der aufgehobenen Rechnung verrechnet. Wurde sie bereits bezahlt, erhalten Sie den Betrag gesondert zurück."
-                : Zahlungshinweis(daten));
-
             if (daten.Schlusstext is { Length: > 0 } schluss)
             {
                 column.Item().PaddingTop(6).Text(schluss);
             }
+
+            // The payment note is the last thing to read: where the money goes, or how the Stornorechnung is settled.
+            column.Item().PaddingTop(10).Text(storno
+                ? "Der Betrag wird mit der aufgehobenen Rechnung verrechnet. Wurde sie bereits bezahlt, erhalten Sie den Betrag gesondert zurück."
+                : Zahlungshinweis(daten));
         });
     }
 
-    /// <summary>The frame shared by invoice and reminder: A4 portrait, the issuer's mandatory details in the footer, page x of y.</summary>
-    internal static byte[] Dokument(Briefkopf aussteller, string titel, string kennung, DateTimeOffset erstellt, Action<ColumnDescriptor> inhalt)
+    /// <summary>
+    /// The frame shared by invoice and reminder: A4 portrait, the letterhead (name, street and „PLZ Ort“ on lines of their own,
+    /// the contact line), the issuer's mandatory details in the footer, page x of y. With <paramref name="vorschau"/> every page
+    /// carries a large, very light, diagonal „Vorschau“ in its background layer, which takes no space: the pages break exactly
+    /// as without it.
+    /// </summary>
+    internal static byte[] Dokument(Briefkopf aussteller, string titel, string kennung, DateTimeOffset erstellt, Action<ColumnDescriptor> inhalt, bool vorschau = false)
     {
         QuestPdfLizenz.Sicherstellen();
         var document = Document.Create(container => container.Page(page =>
@@ -145,11 +159,19 @@ internal static class RechnungPdf
             page.MarginBottom(1.4f, Unit.Centimetre);
             page.PageColor(Colors.White);
             page.DefaultTextStyle(style => style.FontSize(9.5f).FontColor(Ink).LineHeight(1.3f));
+            if (vorschau)
+            {
+                Wasserzeichen(page.Background());
+            }
 
             page.Header().Column(header =>
             {
                 header.Item().Text(aussteller.Name).FontSize(14).SemiBold().FontColor(Accent);
-                header.Item().Text(string.Join(" · ", new[] { aussteller.Strasse, aussteller.PlzOrt }.Where(teil => teil.Length > 0))).FontColor(Muted);
+                foreach (var zeile in new[] { aussteller.Strasse, aussteller.PlzOrt }.Where(teil => teil.Length > 0))
+                {
+                    header.Item().Text(zeile).FontColor(Muted);
+                }
+
                 var kontakt = string.Join(" · ", new[] { aussteller.Telefon is { } telefon ? $"Tel. {telefon}" : null, aussteller.Email }.OfType<string>());
                 if (kontakt.Length > 0)
                 {
@@ -193,15 +215,17 @@ internal static class RechnungPdf
             .GeneratePdf();
     }
 
-    /// <summary>The recipient on the left (as for a window envelope), the facts of the document on the right.</summary>
-    internal static void Kopfbereich(ColumnDescriptor column, Briefkopf aussteller, RechnungEmpfaenger empfaenger, IReadOnlyList<(string Label, string Wert)> angaben)
+    /// <summary>
+    /// The recipient on the left (as for a window envelope), the facts of the document on the right. No sender line above the
+    /// recipient: the letterhead says who writes.
+    /// </summary>
+    internal static void Kopfbereich(ColumnDescriptor column, RechnungEmpfaenger empfaenger, IReadOnlyList<(string Label, string Wert)> angaben)
     {
         column.Item().Row(row =>
         {
             row.RelativeItem(3).Column(adresse =>
             {
-                adresse.Item().Text($"{aussteller.Name}, {aussteller.Strasse}, {aussteller.PlzOrt}").FontSize(7).FontColor(Muted);
-                adresse.Item().PaddingTop(4).Text(empfaenger.Name).SemiBold();
+                adresse.Item().Text(empfaenger.Name).SemiBold();
                 foreach (var zeile in new[]
                          {
                              empfaenger.Zusatz,
@@ -274,7 +298,7 @@ internal static class RechnungPdf
                 Zelle(table.Cell()).Column(text =>
                 {
                     text.Item().Text(position.Bezeichnung);
-                    if (Auftrag(position) is { } auftrag)
+                    if (daten.AuftragsangabenDrucken && Auftrag(position) is { } auftrag)
                     {
                         text.Item().Text(auftrag).FontSize(8).FontColor(Muted);
                     }
@@ -346,6 +370,23 @@ internal static class RechnungPdf
                 : position.ProvisionssatzProzent is { } satz ? $"Provision {ProzentFest(satz)}" : null,
         }.OfType<string>().ToList();
         return teile.Count == 0 ? null : string.Join(" · ", teile);
+    }
+
+    /// <summary>
+    /// „Vorschau“ large, very light and diagonal across the middle of the page, so that a preview is never taken for the
+    /// invoice. The background layer spans the whole page and takes no space from the content. The word is centred on the
+    /// page and turned about its own centre (QuestPDF turns about the centre of what the content measures).
+    /// </summary>
+    private static void Wasserzeichen(IContainer hintergrund)
+    {
+        hintergrund
+            .AlignCenter()
+            .AlignMiddle()
+            .Rotate(-40)
+            .Text("Vorschau")
+            .FontSize(80)
+            .SemiBold()
+            .FontColor(Colors.Grey.Lighten3);
     }
 
     /// <summary>A rate whose „%“ never wraps to a line of its own: „2,5 %“ with a non-breaking space before the sign.</summary>

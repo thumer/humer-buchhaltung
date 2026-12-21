@@ -64,6 +64,14 @@ export async function api<T = void>(
     return (response.status === 204 ? undefined : await response.json()) as T
   }
 
+  throw await apiErrorFrom(response, path)
+}
+
+/**
+ * The ApiError for an answer that is not ok, as `api` throws it; for callers that fetch something other than JSON
+ * (a PDF) themselves. `path` is the address below `/api`.
+ */
+export async function apiErrorFrom(response: Response, path: string): Promise<ApiError> {
   // The session ended (expired, deactivated, signed out elsewhere): tell the application,
   // which then shows the sign-in page instead of error messages on every list.
   if (response.status === 401 && !path.startsWith('/auth/')) {
@@ -76,7 +84,7 @@ export async function api<T = void>(
     problem?.title ??
     fallbackMessages[response.status] ??
     `Unerwarteter Fehler (Status ${response.status}).`
-  throw new ApiError(response.status, message, problem?.errors, problem?.title, problem ?? {})
+  return new ApiError(response.status, message, problem?.errors, problem?.title, problem ?? {})
 }
 
 async function readProblem(response: Response): Promise<ProblemDetails | undefined> {
