@@ -39,7 +39,7 @@ Was abgeholt wird, liegt wie ein hochgeladener Beleg unter „Noch nicht gebucht
 
 **Am Beleg** steht, womit er kam: „per E-Mail am … von … – Betreff“, bei einem Beleg aus dem gemeinsamen Ordner mit dem Zusatz „vom Postfach zugeordnet“ oder „von Hand zugeordnet“. Dazu gegebenenfalls ein Hinweis mit „Verschieben …“ und „Passt hier“:
 
-- „Vom Postfach dieser Firma zugeordnet. Bitte prüfen, ob die Firma stimmt.“ – bei jedem Beleg, den das Modell zugeordnet hat, bis er gebucht oder der Hinweis abgehakt ist.
+- „Vom Postfach dieser Firma zugeordnet. Bitte prüfen, ob die Firma stimmt.“ – bei jedem Beleg, den das Modell zugeordnet hat, bis eine Person die Buchung bestätigt oder den Hinweis abgehakt hat. Ein Vorschlag der Belegerkennung zählt nicht als gebucht: Der Hinweis steht dann auch im Eingang neben dem Vorschlag, mit denselben zwei Knöpfen.
 - „Sieht nach einem Beleg für … aus.“ – der Beleg lag im Ordner dieser Firma, der Text nennt aber eine andere. Den Namen der anderen Firma sieht nur, wer dort arbeitet; sonst heißt es „Gehört vielleicht nicht zu dieser Firma.“
 
 **„Zu anderem Mandanten verschieben“:** Liegt ein Beleg bei der falschen Firma, verschiebt man ihn in der Belegprüfung – in einen Mandanten, dem man selbst zugeordnet ist, und nur solange der Beleg noch endgültig gelöscht werden dürfte (also nichts Bestätigtes belegt). Die Datei wird dort neu abgelegt und hier entfernt. Im Postfach ändert sich nichts.

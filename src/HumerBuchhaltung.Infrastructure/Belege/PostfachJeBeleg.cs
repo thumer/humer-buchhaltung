@@ -18,7 +18,8 @@ internal static class PostfachJeBeleg
     /// The hint at the Beleg: one that looks like a Beleg of another Mandant names that Mandant only when
     /// <paramref name="meineMandanten"/> holds it (the person works there), and then by <paramref name="namen"/>; else it says
     /// only that the firm may be wrong. One that the language model gave to this Mandant from a shared folder asks for a look
-    /// while it is not booked (<paramref name="gebucht"/>). A person who dismisses the hint ends both.
+    /// while it is not booked (<paramref name="gebucht"/>: at a confirmed Buchung – a Vorschlag of the recognition does not
+    /// count). A person who dismisses the hint ends both.
     /// </remarks>
     public static async Task<Dictionary<Guid, BelegPostfach>> LesenAsync(
         AppDbContext context,

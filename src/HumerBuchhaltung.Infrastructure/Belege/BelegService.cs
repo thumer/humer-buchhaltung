@@ -199,7 +199,20 @@ internal sealed partial class BelegService(
         var uebernahmen = await Buchhaltung.Jahresuebernahmen.FuerBuchungenAsync(context, erzeugt, cancellationToken);
         var aufbewahren = await AufbewahrenBisAsync([.. belege.Select(beleg => beleg.BuchungId).OfType<Guid>().Distinct()], cancellationToken);
         var erkannt = await ErkanntJeBeleg.LesenAsync(context, ids, cancellationToken);
-        var gebucht = belege.Where(beleg => beleg.BuchungId is not null || lohnzettelFuer.ContainsKey(beleg.Id)).Select(beleg => beleg.Id).ToHashSet();
+
+        // For the hint of the mailbox, booked is a Beleg at a confirmed Buchung or a Lohnzettel. One lying at a Vorschlag of
+        // the recognition – which reads every fetched Beleg by itself – still asks for a look at its Mandant.
+        var perEmail = belege.Where(beleg => beleg is { Herkunft: Herkunft.Email, BuchungId: not null }).Select(beleg => beleg.BuchungId!.Value).Distinct().ToList();
+        HashSet<Guid> vorschlaege = perEmail.Count == 0
+            ? []
+            : [.. await context.Set<Buchung>().IgnoreAutoIncludes().AsNoTracking()
+                .Where(buchung => perEmail.Contains(buchung.Id) && buchung.Status == BuchungStatus.Vorschlag)
+                .Select(buchung => buchung.Id)
+                .ToListAsync(cancellationToken)];
+        var gebucht = belege
+            .Where(beleg => (beleg.BuchungId is { } buchungId && !vorschlaege.Contains(buchungId)) || lohnzettelFuer.ContainsKey(beleg.Id))
+            .Select(beleg => beleg.Id)
+            .ToHashSet();
         var postfach = await PostfachJeBeleg.LesenAsync(context, [.. belege.Where(beleg => beleg.Herkunft == Herkunft.Email).Select(beleg => beleg.Id)], gebucht, MeineMandantenAsync, cancellationToken);
         return
         [

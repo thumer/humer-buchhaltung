@@ -172,7 +172,9 @@ public sealed class PostfachDemoTests
         Assert.AreEqual(PostfachTexte.VomModellZugeordnet, buerobedarf.GetProperty("hinweis").GetString());
 
         // The invoice of the hardware store lies at a Vorschlag of the recognition, like every fetched Beleg it can read.
+        // A Vorschlag is not booked: the look at the firm is still asked for, until a person confirms.
         Assert.AreEqual(BuchungStatus.Vorschlag, await StatusDerBuchungAsync(sonnenstrom, DemoPostfachDokumente.Baumarkt));
+        Assert.AreEqual(PostfachTexte.VomModellZugeordnet, baumarkt.GetProperty("hinweis").GetString());
     }
 
     private static async Task<BuchungStatus?> StatusDerBuchungAsync(Guid mandantId, string dateiname)
