@@ -17,6 +17,7 @@ using HumerBuchhaltung.Domain.Regelwerk;
 using HumerBuchhaltung.Domain.Stammdaten;
 using HumerBuchhaltung.Infrastructure.Identity;
 using HumerBuchhaltung.Infrastructure.Persistence;
+using HumerBuchhaltung.Infrastructure.Postfach;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -619,7 +620,9 @@ public sealed class ExportTests
         using var archive = new ZipArchive(new MemoryStream(await mappe.Content.ReadAsByteArrayAsync()), ZipArchiveMode.Read);
         Assert.IsTrue(archive.Entries.Any(entry => entry.FullName == "Sonnenstrom Muster GesbR/2026/Belegverzeichnis 2026.xlsx"));
         var ohneBuchung = archive.Entries.Where(entry => entry.FullName.StartsWith("Sonnenstrom Muster GesbR/2026/Belege/Ohne Buchung/", StringComparison.Ordinal)).ToList();
-        Assert.HasCount(6, ohneBuchung, "The demo Belege wait in the Belegprüfung; the discarded one stays out.");
+        var ausDemPostfach = ohneBuchung.Where(entry => DemoPostfachDokumente.Belege().Any(beleg => entry.Name.Contains(Path.GetFileNameWithoutExtension(beleg.FileName), StringComparison.Ordinal))).ToList();
+        Assert.HasCount(6, ohneBuchung.Except(ausDemPostfach).ToList(), "The demo Belege wait in the Belegprüfung; the discarded one stays out.");
+        Assert.IsNotEmpty(ausDemPostfach, "And those the demo fetched from the mailbox.");
     }
 
     // --- The books -------------------------------------------------------------------------------

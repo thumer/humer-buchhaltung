@@ -140,7 +140,10 @@ internal static class DemoBelegeSeeder
         "ERFUNDENE DATEN",
     ]);
 
-    /// <summary>An invoice or credit note on one A4 page, marked as an example all over.</summary>
+    /// <summary>
+    /// An invoice or credit note on one A4 page, marked as an example all over. Addressed to <paramref name="empfaenger"/>
+    /// (one line each, at most three), by default to the demo Mandant.
+    /// </summary>
     internal static byte[] Invoice(
         string aussteller,
         string anschrift,
@@ -150,20 +153,29 @@ internal static class DemoBelegeSeeder
         string netto,
         string umsatzsteuer,
         string brutto,
-        string? hinweis = null)
+        string? hinweis = null,
+        IReadOnlyList<string>? empfaenger = null)
     {
+        empfaenger ??= [MandantName, "Musterweg 1, 4000 Musterdorf"];
+        if (empfaenger.Count is 0 or > 3)
+        {
+            throw new ArgumentException("An invoice is addressed in one to three lines.", nameof(empfaenger));
+        }
+
         var lines = new List<PdfLine>
         {
             new(56, 780, 18, aussteller, Bold: true),
             new(56, 762, 10, anschrift),
             new(56, 700, 10, "An"),
-            new(56, 686, 11, "Sonnenstrom Muster GesbR"),
-            new(56, 672, 11, "Musterweg 1, 4000 Musterdorf"),
+        };
+        lines.AddRange(empfaenger.Select((zeile, index) => new PdfLine(56, 686 - (index * 14), 11, zeile)));
+        lines.AddRange(
+        [
             new(56, 620, 16, titel, Bold: true),
             new(56, 602, 10, daten),
             new(56, 560, 10, "Bezeichnung", Bold: true),
             new(470, 560, 10, "Netto €", Bold: true),
-        };
+        ]);
         var y = 538f;
         foreach (var (text, betrag) in zeilen)
         {

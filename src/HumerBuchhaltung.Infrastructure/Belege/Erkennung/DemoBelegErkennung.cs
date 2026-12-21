@@ -5,7 +5,8 @@ using HumerBuchhaltung.Application.Belege;
 namespace HumerBuchhaltung.Infrastructure.Belege.Erkennung;
 
 /// <summary>
-/// Demo mode only: recognises the invented demo documents (<see cref="DemoBelegeSeeder"/>) by their
+/// Demo mode only: recognises the invented demo documents (<see cref="DemoBelegeSeeder"/>, and the invoices of the
+/// invented mailbox, <see cref="Postfach.DemoPostfachDokumente"/>) by their
 /// checksum, from a fixed table, without any call to the outside. Any other file yields a result in
 /// which nothing was found. It takes a moment, as the real service does, so that the page shows its
 /// running state.
@@ -36,7 +37,8 @@ internal sealed class DemoBelegErkennung : IBelegErkennung
     {
         var byName = Recognised().ToDictionary(entry => entry.FileName, entry => entry.Beleg, StringComparer.Ordinal);
         var documents = DemoBelegeSeeder.Documents().Select(document => (document.FileName, document.Content))
-            .Append(("IMG_4711.png", DemoBelegeSeeder.Tankstelle()));
+            .Append(("IMG_4711.png", DemoBelegeSeeder.Tankstelle()))
+            .Concat(Postfach.DemoPostfachDokumente.Belege());
         return documents
             .Where(document => byName.ContainsKey(document.Item1))
             .ToFrozenDictionary(document => Convert.ToHexStringLower(SHA256.HashData(document.Item2)), document => byName[document.Item1], StringComparer.Ordinal);
@@ -177,6 +179,184 @@ internal sealed class DemoBelegErkennung : IBelegErkennung
             Steuerzeilen = [new ErkannteSteuerzeile(E(20m, 0.8), Umsatzsteuer: E(9.05m, 0.8))],
             SummeBrutto = E(54.30m, 0.86),
             Waehrung = E("EUR", 0.85),
+        });
+
+        foreach (var postfach in AusDemPostfach())
+        {
+            yield return postfach;
+        }
+    }
+
+    /// <summary>What a service would read off the invoices of the invented mailbox (<see cref="Postfach.DemoPostfach"/>).</summary>
+    private static IEnumerable<(string FileName, ErkannterBeleg Beleg)> AusDemPostfach()
+    {
+        const string Vermittlung = Postfach.DemoPostfachDokumente.Vermittlung;
+        yield return (Postfach.DemoPostfachDokumente.Modulreinigung, new ErkannterBeleg
+        {
+            Quelle = QuelleText,
+            Seiten = 1,
+            Belegart = E(ErkannteBelegart.Rechnung, 0.96),
+            AusstellerName = E("Modulreinigung Beispiel e.U.", 0.97),
+            AusstellerAnschrift = E("Glanzweg 4, 4070 Musterau", 0.91),
+            EmpfaengerName = E(DemoBelegeSeeder.MandantName, 0.95),
+            Belegnummer = E("MR-26-031", 0.96),
+            Belegdatum = E(Day(12, 9), 0.95),
+            LeistungVon = E(Day(12, 7), 0.9),
+            Positionen =
+            [
+                new ErkanntePosition(E("Modulreinigung PV Dach 6,6 kWp", 0.93), E(145.00m, 0.95)),
+                new ErkanntePosition(E("Anfahrt", 0.92), E(32.50m, 0.94)),
+            ],
+            SummeNetto = E(177.50m, 0.95),
+            SummeUmsatzsteuer = E(35.50m, 0.94),
+            SummeBrutto = E(213.00m, 0.96),
+            Waehrung = E("EUR", 0.9),
+        });
+        yield return (Postfach.DemoPostfachDokumente.Monitoring, new ErkannterBeleg
+        {
+            Quelle = QuelleText,
+            Seiten = 1,
+            Belegart = E(ErkannteBelegart.Rechnung, 0.95),
+            AusstellerName = E("Monitoring Muster GmbH", 0.97),
+            AusstellerAnschrift = E("Datenweg 4, 8010 Graz", 0.9),
+            EmpfaengerName = E(DemoBelegeSeeder.MandantName, 0.95),
+            Belegnummer = E("MM-2026-1204", 0.96),
+            Belegdatum = E(Day(12, 4), 0.95),
+            LeistungVon = E(new DateOnly(2027, 1, 1), 0.88),
+            LeistungBis = E(new DateOnly(2027, 12, 31), 0.88),
+            Positionen = [new ErkanntePosition(E("Jahreslizenz Anlagenüberwachung 2027", 0.93), E(118.00m, 0.95))],
+            SummeNetto = E(118.00m, 0.95),
+            SummeUmsatzsteuer = E(23.60m, 0.94),
+            SummeBrutto = E(141.60m, 0.96),
+            Waehrung = E("EUR", 0.9),
+        });
+        yield return (Postfach.DemoPostfachDokumente.Druckerei, new ErkannterBeleg
+        {
+            Quelle = QuelleText,
+            Seiten = 1,
+            Belegart = E(ErkannteBelegart.Rechnung, 0.95),
+            AusstellerName = E("Druckerei Beispiel GmbH", 0.96),
+            AusstellerAnschrift = E("Papiergasse 3, 4600 Wels", 0.9),
+            EmpfaengerName = E(Vermittlung, 0.94),
+            Belegnummer = E("DB-26-5521", 0.96),
+            Belegdatum = E(Day(12, 11), 0.95),
+            LeistungVon = E(Day(12, 10), 0.89),
+            Positionen = [new ErkanntePosition(E("Visitenkarten 500 Stück", 0.93), E(64.00m, 0.95))],
+            SummeNetto = E(64.00m, 0.95),
+            SummeUmsatzsteuer = E(12.80m, 0.94),
+            SummeBrutto = E(76.80m, 0.96),
+            Waehrung = E("EUR", 0.9),
+        });
+        yield return (Postfach.DemoPostfachDokumente.Mobilfunk, new ErkannterBeleg
+        {
+            Quelle = QuelleText,
+            Seiten = 1,
+            Belegart = E(ErkannteBelegart.Rechnung, 0.97),
+            AusstellerName = E("Mobilfunk Muster AG", 0.98),
+            AusstellerAnschrift = E("Funkstraße 1, 1100 Wien", 0.92),
+            EmpfaengerName = E(DemoBelegeSeeder.MandantName, 0.95),
+            Belegnummer = E("MF-2026-12-7731", 0.97),
+            Belegdatum = E(Day(12, 18), 0.96),
+            LeistungVon = E(Day(12, 1), 0.91),
+            LeistungBis = E(Day(12, 31), 0.91),
+            Positionen = [new ErkanntePosition(E("Mobilfunk und Datentarif Dezember", 0.94), E(24.95m, 0.95))],
+            SummeNetto = E(24.95m, 0.95),
+            SummeUmsatzsteuer = E(4.99m, 0.94),
+            SummeBrutto = E(29.94m, 0.96),
+            Waehrung = E("EUR", 0.9),
+        });
+        yield return (Postfach.DemoPostfachDokumente.Autoservice, new ErkannterBeleg
+        {
+            Quelle = QuelleText,
+            Seiten = 1,
+            Belegart = E(ErkannteBelegart.Rechnung, 0.96),
+            AusstellerName = E("Autoservice Beispiel GmbH", 0.97),
+            AusstellerAnschrift = E("Werkstattstraße 8, 4600 Wels", 0.9),
+            EmpfaengerName = E(Vermittlung, 0.95),
+            Belegnummer = E("AS-26-1912", 0.96),
+            Belegdatum = E(Day(12, 7), 0.95),
+            LeistungVon = E(Day(12, 4), 0.9),
+            Positionen =
+            [
+                new ErkanntePosition(E("Service Firmenwagen", 0.93), E(152.00m, 0.95)),
+                new ErkanntePosition(E("Begutachtung § 57a", 0.91), E(38.00m, 0.94)),
+            ],
+            SummeNetto = E(190.00m, 0.95),
+            SummeUmsatzsteuer = E(38.00m, 0.94),
+            SummeBrutto = E(228.00m, 0.96),
+            Waehrung = E("EUR", 0.9),
+        });
+        yield return (Postfach.DemoPostfachDokumente.Bahnreisen, new ErkannterBeleg
+        {
+            Quelle = QuelleText,
+            Seiten = 1,
+            Belegart = E(ErkannteBelegart.Rechnung, 0.94),
+            AusstellerName = E("Bahnreisen Muster AG", 0.97),
+            AusstellerAnschrift = E("Bahnhofplatz 1, 1100 Wien", 0.91),
+            EmpfaengerName = E(Vermittlung, 0.94),
+            Belegnummer = E("BR-2026-448210", 0.96),
+            Belegdatum = E(Day(12, 15), 0.95),
+            LeistungVon = E(Day(12, 17), 0.9),
+            Positionen = [new ErkanntePosition(E("Fahrkarte Wels – Wien und retour", 0.92), E(62.73m, 0.94), E(10m, 0.9))],
+            Steuerzeilen = [new ErkannteSteuerzeile(E(10m, 0.92), E(62.73m, 0.93), E(6.27m, 0.93))],
+            SummeNetto = E(62.73m, 0.95),
+            SummeUmsatzsteuer = E(6.27m, 0.94),
+            SummeBrutto = E(69.00m, 0.96),
+            Waehrung = E("EUR", 0.9),
+        });
+        yield return (Postfach.DemoPostfachDokumente.Baumarkt, new ErkannterBeleg
+        {
+            Quelle = QuelleText,
+            Seiten = 1,
+            Belegart = E(ErkannteBelegart.Rechnung, 0.96),
+            AusstellerName = E("Baumarkt Beispiel GmbH", 0.97),
+            AusstellerAnschrift = E("Gewerbepark 7, 4050 Musterhausen", 0.91),
+            EmpfaengerName = E(DemoBelegeSeeder.MandantName, 0.95),
+            Belegnummer = E("BB-2026-7781", 0.96),
+            Belegdatum = E(Day(12, 12), 0.95),
+            LeistungVon = E(Day(12, 12), 0.9),
+            Positionen =
+            [
+                new ErkanntePosition(E("Montageschiene Aluminium 4 Stück", 0.93), E(86.40m, 0.95)),
+                new ErkanntePosition(E("Modulklemmen 20 Stück", 0.92), E(31.80m, 0.94)),
+            ],
+            SummeNetto = E(118.20m, 0.95),
+            SummeUmsatzsteuer = E(23.64m, 0.94),
+            SummeBrutto = E(141.84m, 0.96),
+            Waehrung = E("EUR", 0.9),
+        });
+        yield return (Postfach.DemoPostfachDokumente.Buerobedarf, new ErkannterBeleg
+        {
+            Quelle = QuelleText,
+            Seiten = 1,
+            Belegart = E(ErkannteBelegart.Rechnung, 0.96),
+            AusstellerName = E("Bürobedarf Muster GmbH", 0.97),
+            AusstellerAnschrift = E("Papierweg 2, 4020 Linz", 0.9),
+            EmpfaengerName = E(Vermittlung, 0.95),
+            Belegnummer = E("BM-2026-0457", 0.96),
+            Belegdatum = E(Day(12, 14), 0.95),
+            LeistungVon = E(Day(12, 14), 0.9),
+            Positionen = [new ErkanntePosition(E("Druckerpatronen schwarz 2 Stück", 0.93), E(39.90m, 0.95))],
+            SummeNetto = E(39.90m, 0.95),
+            SummeUmsatzsteuer = E(7.98m, 0.94),
+            SummeBrutto = E(47.88m, 0.96),
+            Waehrung = E("EUR", 0.9),
+        });
+        yield return (Postfach.DemoPostfachDokumente.Elektrohandel, new ErkannterBeleg
+        {
+            Quelle = QuelleText,
+            Seiten = 1,
+            Belegart = E(ErkannteBelegart.Rechnung, 0.94),
+            AusstellerName = E("Elektrohandel Muster", 0.95),
+            AusstellerAnschrift = E("Beispielgasse 12, 4020 Beispielstadt", 0.9),
+            EmpfaengerName = E("Kunde", 0.7),
+            Belegnummer = E("EM-2026-1188", 0.96),
+            Belegdatum = E(Day(12, 16), 0.95),
+            Positionen = [new ErkanntePosition(E("Überspannungsschutz Steckdosenleiste", 0.92), E(45.00m, 0.95))],
+            SummeNetto = E(45.00m, 0.95),
+            SummeUmsatzsteuer = E(9.00m, 0.94),
+            SummeBrutto = E(54.00m, 0.96),
+            Waehrung = E("EUR", 0.9),
         });
     }
 }
