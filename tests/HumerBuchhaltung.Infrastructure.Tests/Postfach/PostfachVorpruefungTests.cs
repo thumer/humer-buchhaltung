@@ -264,29 +264,45 @@ public sealed class PostfachVorpruefungTests
     }
 
     [TestMethod]
-    public async Task EveryProblemOfTheModel_IsNoJudgement_WithAndWithoutText()
+    public async Task AProblemOfTheService_IsNoJudgement_AProblemWithThisDocument_IsUnsureForGood()
     {
         foreach (var problem in Enum.GetValues<ModellProblem>())
         {
             var (pruefung, modell, _) = Create();
             modell.Antwort = _ => new StrukturierteAntwort("""{"beleg":"nein","art":"Werbung","firma":"keine"}""", ModellVerbrauch.Keiner, problem);
 
-            Assert.AreEqual(PostfachBeurteilung.Keine, await pruefung.BeurteilenAsync(Datei(RechnungAnPv), Drei, ohneTextFragen: false, CancellationToken.None), problem.ToString());
-            Assert.AreEqual(PostfachBeurteilung.Keine, await pruefung.BeurteilenAsync(Datei(Foto, "image/jpeg"), Drei, ohneTextFragen: true, CancellationToken.None), problem.ToString());
+            // The filter and a cut-off answer come back however often this document is asked: it must not count as "ask
+            // again later", or it would keep a shared folder from ever being read further.
+            var erwartet = problem is ModellProblem.Gefiltert or ModellProblem.ZuLang ? PostfachBeurteilung.Unbeurteilbar : PostfachBeurteilung.Keine;
+            Assert.AreEqual(erwartet, await pruefung.BeurteilenAsync(Datei(RechnungAnPv), Drei, ohneTextFragen: false, CancellationToken.None), problem.ToString());
+            Assert.AreEqual(erwartet, await pruefung.BeurteilenAsync(Datei(Foto, "image/jpeg"), Drei, ohneTextFragen: true, CancellationToken.None), problem.ToString());
             Assert.HasCount(2, modell.Anfragen);
         }
+    }
+
+    [TestMethod]
+    public void ADocumentThatCannotBeJudged_IsUnsure_WithoutKindAndMandant_SoThatAPersonDecides()
+    {
+        var beurteilung = PostfachBeurteilung.Unbeurteilbar;
+
+        Assert.IsTrue(beurteilung.Beurteilt);
+        Assert.AreEqual(PostfachBelegUrteil.Unsicher, beurteilung.Urteil);
+        Assert.IsNull(beurteilung.Art);
+        Assert.IsNull(beurteilung.MandantId);
+        Assert.IsFalse(beurteilung.MandantBestaetigt);
+        Assert.IsFalse(PostfachVorpruefungRegeln.Ergebnis(beurteilung).Zurueckhalten, "A folder of one Mandant takes it over.");
     }
 
     [TestMethod]
     [DataRow("""{"beleg":"Nein","art":"Werbung","firma":"1"}""", DisplayName = "Another spelling")]
     [DataRow("Kein Beleg.", DisplayName = "No JSON")]
     [DataRow(null, DisplayName = "Nothing")]
-    public async Task UnusableAnswer_IsNoJudgement(string? json)
+    public async Task UnusableAnswer_IsUnsureForGood(string? json)
     {
         var (pruefung, modell, _) = Create();
         modell.Antwort = _ => new StrukturierteAntwort(json, new ModellVerbrauch(500, 0, 10));
 
-        Assert.AreEqual(PostfachBeurteilung.Keine, await pruefung.BeurteilenAsync(Datei(RechnungAnPv), Drei, ohneTextFragen: false, CancellationToken.None));
+        Assert.AreEqual(PostfachBeurteilung.Unbeurteilbar, await pruefung.BeurteilenAsync(Datei(RechnungAnPv), Drei, ohneTextFragen: false, CancellationToken.None));
     }
 
     [TestMethod]

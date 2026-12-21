@@ -42,7 +42,7 @@ public static class PostfachTexte
         PostfachBelegArt.Mahnung => "Vermutlich eine Mahnung – die Firma ist nicht sicher.",
         PostfachBelegArt.Lieferschein => "Vermutlich ein Lieferschein – die Firma ist nicht sicher.",
         PostfachBelegArt.Angebot => "Vermutlich ein Angebot – die Firma ist nicht sicher.",
-        null => "Ein Bild oder Scan ohne lesbaren Text – ob und zu welcher Firma er gehört, ist nicht sicher.",
+        null => "Konnte nicht beurteilt werden – bitte ansehen, ob es ein Beleg ist und zu welcher Firma er gehört.",
         _ => "Vielleicht ein Beleg – die Firma ist nicht sicher.",
     };
 

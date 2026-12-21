@@ -11,13 +11,20 @@ namespace HumerBuchhaltung.Infrastructure.Postfach;
 
 /// <summary>
 /// The firms a judgement of an attachment chooses among (<see cref="PostfachFirma"/>), for one fetch: their name, their kind,
-/// and the marks the application looks for in the text of a document – the name of the Mandant and its official name, its
-/// UID, and the names of its persons. No address, no bank account.
+/// and the marks the application looks for in the text of a document – the name of the Mandant, its official name and its
+/// UID. No address, no bank account.
 /// </summary>
 /// <remarks>
+/// <para>
+/// The names of its persons are deliberately no marks: a private letter or a private invoice carries the name of a person
+/// too, and a mark must not make such a document certainly a Beleg of the firm that person belongs to. A document that
+/// names only a person waits for someone to choose the firm.
+/// </para>
+/// <para>
 /// What belongs to a Mandant (its master data, its folders) is read in a unit of work of its own with only that Mandant open,
 /// never past the Mandantentrennung. The list of Mandanten, the shared folders and their members belong to none and are read
 /// directly. Everything is kept for the fetch it was made for.
+/// </para>
 /// </remarks>
 internal sealed class PostfachImportFirmen(AppDbContext context, IServiceScopeFactory scopes)
 {
@@ -103,18 +110,8 @@ internal sealed class PostfachImportFirmen(AppDbContext context, IServiceScopeFa
         var stammdaten = await eigene.Set<MandantStammdaten>().AsNoTracking()
             .Select(entry => new { entry.OfficialName, entry.Uid })
             .FirstOrDefaultAsync(cancellationToken);
-        var personen = await eigene.Set<Person>().AsNoTracking()
-            .OrderBy(person => person.LastName).ThenBy(person => person.FirstName)
-            .Select(person => new { person.FirstName, person.LastName })
-            .ToListAsync(cancellationToken);
 
-        string?[] merkmale =
-        [
-            mandant.Name,
-            stammdaten?.OfficialName,
-            stammdaten?.Uid,
-            .. personen.Select(person => string.IsNullOrWhiteSpace(person.FirstName) ? person.LastName : $"{person.FirstName.Trim()} {person.LastName.Trim()}"),
-        ];
+        string?[] merkmale = [mandant.Name, stammdaten?.OfficialName, stammdaten?.Uid];
         var firma = new PostfachFirma(
             mandantId,
             mandant.Name,

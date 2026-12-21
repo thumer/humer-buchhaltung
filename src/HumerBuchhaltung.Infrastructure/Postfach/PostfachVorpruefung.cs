@@ -19,8 +19,10 @@ internal sealed record PostfachVorpruefungDatei(string? Betreff, string? Absende
 
 /// <summary>
 /// The judgement of an attachment fetched from a mailbox, before it is stored: whether it is a Beleg, what kind, and which
-/// of the Mandanten of its folder it belongs to. Never fails but for the caller's cancellation: whatever goes wrong, there
-/// is no judgement (<see cref="PostfachBeurteilung.Keine"/>), and the caller decides what that means for its folder.
+/// of the Mandanten of its folder it belongs to. Never fails but for the caller's cancellation: when the service cannot be
+/// asked right now there is no judgement (<see cref="PostfachBeurteilung.Keine"/>), when this document can never be judged
+/// (text too large, held back by the content filter, unusable answer) it is <see cref="PostfachBeurteilung.Unbeurteilbar"/>;
+/// the caller decides what either means for its folder.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -98,7 +100,7 @@ internal sealed partial class PostfachVorpruefung(IAssistentModell modell, IOpti
                 }
                 else if (zuGross)
                 {
-                    return Keine("TooLarge");
+                    return Unbeurteilbar("TextTooLarge");
                 }
             }
 
@@ -119,12 +121,13 @@ internal sealed partial class PostfachVorpruefung(IAssistentModell modell, IOpti
                 cancellationToken);
             if (antwort.Problem is { } problem)
             {
-                return Keine($"Problem {problem}");
+                // The filter and a cut-off answer are about this document; everything else is about the service right now.
+                return problem is ModellProblem.Gefiltert or ModellProblem.ZuLang ? Unbeurteilbar($"Problem {problem}") : Keine($"Problem {problem}");
             }
 
             if (PostfachVorpruefungRegeln.Lesen(antwort.Json, firmen.Count) is not { } gelesenAntwort)
             {
-                return Keine("UnusableAnswer");
+                return Unbeurteilbar("UnusableAnswer");
             }
 
             // Without text, the marks cannot confirm anything: the Mandant stays the model's guess.
@@ -149,6 +152,12 @@ internal sealed partial class PostfachVorpruefung(IAssistentModell modell, IOpti
         {
             LogEnded(logger, ausgang, seitenzahl, firmen.Count, uhr.ElapsedMilliseconds);
             return PostfachBeurteilung.Keine;
+        }
+
+        PostfachBeurteilung Unbeurteilbar(string ausgang)
+        {
+            LogEnded(logger, $"NotJudgeable {ausgang}", seitenzahl, firmen.Count, uhr.ElapsedMilliseconds);
+            return PostfachBeurteilung.Unbeurteilbar;
         }
     }
 

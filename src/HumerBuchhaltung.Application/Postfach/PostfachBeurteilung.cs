@@ -11,7 +11,7 @@ public sealed record PostfachFirma(Guid MandantId, string Name, string Art, IRea
 /// What the judgement of one attachment says: whether it is a Beleg, what kind, and which of the given Mandanten it
 /// belongs to.
 /// </summary>
-/// <param name="Beurteilt">False when the language model was not asked or gave no usable answer; then nothing below says anything.</param>
+/// <param name="Beurteilt">False when the language model could not be asked right now; then nothing below says anything.</param>
 /// <param name="Urteil">Whether it is a Beleg. A "no" that contradicts its own kind (a "no" to an invoice) counts as unsure.</param>
 /// <param name="Art">What kind of document the model takes it for.</param>
 /// <param name="MandantId">The Mandant the model named among those given; null when it named none or none were given.</param>
@@ -21,6 +21,17 @@ public sealed record PostfachFirma(Guid MandantId, string Name, string Art, IRea
 /// </param>
 public sealed record PostfachBeurteilung(bool Beurteilt, PostfachBelegUrteil Urteil, Domain.Postfach.PostfachBelegArt? Art, Guid? MandantId, bool MandantBestaetigt)
 {
-    /// <summary>No judgement: the model was not asked or did not answer.</summary>
+    /// <summary>
+    /// No judgement for now: the model was not asked or did not answer (not set up, not reachable, monthly limit). Asking
+    /// again later can help, so a shared folder leaves the mail in the mailbox and looks at it again.
+    /// </summary>
     public static PostfachBeurteilung Keine { get; } = new(false, PostfachBelegUrteil.Unsicher, null, null, false);
+
+    /// <summary>
+    /// This document cannot be judged, however often it is asked: its text is too large to read, the content filter of the
+    /// service holds it back, or the answer to it is unusable. It counts as unsure, without a kind and without a Mandant –
+    /// a folder of one Mandant takes it over, a shared folder lets a person decide. It must not count as
+    /// <see cref="Keine"/>: one such document would keep a shared folder from ever being read further.
+    /// </summary>
+    public static PostfachBeurteilung Unbeurteilbar { get; } = new(true, PostfachBelegUrteil.Unsicher, null, null, false);
 }
