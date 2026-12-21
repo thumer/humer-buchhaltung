@@ -24,6 +24,10 @@ export interface AssistentVerbrauch {
   texterkennungSeiten: number
   texterkennungLimit: number
   texterkennungLimitErreicht: boolean
+  /** Tokens of the cheap tier of the model (pre-check of mailbox attachments), against a limit of their own; `euro` covers them too. */
+  guenstigTokens: number
+  guenstigLimit: number
+  guenstigLimitErreicht: boolean
 }
 
 export interface AssistentStatus {

@@ -151,6 +151,11 @@ export interface OffenePunkte {
    * and nobody decided about (`jahreswechselOffenQuery` lists them); null when there is none. A quiet hint, never the next step.
    */
   jahreswechsel?: number | null
+  /**
+   * Attachments from a shared mailbox folder that wait for this person to say which Mandant they belong to
+   * (docs/POSTFACH.md); null when there is none or the person may not decide them. A quiet hint, never the next step.
+   */
+  postfachZuordnen?: number | null
 }
 
 export const offenePunkteKeys = {

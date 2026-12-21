@@ -8,7 +8,7 @@ import { useMandantId } from '../../../app/mandantContext.ts'
 import { BelegAnzeige } from '../../../belege/BelegAnzeige.tsx'
 import { BelegErkennenKompakt, erkennungsStand } from '../../../belege/BelegErkennenKompakt.tsx'
 import { BelegLoeschen } from '../../../belege/BelegLoeschen.tsx'
-import { belegHerkunft, belegName, istBild, zustandSatz } from '../../../belege/belegTexte.ts'
+import { belegHerkunft, belegName, herkunftSatz, istBild, zustandSatz } from '../../../belege/belegTexte.ts'
 import { BelegZustandBadge } from '../../../belege/BelegZustandBadge.tsx'
 import { useBelegVerwerfen } from '../../../belege/useBelegVerwerfen.ts'
 import { Button } from '../../../ui/Button.tsx'
@@ -63,7 +63,8 @@ function Zeile({ mandantId, beleg, onOpen }: { mandantId: string; beleg: Beleg; 
     <RowButton onClick={onOpen}>
       <span className="flex min-w-0 flex-1 items-center gap-3">
         <Vorschaubild mandantId={mandantId} beleg={beleg} />
-        <RowTitle title={belegName(beleg)} sub={`${formatDate(beleg.eingegangenAm)} · ${stand}`} />
+        {/* A Beleg from the mailbox says which mail it came with; the line wraps under the name on a phone. */}
+        <RowTitle title={belegName(beleg)} sub={`${beleg.postfach ? herkunftSatz(beleg) : formatDate(beleg.eingegangenAm)} · ${stand}`} />
       </span>
       <BelegZustandBadge beleg={beleg} />
     </RowButton>

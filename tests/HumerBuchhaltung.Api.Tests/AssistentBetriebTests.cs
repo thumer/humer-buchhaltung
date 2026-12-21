@@ -3,6 +3,9 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using HumerBuchhaltung.Application.Assistent;
 using HumerBuchhaltung.Application.Mandanten;
+using HumerBuchhaltung.Domain.Assistent;
+using HumerBuchhaltung.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using static HumerBuchhaltung.Api.Tests.AssistentTests;
@@ -18,7 +21,110 @@ public sealed class AssistentBetriebTests
 {
     private sealed record StatusBody(bool Verfuegbar, string? Quelle, VerbrauchBody Verbrauch);
 
-    private sealed record VerbrauchBody(string Monat, long Tokens, long Limit, bool LimitErreicht, decimal? Euro, string? PreisStand);
+    private sealed record VerbrauchBody(
+        string Monat,
+        long Tokens,
+        long Limit,
+        bool LimitErreicht,
+        decimal? Euro,
+        string? PreisStand,
+        long GuenstigTokens = 0,
+        long GuenstigLimit = 0,
+        bool GuenstigLimitErreicht = false);
+
+    private static readonly (string, string)[] Testpreise =
+    [
+        ("Assistent:Preise:EingabeJeMillion", "2.1877"),
+        ("Assistent:Preise:GecachteEingabeJeMillion", "0.1094"),
+        ("Assistent:Preise:AusgabeJeMillion", "10.9384"),
+        ("Assistent:Preise:Stand", "Testpreise"),
+    ];
+
+    /// <summary>Two structured answers in the given tiers, for the open Mandant, through the metered model every part gets.</summary>
+    private static async Task<StrukturierteAntwort[]> StrukturiertAsync(ApiFactory factory, Guid mandantId, params ModellStufe[] stufen)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<MandantScope>().Open(mandantId);
+        var gemessen = scope.ServiceProvider.GetRequiredService<IAssistentModell>();
+        var antworten = new List<StrukturierteAntwort>();
+        foreach (var stufe in stufen)
+        {
+            var zweck = stufe == ModellStufe.Guenstig ? "postfach_test" : "pruefung_test";
+            antworten.Add(await gemessen.StrukturiertAsync(new StrukturierteAnfrage("Prüfe.", "Daten", zweck, """{ "type": "object" }""", 1000, Stufe: stufe), CancellationToken.None));
+        }
+
+        return [.. antworten];
+    }
+
+    [TestMethod]
+    public async Task CheapTier_HasItsOwnLimit_NeverBlocksTheChat_AndIsPricedAtItsOwnPrices()
+    {
+        var modell = new SkriptModell { TokensJeAufruf = 400_000 };
+        await using var factory = new ApiFactory(
+            [
+                ("Assistent:MonatslimitTokensPostfach", "300000"),
+                ("Assistent:GuenstigesDeployment", "gpt-6-luna"),
+                ("Assistent:GuenstigePreise:EingabeJeMillion", "0.11"),
+                ("Assistent:GuenstigePreise:AusgabeJeMillion", "0.55"),
+                ("Assistent:GuenstigePreise:Stand", "Testpreise günstig"),
+                .. Testpreise,
+            ])
+        {
+            ConfigureTestServices = services =>
+            {
+                services.RemoveAllKeyed<IAssistentModell>(AssistentModellAnbindung.Schluessel);
+                services.AddKeyedSingleton<IAssistentModell>(AssistentModellAnbindung.Schluessel, modell);
+            },
+        };
+        await factory.InitializeAsync();
+        using var work = await NewWorkspaceAsync(factory);
+
+        var antworten = await StrukturiertAsync(factory, work.MandantId, ModellStufe.Guenstig, ModellStufe.Guenstig, ModellStufe.Standard);
+        var thread = await NewThreadAsync(work);
+        var gelesen = await AskAsync(work, thread.Kopf.Id, "Und jetzt eine Frage?");
+        var status = (await work.Client.GetFromJsonAsync<StatusBody>(work.Assistent))!;
+
+        Assert.AreEqual("{}", antworten[0].Json);
+        Assert.AreEqual(ModellProblem.LimitErreicht, antworten[1].Problem, "The cheap tier stops at its own limit.");
+        Assert.AreEqual("{}", antworten[2].Json, "Its full limit does not block another structured answer …");
+        Assert.AreNotEqual("Limit", gelesen.Nachrichten.Last().Art, "… nor the chat.");
+        Assert.AreEqual(3, modell.Aufrufe, "Only the refused call stayed home.");
+        Assert.AreEqual((1_000_000L, 2_000_000L, false), (status.Verbrauch.Tokens, status.Verbrauch.Limit, status.Verbrauch.LimitErreicht), "The cheap tier does not count into the chat.");
+        Assert.AreEqual((500_000L, 300_000L, true), (status.Verbrauch.GuenstigTokens, status.Verbrauch.GuenstigLimit, status.Verbrauch.GuenstigLimitErreicht));
+        Assert.AreEqual(4.04m, status.Verbrauch.Euro, "0,8 Mio. × 2,1877 + 0,2 Mio. × 10,9384 for the chat, 0,4 Mio. × 0,11 + 0,1 Mio. × 0,55 for the cheap tier.");
+        Assert.AreEqual("Testpreise", status.Verbrauch.PreisStand);
+
+        await using var daten = StandaloneAppDbContext.Create(factory.ConnectionString);
+        var zeilen = await daten.Set<AssistentVerbrauch>().IgnoreQueryFilters().Where(zeile => zeile.MandantId == work.MandantId).ToListAsync();
+        Assert.AreEqual(ModellStufe.Guenstig, zeilen.Single(zeile => zeile.Zweck == "postfach_test").Stufe, "Recorded in the tier it was asked in.");
+        Assert.IsTrue(zeilen.Where(zeile => zeile.Zweck != "postfach_test").All(zeile => zeile.Stufe == ModellStufe.Standard));
+    }
+
+    [TestMethod]
+    public async Task ChatLimitReached_DoesNotBlockTheCheapTier_WhichWithoutItsOwnDeploymentCostsTheStandardPrices()
+    {
+        var modell = new SkriptModell { TokensJeAufruf = 400_000 };
+        await using var factory = new ApiFactory([("Assistent:MonatslimitTokens", "300000"), ("Assistent:MonatslimitTokensPostfach", "1000000"), .. Testpreise])
+        {
+            ConfigureTestServices = services =>
+            {
+                services.RemoveAllKeyed<IAssistentModell>(AssistentModellAnbindung.Schluessel);
+                services.AddKeyedSingleton<IAssistentModell>(AssistentModellAnbindung.Schluessel, modell);
+            },
+        };
+        await factory.InitializeAsync();
+        using var work = await NewWorkspaceAsync(factory);
+
+        var antworten = await StrukturiertAsync(factory, work.MandantId, ModellStufe.Standard, ModellStufe.Standard, ModellStufe.Guenstig);
+        var status = (await work.Client.GetFromJsonAsync<StatusBody>(work.Assistent))!;
+
+        Assert.AreEqual(ModellProblem.LimitErreicht, antworten[1].Problem, "The chat's limit holds for structured answers of the standard tier.");
+        Assert.AreEqual("{}", antworten[2].Json, "The cheap tier still goes out: the chat's limit never blocks it.");
+        Assert.AreEqual(2, modell.Aufrufe);
+        Assert.AreEqual((500_000L, true), (status.Verbrauch.Tokens, status.Verbrauch.LimitErreicht));
+        Assert.AreEqual((500_000L, false), (status.Verbrauch.GuenstigTokens, status.Verbrauch.GuenstigLimitErreicht));
+        Assert.AreEqual(3.94m, status.Verbrauch.Euro, "Without a cheap deployment the standard one answered: all at its prices, 0,8 Mio. × 2,1877 + 0,2 Mio. × 10,9384.");
+    }
 
     [TestMethod]
     public async Task MonthlyLimitReached_AnswersWithASentence_WithoutCallingTheModel()

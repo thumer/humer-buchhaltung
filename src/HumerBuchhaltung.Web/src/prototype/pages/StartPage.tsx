@@ -95,12 +95,14 @@ function AusserdemOffen({ punkte, schritt }: { punkte: OffenePunkte; schritt: Sc
   const veranlagung = schritt.art === 'Veranlagung' ? null : punkte.veranlagung
   const doppelte = punkte.moeglicheDoppelte ?? 0
   const jahreswechsel = punkte.jahreswechsel ?? 0
+  const postfachZuordnen = punkte.postfachZuordnen ?? 0
   if (
     !zeigeEingang &&
     !zeigeBelege &&
     !bankzeilen &&
     doppelte === 0 &&
     jahreswechsel === 0 &&
+    postfachZuordnen === 0 &&
     !zeigeOhneBeleg &&
     fehlend.length === 0 &&
     !zeigeAbrechnen &&
@@ -124,6 +126,12 @@ function AusserdemOffen({ punkte, schritt }: { punkte: OffenePunkte; schritt: Sc
           <RowButton onClick={() => gehe({ seite: 'belege' })}>
             <RowTitle title="Belege zu prüfen" sub="Hochgeladen, aber noch keiner Buchung zugeordnet" />
             <Anzahl n={punkte.belege.anzahl} />
+          </RowButton>
+        ) : null}
+        {postfachZuordnen > 0 ? (
+          <RowButton onClick={() => gehe({ seite: 'belege' })}>
+            <RowTitle title="Aus dem Postfach zuordnen" sub="Aus dem gemeinsamen Ordner gekommen. Bitte wählen, zu welcher Firma sie gehören, oder „Kein Beleg“." />
+            <Anzahl n={postfachZuordnen} />
           </RowButton>
         ) : null}
         {bankzeilen ? (

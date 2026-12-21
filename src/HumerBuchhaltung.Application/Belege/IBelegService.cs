@@ -39,6 +39,27 @@ public enum BelegFilter
 public sealed record BelegErkannt(string? PartnerName, string? Belegnummer, DateOnly? Belegdatum, decimal? Brutto, BuchungArt? Art, Guid? GeschaeftspartnerId = null);
 
 /// <summary>
+/// The mail a Beleg was fetched with from the mailbox (<see cref="Herkunft.Email"/>): from whom, its subject, when the
+/// mailbox received it. Shown with the Beleg; never the text of the mail.
+/// </summary>
+/// <param name="Zuordnung">How it came to this Mandant: by its folder, by the language model, or by a person.</param>
+/// <param name="Hinweis">
+/// A sentence to show with the Beleg when the Mandant deserves a look: it was assigned by the language model, or it lay
+/// in the folder of this Mandant but looks like a Beleg of another. Null when there is nothing to say.
+/// </param>
+/// <param name="HinweisMandantId">
+/// The other Mandant the sentence means – only when the person asking works in that Mandant too, so that moving can be
+/// offered; otherwise null, and the sentence names no Mandant.
+/// </param>
+public sealed record BelegPostfach(
+    string? Absender,
+    string? Betreff,
+    DateTimeOffset EmpfangenAm,
+    Domain.Postfach.PostfachZuordnungsart Zuordnung = Domain.Postfach.PostfachZuordnungsart.Ordner,
+    string? Hinweis = null,
+    Guid? HinweisMandantId = null);
+
+/// <summary>
 /// What the application knows about a stored Beleg. The file itself comes separately. A Beleg that goes only with what wrote
 /// it names it, as its Buchung does: <see cref="Jahresuebernahme"/> for the annex of a yearly transfer (Fahrtenliste,
 /// Eigenverbrauch), <see cref="Rechnung"/> for the PDF of an issued invoice or Stornorechnung. Such a Beleg is neither laid off
@@ -48,7 +69,8 @@ public sealed record BelegErkannt(string? PartnerName, string? Belegnummer, Date
 /// latest year the Buchung counts in). <see cref="Lohnzettel"/> names the Lohnzettel whose PDF the Beleg is: it is zugeordnet
 /// without a Buchung and is neither laid to one, discarded nor deleted while the Lohnzettel names it
 /// (<see cref="BelegFailure.BeimLohnzettel"/>). <see cref="Erkannt"/> is what the last stored recognition read, so that
-/// lists can tell scans apart; null when it was never read (reading the Beleg never starts a recognition). Lists, single
+/// lists can tell scans apart; null when it was never read (reading the Beleg never starts a recognition).
+/// <see cref="Postfach"/> is the mail a Beleg with the Herkunft <see cref="Herkunft.Email"/> came with. Lists, single
 /// reads and the answer to an upload of a file that is there already fill all of these; the answers of a change do not.
 /// </summary>
 public sealed record BelegInfo(
@@ -67,7 +89,8 @@ public sealed record BelegInfo(
     Buchhaltung.BuchungRechnung? Rechnung = null,
     DateOnly? AufbewahrenBis = null,
     Veranlagung.LohnzettelVerweis? Lohnzettel = null,
-    BelegErkannt? Erkannt = null)
+    BelegErkannt? Erkannt = null,
+    BelegPostfach? Postfach = null)
 {
     public static BelegInfo From(Beleg beleg)
     {
@@ -250,6 +273,9 @@ public interface IBelegService
     /// <summary>The most a list returns in one answer.</summary>
     public const int MaxListSize = 500;
 
+    /// <summary>The <see cref="Beleg.Urheber"/> of a Beleg fetched from the mailbox.</summary>
+    public const string PostfachUrheber = "Postfach";
+
     /// <summary>
     /// Checks the file by its content, stores it and records it. The same file again (same
     /// SHA-256 in this Mandant) stores nothing and answers with the existing Beleg. With a
@@ -265,6 +291,14 @@ public interface IBelegService
     /// Beleg is answered and nothing is laid.
     /// </summary>
     Task<BelegUploadResult> ErzeugtAblegenAsync(Stream content, string fileName, Guid buchungId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Stores an attachment fetched from the mailbox of the open Mandant exactly as an uploaded file (checked by its content,
+    /// the same file again stores nothing and answers with the existing Beleg), with the Herkunft <see cref="Herkunft.Email"/>
+    /// and the Urheber <see cref="PostfachUrheber"/>. Never reachable from an upload. <paramref name="eingegangenAm"/>: when
+    /// it arrived, null for now (a Beleg moved from another Mandant keeps its time).
+    /// </summary>
+    Task<BelegUploadResult> AusPostfachAblegenAsync(Stream content, string? fileName, DateTimeOffset? eingegangenAm, CancellationToken cancellationToken);
 
     /// <summary>Belege by state (see <see cref="BelegFilter"/>), or those of one Buchung in the order they arrived.</summary>
     Task<IReadOnlyList<BelegInfo>> ListAsync(BelegFilter filter, Guid? buchungId, int take, CancellationToken cancellationToken);
@@ -296,6 +330,13 @@ public interface IBelegService
     /// its technical name and checksum. Answers with the Beleg as it was.
     /// </summary>
     Task<BelegResult> DeleteAsync(Guid id, bool mitVorschlag, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Whether <see cref="DeleteAsync"/> would delete the Beleg for good right now, by the same checks, without deleting
+    /// anything: null when it would, otherwise its refusal (<see cref="BelegFailure.NotFound"/> included). A recognition
+    /// running at that moment is not looked at; the delete itself still waits for it.
+    /// </summary>
+    Task<BelegFailure?> LoeschbarAsync(Guid id, bool mitVorschlag, CancellationToken cancellationToken);
 
     /// <summary>
     /// Existing Buchungen, Vorschläge included, that may stand for the same business case (requirement C-06), by the rule

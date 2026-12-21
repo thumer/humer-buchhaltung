@@ -98,6 +98,9 @@ internal sealed partial class DemoDataSeeder(
         // After the statement: a repair booked from its bank line and again from its invoice, to be merged.
         await Buchhaltung.DemoDoppelteSeeder.SeedAsync(scopeFactory, timeProvider.GetUtcNow(), cancellationToken);
 
+        // After the Belege and the books above, which it leaves alone: the invented mailbox, fetched once by both firms.
+        await Postfach.DemoPostfachSeeder.SeedAsync(scopeFactory, timeProvider.GetUtcNow(), cancellationToken);
+
         // Invented Unterlagen for the Steuerwissen, before the Assistent reads.
         await Steuerwissen.DemoSteuerwissenSeeder.SeedAsync(scopeFactory, cancellationToken);
 
@@ -243,7 +246,8 @@ public static class DemoDataExtensions
 {
     /// <summary>
     /// Demo mode only: fills an empty demo database with fictitious data at startup. The Belegerkennung
-    /// is replaced by a stand-in that knows the demo documents, so that nothing ever goes outside.
+    /// is replaced by a stand-in that knows the demo documents, and the mailboxes by an invented one,
+    /// so that nothing ever goes outside.
     /// </summary>
     public static IServiceCollection AddDemoData(this IServiceCollection services)
     {
@@ -251,6 +255,8 @@ public static class DemoDataExtensions
         services.AddSingleton<Application.Belege.IBelegErkennung, Belege.Erkennung.DemoBelegErkennung>();
         Assistent.AssistentSetup.AddDemoAssistent(services);
         services.AddSingleton<Application.Assistent.IDemoStrukturierteAntwort, Pruefung.PruefDurchsichtDemoAntwort>();
+        services.AddSingleton<Application.Assistent.IDemoStrukturierteAntwort, Postfach.PostfachVorpruefungDemoAntwort>();
+        Postfach.PostfachDemoSetup.AddDemoPostfach(services);
         return services.AddHostedService<DemoDataSeeder>();
     }
 }

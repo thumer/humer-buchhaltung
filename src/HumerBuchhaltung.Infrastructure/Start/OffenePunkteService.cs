@@ -43,7 +43,8 @@ internal sealed class OffenePunkteService(
     Application.Bank.IBankService bank,
     Application.Jahresabschluss.IJahresabschlussService jahresabschluss,
     Application.Veranlagung.IVeranlagungService veranlagungen,
-    Application.Buchhaltung.IDoppelteService doppelte) : IOffenePunkteService
+    Application.Buchhaltung.IDoppelteService doppelte,
+    Application.Postfach.IPostfachImportService postfach) : IOffenePunkteService
 {
     public async Task<OffenePunkteView?> GetAsync(int jahr, CancellationToken cancellationToken)
     {
@@ -106,6 +107,9 @@ internal sealed class OffenePunkteService(
         // Payments around the turn of the year a person may assign to the other year (§ 19 EStG), only while one waits.
         var jahreswechsel = (await buchungen.JahreswechselOffenAsync(jahr, cancellationToken))?.Buchungen.Count ?? 0;
 
+        // Attachments from a shared mailbox folder that wait for this person to name their Mandant (docs/POSTFACH.md).
+        var postfachZuordnen = await postfach.ZuordnenAnzahlAsync(cancellationToken);
+
         return new OffenePunkteView(
             jahr,
             heute,
@@ -136,7 +140,8 @@ internal sealed class OffenePunkteService(
             await jahresabschluss.AbschliessbaresVorjahrAsync(cancellationToken),
             veranlagung,
             moeglicheDoppelte > 0 ? moeglicheDoppelte : null,
-            jahreswechsel > 0 ? jahreswechsel : null);
+            jahreswechsel > 0 ? jahreswechsel : null,
+            postfachZuordnen > 0 ? postfachZuordnen : null);
     }
 
     /// <summary>The open invoices as their list shows them, with the one overdue longest.</summary>

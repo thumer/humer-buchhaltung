@@ -7,6 +7,8 @@ export interface ToastOptions {
   text: string
   /** Offers „Rückgängig“; called when it is chosen. */
   undo?: () => void
+  /** Offers the way to what was just made, such as „Ansehen“; instead of `undo`, never beside it. */
+  action?: { label: string; onSelect: () => void }
 }
 
 type ShowToast = (options: ToastOptions) => void
@@ -56,8 +58,8 @@ function ToastItem({ toast, onClosed }: { toast: Entry; onClosed: () => void }) 
   return (
     <Radix.Root
       type="background"
-      // Long enough to read the message and reach „Rückgängig“.
-      duration={toast.undo ? 8000 : 5000}
+      // Long enough to read the message and reach „Rückgängig“ or the way there.
+      duration={toast.undo || toast.action ? 8000 : 5000}
       onOpenChange={(open) => {
         if (!open) onClosed()
       }}
@@ -75,6 +77,14 @@ function ToastItem({ toast, onClosed }: { toast: Entry; onClosed: () => void }) 
           className="min-h-10 shrink-0 rounded-control px-3 font-semibold underline underline-offset-[3px] hover:bg-surface/15 focus-visible:outline-canvas"
         >
           Rückgängig
+        </Radix.Action>
+      ) : toast.action ? (
+        <Radix.Action
+          altText={`Mit F8 zur Meldung springen und „${toast.action.label}“ wählen.`}
+          onClick={toast.action.onSelect}
+          className="min-h-10 shrink-0 rounded-control px-3 font-semibold underline underline-offset-[3px] hover:bg-surface/15 focus-visible:outline-canvas"
+        >
+          {toast.action.label}
         </Radix.Action>
       ) : null}
       <Radix.Close

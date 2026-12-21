@@ -25,6 +25,8 @@ import { summeBuchung } from '../calc.ts'
 import type { BuchungEingabe } from '../model.ts'
 import { prototypRoutes } from '../routes.ts'
 import { BelegLoeschen } from '../../belege/BelegLoeschen.tsx'
+import { AusDemPostfach } from '../../postfach/AusDemPostfach.tsx'
+import { BelegHinweis, BelegVerschieben, type Verschiebung } from '../../postfach/BelegVerschieben.tsx'
 import { AllesGeprueft } from './belege/AllesGeprueft.tsx'
 import { BelegOriginal } from './belege/BelegOriginal.tsx'
 import { eingabeAusErkennung, ErkennungErgebnis, ErkennungLeiste, ImEingang, sicherheitAusErkennung } from './belege/Erkennung.tsx'
@@ -53,9 +55,11 @@ interface Laufend {
  * is kept while moving through the pile, until it is booked. New files are uploaded right here.
  */
 export function BelegpruefungPage() {
+  // A Beleg moved to another Mandant links there; what was counted and typed here does not go along.
+  const mandantId = useMandantId()
   return (
     <>
-      <Belegpruefung />
+      <Belegpruefung key={mandantId} />
     </>
   )
 }
@@ -88,6 +92,8 @@ function Belegpruefung() {
   const [gross, setGross] = useState(false)
   const [zuletzt, setZuletzt] = useState<Zuletzt | null>(null)
   const [zuordnen, setZuordnen] = useState(false)
+  // The last Beleg moved to another Mandant, for the list (the single view says it in its head).
+  const [verschiebung, setVerschiebung] = useState<{ text: string; mandantId: string; belegId: string } | null>(null)
 
   const order = pruefung.data ?? []
   const erledigt = erledigtIds.length
@@ -254,6 +260,23 @@ function Belegpruefung() {
     await weiter(beleg, `Verworfen: „${belegName(beleg)}“. Er wird nicht gebucht.`, () => restore.mutateAsync(beleg.id))
   }
 
+  /**
+   * Moved to another Mandant: here it is gone as after deleting it – counted as done, the next Beleg comes up – and the
+   * page says where it lies now, with the way there.
+   */
+  async function verschoben({ beleg, ziel: zielMandant, verschoben: dort }: Verschiebung) {
+    const ziel = naechster(order, beleg.id)
+    setErledigtIds((alt) => [...alt, beleg.id])
+    setEntwuerfe((alt) => Object.fromEntries(Object.entries(alt).filter(([id]) => id !== beleg.id)))
+    setErkannt(undefined)
+    const text = `„${belegName(beleg)}“ liegt jetzt bei ${zielMandant.name}.`
+    const verschobenNach = { mandantId: zielMandant.id, belegId: dort.belegId }
+    setZuletzt({ text, verschoben: verschobenNach })
+    setVerschiebung({ text, ...verschobenNach })
+    fokus.current = 'wechsel'
+    await navigate({ search: (previous) => ({ ...previous, beleg: ziel?.id }), replace: true })
+  }
+
   /** Deleted for good: counted as done, said once – there is no „Rückgängig“ – and the next Beleg comes up. */
   async function geloescht(beleg: Beleg) {
     const ziel = naechster(order, beleg.id)
@@ -342,6 +365,15 @@ function Belegpruefung() {
         }
       />
 
+      {verschiebung && !gewaehltId ? (
+        <Notice kind="success" className="mt-8">
+          {verschiebung.text}{' '}
+          <Link to="/m/$mandantId/belege" params={{ mandantId: verschiebung.mandantId }} search={{ beleg: verschiebung.belegId }}>
+            Dort ansehen
+          </Link>
+        </Notice>
+      ) : null}
+
       {fehler && !geladen ? (
         <Notice kind="error" className="mt-8">
           {errorText(fehler, 'Die Belegprüfung lässt sich gerade nicht laden. Bitte die Seite neu laden.')}
@@ -391,6 +423,18 @@ function Belegpruefung() {
             onBlaettern={blaettern}
           />
 
+          {aktuell.postfach?.hinweis ? (
+            <div className="mt-5">
+              <BelegHinweis
+                key={aktuell.id}
+                mandantId={mandantId}
+                beleg={aktuell}
+                disabled={beschaeftigt}
+                onVerschoben={(verschiebung) => void verschoben(verschiebung)}
+              />
+            </div>
+          ) : null}
+
           {/* The other ways with this Beleg, above the form, so that they need no scrolling also on a phone. */}
           <div className="mt-5 grid gap-2">
             <div role="group" aria-label="Statt buchen" className="flex flex-wrap gap-2 max-sm:grid max-sm:grid-cols-2 max-sm:[&>button:first-child]:col-span-2">
@@ -412,6 +456,13 @@ function Belegpruefung() {
                 knopf={{ size: 'md' }}
                 disabled={beschaeftigt}
                 onGeloescht={(beleg) => void geloescht(beleg)}
+              />
+              <BelegVerschieben
+                mandantId={mandantId}
+                beleg={aktuell}
+                disabled={beschaeftigt}
+                className="max-sm:col-span-2"
+                onVerschoben={(verschiebung) => void verschoben(verschiebung)}
               />
             </div>
             {imEingang ? null : (
@@ -499,6 +550,9 @@ function Belegpruefung() {
           ) : null}
         </section>
       )}
+
+      {/* What came by e-mail and was not taken over, and „Jetzt abholen“; only beside the list, only with a folder. */}
+      {geladen && !gewaehltId ? <AusDemPostfach mandantId={mandantId} /> : null}
 
       {geladen ? (
         <VerworfeneBelege

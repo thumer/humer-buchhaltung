@@ -94,7 +94,7 @@ function Rahmen({ children }: { children: ReactNode }) {
 
 /**
  * The use of this month, in small print: roughly in euro where prices are set, always in tokens – the chat and, apart with a
- * limit of its own, the preparing and searching of the Unterlagen.
+ * limit of its own, the preparing and searching of the Unterlagen; the pre-check of mailbox attachments only once it was used.
  */
 function Verbrauch({ status }: { status: AssistentStatus }) {
   const { verbrauch } = status
@@ -105,6 +105,9 @@ function Verbrauch({ status }: { status: AssistentStatus }) {
       {formatNumber(verbrauch.tokens)} von {formatNumber(verbrauch.limit)} Tokens · Unterlagen {formatNumber(verbrauch.steuerwissenTokens)} von{' '}
       {formatNumber(verbrauch.steuerwissenLimit)} Tokens · Texterkennung {formatNumber(verbrauch.texterkennungSeiten)} von{' '}
       {formatNumber(verbrauch.texterkennungLimit)} Seiten
+      {verbrauch.guenstigTokens > 0
+        ? ` · Postfach-Vorprüfung ${formatNumber(verbrauch.guenstigTokens)} von ${formatNumber(verbrauch.guenstigLimit)} Tokens`
+        : null}
       {verbrauch.preisStand ? ` · Preise: ${verbrauch.preisStand}` : null}
       {status.quelle ? ` · ${status.quelle}` : null}
     </p>

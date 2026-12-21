@@ -33,6 +33,34 @@ param belegerkennungEmbeddingDeployment string = ''
 @description('Azure OpenAI endpoint of the resource of the Belegerkennung, for the Assistent; empty: the Assistent says it is not set up.')
 param assistentEndpoint string = ''
 
+@description('Deployment of the cheap chat model next to the chat model; empty: the application uses the chat model for simple decisions as well.')
+param assistentGuenstigesDeployment string = ''
+
+// List prices of the cheap model for the estimate in euro per million tokens (invariant culture, e.g. 0.11) and
+// their date („Stand“). Each empty one is left out, so the value of appsettings.json applies.
+param assistentGuenstigeEingabeJeMillion string = ''
+param assistentGuenstigeGecachteEingabeJeMillion string = ''
+param assistentGuenstigeAusgabeJeMillion string = ''
+param assistentGuenstigeStand string = ''
+
+@description('Address of the Key Vault of the Postfachimport; empty: the Postfachimport is off and the administration says so.')
+param postfachKeyVaultUri string = ''
+
+@description('Client ID of the app registration at Microsoft (no secret); empty: Microsoft cannot be connected.')
+param postfachMicrosoftClientId string = ''
+
+@description('Who may sign in at Microsoft: consumers, common, organizations or a tenant. Written only together with the client ID.')
+param postfachMicrosoftAuthority string = 'consumers'
+
+@description('OAuth response mode at Microsoft (fragment or query); empty: the default of the application (fragment).')
+param postfachMicrosoftResponseMode string = ''
+
+@description('Client ID of the OAuth client at Google (no secret); empty: Gmail cannot be connected.')
+param postfachGoogleClientId string = ''
+
+@description('OAuth response mode at Google (fragment or query); empty: the default of the application (fragment).')
+param postfachGoogleResponseMode string = ''
+
 // Read by the application (section Belegerkennung). The analyzer ID and its schema ship with the application.
 var belegerkennungSettings = empty(belegerkennungEndpoint)
   ? []
@@ -80,6 +108,73 @@ var belegerkennungSettings = empty(belegerkennungEndpoint)
         value: belegerkennungCompletionDeployment
       }
     ]
+
+// The cheap stage of the Assistent exists only next to the Assistent itself; each setting only with a value.
+var assistentGuenstigSettings = empty(belegerkennungEndpoint) || empty(assistentGuenstigesDeployment)
+  ? []
+  : filter(
+      [
+        {
+          name: 'Assistent__GuenstigesDeployment'
+          value: assistentGuenstigesDeployment
+        }
+        {
+          name: 'Assistent__GuenstigePreise__EingabeJeMillion'
+          value: assistentGuenstigeEingabeJeMillion
+        }
+        {
+          name: 'Assistent__GuenstigePreise__GecachteEingabeJeMillion'
+          value: assistentGuenstigeGecachteEingabeJeMillion
+        }
+        {
+          name: 'Assistent__GuenstigePreise__AusgabeJeMillion'
+          value: assistentGuenstigeAusgabeJeMillion
+        }
+        {
+          name: 'Assistent__GuenstigePreise__Stand'
+          value: assistentGuenstigeStand
+        }
+      ],
+      setting => !empty(setting.value)
+    )
+
+// Read by the application (section Postfach). Client IDs are no secrets; the client secrets and the tokens lie in
+// the Key Vault, which the application reaches with its identity (AZURE_CLIENT_ID). Each optional setting only with a value.
+var postfachSettings = empty(postfachKeyVaultUri)
+  ? []
+  : filter(
+      [
+        {
+          name: 'Postfach__Enabled'
+          value: 'true'
+        }
+        {
+          name: 'Postfach__KeyVaultUri'
+          value: postfachKeyVaultUri
+        }
+        {
+          name: 'Postfach__Microsoft__ClientId'
+          value: postfachMicrosoftClientId
+        }
+        {
+          name: 'Postfach__Microsoft__Authority'
+          value: empty(postfachMicrosoftClientId) ? '' : postfachMicrosoftAuthority
+        }
+        {
+          name: 'Postfach__Microsoft__ResponseMode'
+          value: empty(postfachMicrosoftClientId) ? '' : postfachMicrosoftResponseMode
+        }
+        {
+          name: 'Postfach__Google__ClientId'
+          value: postfachGoogleClientId
+        }
+        {
+          name: 'Postfach__Google__ResponseMode'
+          value: empty(postfachGoogleClientId) ? '' : postfachGoogleResponseMode
+        }
+      ],
+      setting => !empty(setting.value)
+    )
 
 var databaseConnectionString = 'Server=tcp:${sqlServerFqdn},1433;Database=${databaseName};Authentication=Active Directory Managed Identity;User Id=${identityClientId};Encrypt=True;TrustServerCertificate=False;Connection Timeout=60;'
 
@@ -154,7 +249,7 @@ resource app 'Microsoft.Web/sites@2023-12-01' = {
           name: 'TZ'
           value: 'Europe/Vienna'
         }
-      ], belegerkennungSettings)
+      ], belegerkennungSettings, assistentGuenstigSettings, postfachSettings)
     }
   }
 }

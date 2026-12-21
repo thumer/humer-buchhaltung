@@ -35,7 +35,14 @@ public sealed class AssistentVerbrauch : IMandantOwned
     /// <summary>Pages read by the text recognition of scanned Unterlagen (Zweck „Texterkennung“); no tokens then.</summary>
     public int Seiten { get; private set; }
 
-    public static AssistentVerbrauch Erfassen(Guid id, Guid mandantId, DateTimeOffset am, string zweck, int eingabeTokens, int gecachteTokens, int ausgabeTokens, int seiten = 0)
+    /// <summary>
+    /// The tier the call was asked in: decides the monthly limit the tokens count against, and their price in the estimate
+    /// (the cheap tier at the prices of its own deployment, or at the standard prices while no such deployment is set and the
+    /// standard one answers).
+    /// </summary>
+    public ModellStufe Stufe { get; private set; }
+
+    public static AssistentVerbrauch Erfassen(Guid id, Guid mandantId, DateTimeOffset am, string zweck, int eingabeTokens, int gecachteTokens, int ausgabeTokens, int seiten = 0, ModellStufe stufe = ModellStufe.Standard)
     {
         if (id == Guid.Empty || mandantId == Guid.Empty)
         {
@@ -58,6 +65,7 @@ public sealed class AssistentVerbrauch : IMandantOwned
             GecachteTokens = gecachteTokens,
             AusgabeTokens = ausgabeTokens,
             Seiten = seiten,
+            Stufe = stufe,
         };
     }
 }

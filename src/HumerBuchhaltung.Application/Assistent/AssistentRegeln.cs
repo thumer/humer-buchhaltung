@@ -10,6 +10,12 @@ namespace HumerBuchhaltung.Application.Assistent;
 public sealed record AssistentPreise(decimal EingabeJeMillion, decimal GecachteEingabeJeMillion, decimal AusgabeJeMillion, string Stand, decimal EinbettungJeMillion = 0m, decimal TexterkennungJeTausendSeiten = 0m);
 
 /// <summary>
+/// The tokens of the cheap tier in a month with the prices they are estimated at; <see cref="Preise"/> null: they have none
+/// and are left out of the estimate.
+/// </summary>
+public sealed record GuenstigeTokens(long Eingabe, long Gecacht, long Ausgabe, AssistentPreise? Preise);
+
+/// <summary>
 /// The rules of the Assistent that need neither database nor service: how long a question may be, which citations of an
 /// answer stand, what a month of tokens roughly costs, and the title a new thread takes from its first question.
 /// </summary>
@@ -115,20 +121,22 @@ public static partial class AssistentRegeln
     /// <summary>
     /// What the tokens of a month roughly cost: input without the cached part, the cached part, the output and the tokens of
     /// vectors (<paramref name="einbettung"/>), each at its price, and the pages of text recognition (<paramref name="seiten"/>)
-    /// at the price per thousand pages, rounded to cents. Null without prices.
+    /// at the price per thousand pages; with <paramref name="guenstig"/> the tokens of the cheap tier at their own prices.
+    /// Rounded to cents once, from the sum. Each part counts only where it has prices; null when no part has any.
     /// </summary>
-    public static decimal? Euro(long eingabe, long gecacht, long ausgabe, AssistentPreise? preise, long einbettung = 0, long seiten = 0)
+    public static decimal? Euro(long eingabe, long gecacht, long ausgabe, AssistentPreise? preise, long einbettung = 0, long seiten = 0, GuenstigeTokens? guenstig = null)
     {
-        if (preise is null)
-        {
-            return null;
-        }
-
-        var betrag = ((eingabe - gecacht) * preise.EingabeJeMillion + gecacht * preise.GecachteEingabeJeMillion + ausgabe * preise.AusgabeJeMillion
-            + einbettung * preise.EinbettungJeMillion) / 1_000_000m
-            + seiten * preise.TexterkennungJeTausendSeiten / 1_000m;
-        return Math.Round(betrag, 2, MidpointRounding.AwayFromZero);
+        decimal? standard = preise is null
+            ? null
+            : Tokens(eingabe, gecacht, ausgabe, preise) + einbettung * preise.EinbettungJeMillion / 1_000_000m + seiten * preise.TexterkennungJeTausendSeiten / 1_000m;
+        decimal? billig = guenstig is { Preise: { } guenstigePreise } ? Tokens(guenstig.Eingabe, guenstig.Gecacht, guenstig.Ausgabe, guenstigePreise) : null;
+        return standard is null && billig is null
+            ? null
+            : Math.Round((standard ?? 0m) + (billig ?? 0m), 2, MidpointRounding.AwayFromZero);
     }
+
+    private static decimal Tokens(long eingabe, long gecacht, long ausgabe, AssistentPreise preise) =>
+        ((eingabe - gecacht) * preise.EingabeJeMillion + gecacht * preise.GecachteEingabeJeMillion + ausgabe * preise.AusgabeJeMillion) / 1_000_000m;
 
     /// <summary>The month as „2026-12“.</summary>
     public static string Monat(DateOnly tag) => tag.ToString("yyyy-MM", CultureInfo.InvariantCulture);

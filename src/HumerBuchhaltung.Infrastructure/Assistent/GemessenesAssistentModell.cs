@@ -1,5 +1,6 @@
 using HumerBuchhaltung.Application.Assistent;
 using HumerBuchhaltung.Application.Mandanten;
+using HumerBuchhaltung.Domain.Assistent;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -41,18 +42,26 @@ internal sealed partial class GemessenesAssistentModell(
         return antwort;
     }
 
+    /// <summary>
+    /// A structured answer counts in the tier it is asked for: the cheap tier against its own limit
+    /// (<see cref="AssistentOptions.MonatslimitTokensPostfach"/>), everything else against the limit of the chat – neither ever
+    /// blocks the other. The row keeps the tier asked for also when no cheap deployment is set and the standard one answered:
+    /// the limit stays apart, and the estimate prices those tokens at the standard prices then
+    /// (<see cref="AssistentOptions.GuenstigePreiseOderNichts"/>).
+    /// </summary>
     public async Task<StrukturierteAntwort> StrukturiertAsync(StrukturierteAnfrage anfrage, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(anfrage);
         var mandantId = MandantId;
-        if ((await verbrauch.MonatAsync(cancellationToken)).LimitErreicht)
+        var monat = await verbrauch.MonatAsync(cancellationToken);
+        if (anfrage.Stufe == ModellStufe.Guenstig ? monat.GuenstigLimitErreicht : monat.LimitErreicht)
         {
             LogLimit(logger, anfrage.SchemaName);
             return new StrukturierteAntwort(null, ModellVerbrauch.Keiner, ModellProblem.LimitErreicht);
         }
 
         var antwort = await anbindung.StrukturiertAsync(anfrage, cancellationToken);
-        await verbrauch.ErfassenAsync(mandantId, anfrage.SchemaName, antwort.Verbrauch);
+        await verbrauch.ErfassenAsync(mandantId, anfrage.SchemaName, antwort.Verbrauch, anfrage.Stufe);
         return antwort;
     }
 

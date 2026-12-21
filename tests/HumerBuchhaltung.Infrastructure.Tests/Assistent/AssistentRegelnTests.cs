@@ -59,6 +59,33 @@ public sealed class AssistentRegelnTests
     }
 
     [TestMethod]
+    public void Euro_CheapTierAtItsOwnPrices_RoundedOnceFromTheSum()
+    {
+        var preise = new AssistentPreise(2.1877m, 0.1094m, 10.9384m, "Testpreise");
+        var guenstigePreise = new AssistentPreise(0.11m, 0.03m, 0.55m, "Testpreise günstig");
+
+        Assert.AreEqual(
+            3.68m,
+            AssistentRegeln.Euro(1_000_000, 0, 0, preise, guenstig: new GuenstigeTokens(10_000_000, 2_000_000, 1_000_000, guenstigePreise)),
+            "1 Mio. × 2,1877 + 8 Mio. × 0,11 + 2 Mio. gecacht × 0,03 + 1 Mio. × 0,55.");
+        Assert.AreEqual(
+            0.01m,
+            AssistentRegeln.Euro(2_000, 0, 0, preise, guenstig: new GuenstigeTokens(40_000, 0, 0, guenstigePreise)),
+            "0,0044 € and 0,0044 € make a cent together, though each alone rounds to nothing.");
+    }
+
+    [TestMethod]
+    public void Euro_CheapTierWithoutPrices_IsLeftOut_AndAloneItStillCounts()
+    {
+        var preise = new AssistentPreise(2.1877m, 0.1094m, 10.9384m, "Testpreise");
+        var guenstigePreise = new AssistentPreise(0.11m, 0.03m, 0.55m, "Testpreise günstig");
+
+        Assert.AreEqual(2.19m, AssistentRegeln.Euro(1_000_000, 0, 0, preise, guenstig: new GuenstigeTokens(10_000_000, 0, 1_000_000, null)), "Tokens without a price are not guessed at.");
+        Assert.AreEqual(0.11m, AssistentRegeln.Euro(1_000, 0, 1_000, null, guenstig: new GuenstigeTokens(1_000_000, 0, 0, guenstigePreise)), "The part that has prices counts.");
+        Assert.IsNull(AssistentRegeln.Euro(1_000, 0, 1_000, null, guenstig: new GuenstigeTokens(1_000_000, 0, 0, null)));
+    }
+
+    [TestMethod]
     public void Kuerzen_ALongToolResult_SaysSoAndStaysJson()
     {
         var lang = "{\"liste\":\"" + new string('x', 500) + "\"}";

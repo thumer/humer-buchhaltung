@@ -59,6 +59,9 @@ internal static class AssistentModel
         {
             FahrtenModel.Table(entity, "AssistentVerbrauch");
             entity.Property(e => e.Zweck).HasMaxLength(AssistentVerbrauch.ZweckMaxLength);
+
+            // Rows from before the cheap model was added are of the standard one.
+            entity.Property(e => e.Stufe).HasConversion<string>().HasMaxLength(EnumLength).HasDefaultValue(ModellStufe.Standard);
             entity.HasIndex(e => new { e.MandantId, e.Am });
         });
     }

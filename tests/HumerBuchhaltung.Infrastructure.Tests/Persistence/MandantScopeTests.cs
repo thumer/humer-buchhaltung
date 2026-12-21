@@ -1,6 +1,7 @@
 using HumerBuchhaltung.Application.Mandanten;
 using HumerBuchhaltung.Domain.Audit;
 using HumerBuchhaltung.Domain.Mandanten;
+using HumerBuchhaltung.Domain.Postfach;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using HumerBuchhaltung.Testing;
 using Microsoft.Data.SqlClient;
@@ -95,8 +96,15 @@ public sealed class MandantScopeTests
 
         // The table of access rights is what the access check itself reads; it is queried
         // by user or by an administrator, never as "data of a Mandant".
+        //
+        // A folder of a mailbox shared by several Mandanten belongs to none of them (docs/POSTFACH.md): the list of
+        // its Mandanten is such a table of rights, and an attachment waiting there names a Mandant only once a person
+        // has chosen one. Neither is "data of a Mandant"; who may see what waits is the rule of the import service
+        // (every Mandant of the folder), tested in PostfachTests.
         var unfiltered = context.Model.GetEntityTypes()
-            .Where(type => type.ClrType != typeof(MandantAccess))
+            .Where(type => type.ClrType != typeof(MandantAccess)
+                && type.ClrType != typeof(PostfachSammelordnerMandant)
+                && type.ClrType != typeof(PostfachZuordnung))
             .Where(type => type.FindProperty(nameof(IMandantOwned.MandantId)) is not null)
             .Where(type => type.GetDeclaredQueryFilters().Count == 0)
             .Select(type => type.ClrType.Name)

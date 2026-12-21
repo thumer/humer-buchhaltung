@@ -629,12 +629,14 @@ public sealed class VorschlaegeTests
         var own = await demo.GetFromJsonAsync<MandantRow[]>("/api/mandanten");
         var sonnenstrom = own!.Single(mandant => mandant.Name == "Sonnenstrom Muster GesbR");
 
-        var eingang = (await demo.GetFromJsonAsync<JsonElement[]>($"/api/mandanten/{sonnenstrom.Id}/vorschlaege"))!;
+        var alle = (await demo.GetFromJsonAsync<JsonElement[]>($"/api/mandanten/{sonnenstrom.Id}/vorschlaege"))!;
+        var eingang = alle.Where(entry => entry.GetProperty("buchung").GetProperty("herkunft").GetString() == "Uebernahme").ToList();
         JsonElement Mit(string belegnummer) => eingang.Single(entry => entry.GetProperty("buchung").GetProperty("belegnummer").GetString() == belegnummer);
 
-        // Six of the prototype, and the grid bill of November that shows the Prüflauf an amount in cent typed as euro.
+        // Six of the prototype, and the grid bill of November that shows the Prüflauf an amount in cent typed as euro;
+        // besides them only what the recognition read from the Belege the demo fetched from its mailbox.
         Assert.HasCount(7, eingang);
-        Assert.IsTrue(eingang.All(entry => entry.GetProperty("buchung").GetProperty("herkunft").GetString() == "Uebernahme"));
+        Assert.IsTrue(alle.Except(eingang).All(entry => entry.GetProperty("buchung").GetProperty("herkunft").GetString() == "Erkennung"));
         Assert.HasCount(1, Mit("GS-2026-10-0077").GetProperty("buchung").GetProperty("belegIds").EnumerateArray().ToList(), "The credit note with its document.");
         Assert.IsEmpty(Mit("GS-2026-10-0078").GetProperty("dubletten").EnumerateArray().ToList());
         Assert.IsNotEmpty(Mit("RE-2026-0262").GetProperty("dubletten").EnumerateArray().ToList(), "Booked already in October.");

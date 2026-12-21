@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Azure.Core;
 using HumerBuchhaltung.Application.Assistent;
+using HumerBuchhaltung.Domain.Assistent;
 using HumerBuchhaltung.Infrastructure.Assistent;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -158,6 +159,46 @@ public sealed class AzureOpenAiAssistentModellTests
         Assert.AreEqual(("json_schema", "pruefung", true), (format.GetProperty("type").GetString(), format.GetProperty("name").GetString(), format.GetProperty("strict").GetBoolean()));
         Assert.IsFalse(body.RootElement.TryGetProperty("tools", out _));
         Assert.AreEqual("{\"ok\":true}", antwort.Json);
+    }
+
+    [TestMethod]
+    [DataRow(ModellStufe.Standard, "gpt-6-luna", "gpt-6.1-sol", "low", DisplayName = "Standard tier with a cheap deployment set")]
+    [DataRow(ModellStufe.Guenstig, "gpt-6-luna", "gpt-6-luna", "none", DisplayName = "Cheap tier with its own deployment")]
+    [DataRow(ModellStufe.Guenstig, "", "gpt-6.1-sol", "low", DisplayName = "Cheap tier without a deployment of its own")]
+    public async Task Strukturiert_GoesToTheDeploymentOfItsTier_WithItsReasoningEffort(ModellStufe stufe, string guenstigesDeployment, string model, string effort)
+    {
+        var service = new FakeService(_ => Json("""{ "status": "completed", "output": [ { "type": "message", "role": "assistant", "content": [ { "type": "output_text", "text": "{\"ok\":true}" } ] } ], "usage": { "input_tokens": 5, "output_tokens": 3 } }"""));
+        var modell = new AzureOpenAiAssistentModell(
+            new HttpClient(service),
+            new FakeCredential(),
+            Options.Create(new AssistentOptions { Enabled = true, Endpoint = Endpoint, Deployment = "gpt-6.1-sol", GuenstigesDeployment = guenstigesDeployment }),
+            NullLogger<AzureOpenAiAssistentModell>.Instance);
+
+        var antwort = await modell.StrukturiertAsync(new StrukturierteAnfrage("Prüfe.", "Daten", "pruefung", """{ "type": "object" }""", 500, Stufe: stufe), CancellationToken.None);
+
+        var request = service.Requests.Single();
+        Assert.AreEqual("https://beispiel.openai.azure.com/openai/v1/responses", request.Uri, "Both tiers live on the same resource.");
+        using var body = JsonDocument.Parse(request.Body);
+        Assert.AreEqual(model, body.RootElement.GetProperty("model").GetString());
+        Assert.AreEqual(effort, body.RootElement.GetProperty("reasoning").GetProperty("effort").GetString(), "The standard deployment never gets the effort of the cheap one.");
+        Assert.AreEqual(500, body.RootElement.GetProperty("max_output_tokens").GetInt32());
+        Assert.AreEqual("{\"ok\":true}", antwort.Json);
+    }
+
+    [TestMethod]
+    public async Task Antworten_TheChatStaysOnTheStandardDeployment_WhenACheapOneIsSet()
+    {
+        var service = new FakeService(_ => Json(MitText));
+        var modell = new AzureOpenAiAssistentModell(
+            new HttpClient(service),
+            new FakeCredential(),
+            Options.Create(new AssistentOptions { Enabled = true, Endpoint = Endpoint, Deployment = "gpt-6.1-sol", GuenstigesDeployment = "gpt-6-luna" }),
+            NullLogger<AzureOpenAiAssistentModell>.Instance);
+
+        await modell.AntwortenAsync(Anfrage([new ModellText(ModellRolle.Person, "Frage")]), CancellationToken.None);
+
+        using var body = JsonDocument.Parse(service.Requests.Single().Body);
+        Assert.AreEqual(("gpt-6.1-sol", "low"), (body.RootElement.GetProperty("model").GetString(), body.RootElement.GetProperty("reasoning").GetProperty("effort").GetString()));
     }
 
     private static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };

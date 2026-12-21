@@ -125,7 +125,7 @@ export function GalleryPage() {
 
   const [quarter, setQuarter] = useState<'Q1' | 'Q2' | 'Q3' | 'Q4'>('Q3')
   const [view, setView] = useState<'offen' | 'erledigt'>('offen')
-  const [choiceCard, setChoiceCard] = useState<'mappe' | 'excel' | 'pdf'>('mappe')
+  const [choiceCard, setChoiceCard] = useState<'mappe' | 'excel' | 'pdf' | 'datev'>('mappe')
   const [paid, setPaid] = useState<'bank' | 'bar'>('bank')
   const [amount, setAmount] = useState<number | null>(null)
   const [share, setShare] = useState<number | null>(20)
@@ -334,6 +334,7 @@ export function GalleryPage() {
               { value: 'mappe', title: 'Jahresmappe (ZIP)', description: 'Alles zusammen: Auswertungen, Belege nach Quartal und ein Belegverzeichnis.' },
               { value: 'excel', title: 'Excel-Arbeitsmappe', description: 'Im Aufbau der bisherigen Mappen.' },
               { value: 'pdf', title: 'Einzelne Auswertung (PDF)' },
+              { value: 'datev', title: 'DATEV-Format', description: 'Nicht eingerichtet.', disabled: true },
             ]}
           />
           <ChoiceCards
@@ -617,6 +618,9 @@ export function GalleryPage() {
           </div>
           <div className="flex flex-wrap gap-3">
             <Button onClick={() => toast({ text: 'Änderungen gespeichert.' })}>Meldung ohne Rückgängig</Button>
+            <Button onClick={() => toast({ text: '„Rechnung 2026-117.pdf“ liegt jetzt bei Muster GmbH.', action: { label: 'Ansehen', onSelect: () => undefined } })}>
+              Meldung mit Weg dorthin
+            </Button>
           </div>
         </div>
       </Section>

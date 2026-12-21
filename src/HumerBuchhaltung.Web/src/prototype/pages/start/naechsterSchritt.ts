@@ -93,7 +93,7 @@ export function naechsterSchritt(punkte: OffenePunkte): Schritt {
         art: 'Belege',
         titel: `${formatCount(anzahl, 'Beleg wartet', 'Belege warten')} auf die Prüfung`,
         text:
-          'Hochgeladene Belege, die noch zu keiner Buchung gehören: ansehen, prüfen und buchen.' +
+          'Hochgeladene oder per E-Mail gekommene Belege, die noch zu keiner Buchung gehören: ansehen, prüfen und buchen.' +
           (aeltester && anzahl > 1 ? ` Der älteste kam am ${formatDate(aeltester)}.` : ''),
         aktion: { label: 'Belege prüfen', ziel: { seite: 'belege' } },
       }

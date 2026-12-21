@@ -7,6 +7,8 @@ import type { BuchungEingabe } from '../../../api/buchungen.ts'
 import type { VorschlagView } from '../../../api/vorschlaege.ts'
 import { useMandantId } from '../../../app/mandantContext.ts'
 import { BelegAnzeige } from '../../../belege/BelegAnzeige.tsx'
+import { belegName } from '../../../belege/belegTexte.ts'
+import { BelegHinweis } from '../../../postfach/BelegVerschieben.tsx'
 import { BottomBar } from '../../../ui/BottomBar.tsx'
 import { Button, TextButton } from '../../../ui/Button.tsx'
 import { cx } from '../../../ui/cx.ts'
@@ -14,6 +16,7 @@ import { EmptyState, Loading, Notice } from '../../../ui/Feedback.tsx'
 import { formatDate } from '../../../ui/format.ts'
 import { Kbd, keyShortcuts } from '../../../ui/Keyboard.tsx'
 import { Amount, SplitView } from '../../../ui/Layout.tsx'
+import { useToast } from '../../../ui/Toast.tsx'
 import type { PrototypStammdaten } from '../../model.ts'
 import { BuchungAnsicht, type BetragFokus } from './BuchungAnsicht.tsx'
 import { Hinweise } from './Hinweise.tsx'
@@ -73,6 +76,7 @@ export function VorgangDetail({
   onZurListe: () => void
 }) {
   const mandantId = useMandantId()
+  const toast = useToast()
   const buchung = vorschlag.buchung
   const id = buchung.id
   const belegId = buchung.belegIds[0]
@@ -194,6 +198,22 @@ export function VorgangDetail({
             Bestätigen bucht den Vorschlag. Ablehnen legt ihn ohne Buchung beiseite, etwa wenn er schon gebucht ist; ein Beleg dazu wartet dann in der Belegprüfung. Beides lässt sich gleich danach
             rückgängig machen.
           </p>
+        </div>
+      ) : null}
+
+      {/* From a shared mailbox folder, or looking like a Beleg of another Mandant: the firm deserves a look before confirming. */}
+      {beleg.data?.postfach?.hinweis ? (
+        <div className="mt-6 max-w-prose">
+          <BelegHinweis
+            key={beleg.data.id}
+            mandantId={mandantId}
+            beleg={beleg.data}
+            disabled={laufend !== undefined}
+            onVerschoben={({ beleg: verschoben, ziel }) => {
+              toast({ text: `„${belegName(verschoben)}“ liegt jetzt bei ${ziel.name}. Der Vorschlag hier ist abgelehnt.` })
+              onZurListe()
+            }}
+          />
         </div>
       ) : null}
 
