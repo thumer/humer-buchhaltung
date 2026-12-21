@@ -180,7 +180,6 @@ function Formular({ zeile }: { zeile: Bankbewegung }) {
           stammdaten={stammdaten.data}
           regelwerkJahr={jahr}
           betraegeLautBeleg={false}
-          istbesteuerung
           autoFocus
           dublettenHinweise={{ mandantId, hatBankzeile: true, herkunft: 'aus Bankzeile' }}
           zusammen={zusammen}

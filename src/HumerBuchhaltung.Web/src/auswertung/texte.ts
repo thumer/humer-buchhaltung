@@ -4,6 +4,9 @@ import { formatDate } from '../ui/format.ts'
 // The sentences of the Einnahmen-Ausgaben-Rechnung for what the server reports as codes: why an
 // item counts nowhere, and what about an item a person should look at.
 
+/** The address of the section „Zahlungen um den Jahreswechsel“, for „Was ist zu tun?“ and the hint in the Buchung form. */
+export const jahreswechselAnker = 'jahreswechsel'
+
 /** Why a Position counts in no line, and what to do about it. */
 export function grundText(grund: NichtZugeordnetGrund, posten: EaPosten, jahr: number): string {
   const kategorie = posten.kategorie ? `„${posten.kategorie}“` : 'dieser Posten'

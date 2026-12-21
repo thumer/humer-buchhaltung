@@ -35,6 +35,7 @@ import { LoeschenDialog, loeschTitel } from '../buchung/LoeschenDialog.tsx'
 import { betragSatz, zurBestehendenBuchung, type Zusammenlegen } from '../buchung/SchonGebucht.tsx'
 import { StornoDialog } from '../buchung/StornoDialog.tsx'
 import { UvaHinweis } from '../buchung/UvaHinweis.tsx'
+import { JahreswechselEntscheidung, ZaehltAngabe } from '../buchung/Zaehlt.tsx'
 import { Zahlung } from '../buchung/Zahlung.tsx'
 import { bruttoVon } from '../buchung/zahlungRegeln.ts'
 import { useBuchungZuruecknehmen } from '../buchung/useBuchungZuruecknehmen.ts'
@@ -333,7 +334,6 @@ function NeueBuchungFormular({
               stammdaten={stammdaten}
               regelwerkJahr={regelJahr}
               betraegeLautBeleg={!ausVorlage || folge !== null}
-              istbesteuerung
               autoFocus
               dublettenHinweise={{ mandantId, hatBeleg: belegIds.length > 0, herkunft: 'von Hand' }}
               zusammen={zusammen}
@@ -467,7 +467,6 @@ function VorschlagBestaetigen({ vorschlag }: { vorschlag: VorschlagView }) {
               initial={start}
               stammdaten={stammdaten.data}
               regelwerkJahr={regelJahr}
-              istbesteuerung
               autoFocus
               dublettenHinweise={{
                 mandantId,
@@ -637,6 +636,16 @@ function BestehendeBuchung({ buchungId }: { buchungId: string }) {
         }
       />
 
+      {/* Where it counts and which day decided, in the server's words; at the turn of the year the decision about it. */}
+      {ansicht.zaehlt?.satz || ansicht.zaehlt?.jahreswechsel ? (
+        <div className="mt-6 grid gap-3">
+          <ZaehltAngabe zaehlt={ansicht.zaehlt} />
+          {ansicht.zaehlt.jahreswechsel ? (
+            <JahreswechselEntscheidung mandantId={mandantId} buchung={{ id: ansicht.id, belegnummer: ansicht.belegnummer, version }} jahreswechsel={ansicht.zaehlt.jahreswechsel} aenderbar={!abgeschlossen} />
+          ) : null}
+        </div>
+      ) : null}
+
       <div ref={statusHinweis} tabIndex={-1} className="mt-6 grid gap-2 empty:hidden">
         {/* Why it cannot be changed here and what works instead: the server's sentence, nothing made up on this side. */}
         {nurAnsehen ? (
@@ -697,6 +706,7 @@ function BestehendeBuchung({ buchungId }: { buchungId: string }) {
         <Zahlung
           mandantId={mandantId}
           buchung={ansicht}
+          zaehltGesagt={Boolean(ansicht.zaehlt?.satz)}
           onZahlungsdatumEintragen={nurAnsehen ? undefined : () => setZahlungsdatumZeigen((bisher) => bisher + 1)}
         />
       </div>
@@ -722,7 +732,7 @@ function BestehendeBuchung({ buchungId }: { buchungId: string }) {
                 stammdaten={stammdaten.data}
                 regelwerkJahr={jahrDerBuchung}
                 bekannterMeldezeitraum={ansicht.uva?.gemeldet ? (ansicht.uva.bezeichnung ?? undefined) : undefined}
-                istbesteuerung
+                bekannteZaehlauskunft={ansicht.zaehlt ?? null}
                 nurWennGeaendert
                 dublettenHinweise={{ mandantId, ausserBuchungId: buchungId }}
                 submitLabel="Änderungen speichern"
