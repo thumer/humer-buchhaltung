@@ -24,6 +24,16 @@ public sealed class DublettenUndBelegRegelnTests
     }
 
     [TestMethod]
+    public void DubletteBelegnummer_TwoBuchungenFromTheBankWithoutNumberOnOneDay_AreNotTheSameDocument()
+    {
+        var ohne = Belegnummern.BankPlaceholder(Tag(10, 1));
+        var nord = Ausgabe(Netzbetreiber, ohne, Tag(10, 1), 15.00m);
+        var sued = Ausgabe(Netzbetreiber, ohne, Tag(10, 1), 16.80m);
+
+        Assert.IsEmpty(Finde(new DubletteBelegnummerRegel(), Grundlagen([nord, sued])));
+    }
+
+    [TestMethod]
     public void DubletteBelegnummer_WithAVorschlag_AsksToRejectIt_AndReportsThePairOnce()
     {
         var gebucht = Ausgabe(Elektro, "RE-1", Tag(10, 14), 280m);

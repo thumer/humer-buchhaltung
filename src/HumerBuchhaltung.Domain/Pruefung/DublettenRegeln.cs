@@ -1,16 +1,19 @@
+using HumerBuchhaltung.Domain.Buchhaltung;
+
 namespace HumerBuchhaltung.Domain.Pruefung;
 
 /// <summary>
 /// The same document booked twice: two Buchungen of the same partner with the same Belegnummer (compared without case and
 /// blanks around it), neither a Storno nor cancelled. Booking a document anew after a Storno is right and not reported. Both
-/// confirmed: it counts twice (Fehler); one of them a Vorschlag of the Eingang: it is most likely to be rejected.
+/// confirmed: it counts twice (Fehler); one of them a Vorschlag of the Eingang: it is most likely to be rejected. „Bank“ and
+/// the day (<see cref="Belegnummern.BankPlaceholder"/>) says „no number“ and is never the same document.
 /// </summary>
 public sealed class DubletteBelegnummerRegel() : Pruefregel("DubletteBelegnummer", "Belegnummer doppelt")
 {
     protected override IEnumerable<Pruefhinweis> Finde(PruefGrundlagen grundlagen)
     {
         var alle = grundlagen.AlleBuchungen.Where(buchung => buchung.Zaehlt).ToList();
-        foreach (var buchung in grundlagen.Buchungen.Where(buchung => buchung.Zaehlt))
+        foreach (var buchung in grundlagen.Buchungen.Where(buchung => buchung.Zaehlt && !Belegnummern.IsBankPlaceholder(buchung.Belegnummer)))
         {
             var nummer = buchung.Belegnummer.Trim();
             foreach (var andere in alle.Where(andere => andere.Id != buchung.Id
