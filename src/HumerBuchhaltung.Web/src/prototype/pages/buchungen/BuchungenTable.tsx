@@ -10,7 +10,7 @@ import { DataTable, type Column, type TableSort } from '../../../ui/Table.tsx'
 import { fehltBeleg } from '../../calc.ts'
 import type { BuchungArt } from '../../model.ts'
 import { StatusBadge } from '../../components/StatusBadge.tsx'
-import { fehltBankzeile, istUnbezahlt, nachBetrag, nachStichtag, privatanteilText, type BuchungRow, type DoppeltHinweis } from './list.ts'
+import { fehltBankzeile, istUnbezahlt, nachBetrag, nachStichtag, privatanteilText, zaehltWoanders, type BuchungRow, type DoppeltHinweis } from './list.ts'
 
 export type SumKey = 'netto' | 'ust' | 'brutto'
 
@@ -170,7 +170,11 @@ function MarkLink({
 /** How the payment stands: unpaid, paid through the bank (with its lines), or by bank without a line. */
 function ZahlungMark({ row, ohneUva }: { row: BuchungRow; ohneUva?: boolean }) {
   if (istUnbezahlt(row)) {
-    const hint = !row.buchung.stichtagVorlaeufig
+    // The server's sentence says when it will count; the words of before only where it has none.
+    const satz = row.buchung.zaehlt?.satz
+    const hint = satz
+      ? `${satz} Zahlung eintragen`
+      : !row.buchung.stichtagVorlaeufig
       ? 'Noch nicht bezahlt. Zahlung eintragen'
       : ohneUva
         ? 'Noch nicht bezahlt; das Datum ist das Belegdatum, gezählt wird erst mit der Zahlung. Zahlung eintragen'
@@ -265,20 +269,34 @@ function Marks({ row, ohneUva, doppelt }: { row: BuchungRow; ohneUva?: boolean; 
 
 /**
  * The day that decides the period; while unpaid the Belegdatum, which the mark „unbezahlt“ says. An Ausgabe caught up under
- * the earlier rule names the period it counts in (only older data; new Buchungen count in the period of their dates).
+ * the earlier rule names the period it counts in (only older data; new Buchungen count in the period of their dates). A
+ * Belegdatum in another period than the one the Buchung counts in is named with where it counts, as the server says it.
  */
-function Tag({ row }: { row: BuchungRow }) {
-  const { stichtag, nachgeholtIn, nachgeholtAus } = row.buchung
+function Tag({ row, mitZusatz = true }: { row: BuchungRow; mitZusatz?: boolean }) {
   return (
     <span className="whitespace-nowrap tabular-nums">
-      {formatDate(stichtag)}
-      {nachgeholtIn ? (
-        <span className="block text-sm whitespace-normal text-ink-muted">
-          nachgeholt aus {nachgeholtAus} – zählt im {nachgeholtIn}
-        </span>
-      ) : null}
+      {formatDate(row.buchung.stichtag)}
+      {mitZusatz ? <TagZusatz row={row} /> : null}
     </span>
   )
+}
+
+/** What the day alone does not say: where a caught-up Ausgabe or a Buchung with its Belegdatum elsewhere counts. */
+function TagZusatz({ row }: { row: BuchungRow }) {
+  const { belegdatum, nachgeholtIn, nachgeholtAus } = row.buchung
+  const woanders = nachgeholtIn ? undefined : zaehltWoanders(row.buchung)
+  if (nachgeholtIn) {
+    return (
+      <span className="block text-sm whitespace-normal text-ink-muted">
+        nachgeholt aus {nachgeholtAus} – zählt im {nachgeholtIn}
+      </span>
+    )
+  }
+  return woanders ? (
+    <span className="block text-sm whitespace-normal text-ink-muted tabular-nums" title={row.buchung.zaehlt?.satz ?? undefined}>
+      Beleg vom {formatDate(belegdatum)} – {woanders}
+    </span>
+  ) : null
 }
 
 /** Where the Buchung came from, quietly: „von Hand“, „aus Beleg“, „aus Bankzeile“. */
@@ -360,7 +378,7 @@ export function BuchungenTable({
             {/* Date, Beleg-Nr., origin and the marks have no column of their own on a phone. */}
             <span className="grid gap-1 text-sm text-ink-muted sm:hidden">
               <span className="tabular-nums">
-                <Tag row={row} /> · <Belegnummer value={row.buchung.belegnummer} />
+                <Tag row={row} mitZusatz={false} /> · <Belegnummer value={row.buchung.belegnummer} />
                 {row.herkunft ? (
                   <>
                     {' · '}
@@ -368,6 +386,7 @@ export function BuchungenTable({
                   </>
                 ) : null}
               </span>
+              <TagZusatz row={row} />
               <span className="flex flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
                 <Marks row={row} ohneUva={ohneUva} doppelt={doppelte.get(row.buchung.id)} />
               </span>
