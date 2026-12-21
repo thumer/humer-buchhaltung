@@ -1179,7 +1179,7 @@ internal sealed class RechnungService(
         /// <summary>The letterhead; null while name or address of the issuer are missing.</summary>
         public Briefkopf? Briefkopf =>
             Stammdaten is { OfficialName: { } name, Street: { } strasse, PostalCode: { } plz, City: { } ort }
-                ? new Briefkopf(name, Stammdaten.LegalForm, strasse, $"{plz} {ort}", Stammdaten.Phone, Stammdaten.Email, Stammdaten.Steuernummer, Stammdaten.Uid, Stammdaten.Finanzamt)
+                ? new Briefkopf(name, Stammdaten.LegalForm, strasse, $"{plz} {ort}", Stammdaten.Phone, Stammdaten.Email, Stammdaten.Uid)
                 : null;
     }
 

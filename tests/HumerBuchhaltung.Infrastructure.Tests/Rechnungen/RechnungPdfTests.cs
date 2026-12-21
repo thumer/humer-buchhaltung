@@ -14,7 +14,7 @@ namespace HumerBuchhaltung.Infrastructure.Tests.Rechnungen;
 [TestClass]
 public sealed class RechnungPdfTests
 {
-    private static readonly Briefkopf Aussteller = new("Bernd Beispiel", null, "Musterweg 1", "4000 Musterdorf", "+43 000 000000", "bernd@example.invalid", "00 000/0099", null, "Finanzamt Österreich");
+    private static readonly Briefkopf Aussteller = new("Bernd Beispiel", null, "Musterweg 1", "4000 Musterdorf", "+43 000 000000", "bernd@example.invalid", null);
 
     [TestMethod]
     [DataRow(RechnungArt.Rechnung)]
@@ -55,9 +55,38 @@ public sealed class RechnungPdfTests
         Assert.IsGreaterThan(ort.BoundingBox.Bottom + 1, strasse.BoundingBox.Bottom, "„PLZ Ort“ stands on the line below the street.");
         Assert.DoesNotContain("·", Zeile(woerter, strasse), "No separator joins street and place.");
 
+        // The country stands on a line of its own, under the place of the issuer and under the place of the recipient.
+        var laender = woerter.Where(word => word.Text == "Österreich").OrderByDescending(word => word.BoundingBox.Bottom).ToList();
+        Assert.HasCount(2, laender);
+        Assert.AreEqual("Österreich", Zeile(woerter, laender[0]));
+        Assert.IsGreaterThan(laender[0].BoundingBox.Bottom + 1, ort.BoundingBox.Bottom, "Under „PLZ Ort“ of the issuer.");
+        var wels = woerter.First(word => word.Text == "Wels");
+        Assert.IsGreaterThan(laender[1].BoundingBox.Bottom + 1, wels.BoundingBox.Bottom, "Under „PLZ Ort“ of the recipient.");
+        Assert.IsLessThan(wels.BoundingBox.Left + 60, laender[1].BoundingBox.Left, "In the address of the recipient, not beside it.");
+
+        // Telephone and e-mail follow, each on a line of its own.
+        var telefon = woerter.First(word => word.Text == "Tel.");
+        var email = woerter.First(word => word.Text == "bernd@example.invalid");
+        Assert.IsGreaterThan(telefon.BoundingBox.Bottom + 1, laender[0].BoundingBox.Bottom);
+        Assert.IsGreaterThan(email.BoundingBox.Bottom + 1, telefon.BoundingBox.Bottom, "The e-mail address stands on the line below the telephone.");
+        Assert.AreEqual("bernd@example.invalid", Zeile(woerter, email));
+
         // The address of the issuer appears twice: in the letterhead and in the footer; never again above the recipient.
         Assert.AreEqual(2, woerter.Count(word => word.Text == "Musterweg"));
         Assert.DoesNotContain("Bernd Beispiel, Musterweg", seite.Text);
+    }
+
+    [TestMethod]
+    public void Render_ThePaymentReferenceIsTheNumberAlone_AndTheFooterNamesNoTaxNumber()
+    {
+        var text = Text(RechnungPdf.Render(Daten(1)));
+
+        Assert.Contains("mit dem Verwendungszweck „2026-001“.", text);
+        Assert.DoesNotContain("„Rechnung 2026-001“", text);
+        Assert.DoesNotContain("Steuernummer", text);
+        Assert.DoesNotContain("Finanzamt", text);
+        Assert.AreEqual("Bernd Beispiel · Musterweg 1, 4000 Musterdorf", RechnungPdf.Fusszeile(Aussteller));
+        Assert.AreEqual("Bernd Beispiel (GesbR) · Musterweg 1, 4000 Musterdorf · UID ATU11223344", RechnungPdf.Fusszeile(Aussteller with { Rechtsform = "GesbR", Uid = "ATU11223344" }), "The UID of an issuer who has one stays: an invoice needs it.");
     }
 
     [TestMethod]

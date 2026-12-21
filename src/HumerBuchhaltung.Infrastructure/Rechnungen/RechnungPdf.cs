@@ -10,7 +10,10 @@ using static HumerBuchhaltung.Infrastructure.Export.ExportText;
 
 namespace HumerBuchhaltung.Infrastructure.Rechnungen;
 
-/// <summary>The issuer as the letterhead and the footer print it, from the Stammdaten of the Mandant.</summary>
+/// <summary>
+/// The issuer as the letterhead and the footer print it, from the Stammdaten of the Mandant. Steuernummer and Finanzamt are
+/// not among it: an Austrian invoice needs the UID of an issuer who has one (§ 11 UStG 1994), not the tax number.
+/// </summary>
 internal sealed record Briefkopf(
     string Name,
     string? Rechtsform,
@@ -18,9 +21,7 @@ internal sealed record Briefkopf(
     string PlzOrt,
     string? Telefon,
     string? Email,
-    string? Steuernummer,
-    string? Uid,
-    string? Finanzamt);
+    string? Uid);
 
 /// <summary>The account the payment goes to.</summary>
 internal sealed record Zahlungskonto(string Iban, string? Bic, string? Bank, string? Inhaber);
@@ -167,15 +168,12 @@ internal static class RechnungPdf
             page.Header().Column(header =>
             {
                 header.Item().Text(aussteller.Name).FontSize(14).SemiBold().FontColor(Accent);
-                foreach (var zeile in new[] { aussteller.Strasse, aussteller.PlzOrt }.Where(teil => teil.Length > 0))
+                // One line each: street, place, country, telephone, e-mail. The issuer is always in Austria: the Stammdaten of a
+                // Mandant have no country.
+                var telefon = aussteller.Telefon is { Length: > 0 } nummer ? $"Tel. {nummer}" : null;
+                foreach (var zeile in new[] { aussteller.Strasse, aussteller.PlzOrt, Land("AT"), telefon, aussteller.Email }.OfType<string>().Where(teil => teil.Length > 0))
                 {
                     header.Item().Text(zeile).FontColor(Muted);
-                }
-
-                var kontakt = string.Join(" · ", new[] { aussteller.Telefon is { } telefon ? $"Tel. {telefon}" : null, aussteller.Email }.OfType<string>());
-                if (kontakt.Length > 0)
-                {
-                    header.Item().Text(kontakt).FontColor(Muted);
                 }
 
                 header.Item().PaddingTop(6).LineHorizontal(0.5f).LineColor(Line);
@@ -231,7 +229,7 @@ internal static class RechnungPdf
                              empfaenger.Zusatz,
                              empfaenger.Strasse,
                              string.Join(" ", new[] { empfaenger.Plz, empfaenger.Ort }.Where(teil => !string.IsNullOrWhiteSpace(teil))),
-                             empfaenger.Land is { Length: > 0 } land && land != "AT" ? Land(land) : null,
+                             empfaenger.Land is { Length: > 0 } land ? Land(land) : null,
                              empfaenger.Uid is { Length: > 0 } uid ? $"UID: {uid}" : null,
                          })
                 {
@@ -350,8 +348,8 @@ internal static class RechnungPdf
         var betrag = Euro(daten.Betraege.Brutto);
         var ziel = $"Bitte überweisen Sie den Betrag von {betrag} bis {Datum(daten.FaelligAm)}";
         return daten.Konto is { } konto
-            ? $"{ziel} auf das Konto IBAN {Iban(konto.Iban)}{(konto.Bic is { } bic ? $", BIC {bic}" : string.Empty)}{(konto.Bank is { } bank ? $" ({bank})" : string.Empty)}{(konto.Inhaber is { } inhaber ? $", lautend auf {inhaber}" : string.Empty)}, mit dem Verwendungszweck „Rechnung {daten.Nummer}“."
-            : $"{ziel}, mit dem Verwendungszweck „Rechnung {daten.Nummer}“.";
+            ? $"{ziel} auf das Konto IBAN {Iban(konto.Iban)}{(konto.Bic is { } bic ? $", BIC {bic}" : string.Empty)}{(konto.Bank is { } bank ? $" ({bank})" : string.Empty)}{(konto.Inhaber is { } inhaber ? $", lautend auf {inhaber}" : string.Empty)}, mit dem Verwendungszweck „{daten.Nummer}“."
+            : $"{ziel}, mit dem Verwendungszweck „{daten.Nummer}“.";
     }
 
     /// <summary>
@@ -392,21 +390,20 @@ internal static class RechnungPdf
     /// <summary>A rate whose „%“ never wraps to a line of its own: „2,5 %“ with a non-breaking space before the sign.</summary>
     internal static string ProzentFest(decimal satz) => Prozent(satz).Replace(' ', ' ');
 
-    /// <summary>The mandatory details of the issuer, in one line.</summary>
+    /// <summary>The issuer in one line: name with legal form, address, and the UID when there is one.</summary>
     internal static string Fusszeile(Briefkopf aussteller) =>
         string.Join(" · ", new[]
         {
             aussteller.Rechtsform is { Length: > 0 } rechtsform ? $"{aussteller.Name} ({rechtsform})" : aussteller.Name,
             $"{aussteller.Strasse}, {aussteller.PlzOrt}",
             aussteller.Uid is { Length: > 0 } uid ? $"UID {uid}" : null,
-            aussteller.Steuernummer is { Length: > 0 } steuernummer ? $"Steuernummer {steuernummer}" : null,
-            aussteller.Finanzamt,
         }.OfType<string>().Where(teil => teil.Length > 0));
 
     internal static string Iban(string iban) => string.Join(" ", Enumerable.Range(0, (iban.Length + 3) / 4).Select(index => iban.Substring(index * 4, Math.Min(4, iban.Length - (index * 4)))));
 
     private static string Land(string code) => code switch
     {
+        "AT" => "Österreich",
         "DE" => "Deutschland",
         "IT" => "Italien",
         "CH" => "Schweiz",
