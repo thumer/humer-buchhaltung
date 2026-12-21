@@ -47,11 +47,11 @@ public sealed class OffenePunkteTests
         await books.UploadAsync(TestFiles.Pdf("Gutschrift September"), september);
         await books.VorschlagAsync("GS-2026-11", new DateOnly(2026, 11, 28), new DateOnly(2026, 11, 30), new DateTimeOffset(2026, 11, 27, 10, 0, 0, TimeSpan.Zero));
 
-        // A repair without Beleg counts; a cancelled invoice has its Beleg, and its Storno needs none.
+        // A repair without Beleg counts; a cancelled invoice (a pair from the earlier rule) has its Beleg, and its Storno needs none.
         await books.BuchungAsync("Ausgabe", "WR-2026-117", "2026-11-10", "2026-11-12", books.Reparatur(380.00m, 76.00m));
         var falsch = await books.BuchungAsync("Ausgabe", "RE-2026-0231", "2026-10-20", "2026-10-22", books.Reparatur(100.00m, 20.00m));
         await books.UploadAsync(TestFiles.Pdf("Rechnung RE-2026-0231"), falsch);
-        await StartBooks.OkAsync(await books.Client.PostAsJsonAsync($"{books.Path}/buchungen/{falsch}/storno", new { datum = "2026-11-03", begruendung = "Falscher Stundensatz" }));
+        await Bestandsdaten.StornoAsync(s_factory, books.MandantId, falsch, new DateOnly(2026, 11, 3), "Falscher Stundensatz");
 
         // A Beleg waiting for the Belegprüfung.
         await books.UploadAsync(TestFiles.Pdf("Kassenbon Baumarkt"), buchungId: null);

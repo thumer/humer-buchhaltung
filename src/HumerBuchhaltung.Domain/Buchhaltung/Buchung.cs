@@ -27,9 +27,11 @@ public sealed record BuchungData(
 /// <para>
 /// Rules the Buchung enforces itself: every Position adds up (Netto + Umsatzsteuer = Brutto, to the
 /// cent) and there is at least one; the status moves only along <see cref="BuchungStatus"/>; a
-/// confirmed Buchung names the person who confirmed it and when; once Gemeldet or Festgeschrieben
-/// it refuses every change and cannot be deleted. A correction is a Storno: a new Buchung with the
-/// negated amounts that refers to the original, which stays as it is.
+/// confirmed Buchung names the person who confirmed it and when; once Festgeschrieben (its year is
+/// closed) it refuses every change and cannot be deleted. Gemeldet is information, not a lock: the
+/// Buchung was part of the UVA report <see cref="MeldungId"/>, stays Gemeldet when it is changed later
+/// (the report keeps its own snapshot of the figures) and can be deleted while its year is open. Whether
+/// a year is closed is for the books to ask (docs/AENDERN-STATT-STORNO.md).
 /// </para>
 /// <para>
 /// <see cref="Version"/> grows with every change and guards against lost updates when two people
@@ -84,13 +86,28 @@ public sealed class Buchung : IBuchhaltungsdaten
     /// <summary>Set on a Storno: the Buchung it cancels. Its amounts are the negated amounts of that one.</summary>
     public Guid? StornoVonId { get; private set; }
 
-    /// <summary>The UVA report this Buchung was reported with; set exactly when it became Gemeldet.</summary>
+    /// <summary>
+    /// The last UVA report this Buchung was part of; set when it became Gemeldet and moved on when a later report (a
+    /// Berichtigung, or the report of the period it moved to) contains it again. A change after that report leaves it as it
+    /// is: the confirmation later than the report says so.
+    /// </summary>
     public Guid? MeldungId { get; private set; }
 
     /// <summary>
-    /// Set on an Ausgabe whose own Voranmeldungszeitraum was reported already when it was entered: the first day of the open
-    /// period of the same year in which its Vorsteuer is caught up („nachgeholt“). Stored, so that the answer never changes
-    /// with the day it is asked; the dates of the Buchung stay as they are. Null for every other Buchung.
+    /// What a UVA read of this Buchung when <see cref="MeldungId"/> contained it, as a fingerprint the books form
+    /// (<c>BuchungPerioden.Stand</c>); a different fingerprint now means the Buchung differs from what was reported. Null for a
+    /// Buchung reported before the fingerprint was kept: then the confirmation later than the report stands in for it.
+    /// </summary>
+    public string? GemeldetStand { get; private set; }
+
+    public const int GemeldetStandLength = 64;
+
+    /// <summary>
+    /// Set on an Ausgabe that was entered, under the rules before docs/AENDERN-STATT-STORNO.md, while its own
+    /// Voranmeldungszeitraum was reported already: the first day of the open period of the same year in which its Vorsteuer
+    /// was caught up („nachgeholt“). Stored, so that the answer never changes with the day it is asked; the dates of the
+    /// Buchung stay as they are. New Buchungen never get it; an existing one keeps it while a change leaves its own period
+    /// as it is. Null for every other Buchung.
     /// </summary>
     public DateOnly? VorsteuerNachgeholtAb { get; private set; }
 
@@ -116,8 +133,14 @@ public sealed class Buchung : IBuchhaltungsdaten
 
     public bool IsStorno => StornoVonId is not null;
 
-    /// <summary>Reported or festgeschrieben: never changed or deleted again.</summary>
-    public bool IsLocked => Status is BuchungStatus.Gemeldet or BuchungStatus.Festgeschrieben;
+    /// <summary>
+    /// Festgeschrieben with the closing of its year: never changed or deleted again. A reported Buchung is not locked; a
+    /// closed year that locks a Buchung not yet festgeschrieben is for the books to say (they know the closed years).
+    /// </summary>
+    public bool IsLocked => Status == BuchungStatus.Festgeschrieben;
+
+    /// <summary>Confirmed by a person and counting: Geprueft or Gemeldet (a reported Buchung stays changeable until its year is closed).</summary>
+    public bool IsConfirmedAndOpen => Status is BuchungStatus.Geprueft or BuchungStatus.Gemeldet;
 
     public string DisplayLabel => LabelOf(Belegnummer, Belegdatum);
 
@@ -203,7 +226,8 @@ public sealed class Buchung : IBuchhaltungsdaten
 
     /// <summary>
     /// A Buchung entered or checked by a person, confirmed by that person at once. <paramref name="vorsteuerNachgeholtAb"/>:
-    /// see <see cref="VorsteuerNachgeholtAb"/>; only for an Ausgabe.
+    /// see <see cref="VorsteuerNachgeholtAb"/>; only for an Ausgabe, and only to record data the way the rules before
+    /// docs/AENDERN-STATT-STORNO.md stored it – the books never pass it for a new Buchung.
     /// </summary>
     public static Buchung Record(Guid id, Guid mandantId, BuchungData data, Herkunft herkunft, Confirmation confirmation, DateOnly? vorsteuerNachgeholtAb = null)
     {
@@ -280,18 +304,19 @@ public sealed class Buchung : IBuchhaltungsdaten
     }
 
     /// <summary>
-    /// A person changes the Buchung and thereby confirms it as it is now: a Vorschlag becomes
-    /// Geprueft, a Geprueft one names the new confirmation. Refused once reported, and for a Storno.
-    /// <paramref name="vorsteuerNachgeholtAb"/> is decided anew with the new dates (see <see cref="VorsteuerNachgeholtAb"/>).
-    /// The assignment to another year (<see cref="EaJahr"/>) stays only while <paramref name="jahreswechselErlaubt"/> (every
-    /// Kategorie is regelmäßig wiederkehrend) and the new dates still allow it.
+    /// A person changes the Buchung and thereby confirms it as it is now: a Vorschlag becomes Geprueft, a Geprueft one names
+    /// the new confirmation, a Gemeldet one stays Gemeldet with the new confirmation – later than its report, which is how a
+    /// change after the report is recognised; the report keeps its own figures. Refused once festgeschrieben, and for a Storno.
+    /// <paramref name="vorsteuerNachgeholtAb"/> is what the books keep of an earlier catching-up (see
+    /// <see cref="VorsteuerNachgeholtAb"/>); null lets it go. The assignment to another year (<see cref="EaJahr"/>) stays only
+    /// while <paramref name="jahreswechselErlaubt"/> (every Kategorie is regelmäßig wiederkehrend) and the new dates still allow it.
     /// </summary>
     public void Change(BuchungData data, Confirmation confirmation, DateOnly? vorsteuerNachgeholtAb = null, bool jahreswechselErlaubt = false)
     {
         EnsureNotLocked();
         if (IsStorno)
         {
-            throw new RuleViolationException(RuleViolation.StornoNotEditable, "A Storno is not edited; remove it while it is open and cancel again.");
+            throw new RuleViolationException(RuleViolation.StornoNotEditable, "A Storno is not edited; remove it while its year is open and cancel again.");
         }
 
         ThrowIfInvalid(Validate(data));
@@ -315,31 +340,23 @@ public sealed class Buchung : IBuchhaltungsdaten
     /// closed – the caller asks first with <see cref="VerliertEaJahr"/>). Whether the period of the new day is open is for
     /// the rules of the periods to say.
     /// <para>
-    /// Refused once festgeschrieben. Once Gemeldet only with <paramref name="gemeldetOhneKennzahl"/>: the caller has made sure
-    /// that the day of payment feeds no reported figure (Sollbesteuerung: the period follows the service, the payment counts
-    /// only in the Einnahmen-Ausgaben-Rechnung). Then nothing but the payment changes – not even the confirmation.
+    /// Refused once festgeschrieben. A Gemeldet Buchung stays Gemeldet. With <paramref name="gemeldetOhneKennzahl"/> the
+    /// caller has made sure that the day of payment of a Gemeldet Buchung feeds no reported figure (Sollbesteuerung: the
+    /// period follows the service, the payment counts only in the Einnahmen-Ausgaben-Rechnung): then the confirmation stays as
+    /// it is, so that the Buchung does not count as changed after its report.
     /// </para>
     /// </summary>
     public void ZahlungSetzen(DateOnly? zahlungsdatum, Zahlungsweg zahlungsweg, Confirmation confirmation, bool jahreswechselErlaubt, bool gemeldetOhneKennzahl = false)
     {
-        var gemeldet = Status == BuchungStatus.Gemeldet && gemeldetOhneKennzahl;
-        if (!gemeldet)
+        EnsureNotLocked();
+        if (!IsConfirmedAndOpen)
         {
-            EnsureNotLocked();
-            if (Status != BuchungStatus.Geprueft)
-            {
-                throw Transition("Only a confirmed Buchung is paid.");
-            }
+            throw Transition("Only a confirmed Buchung is paid.");
         }
 
+        var gemeldet = Status == BuchungStatus.Gemeldet && gemeldetOhneKennzahl;
         var check = new Checker().Day("zahlungsdatum", zahlungsdatum, required: false).Defined("zahlungsweg", (Zahlungsweg?)zahlungsweg);
         ThrowIfInvalid(check.Errors);
-        if (gemeldet && EaJahr is not null && !BehaeltEaJahr(zahlungsdatum, Leistungsdatum, jahreswechselErlaubt))
-        {
-            // A reported Buchung changes its payment and nothing else.
-            throw new RuleViolationException(RuleViolation.BuchungLocked, "The Buchung is reported; its assignment to another year is not changed with its payment.");
-        }
-
         Zahlungsdatum = zahlungsdatum;
         Zahlungsweg = zahlungsweg;
         if (EaJahr is not null && !BehaeltEaJahr(Zahlungsdatum, Leistungsdatum, jahreswechselErlaubt))
@@ -385,8 +402,8 @@ public sealed class Buchung : IBuchhaltungsdaten
     /// <summary>
     /// Assigns the Buchung in the Einnahmen-Ausgaben-Rechnung to the neighbouring year (<see cref="EaJahr"/>), or with null
     /// back to the year of payment. Only the year its dates allow (<see cref="Periodenzuordnung.JahreswechselJahr"/>);
-    /// whether its Kategorien are regelmäßig wiederkehrend is for the caller to check. Possible also once reported, because it
-    /// changes nothing that was reported (the UVA does not read it); refused once festgeschrieben, for a Storno and a Vorschlag.
+    /// whether its Kategorien are regelmäßig wiederkehrend is for the caller to check. It changes nothing a UVA reads, so it
+    /// does not touch the confirmation; refused once festgeschrieben, for a Storno and a Vorschlag.
     /// </summary>
     public void ZuordnenEaJahr(int? jahr)
     {
@@ -420,19 +437,23 @@ public sealed class Buchung : IBuchhaltungsdaten
 
         Status = BuchungStatus.Vorschlag;
 
-        // Where its Vorsteuer counts is decided again when it is confirmed anew.
+        // An earlier catching-up goes with the confirmation: confirmed anew, it counts by its dates.
         VorsteuerNachgeholtAb = null;
         ConfirmedBy = null;
         ConfirmedAt = null;
         Version++;
     }
 
-    /// <summary>Geprueft → Gemeldet, as part of the UVA report <paramref name="meldungId"/>. From then on nothing changes.</summary>
-    public void MarkGemeldet(Guid meldungId)
+    /// <summary>
+    /// Geprueft → Gemeldet, as part of the UVA report <paramref name="meldungId"/>; a Gemeldet one moves on to the later
+    /// report that contains it again (a Berichtigung, or the report of the period it moved to). Nothing else changes, the
+    /// confirmation neither. <paramref name="stand"/> is what the report read of it (<see cref="GemeldetStand"/>).
+    /// </summary>
+    public void MarkGemeldet(Guid meldungId, string? stand = null)
     {
-        if (Status != BuchungStatus.Geprueft)
+        if (!IsConfirmedAndOpen)
         {
-            throw Transition("Only a confirmed Buchung that is not yet reported can be reported.");
+            throw Transition("Only a confirmed Buchung can be reported.");
         }
 
         if (meldungId == Guid.Empty)
@@ -440,10 +461,30 @@ public sealed class Buchung : IBuchhaltungsdaten
             throw new ArgumentException("A reported Buchung names its report.", nameof(meldungId));
         }
 
+        if (stand is { Length: not GemeldetStandLength })
+        {
+            throw new ArgumentException($"The fingerprint of a report has {GemeldetStandLength} characters.", nameof(stand));
+        }
+
+        if (Status == BuchungStatus.Gemeldet && MeldungId == meldungId && GemeldetStand == stand)
+        {
+            return;
+        }
+
         Status = BuchungStatus.Gemeldet;
         MeldungId = meldungId;
+        GemeldetStand = stand;
         Version++;
     }
+
+    /// <summary>
+    /// Whether the Buchung differs from what its report read: by the fingerprint <paramref name="standJetzt"/> when one was
+    /// kept, else – reported before fingerprints were kept – by a confirmation later than the report (<paramref name="gemeldetUm"/>).
+    /// False for a Buchung that is not Gemeldet.
+    /// </summary>
+    public bool WeichtVonMeldungAb(string standJetzt, DateTimeOffset? gemeldetUm) =>
+        Status == BuchungStatus.Gemeldet
+        && (GemeldetStand is { } stand ? !string.Equals(stand, standJetzt, StringComparison.Ordinal) : gemeldetUm is { } um && ConfirmedAt > um);
 
     /// <summary>Geprueft or Gemeldet → Festgeschrieben, with the filed annual declaration.</summary>
     public void Festschreiben()
@@ -458,9 +499,9 @@ public sealed class Buchung : IBuchhaltungsdaten
     }
 
     /// <summary>
-    /// A Vorschlag can be rejected and a confirmed Buchung taken back (undo) by deleting it, as long
-    /// as it is not reported; the change log keeps it. Throws otherwise. A Buchung something else
-    /// refers to (Storno, Beleg, Wirtschaftsgut) is additionally kept by the database.
+    /// A Vorschlag can be rejected and a confirmed Buchung – also a reported one – deleted, as long as it is not
+    /// festgeschrieben; the change log keeps it, a report keeps its own figures. Throws otherwise. Whether a closed year keeps
+    /// it is for the books to say; a Buchung something else refers to (Storno, Wirtschaftsgut) is additionally kept by the database.
     /// </summary>
     public void EnsureDeletable() => EnsureNotLocked();
 
@@ -545,7 +586,7 @@ public sealed class Buchung : IBuchhaltungsdaten
 
         if (art != BuchungArt.Ausgabe)
         {
-            throw new ArgumentException("Only the Vorsteuer of an Ausgabe is caught up in a later period; an Einnahme goes into its reported period as a Nachtrag.", nameof(ab));
+            throw new ArgumentException("Only the Vorsteuer of an Ausgabe was ever caught up in a later period.", nameof(ab));
         }
 
         if (tag.Day != 1)
@@ -567,7 +608,12 @@ public sealed class Buchung : IBuchhaltungsdaten
             throw new ArgumentException("A confirmation names the person who gave it.", nameof(confirmation));
         }
 
-        Status = BuchungStatus.Geprueft;
+        // A reported Buchung stays reported: the status says which report it was part of, not that it is unchanged.
+        if (Status != BuchungStatus.Gemeldet)
+        {
+            Status = BuchungStatus.Geprueft;
+        }
+
         ConfirmedBy = confirmation.UserId;
         ConfirmedAt = confirmation.At;
     }
@@ -578,7 +624,7 @@ public sealed class Buchung : IBuchhaltungsdaten
         {
             throw new RuleViolationException(
                 RuleViolation.BuchungLocked,
-                $"The Buchung is {Status} and can no longer be changed or deleted; cancel it with a Storno instead.");
+                $"The Buchung is {Status} with its closed year and can no longer be changed or deleted; correct it with a Storno or a new Buchung in an open year.");
         }
     }
 

@@ -10,8 +10,8 @@ export type BuchungArt = 'Einnahme' | 'Ausgabe'
 
 /**
  * Vorschlag: prepared by an import, not yet confirmed by a person (only inside an Eingangsvorgang).
- * Geprueft: confirmed. Gemeldet: part of a reported UVA and locked.
- * Festgeschrieben: part of a filed annual declaration (none yet in 2026).
+ * Geprueft: confirmed. Gemeldet: part of a reported UVA – information, still changed and deleted while its year is open
+ * (docs/AENDERN-STATT-STORNO.md). Festgeschrieben: its year is closed; only a Storno in the open year corrects it.
  */
 export type BuchungStatus = 'Vorschlag' | 'Geprueft' | 'Gemeldet' | 'Festgeschrieben'
 

@@ -541,10 +541,11 @@ internal sealed partial class BelegService(
     }
 
     /// <summary>
-    /// Whether the change log shows this Beleg laid to a Buchung that is reported or festgeschrieben now.
-    /// The log names a Buchung by its label („RE-2026-0219 vom 14.08.2026“); a reported Buchung with that
-    /// label counts. A Buchung of the same label that is not reported is no reason: when in doubt, the
-    /// rule stays on the side of keeping.
+    /// Whether the change log shows this Beleg laid to a Buchung that is reported or festgeschrieben now, or was once: a
+    /// reported Buchung may be changed or deleted while its year is open, and the report it went into keeps its figures, so
+    /// the Beleg behind them stays too. The log names a Buchung by its label („RE-2026-0219 vom 14.08.2026“); a Buchung with
+    /// that label counts when it is reported now or its own log shows it reported. When in doubt, the rule stays on the side
+    /// of keeping.
     /// </summary>
     private async Task<bool> BelegteGemeldeteBuchungAsync(Guid belegId, CancellationToken cancellationToken)
     {
@@ -558,7 +559,19 @@ internal sealed partial class BelegService(
             .Where(buchung => buchung.Status == BuchungStatus.Gemeldet || buchung.Status == BuchungStatus.Festgeschrieben)
             .Select(buchung => new { buchung.Belegnummer, buchung.Belegdatum })
             .ToListAsync(cancellationToken);
-        return reported.Any(buchung => labels.Contains(Buchung.LabelOf(buchung.Belegnummer, buchung.Belegdatum)));
+        if (reported.Any(buchung => labels.Contains(Buchung.LabelOf(buchung.Belegnummer, buchung.Belegdatum))))
+        {
+            return true;
+        }
+
+        // Once reported, then changed or deleted: its own log keeps the step to „Gemeldet“.
+        var gemeldet = new[] { nameof(BuchungStatus.Gemeldet), nameof(BuchungStatus.Festgeschrieben) };
+        var eintraege = await context.AuditEntries.AsNoTracking()
+            .Where(entry => entry.EntityType == nameof(Buchung) && labels.Contains(entry.EntityLabel))
+            .ToListAsync(cancellationToken);
+        return eintraege
+            .SelectMany(entry => entry.Changes)
+            .Any(change => change.Field == nameof(Buchung.Status) && (gemeldet.Contains(change.After) || gemeldet.Contains(change.Before)));
     }
 
     /// <summary>The labels of every Buchung the change log shows this Beleg laid to („RE-2026-0219 vom 14.08.2026“).</summary>

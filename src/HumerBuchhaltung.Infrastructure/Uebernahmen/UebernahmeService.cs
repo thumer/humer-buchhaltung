@@ -1,6 +1,7 @@
 using System.Globalization;
 using HumerBuchhaltung.Application.Audit;
 using HumerBuchhaltung.Application.Buchhaltung;
+using HumerBuchhaltung.Application.Jahresabschluss;
 using HumerBuchhaltung.Application.Mandanten;
 using HumerBuchhaltung.Application.Stammdaten;
 using HumerBuchhaltung.Application.Uebernahmen;
@@ -242,8 +243,8 @@ internal sealed class UebernahmeService(
     {
         var zeitraum = Voranmeldungszeitraum.Create(jahr, UvaZeitraum.Quartal, nummer);
 
-        // Each Buchung counts where the UVA counts it: on the day of its period, which for an Ausgabe of a reported period
-        // is the period its Vorsteuer was caught up in.
+        // Each Buchung counts where the UVA counts it: on the day of its period, which for an Ausgabe caught up under the
+        // earlier rules is the period its Vorsteuer was caught up in.
         var buchungen = daten.Gebucht.Where(entry => zeitraum.Contains(entry.Stichtag.PeriodenTag)).Select(entry => entry.Buchung).ToList();
         var auswertung = await uva.GetAsync(zeitraum.Kennung, cancellationToken);
         // The figure as calculated: the workbook knows nothing of a negative Bemessungsgrundlage reported as zero (U 30a).
@@ -261,7 +262,9 @@ internal sealed class UebernahmeService(
         var imQuartal = buchungen.Select(buchung => buchung.Id).ToHashSet();
         var eigene = daten.Zeilen.Where(zeile => zeile.Quartal == nummer).OrderBy(zeile => UebernahmeAbgleich.Ordnung(zeile.Quelle)).ToList();
         var erklaerungen = new List<UebernahmeErklaerung>();
-        var offenImGemeldeten = 0;
+
+        // Nothing is refused any more because its period is reported (docs/AENDERN-STATT-STORNO.md): the count stays at zero.
+        const int offenImGemeldeten = 0;
         foreach (var zeile in eigene)
         {
             if (!daten.AusUebernahme.TryGetValue(zeile.BuchungId, out var buchung))
@@ -273,15 +276,8 @@ internal sealed class UebernahmeService(
             var stichtag = daten.Perioden.Stichtag(buchung);
             if (buchung.Status == BuchungStatus.Vorschlag)
             {
-                var einordnung = daten.Perioden.Einordnen(stichtag, [.. buchung.Positionen.Select(position => position.ToData())]);
-                if (einordnung.NurNachtrag)
-                {
-                    offenImGemeldeten++;
-                }
-
-                var text = einordnung.NurNachtrag
-                    ? "Noch nicht bestätigt, und das Quartal ist schon gemeldet: Diese Buchung lässt sich nur noch als Nachtrag mit Berichtigung buchen."
-                    : einordnung.NachholenIn is { } nachholen ? $"Noch nicht bestätigt; die Vorsteuer würde im {nachholen.Label} nachgeholt."
+                var text = daten.Perioden.Einordnen(stichtag, [.. buchung.Positionen.Select(position => position.ToData())]).Gemeldet is not null
+                    ? "Noch nicht bestätigt; zählt nach dem Bestätigen im Eingang in diesem schon gemeldeten Quartal und zeigt sich auf der Seite UVA als Unterschied zur Meldung."
                     : "Noch nicht bestätigt; zählt erst nach dem Bestätigen im Eingang.";
                 erklaerungen.Add(new UebernahmeErklaerung(zeile.Quelle, text, zeile.Netto, zeile.Umsatzsteuer));
                 continue;
@@ -665,12 +661,14 @@ internal sealed class UebernahmeService(
         var ids = bestehend.Select(zeile => zeile.BuchungId).ToList();
         var buchungen = await context.Set<Buchung>().AsNoTracking().Where(buchung => ids.Contains(buchung.Id)).ToDictionaryAsync(buchung => buchung.Id, cancellationToken);
         var perioden = await BuchungenQuery.PeriodenAsync(context, cancellationToken);
+        var abgeschlossen = await Jahresabschluss.Jahresabschluesse.JahreAsync(context, cancellationToken);
         return UebernahmeAbgleich.Abgleichen(
             datei,
             bestehend,
             zeile => !buchungen.TryGetValue(zeile.BuchungId, out var buchung) ? UebernahmeVorschlagStand.Entfernt
                 : buchung.Status == BuchungStatus.Vorschlag ? UebernahmeVorschlagStand.Vorschlag
-                : buchung.IsLocked || perioden.GemeldetIn(perioden.Stichtag(buchung)) is not null ? UebernahmeVorschlagStand.Gemeldet
+                : buchung.IsLocked || JahresabschlussRegel.ErstesAbgeschlossenes(JahresabschlussRegel.Jahre(buchung, perioden), abgeschlossen) is not null
+                    || perioden.GemeldetIn(perioden.Stichtag(buchung)) is not null ? UebernahmeVorschlagStand.Gemeldet
                 : UebernahmeVorschlagStand.Bestaetigt,
             buchung => UebernahmeTexte.Periode(perioden, buchung));
     }

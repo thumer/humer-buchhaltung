@@ -60,7 +60,8 @@ export function AbschliessenDialog({ mandantId, stand, onDone, onClose }: { mand
           <ul className="list-disc pl-5 text-ink-muted">
             <li>Danach wird in {jahr} nichts mehr gebucht, geändert oder gelöscht – auch keine Zuordnung zu {jahr} in der Einnahmen-Ausgaben-Rechnung.</li>
             <li>Anlagen und Abschreibung, Eigenverbrauch und Fahrten von {jahr} bleiben, wie sie sind; Belege der festgeschriebenen Buchungen bleiben bei ihnen.</li>
-            <li>Korrekturen laufen als Storno oder neue Buchung mit einem Datum im offenen Jahr.</li>
+            <li>Eine Korrektur ist dann ein Storno im offenen Jahr.</li>
+            {(stand.uvaDifferenzen ?? []).length > 0 ? <li>Die Unterschiede zwischen UVA-Meldung und Büchern bleiben, wie sie sind.</li> : null}
             <li>Bücher und Belege sind mindestens bis {formatDate(stand.aufbewahrenBis)} aufzubewahren.</li>
           </ul>
         </div>

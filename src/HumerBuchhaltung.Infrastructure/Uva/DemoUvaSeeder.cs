@@ -1,5 +1,8 @@
+using HumerBuchhaltung.Application.Audit;
+using HumerBuchhaltung.Application.Buchhaltung;
 using HumerBuchhaltung.Application.Identity;
 using HumerBuchhaltung.Application.Mandanten;
+using HumerBuchhaltung.Domain.Audit;
 using HumerBuchhaltung.Domain.Buchhaltung;
 using HumerBuchhaltung.Domain.Meldungen;
 using HumerBuchhaltung.Domain.Regelwerk;
@@ -17,7 +20,8 @@ namespace HumerBuchhaltung.Infrastructure.Uva;
 /// of 2026, each a few days before it was due, as the accepted prototype showed; the fourth quarter
 /// is running. Reported through the same step a person takes on the UVA page, as the demo user.
 /// Runs after every other demo step that adds Buchungen, so that a reported quarter has nothing
-/// unreported in it. Runs once: a Mandant with a report is left alone.
+/// unreported in it; then one Buchung of the second quarter is changed, so the UVA shows a difference.
+/// Runs once: a Mandant with a report is left alone.
 /// </summary>
 internal static class DemoUvaSeeder
 {
@@ -64,42 +68,63 @@ internal static class DemoUvaSeeder
             }
         }
 
-        await NachgeholteAusgabeAsync(context, mandant.Id, cancellationToken);
+        await GeaendertNachMeldungAsync(scope.ServiceProvider, context, cancellationToken);
     }
 
     /// <summary>
-    /// An invoice of September, paid in September, that turned up only after the third quarter was reported: its
-    /// Vorsteuer is caught up in the fourth quarter, decided by the same rule as when a person enters it.
+    /// One small difference to a report (docs/AENDERN-STATT-STORNO.md): the invoice „MR-26-014“ of the module cleaning was
+    /// typed 12 € too low; it is corrected after the second quarter was reported, through the same step a person takes in
+    /// the Buchungsliste. The report keeps its figures; the UVA page shows reported, by the books and the difference.
     /// </summary>
-    private static async Task NachgeholteAusgabeAsync(AppDbContext context, Guid mandantId, CancellationToken cancellationToken)
+    private static async Task GeaendertNachMeldungAsync(IServiceProvider services, AppDbContext context, CancellationToken cancellationToken)
     {
-        var partner = await context.Set<Geschaeftspartner>().AsNoTracking().SingleAsync(entry => entry.Name == "Elektro Probe", cancellationToken);
-        var kategorie = await context.Set<Kategorie>().AsNoTracking().SingleAsync(entry => entry.Name == "Instandhaltung", cancellationToken);
-        var anlage = await context.Set<TechnischeAnlage>().AsNoTracking().SingleAsync(entry => entry.Name == "PV Tracker", cancellationToken);
-        var netto = 126.00m;
-        var steuer = Regelwerke.ForJahr(2026).GetSteuerschluessel("VSt20").CalculateUmsatzsteuer(netto);
-        var data = new BuchungData(
-            BuchungArt.Ausgabe,
-            partner.Id,
-            "RE-2026-0219",
-            new DateOnly(2026, 9, 10),
-            new DateOnly(2026, 9, 8),
-            new DateOnly(2026, 9, 18),
-            Zahlungsweg.Bank,
-            anlage.Id,
-            "Die Rechnung kam erst nach der Meldung des 3. Quartals aus dem Postfach.",
-            [new BuchungPositionData("Austausch Sicherungseinsatz Wechselrichter", kategorie.Id, "VSt20", netto, steuer, netto + steuer, null)]);
-
-        var perioden = await BuchungenQuery.PeriodenAsync(context, cancellationToken);
-        var stichtag = perioden.Stichtag(BuchungArt.Ausgabe, data.Belegdatum!.Value, data.Leistungsdatum, data.Zahlungsdatum);
-        var (sperre, eingeordnet) = BuchungChecks.Einordnen(data, stichtag, stichtag.Field, perioden);
-        if (sperre is not null || eingeordnet.NachgeholtAb is null)
+        var buchungId = await context.Set<Buchung>().AsNoTracking()
+            .Where(buchung => buchung.Belegnummer == GeaenderteBelegnummer && buchung.Status == BuchungStatus.Gemeldet)
+            .Select(buchung => (Guid?)buchung.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (buchungId is null)
         {
-            throw new InvalidOperationException("The demo Ausgabe of September should be caught up in the fourth quarter.");
+            return;
         }
 
-        var recordedAt = new DateTimeOffset(2026, 11, 20, 8, 15, 0, TimeSpan.Zero);
-        context.Add(Buchung.Record(Guid.CreateVersion7(), mandantId, data, Herkunft.Email, new Confirmation(DemoUser.Id, recordedAt), eingeordnet.NachgeholtAb));
-        await context.SaveChangesAsync(cancellationToken);
+        var buchungen = ActivatorUtilities.CreateInstance<BuchungService>(services, new DemoAkteur());
+        var view = await buchungen.GetAsync(buchungId.Value, cancellationToken)
+            ?? throw new InvalidOperationException("The demo Buchung changed after its report is missing.");
+        var regelwerk = Regelwerke.ForJahr(view.Belegdatum.Year);
+        List<BuchungPositionData> positionen =
+        [
+            .. view.Positionen.Select((position, index) =>
+            {
+                var netto = index == 0 ? position.Netto + 12.00m : position.Netto;
+                var steuer = index == 0 ? regelwerk.GetSteuerschluessel(position.Steuerschluessel).CalculateUmsatzsteuer(netto) : position.Umsatzsteuer;
+                return new BuchungPositionData(position.Bezeichnung, position.KategorieId, position.Steuerschluessel, netto, steuer, netto + steuer, position.PrivatanteilProzent);
+            }),
+        ];
+        var eingabe = new BuchungEingabe(
+            view.Art,
+            view.GeschaeftspartnerId,
+            view.Belegnummer,
+            view.Belegdatum,
+            view.Leistungsdatum,
+            view.Zahlungsdatum,
+            view.Zahlungsweg,
+            view.TechnischeAnlageId,
+            "Betrag laut Rechnung nach der Meldung des 2. Quartals richtiggestellt.",
+            positionen,
+            Version: view.Version);
+        var result = await buchungen.UpdateAsync(view.Id, eingabe, cancellationToken);
+        if (result.Value is null)
+        {
+            throw new InvalidOperationException($"The demo Buchung could not be changed after its report: {result.Failure}.");
+        }
+    }
+
+    /// <summary>The Buchung of the demo that is changed after its quarter was reported.</summary>
+    internal const string GeaenderteBelegnummer = "MR-26-014";
+
+    /// <summary>The demo user, who changes the Buchung like a person would.</summary>
+    private sealed class DemoAkteur : IActorProvider
+    {
+        public Actor Current { get; } = new(AuditActorKind.User, DemoUser.Id, DemoUser.DisplayName);
     }
 }

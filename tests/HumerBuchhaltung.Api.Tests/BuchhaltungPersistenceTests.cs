@@ -387,16 +387,30 @@ public sealed class BuchhaltungPersistenceTests
     }
 
     [TestMethod]
-    public async Task ReportedBuchung_StaysAsItIs_EvenForCodeThatGoesAroundIt()
+    public async Task Meldung_AndAFestgeschriebeneBuchung_StayAsTheyAre_EvenForCodeThatGoesAroundIt()
     {
+        // Arrange: a festgeschriebene Buchung of a reported first quarter.
+        var stammdaten = s_first.Stammdaten;
+        var id = await InMandantAsync(First, async context =>
+        {
+            var meldung = UvaMeldung.Create(Guid.CreateVersion7(), First, 2026, MeldezeitraumArt.Quartal, 2, new DateOnly(2026, 8, 14), [new("095", 0m)], 0m, null, BuchhaltungSamples.ByTester);
+            var buchung = Buchung.Record(Guid.CreateVersion7(), First, BuchhaltungSamples.Wartung(stammdaten, "FEST-2"), Herkunft.Manuell, BuchhaltungSamples.ByTester);
+            buchung.MarkGemeldet(meldung.Id);
+            buchung.Festschreiben();
+            context.AddRange(meldung, buchung);
+            await context.SaveChangesAsync();
+            return buchung.Id;
+        });
+
+        // Act
         var deleted = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => InMandantAsync(First, async context =>
         {
-            context.Remove(await context.Set<Buchung>().SingleAsync(entry => entry.Id == s_first.Reported.Id));
+            context.Remove(await context.Set<Buchung>().SingleAsync(entry => entry.Id == id));
             await context.SaveChangesAsync();
         }));
         var changed = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => InMandantAsync(First, async context =>
         {
-            var buchung = await context.Set<Buchung>().SingleAsync(entry => entry.Id == s_first.Reported.Id);
+            var buchung = await context.Set<Buchung>().SingleAsync(entry => entry.Id == id);
             context.Entry(buchung.Positionen[0]).Property(nameof(BuchungPosition.Netto)).CurrentValue = 1.00m;
             await context.SaveChangesAsync();
         }));
@@ -405,35 +419,68 @@ public sealed class BuchhaltungPersistenceTests
             context.Remove(await context.Set<UvaMeldung>().SingleAsync(entry => entry.Id == s_first.Berichtigung.Id));
             await context.SaveChangesAsync();
         }));
-        var unchanged = await InMandantAsync(First, context => context.Set<Buchung>().SingleAsync(entry => entry.Id == s_first.Reported.Id));
+        var unchanged = await InMandantAsync(First, context => context.Set<Buchung>().SingleAsync(entry => entry.Id == id));
 
-        StringAssert.Contains(deleted.Message, "Storno");
-        StringAssert.Contains(changed.Message, "Storno");
+        // Assert
+        StringAssert.Contains(deleted.Message, "festgeschriebene");
+        StringAssert.Contains(changed.Message, "festgeschriebene");
         StringAssert.Contains(meldung.Message, "Berichtigung");
         Assert.AreEqual(250.00m, unchanged.Positionen[0].Netto);
     }
 
     [TestMethod]
-    public async Task ReportedBuchung_ItsYearInTheEinnahmenAusgabenRechnung_MayChangeAlone_NeverWithAnotherField()
+    public async Task ReportedBuchung_OfAnOpenYear_MayBeChangedAndDeleted_AlsoByCodeThatGoesAroundTheBooks_TheReportStays()
     {
-        var mitAnderem = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => InMandantAsync(First, async context =>
+        // Arrange: a reported Buchung of its own, so that the shared one stays for the other tests.
+        var stammdaten = s_first.Stammdaten;
+        var (id, meldungId) = await InMandantAsync(First, async context =>
         {
-            var buchung = await context.Set<Buchung>().SingleAsync(entry => entry.Id == s_first.Reported.Id);
-            context.Entry(buchung).Property(nameof(Buchung.EaJahr)).CurrentValue = 2027;
-            context.Entry(buchung).Property(nameof(Buchung.Begruendung)).CurrentValue = "Nachträglich geändert";
+            var meldung = UvaMeldung.Create(Guid.CreateVersion7(), First, 2026, MeldezeitraumArt.Monat, 1, new DateOnly(2026, 2, 13), [new("060", 50.00m), new("095", -50.00m)], -50.00m, "Regelwerk 2026", BuchhaltungSamples.ByTester);
+            var buchung = Buchung.Record(Guid.CreateVersion7(), First, BuchhaltungSamples.Wartung(stammdaten, "OFFEN-1"), Herkunft.Manuell, BuchhaltungSamples.ByTester);
+            buchung.MarkGemeldet(meldung.Id);
+            context.AddRange(meldung, buchung);
             await context.SaveChangesAsync();
-        }));
+            return (buchung.Id, meldung.Id);
+        });
+
+        // Act
         await InMandantAsync(First, async context =>
         {
-            var buchung = await context.Set<Buchung>().SingleAsync(entry => entry.Id == s_first.Reported.Id);
-            context.Entry(buchung).Property(nameof(Buchung.EaJahr)).CurrentValue = 2027;
+            var buchung = await context.Set<Buchung>().SingleAsync(entry => entry.Id == id);
+            context.Entry(buchung.Positionen[0]).Property(nameof(BuchungPosition.Netto)).CurrentValue = 1.00m;
+            context.Entry(buchung).Property(nameof(Buchung.Begruendung)).CurrentValue = "Nachträglich geändert";
             await context.SaveChangesAsync();
-            context.Entry(buchung).Property(nameof(Buchung.EaJahr)).CurrentValue = null;
+            context.Remove(buchung);
             await context.SaveChangesAsync();
             return 0;
         });
 
-        StringAssert.Contains(mitAnderem.Message, "Storno");
+        // Assert
+        var (gone, meldung) = await InMandantAsync(First, async context => (
+            !await context.Set<Buchung>().AnyAsync(entry => entry.Id == id),
+            await context.Set<UvaMeldung>().AsNoTracking().SingleAsync(entry => entry.Id == meldungId)));
+        Assert.IsTrue(gone);
+        Assert.AreEqual((-50.00m, "060: 50.00"), (meldung.Ergebnis, meldung.Kennzahlen.Single(wert => wert.Kennzahl == "060").ToString()), "The report keeps its figures.");
+    }
+
+    [TestMethod]
+    public async Task ReportedBuchung_ItsYearInTheEinnahmenAusgabenRechnung_MayChange_AlsoWithAnotherField()
+    {
+        await InMandantAsync(First, async context =>
+        {
+            var buchung = await context.Set<Buchung>().SingleAsync(entry => entry.Id == s_first.Reported.Id);
+            var begruendung = buchung.Begruendung;
+            context.Entry(buchung).Property(nameof(Buchung.EaJahr)).CurrentValue = 2027;
+            context.Entry(buchung).Property(nameof(Buchung.Begruendung)).CurrentValue = "Nachträglich geändert";
+            await context.SaveChangesAsync();
+            context.Entry(buchung).Property(nameof(Buchung.EaJahr)).CurrentValue = null;
+            context.Entry(buchung).Property(nameof(Buchung.Begruendung)).CurrentValue = begruendung;
+            await context.SaveChangesAsync();
+            return 0;
+        });
+
+        var buchung = await InMandantAsync(First, context => context.Set<Buchung>().AsNoTracking().SingleAsync(entry => entry.Id == s_first.Reported.Id));
+        Assert.AreEqual((BuchungStatus.Gemeldet, (int?)null), (buchung.Status, buchung.EaJahr), "Still reported: „Gemeldet“ is an information, no lock.");
     }
     [TestMethod]
     public async Task ReportedBuchung_CanStillBeFestgeschrieben()

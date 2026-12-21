@@ -101,7 +101,10 @@ export function UebernahmeDialog({
           </p>
           <ul className="list-disc pl-5 text-ink-muted">
             <li>Danach lassen sich die Fahrten {jahr.jahr} nicht mehr ändern, ergänzen oder löschen.</li>
-            <li>Solange der Zeitraum der Buchung nicht gemeldet ist, lässt sich die Übernahme zurücknehmen; die Buchung verschwindet dann wieder.</li>
+            <li>
+              Solange das Jahr nicht abgeschlossen ist, lässt sich die Übernahme zurücknehmen – auch wenn der Zeitraum schon gemeldet ist; die Buchung verschwindet dann
+              wieder.
+            </li>
           </ul>
         </div>
 
@@ -142,7 +145,7 @@ export function UebernahmeDialog({
           <DateField
             label="Datum der Buchung"
             error={errors.datum?.message}
-            hint={`Üblich ist der ${formatDate(`${jahr.jahr}-12-31`)}; liegt der Zeitraum schon gemeldet, ein Tag in einem offenen.`}
+            hint={`Üblich ist der ${formatDate(`${jahr.jahr}-12-31`)}.`}
             {...register('datum')}
           />
         </div>

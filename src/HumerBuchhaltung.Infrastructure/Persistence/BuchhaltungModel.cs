@@ -38,6 +38,7 @@ internal static class BuchhaltungModel
             entity.Property(e => e.Begruendung).HasMaxLength(Limits.Note);
             entity.Property(e => e.Herkunft).HasConversion<string>().HasMaxLength(EnumLength);
             entity.Property(e => e.Urheber).HasMaxLength(Buchung.UrheberMaxLength);
+            entity.Property(e => e.GemeldetStand).HasMaxLength(Buchung.GemeldetStandLength).IsFixedLength().IsUnicode(false);
             entity.Property(e => e.Version).IsConcurrencyToken();
 
             Refers<Buchung, Geschaeftspartner>(entity, nameof(Buchung.GeschaeftspartnerId));

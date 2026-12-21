@@ -56,7 +56,7 @@ public sealed class VermittlungStartTests
         var aeltere = await EinnahmeAsync(books, books.Anlagenbau, "GS-4650", "2026-11-05", 120m);
         await EinnahmeAsync(books, books.Haendler, "GS-9001", "2026-12-06", 80m);
         var storniert = await EinnahmeAsync(books, books.Anlagenbau, "GS-4700", "2026-12-01", 50m);
-        await PostOkAsync(books.Client, $"{books.Path}/buchungen/{storniert}/storno", new { datum = "2026-12-02", begruendung = "Doppelt erfasst" });
+        await Bestandsdaten.StornoAsync(s_factory, Guid.Parse(books.Path["/api/mandanten/".Length..]), storniert, new DateOnly(2026, 12, 2), "Doppelt erfasst");
         var fall = await FallAsync(books, "PV-Anlage Probe", 10_000m, 3m);
         var entwurf = await EntwurfAsync(books, fall);
         var rechnung = await PostOkAsync(books.Client, $"{books.Rechnungen}/{entwurf.GetProperty("id").GetGuid()}/ausstellen", new { version = entwurf.GetProperty("version").GetInt32() });

@@ -374,7 +374,7 @@ public sealed class FahrtenTests
     }
 
     [TestMethod]
-    public async Task StornoOfTheTransferBuchung_IsRefusedWhileItCanBeTakenBack_AndOnceReportedReleasesTheYear()
+    public async Task StornoOfTheTransferBuchung_IsRefused_AlsoOnceReported_AnExistingStornoReleasesTheYear()
     {
         using var books = await NewBooksAsync();
         await PostOkAsync(books.Client, books.Fahrten, ZurWiese(books));
@@ -386,18 +386,22 @@ public sealed class FahrtenTests
         Assert.AreEqual("Aus einer Jahresübernahme", problem.Title);
         Assert.Contains("„Fahrten“", problem.Detail!);
 
-        // Reported with a UVA that still marked it (as a report made before the rule for Buchungen outside the UVA did).
+        // Reported with a UVA that still marked it (as a report made before the rule for Buchungen outside the UVA did):
+        // while the year is open it is still taken back, not cancelled.
         await ReportAsync(books, 4, alle: true);
+        var gemeldet = await JahrAsync(books);
+        using var nochImmer = await books.Client.PostAsJsonAsync($"{books.Path}/buchungen/{buchungId}/storno", new { datum = "2026-12-31" });
+        Assert.AreEqual(("Zuruecknehmen", true), (gemeldet.GetProperty("uebernahme").GetProperty("ruecknahme").GetString(), gemeldet.GetProperty("uebernahme").GetProperty("zuruecknehmbar").GetBoolean()));
+        Assert.AreEqual("Aus einer Jahresübernahme", (await ProblemAsync(nochImmer)).Title);
 
-        var gesperrt = await JahrAsync(books);
-        await PostOkAsync(books.Client, $"{books.Path}/buchungen/{buchungId}/storno", new { datum = "2026-12-31" });
+        // A Storno made under the earlier rule (docs/AENDERN-STATT-STORNO.md) stays valid and releases the year.
+        await Bestandsdaten.StornoAsync(s_factory, books.MandantId, buchungId, new DateOnly(2026, 12, 31));
         var storniert = await JahrAsync(books);
         using var freigeben = await books.Client.DeleteAsync(books.Uebernahme());
         await PostOkAsync(books.Client, books.Fahrten, ZurWiese(books, datum: "2026-11-20"));
         var neu = await PostOkAsync(books.Client, books.Uebernahme(), new { geschaeftspartnerId = books.Partner });
         var alte = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/buchungen/{buchungId}");
 
-        Assert.AreEqual("Gemeldet", gesperrt.GetProperty("uebernahme").GetProperty("ruecknahme").GetString());
         Assert.AreEqual("Freigeben", storniert.GetProperty("uebernahme").GetProperty("ruecknahme").GetString());
         Assert.AreEqual(HttpStatusCode.OK, freigeben.StatusCode, await freigeben.Content.ReadAsStringAsync());
         Assert.AreEqual(JsonValueKind.Object, alte.GetProperty("storniertDurch").ValueKind, "Buchung and Storno stay.");

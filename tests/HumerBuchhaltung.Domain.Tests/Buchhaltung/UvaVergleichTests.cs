@@ -80,6 +80,59 @@ public sealed class UvaVergleichTests
     }
 
     [TestMethod]
+    public void Vergleichen_GivesEveryKennzahl_ReportedByTheBooksAndTheDifference_AndTheSignedResult()
+    {
+        var reported = Report(Calculate(Position("USt20", 150.00m, 30.00m), Position("VSt20", 380.00m, 76.00m)));
+        var today = Calculate(Position("USt20", 150.00m, 30.00m), Position("VSt20", 430.00m, 86.00m));
+
+        var vergleich = UvaVergleich.Vergleichen(reported, today);
+
+        Assert.HasCount(12, vergleich.Kennzahlen, "Every Kennzahl of the form, also those without a difference.");
+        var vorsteuer = vergleich.Kennzahlen.Single(entry => entry.Kennzahl == "060");
+        Assert.AreEqual((76.00m, 86.00m, 10.00m), (vorsteuer.Gemeldet, vorsteuer.LautBuechern, vorsteuer.Differenz));
+        var ust = vergleich.Kennzahlen.Single(entry => entry.Kennzahl == "022");
+        Assert.AreEqual((30.00m, 30.00m, false), (ust.GemeldetSteuer, ust.LautBuechernSteuer, ust.HatUnterschied));
+        Assert.AreEqual((-46.00m, -56.00m, -10.00m), (vergleich.Ergebnis.Gemeldet, vergleich.Ergebnis.LautBuechern, vergleich.Ergebnis.Differenz));
+        Assert.IsTrue(vergleich.HatUnterschied);
+    }
+
+    [TestMethod]
+    public void Vergleichen_SameData_HasNoDifference()
+    {
+        var positions = new[] { Position("RC", 245.76m, 0m), Position("VSt20", 59.85m, 11.97m, 40m) };
+
+        var vergleich = UvaVergleich.Vergleichen(Report(Calculate(positions)), Calculate(positions));
+
+        Assert.IsFalse(vergleich.HatUnterschied);
+        Assert.IsTrue(vergleich.Kennzahlen.All(entry => entry.Differenz == 0m));
+    }
+
+    [TestMethod]
+    public void Summe_AddsUpThePeriods_KennzahlByKennzahl_AndTheResults()
+    {
+        var q2 = UvaVergleich.Vergleichen(Report(Calculate(Position("VSt20", 100.00m, 20.00m))), Calculate(Position("VSt20", 150.00m, 30.00m)));
+        var q3 = UvaVergleich.Vergleichen(Report(Calculate(Position("USt20", 150.00m, 30.00m))), Calculate(Position("USt20", 140.00m, 28.00m)));
+
+        var jahr = UvaVergleich.Summe([q2, q3]);
+
+        var vorsteuer = jahr.Kennzahlen.Single(entry => entry.Kennzahl == "060");
+        Assert.AreEqual((20.00m, 30.00m, 10.00m), (vorsteuer.Gemeldet, vorsteuer.LautBuechern, vorsteuer.Differenz));
+        var ust = jahr.Kennzahlen.Single(entry => entry.Kennzahl == "022");
+        Assert.AreEqual((150.00m, 140.00m, 30.00m, 28.00m), (ust.Gemeldet, ust.LautBuechern, ust.GemeldetSteuer, ust.LautBuechernSteuer));
+        Assert.AreEqual((10.00m, -2.00m, -12.00m), (jahr.Ergebnis.Gemeldet, jahr.Ergebnis.LautBuechern, jahr.Ergebnis.Differenz), "-20 + 30 reported, -30 + 28 by the books.");
+        Assert.HasCount(12, jahr.Kennzahlen);
+    }
+
+    [TestMethod]
+    public void Summe_OfNothing_IsZero()
+    {
+        var jahr = UvaVergleich.Summe([]);
+
+        Assert.IsEmpty(jahr.Kennzahlen);
+        Assert.IsFalse(jahr.HatUnterschied);
+    }
+
+    [TestMethod]
     public void ArtAndZeitraum_TranslateBetweenReportAndPeriod()
     {
         var quartal = Voranmeldungszeitraum.Create(2026, UvaZeitraum.Quartal, 3);

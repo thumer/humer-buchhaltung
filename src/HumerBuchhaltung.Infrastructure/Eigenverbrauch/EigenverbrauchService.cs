@@ -313,15 +313,9 @@ internal sealed class EigenverbrauchService(
         var belegnummer = await Buchhaltung.Jahresuebernahmen.BelegnummerAsync(context, await BelegnummerGrundformAsync(jahr, standort, cancellationToken), cancellationToken);
         var eingabe = BuchungFor(record, ergebnis, belegnummer, partnerId, kategorie.Id, steuerschluessel, standort.Name, anlagen.Count == 1 ? anlagen[0] : null);
 
-        // Without Umsatzsteuer the Buchung touches no Kennzahl and goes into its year whether the last period is reported
-        // or not. With Umsatzsteuer into a reported period it goes there as a Nachtrag: the UVA page shows the difference,
-        // and the Berichtigung reports it.
-        var perioden = await Buchhaltung.BuchungenQuery.PeriodenAsync(context, cancellationToken);
-        var stichtag = perioden.Stichtag(BuchungArt.Einnahme, eingabe.Belegdatum!.Value, eingabe.Leistungsdatum, eingabe.Zahlungsdatum);
-        var gemeldet = key.UvaZuordnungen.Count > 0 && perioden.GemeldetIn(stichtag) is not null ? perioden.ZeitraumOf(stichtag.Tag) : null;
-        var buchung = gemeldet is null
-            ? await buchungen.CreateAsync(eingabe, cancellationToken)
-            : await buchungen.CreateNachtragAsync(eingabe, gemeldet, cancellationToken);
+        // Into its year like any Buchung: with Umsatzsteuer into a reported period it shows as a difference to that report on
+        // the UVA page until a Berichtigung contains it; without Umsatzsteuer it touches no Kennzahl.
+        var buchung = await buchungen.CreateAsync(eingabe, cancellationToken);
         if (buchung.Value is not { } view)
         {
             await transaction.RollbackAsync(cancellationToken);
@@ -372,7 +366,7 @@ internal sealed class EigenverbrauchService(
 
     /// <summary>
     /// Result, annex and Buchung go in one transaction; returns the refusal, or null when the year is open again. A transfer
-    /// whose Buchung was reported and then cancelled is only released: Buchung, Storno and annex stay as they are.
+    /// whose Buchung was cancelled by a Storno is only released: Buchung, Storno and annex stay as they are.
     /// </summary>
     private async Task<EigenverbrauchResult?> UndoAsync(int jahr, Guid standortId, CancellationToken cancellationToken)
     {
@@ -435,7 +429,7 @@ internal sealed class EigenverbrauchService(
             }
         }
 
-        // The books decide whether their Buchung can still be taken back: not once its period is reported.
+        // The books decide whether their Buchung can still be taken back: not once its year is closed.
         var buchung = await buchungen.DeleteAsync(buchungId, null, cancellationToken);
         if (buchung.Value is null)
         {

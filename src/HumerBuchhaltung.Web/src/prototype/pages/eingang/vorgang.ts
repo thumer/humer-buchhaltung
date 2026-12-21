@@ -35,10 +35,10 @@ export function titelVon(vorschlag: VorschlagView): string {
 
 /**
  * Whether a person should look at a Vorschlag before it is booked: it may be the same document as
- * an existing Buchung, it breaks a rule of its year as it is, or it falls into a reported period –
- * also an Ausgabe whose Vorsteuer is caught up in the open period: it counts elsewhere than its date
- * says, which a person should see once. Such Vorschläge are never confirmed in a bulk action unless
- * the person includes them explicitly.
+ * an existing Buchung, it breaks a rule of its year as it is, the server cannot book it as it is
+ * (`gesperrt`), or it falls into a reported period – it is confirmed like any other there and shows
+ * as a difference to the report, which a person should see once. Such Vorschläge are never confirmed
+ * in a bulk action unless the person includes them explicitly.
  */
 export function brauchtBlick(vorschlag: VorschlagView): boolean {
   // Notes of an import (a Storno link, a date outside the workbook's quarter) are read before confirming, never in bulk.
@@ -46,21 +46,19 @@ export function brauchtBlick(vorschlag: VorschlagView): boolean {
     vorschlag.dubletten.length > 0 ||
     vorschlag.regelverstoesse.length > 0 ||
     vorschlag.buchung.gesperrt ||
-    vorschlag.buchung.nachgeholtIn !== null ||
+    vorschlag.buchung.gemeldetIn !== null ||
     (vorschlag.hinweise ?? []).length > 0
   )
 }
 
-/** „Das 3. Quartal 2026 ist gemeldet. Die Vorsteuer zählt im 4. Quartal 2026, dem nächsten noch nicht gemeldeten Zeitraum.“ */
-export function nachgeholtText(buchung: BuchungView): string {
-  return `Das ${buchung.nachgeholtAus ?? 'Quartal'} ist gemeldet. Die Vorsteuer zählt im ${buchung.nachgeholtIn ?? ''}, dem nächsten noch nicht gemeldeten Zeitraum.`
+/** „Gehört in das schon gemeldete 2. Quartal 2026. Bestätigt zählt die Buchung dort; die Seite „UVA“ zeigt sie als Unterschied zur Meldung.“ */
+export function gemeldetText(buchung: BuchungView): string {
+  return `Gehört in das schon gemeldete ${buchung.gemeldetIn ?? 'Quartal'}. Bestätigt zählt die Buchung dort; die Seite „UVA“ zeigt sie als Unterschied zur Meldung.`
 }
 
-/** Why a Vorschlag cannot be confirmed into its reported period, by its Art. */
+/** Why the server cannot book a Vorschlag as it is, in its own sentence. */
 export function gesperrtText(buchung: BuchungView): string {
-  return buchung.art === 'Einnahme'
-    ? `Gehört in den schon gemeldeten Zeitraum „${buchung.gemeldetIn ?? ''}“; eine Einnahme kommt dort nur als Nachtrag hinein.`
-    : `Gehört in den schon gemeldeten Zeitraum „${buchung.gemeldetIn ?? ''}“ und lässt sich nicht nachholen (sie verringert die Vorsteuer, schafft Steuer, oder im Jahr ist kein Zeitraum mehr offen); die Ausgabe kommt dort nur als Nachtrag hinein.`
+  return buchung.sperrgrund ?? 'Dieser Vorschlag lässt sich so nicht bestätigen.'
 }
 
 /**
@@ -128,8 +126,7 @@ export function regelJahrVon(vorschlag: VorschlagView): number {
 export function hinweisTexte(vorschlag: VorschlagView): string[] {
   const buchung = vorschlag.buchung
   return [
-    ...(buchung.nachgeholtIn ? [nachgeholtText(buchung)] : []),
-    ...(buchung.gesperrt ? [gesperrtText(buchung)] : []),
+    ...(buchung.gesperrt ? [gesperrtText(buchung)] : buchung.gemeldetIn ? [gemeldetText(buchung)] : []),
     ...vorschlag.regelverstoesse,
     ...vorschlag.dubletten.map((hint) => dublettenText(hint)),
   ]

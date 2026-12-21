@@ -13,7 +13,7 @@ namespace HumerBuchhaltung.Infrastructure.Audit;
 
 /// <summary>
 /// What belongs to a closed year stays as it is (S1-14), also for code that goes around the services and for a step saved
-/// at the very moment the year is closed, in the spirit of „Gemeldetes bleibt stehen“:
+/// at the very moment the year is closed – the one lock on Buchungen (docs/AENDERN-STATT-STORNO.md):
 /// <list type="bullet">
 /// <item>the record of a closing is never changed or deleted;</item>
 /// <item>no confirmed Buchung whose year in the Einnahmen-Ausgaben-Rechnung is closed (before or after the change) is added,
@@ -28,7 +28,7 @@ namespace HumerBuchhaltung.Infrastructure.Audit;
 internal static class AbgeschlossenBleibtStehen
 {
     /// <summary>What reporting and festschreiben change on a Buchung; nothing else of it may change in a closed year.</summary>
-    private static readonly HashSet<string> Meldeschritt = [nameof(Buchung.Status), nameof(Buchung.MeldungId), nameof(Buchung.Version)];
+    private static readonly HashSet<string> Meldeschritt = [nameof(Buchung.Status), nameof(Buchung.MeldungId), nameof(Buchung.GemeldetStand), nameof(Buchung.Version)];
 
     public static async Task EnsureAsync(DbContext context, IReadOnlyList<EntityEntry> changed, CancellationToken cancellationToken)
     {

@@ -184,21 +184,11 @@ public sealed class BankTests
     private static object[] GezeigtePosten(JsonElement zeile) =>
         [.. zeile.GetProperty("vorschlaege")[0].GetProperty("posten").EnumerateArray().Select(posten => new { buchungId = posten.GetProperty("buchungId").GetGuid(), betrag = posten.GetProperty("betrag").GetDecimal() })];
 
-    /// <summary>Marks a quarter as reported as the UVA does: a report, and every paid Buchung of the quarter Gemeldet with it.</summary>
+    /// <summary>Reports a quarter of 2026 through the UVA, with the figures the books give: the snapshot the comparison reads.</summary>
     private static async Task ReportAsync(Books books, int quartal)
     {
-        await using var context = StandaloneAppDbContext.Create(s_factory.ConnectionString);
-        var meldung = UvaMeldung.Create(Guid.CreateVersion7(), books.MandantId, 2026, MeldezeitraumArt.Quartal, quartal, new DateOnly(2026, 11, 30), [new("000", 0m), new("095", 0m)], 0m, "Regelwerk 2026", new Confirmation(books.User.Id, DateTimeOffset.UtcNow));
-        context.Add(meldung);
-        foreach (var buchung in await context.Set<Buchung>().Where(buchung => buchung.MandantId == books.MandantId && buchung.Status == BuchungStatus.Geprueft && buchung.Zahlungsdatum != null).ToListAsync())
-        {
-            if (meldung.Von <= buchung.Zahlungsdatum && buchung.Zahlungsdatum <= meldung.Bis)
-            {
-                buchung.MarkGemeldet(meldung.Id);
-            }
-        }
-
-        await context.SaveChangesAsync();
+        using var response = await books.Client.PostAsJsonAsync($"{books.Path}/uva/2026-Q{quartal}/meldung", new { gemeldetAm = "2026-11-10" });
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, await response.Content.ReadAsStringAsync());
     }
 
     // --- Import ---------------------------------------------------------------------------------------------------------------
@@ -514,20 +504,32 @@ public sealed class BankTests
     }
 
     [TestMethod]
-    public async Task Zuordnen_ReportedPayment_CannotBeTakenBack()
+    public async Task Zuordnen_ReportedPayment_CanBeTakenBackAndAssignedAgain_WhileTheReportStays()
     {
+        // Arrange: a payment set from the bank, its quarter reported.
         using var books = await NewBooksAsync();
         var buchung = await AusgabeAsync(books, "RE-2026-0177", "2026-07-10", null, 100m);
         await ImportOkAsync(books, Datei(Zeile("05.08.2026", -120m, AnElektro("RE-2026-0177"))));
         var zugeordnet = await ZuordnenOkAsync(books, (await ZeilenAsync(books, "Offen")).Single());
         await ReportAsync(books, 3);
 
+        // Act: taken back, then assigned again.
         var zeile = (await ZeilenAsync(books, "Geklaert")).Single();
-        Assert.IsFalse(zeile.GetProperty("zuruecknehmbar").GetBoolean());
-        StringAssert.Contains(zeile.GetProperty("hinweis").GetString(), "gemeldet");
         using var zurueck = await books.Client.DeleteAsync($"{books.Bank}/zeilen/{Id(zugeordnet)}/klaerung?version={Version(zeile)}");
-        Assert.AreEqual("Gemeldet", (await ProblemAsync(zurueck)).Title);
+        var ohneZahlung = await BuchungAsync(books, Id(buchung));
+        var q3 = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/uva/2026-Q3");
+        var wieder = await ZuordnenOkAsync(books, (await ZeilenAsync(books, "Offen")).Single());
+
+        // Assert: until its year is closed a reported payment is changed like any other; the report keeps its figures.
+        Assert.IsTrue(zeile.GetProperty("zuruecknehmbar").GetBoolean());
+        Assert.AreEqual(HttpStatusCode.OK, zurueck.StatusCode, await zurueck.Content.ReadAsStringAsync());
+        Assert.AreEqual(JsonValueKind.Null, ohneZahlung.GetProperty("zahlungsdatum").ValueKind);
+        Assert.AreEqual("Gemeldet", ohneZahlung.GetProperty("status").GetString(), "Still reported: an information, no lock.");
+        Assert.IsTrue(q3.GetProperty("zeitraum").GetProperty("abweichung").GetBoolean(), "Without the payment the Vorsteuer is out of Q3: the books differ from the report.");
+        Assert.AreEqual(20.00m, q3.GetProperty("vergleich").GetProperty("kennzahlen").EnumerateArray().Single(kennzahl => kennzahl.GetProperty("nummer").GetString() == "060").GetProperty("gemeldet").GetDecimal());
+        Assert.AreEqual("Zugeordnet", wieder.GetProperty("stand").GetString());
         Assert.AreEqual("2026-08-05", (await BuchungAsync(books, Id(buchung))).GetProperty("zahlungsdatum").GetString());
+        Assert.IsFalse((await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/uva/2026-Q3")).GetProperty("zeitraum").GetProperty("abweichung").GetBoolean(), "Paid again on the same day: as reported.");
     }
 
     [TestMethod]
@@ -1086,17 +1088,45 @@ public sealed class BankTests
         Assert.IsEmpty(await ZeilenAsync(books, "Offen"));
     }
 
-    // --- A Storno frees the line ----------------------------------------------------------------------------------------------
+    // --- A deleted Buchung frees the line ------------------------------------------------------------------------------------
+
+    [TestMethod]
+    public async Task Delete_OfAReportedBuchung_MakesItsLineUngeklaert_AndItCanBeAssignedAnew()
+    {
+        // Arrange: paid from a line, its quarter reported.
+        using var books = await NewBooksAsync();
+        var doppelt = await AusgabeAsync(books, "RE-2026-0178", "2026-07-14", null, 100m);
+        await ImportOkAsync(books, Datei(Zeile("20.08.2026", -120m, AnElektro("RE-2026-0178"))));
+        await ZuordnenOkAsync(books, (await ZeilenAsync(books, "Offen")).Single());
+        await ReportAsync(books, 3);
+        var gemeldet = await BuchungAsync(books, Id(doppelt));
+
+        // Act
+        using var geloescht = await books.Client.DeleteAsync($"{books.Path}/buchungen/{Id(doppelt)}?version={Version(gemeldet)}");
+
+        // Assert: the line waits again, for the right Buchung.
+        Assert.AreEqual(HttpStatusCode.OK, geloescht.StatusCode, await geloescht.Content.ReadAsStringAsync());
+        var zeile = (await ZeilenAsync(books, "Offen")).Single();
+        Assert.AreEqual("Offen", zeile.GetProperty("stand").GetString());
+        var richtig = await AusgabeAsync(books, "RE-2026-0179", "2026-07-14", null, 100m);
+        zeile = (await ZeilenAsync(books, "Offen")).Single();
+        await ZuordnenOkAsync(books, zeile, new[] { new { buchungId = Id(richtig), betrag = -120m } });
+        Assert.AreEqual("2026-08-20", (await BuchungAsync(books, Id(richtig))).GetProperty("zahlungsdatum").GetString());
+        Assert.IsFalse((await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/uva/2026-Q3")).GetProperty("zeitraum").GetProperty("abweichung").GetBoolean(), "Deleted and entered anew alike: the books give what was reported.");
+    }
+
+    // --- An existing Storno frees the line -----------------------------------------------------------------------------------
 
     [TestMethod]
     public async Task Storno_OfTheOnlyAssignedBuchung_MakesTheLineUngeklaert_WithASentence_AndItCanBeAssignedAnew()
     {
+        // Arrange: a Storno pair as the books made it before (docs/AENDERN-STATT-STORNO.md: existing pairs stay valid).
         using var books = await NewBooksAsync();
         var doppelt = await AusgabeAsync(books, "RE-2026-0951", "2026-10-14", null, 100m);
         await ImportOkAsync(books, Datei(Zeile("20.10.2026", -120m, AnElektro("RE-2026-0951"))));
         await ZuordnenOkAsync(books, (await ZeilenAsync(books, "Offen")).Single());
 
-        await PostOkAsync(books.Client, $"{books.Path}/buchungen/{Id(doppelt)}/storno", new { begruendung = "Doppelt erfasst" });
+        await Bestandsdaten.StornoAsync(s_factory, books.MandantId, Id(doppelt), new DateOnly(2026, 11, 2), "Doppelt erfasst");
 
         var zeile = (await ZeilenAsync(books, "Offen")).Single();
         Assert.AreEqual("Offen", zeile.GetProperty("stand").GetString());
@@ -1123,7 +1153,7 @@ public sealed class BankTests
         await ImportOkAsync(books, Datei(Zeile("10.10.2026", -180m, AnElektro("RE-2026-0953 RE-2026-0954"))));
         await ZuordnenOkAsync(books, (await ZeilenAsync(books, "Offen")).Single());
 
-        await PostOkAsync(books.Client, $"{books.Path}/buchungen/{Id(erste)}/storno", new { begruendung = "Falsch erfasst" });
+        await Bestandsdaten.StornoAsync(s_factory, books.MandantId, Id(erste), new DateOnly(2026, 11, 2), "Falsch erfasst");
 
         var zeile = (await ZeilenAsync(books)).Single();
         Assert.AreEqual("Zugeordnet", zeile.GetProperty("stand").GetString());

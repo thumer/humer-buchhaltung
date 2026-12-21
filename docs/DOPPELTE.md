@@ -1,6 +1,6 @@
 # Doppelt gebuchte Geschäftsfälle
 
-Stand 20.12.2026
+Stand 21.12.2026
 
 Derselbe Geschäftsfall wird leicht zweimal gebucht: einmal auf der Bankseite aus der Zeile, später noch einmal aus dem Beleg – oder zweimal aus demselben Beleg. Dann zählt er in UVA und Einnahmen-Ausgaben-Rechnung doppelt. Die Anwendung hält die zweite Buchung auf, findet Paare, die schon gebucht sind, und führt zwei Buchungen zu einer zusammen. Sie entscheidet nie selbst: Zusammenführen und „ist nicht doppelt“ sind Schritte einer Person.
 
@@ -41,7 +41,7 @@ Stornierte Buchungen und ihre Stornos zählen nirgends mit.
 
 ## Zusammenführen
 
-`POST …/buchungen/{id}/zusammenfuehren` mit `andereBuchungId`, `version` und `andereVersion` (wie gelesen); `…/zusammenfuehren/vorschau` zeigt dasselbe, ohne etwas zu ändern. Die Buchung `{id}` bleibt mit ihrem Inhalt stehen, die andere wird gelöscht – ohne Storno, denn sie war nie richtig. Empfohlen bleibt die mit dem Beleg (bzw. die einer Rechnung), sonst die ohne Bankzeile.
+`POST …/buchungen/{id}/zusammenfuehren` mit `andereBuchungId`, `version` und `andereVersion` (wie gelesen); `…/zusammenfuehren/vorschau` zeigt dasselbe, ohne etwas zu ändern. Die Buchung `{id}` bleibt mit ihrem Inhalt stehen, die andere wird gelöscht – ohne Storno, denn sie war nie richtig. Das gilt auch, wenn eine Seite gemeldet ist: Die Meldung behält ihre Werte, die Seite „UVA“ zeigt den Unterschied (`docs/AENDERN-STATT-STORNO.md`). Empfohlen bleibt die mit dem Beleg (bzw. die einer Rechnung), sonst die ohne Bankzeile.
 
 In einem Speichern geht über:
 
@@ -50,11 +50,23 @@ In einem Speichern geht über:
 - die Zahlung, wenn die bleibende unbezahlt ist oder nur die andere eine Bankzeile hat: Zahlungsdatum und Zahlungsweg der anderen. Eine Rücknahme der Zeile stellt die Zahlung davor wieder her. Die Zahlung einer Rechnung wird nur auf der Rechnung bestätigt;
 - eine Entscheidung „ist nicht doppelt“, die die andere Buchung nennt, entfällt.
 
-Abgelehnt (409 „Nicht zusammenführbar“ mit `ablehnung.grund` und einem Satz, was stattdessen geht): dieselbe Buchung, ein Vorschlag, ein Storno-Paar oder eine stornierte Buchung, verschiedene Art oder verschiedener Betrag, Gemeldetes oder Festgeschriebenes (dann Storno), ein abgeschlossenes Jahr, eine Buchung aus der Jahresübernahme, das Löschen der Buchung einer Rechnung oder eines Wirtschaftsguts, Bankzeilen auf beiden Seiten, eine unbezahlte Rechnung, deren Zahlung übernommen würde. Eine Version, die nicht mehr stimmt, ergibt 409 „Inzwischen geändert“; eine Buchung, die es (im geöffneten Mandanten) nicht gibt, 404 – auch beim zweiten Zusammenführen desselben Paars.
+Abgelehnt (409 „Nicht zusammenführbar“ mit `ablehnung.grund` und einem Satz, was stattdessen geht): dieselbe Buchung, ein Vorschlag, ein Storno-Paar oder eine stornierte Buchung, verschiedene Art oder verschiedener Betrag, Festgeschriebenes oder ein abgeschlossenes Jahr (dann wird im offenen Jahr korrigiert), eine Buchung aus der Jahresübernahme, das Löschen der Buchung einer Rechnung oder eines Wirtschaftsguts, Bankzeilen auf beiden Seiten, eine unbezahlte Rechnung, deren Zahlung übernommen würde. Eine Version, die nicht mehr stimmt, ergibt 409 „Inzwischen geändert“; eine Buchung, die es (im geöffneten Mandanten) nicht gibt, 404 – auch beim zweiten Zusammenführen desselben Paars.
 
 ## Ist nicht doppelt
 
 `POST …/buchungen/nicht-doppelt` (`buchungId`, `andereBuchungId`) merkt sich ein Paar als verschieden (Tabelle `core.NichtDoppelt`, Migration `AddNichtDoppelt`); es verschwindet aus der Liste und steht dort unter `nichtDoppelt`. `DELETE …/buchungen/nicht-doppelt/{id}` nimmt das zurück. Die Entscheidung gilt nur dem Paar: eine dritte Buchung desselben Falls wird weiter aufgehalten. Sie steht im Änderungsprotokoll und in der Sicherung.
+
+## Bereinigen, Schritt für Schritt
+
+Für Bücher, in denen schon doppelt gebucht wurde. Nichts davon geschieht von selbst; jede Änderung bestätigt eine Person, und jede steht im Änderungsprotokoll.
+
+1. **„Buchungen“ → „Doppelte prüfen“** öffnen und das Jahr wählen. Je Paar die Vorschau lesen und „Zusammenführen“ wählen: Es bleibt die Buchung mit dem Beleg, sie bekommt Bankzeile und Zahlung der anderen. Ist es doch nicht derselbe Fall: „Ist nicht doppelt“.
+2. **Ein Paar mit verschiedenen Beträgen** wird nicht zusammengeführt. Zuerst den Betrag der falschen Buchung berichtigen (öffnen, ändern, speichern), dann zusammenführen – oder die falsche Buchung löschen und die Bankzeile auf der Bankseite der richtigen zuordnen.
+3. **Eine Buchung, die schon storniert wurde:** Ihre Bankzeile gilt wieder als ungeklärt. Auf der Bankseite die Zeile öffnen und der Buchung mit dem Beleg zuordnen. Das Storno-Paar bleibt stehen und zählt zusammen null.
+4. **„Bank“ → ungeklärte Zeilen:** Den Vorschlag lesen. Nennt er eine Buchung, die schon bezahlt ist, stehen beide Tage dabei; „Zahlungsdatum der Bank übernehmen“ angehakt lassen, wenn der Tag der Bank stimmt. Eine Zeile, die Gutschrift und Rückrechnung verrechnet, zeigt beide Teile mit Vorzeichen. „Buchung anlegen“ nur wählen, wenn es zu der Zeile wirklich noch keine Buchung gibt – die Anwendung fragt sonst nach.
+5. **Zum Schluss die Probe:** „Doppelte prüfen“ ist leer, auf der Bankseite ist keine Zeile mehr ungeklärt, und in der Buchungsliste hat jede bezahlte Buchung des Zeitraums eine Bankzeile – der Filter „Nur ohne Bankzeile“ zeigt, was über die Bank bezahlt ist und noch keine hat. Erst danach die UVA des Zeitraums ansehen.
+
+Ist der Zeitraum schon gemeldet, ändert das Bereinigen die Meldung nicht; die Seite „UVA“ zeigt danach den Unterschied (`docs/AENDERN-STATT-STORNO.md`).
 
 ## Demo
 

@@ -180,7 +180,7 @@ export function EigenverbrauchPage() {
               </TextButton>
             </>
           ) : (
-            ruecknahmeSatz(daten.uebernahme.ruecknahme, daten.uebernahme.belegnummer, daten.uebernahme.gemeldetIn)
+            ruecknahmeSatz(daten.uebernahme.ruecknahme)
           )}
         </Notice>
       ) : null}

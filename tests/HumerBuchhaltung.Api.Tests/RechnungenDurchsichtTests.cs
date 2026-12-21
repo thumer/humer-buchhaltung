@@ -40,7 +40,7 @@ public sealed class RechnungenDurchsichtTests
     // --- 1. A payment into a reported period ----------------------------------------------------------------------------
 
     [TestMethod]
-    public async Task Zahlung_InAReportedPeriod_IsANachtragOfTheInvoicesOwnBuchung_UntilItsBerichtigung()
+    public async Task Zahlung_InAReportedPeriod_CountsThere_AndCanBeTakenBack_UntilTheYearIsClosed()
     {
         using var books = await RechnungsBooks.NewAsync(s_factory, Profil.Regel());
         var rechnung = await books.IssueAsync(await books.DraftAsync(380m, leistungBis: "2026-09-15"), "2026-09-20");
@@ -56,24 +56,26 @@ public sealed class RechnungenDurchsichtTests
         Assert.AreEqual(380m, Kennzahl(q3, "000"), "The money came in the third quarter: it counts there.");
         Assert.IsTrue(q3.GetProperty("abweichungen").GetArrayLength() > 0, "The difference to the report waits for the Berichtigung.");
         Assert.IsTrue(bezahlt.GetProperty("zahlungZuruecknehmbar").GetBoolean());
-        Assert.AreEqual("BisZurBerichtigung", bezahlt.GetProperty("zahlungRuecknahme").GetString());
+        Assert.AreEqual("Moeglich", bezahlt.GetProperty("zahlungRuecknahme").GetString());
 
-        // Until the Berichtigung it may be taken back like every Nachtrag …
+        // It may be taken back …
         using var zurueck = await books.Client.DeleteAsync($"{books.Rechnungen}/{Id(rechnung)}/zahlung?version={Version(bezahlt)}");
         Assert.AreEqual(HttpStatusCode.OK, zurueck.StatusCode, await zurueck.Content.ReadAsStringAsync());
         var offen = await zurueck.Content.ReadFromJsonAsync<JsonElement>();
         Assert.AreEqual(0m, Kennzahl(await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/uva/2026-Q3"), "000"));
 
-        // … once the Berichtigung reported it, the payment stays.
+        // … also once a Berichtigung reported it; only the closed year keeps it.
         var wieder = await books.PutOkAsync($"{books.Rechnungen}/{Id(rechnung)}/zahlung", new { bezahltAm = "2026-09-28", version = Version(offen) });
         await books.PostOkAsync($"{books.Path}/uva/2026-Q3/berichtigung", new { gemeldetAm = "2026-12-14" });
         var nachBerichtigung = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Rechnungen}/{Id(rechnung)}");
-        using var gesperrt = await books.Client.DeleteAsync($"{books.Rechnungen}/{Id(rechnung)}/zahlung?version={Version(nachBerichtigung)}");
+        await JahresabschlussSamples.SchliessenAsync(s_factory.ConnectionString, books.MandantId, 2026);
+        var abgeschlossen = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Rechnungen}/{Id(rechnung)}");
+        using var gesperrt = await books.Client.DeleteAsync($"{books.Rechnungen}/{Id(rechnung)}/zahlung?version={Version(abgeschlossen)}");
         Assert.AreEqual(Version(wieder), Version(nachBerichtigung));
-        Assert.IsFalse(nachBerichtigung.GetProperty("zahlungZuruecknehmbar").GetBoolean());
-        Assert.AreEqual("Gemeldet", nachBerichtigung.GetProperty("zahlungRuecknahme").GetString());
+        Assert.AreEqual((true, "Moeglich"), (nachBerichtigung.GetProperty("zahlungZuruecknehmbar").GetBoolean(), nachBerichtigung.GetProperty("zahlungRuecknahme").GetString()));
         Assert.AreEqual(JsonValueKind.Null, offen.GetProperty("zahlungRuecknahme").ValueKind, "Unpaid: nothing to take back.");
         Assert.AreEqual(JsonValueKind.Null, nachBerichtigung.GetProperty("nachtragIn").ValueKind);
+        Assert.AreEqual((false, "Festgeschrieben"), (abgeschlossen.GetProperty("zahlungZuruecknehmbar").GetBoolean(), abgeschlossen.GetProperty("zahlungRuecknahme").GetString()));
         Assert.AreEqual(HttpStatusCode.Conflict, gesperrt.StatusCode);
     }
 
@@ -270,7 +272,7 @@ public sealed class RechnungenDurchsichtTests
         Assert.AreEqual("Mappe Q4/7", (await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/buchungen/{gebucht.GetProperty("id").GetGuid()}")).GetProperty("belegnummer").GetString(), "An adopted Buchung stays.");
     }
 
-    // --- 9. A cancelled credit note ------------------------------------------------------------------------------------
+    // --- 9. A cancelled credit note (a Storno pair from the earlier rule, docs/AENDERN-STATT-STORNO.md) ---------------------
 
     [TestMethod]
     public async Task Gutschrift_Cancelled_SettlesTheCaseNoLonger()
@@ -287,7 +289,7 @@ public sealed class RechnungenDurchsichtTests
             positionen = new[] { new { kategorieId = books.Provision, steuerschluessel = "KU", netto = 200m, umsatzsteuer = 0m, brutto = 200m } },
         });
         await books.PutOkAsync($"{books.Faelle}/gutschrift", new { buchungId = gutschrift.GetProperty("id").GetGuid(), fallIds = new[] { Id(fall) } });
-        await books.PostOkAsync($"{books.Path}/buchungen/{gutschrift.GetProperty("id").GetGuid()}/storno", new { });
+        await Bestandsdaten.StornoAsync(s_factory, books.MandantId, gutschrift.GetProperty("id").GetGuid(), new DateOnly(2026, 12, 15));
 
         var jetzt = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Faelle}/{Id(fall)}");
         Assert.AreEqual(("AuftragErteilt", true), (jetzt.GetProperty("status").GetString(), jetzt.GetProperty("gutschrift").GetProperty("storniert").GetBoolean()));
@@ -315,7 +317,7 @@ public sealed class RechnungenDurchsichtTests
         await books.PutOkAsync($"{books.Faelle}/gutschrift", new { buchungId = gutschriftId, fallIds = new[] { Id(fall) } });
         var vorher = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/offene-punkte?jahr=2026");
 
-        await books.PostOkAsync($"{books.Path}/buchungen/{gutschriftId}/storno", new { });
+        await Bestandsdaten.StornoAsync(s_factory, books.MandantId, gutschriftId, new DateOnly(2026, 12, 15));
         var angeboten = (await books.Client.GetFromJsonAsync<JsonElement>($"{books.Faelle}/gutschriften?auftraggeberId={books.Kunde}")).GetProperty("kandidaten").EnumerateArray().ToArray();
         var nachher = await books.Client.GetFromJsonAsync<JsonElement>($"{books.Path}/offene-punkte?jahr=2026");
 
@@ -478,6 +480,8 @@ internal sealed record RechnungsBooks(HttpClient Client, string Path, Guid Kunde
     public string Rechnungen => $"{Path}/rechnungen";
 
     public string Faelle => $"{Path}/vermittlungsfaelle";
+
+    public Guid MandantId => Guid.Parse(Path["/api/mandanten/".Length..]);
 
     public void Dispose() => Client.Dispose();
 

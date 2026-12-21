@@ -36,8 +36,8 @@ export function NochOffen({
   if (vorschlaege === 0 && belege === 0 && ohneBeleg.length === 0 && unbezahlt.length === 0 && !pruefung) return null
 
   const lead = gemeldet
-    ? `In den gemeldeten Werten nicht enthalten. Gehört etwas davon doch in ${wort === 'Quartal' ? 'dieses Quartal' : 'diesen Monat'}, wird es unten als Nachtrag erfasst.`
-    : 'Was im Eingang oder in der Belegprüfung wartet und was noch nicht bezahlt ist, zählt noch nicht mit. Erst wenn es gebucht und bezahlt ist, stimmen die Werte unten.'
+    ? `Was im Eingang oder in der Belegprüfung wartet und was noch nicht bezahlt ist, steht nicht in den gemeldeten Werten. Gehört etwas davon in ${wort === 'Quartal' ? 'dieses Quartal' : 'diesen Monat'}, wird es ganz normal gebucht; danach zeigt diese Seite den Unterschied zur Meldung.`
+    :'Was im Eingang oder in der Belegprüfung wartet und was noch nicht bezahlt ist, zählt noch nicht mit. Erst wenn es gebucht und bezahlt ist, stimmen die Werte unten.'
 
   const nichtDabei = gemeldet ? 'in den gemeldeten Werten nicht enthalten' : 'zählen noch nicht mit'
   const badge = gemeldet ? 'Nicht enthalten' : 'Zählt noch nicht'
@@ -45,7 +45,7 @@ export function NochOffen({
   const ohneBelegBuchungen = anzahlBuchungen(ohneBeleg)
 
   return (
-    <Section title={gemeldet ? `Noch offen zu diesem ${wort}` : 'Vor dem Melden erledigen'} lead={lead}>
+    <Section title={gemeldet ? `Zu diesem ${wort} noch zu erledigen` : 'Vor dem Melden erledigen'} lead={lead}>
       <RowList>
         {vorschlaege > 0 ? (
           <Zeile

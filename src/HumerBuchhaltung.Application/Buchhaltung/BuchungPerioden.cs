@@ -7,7 +7,7 @@ namespace HumerBuchhaltung.Application.Buchhaltung;
 
 /// <summary>
 /// The one place that says which Voranmeldungszeitraum a Buchung of a Mandant belongs to and
-/// whether that period is reported. The Buchungsliste, the lock on reported periods and the UVA
+/// whether that period is reported. The Buchungsliste, the comparison with reported periods and the UVA
 /// all ask here, so that they never disagree. Built from the Steuerprofile and the UVA reports of
 /// the Mandant; the rules themselves are those of the rule set (<see cref="Periodenzuordnung"/>,
 /// <see cref="Voranmeldungszeitraum"/>).
@@ -110,10 +110,8 @@ public sealed class BuchungPerioden
     /// <summary>
     /// The general rule for Buchungen outside the UVA: when every position has a Steuerschlüssel of the year that feeds no
     /// Kennzahl (the Eigenverbrauch without Umsatzsteuer, an Ausgabe without Vorsteuer), the Buchung is part of no reported
-    /// figure. „Gemeldetes bleibt stehen“ then has nothing to protect: a report does not contain it, so it neither locks it
-    /// nor marks it as reported, and it may be entered, changed or taken back in a period that is reported – the figures of
-    /// that report stay exactly as they were. The annual declaration (Festgeschrieben) still locks it like every Buchung.
-    /// A key unknown in the year counts as touching the UVA.
+    /// figure: a report does not contain it and does not mark it as reported, and a change of it never shows as a difference
+    /// to a report. A key unknown in the year counts as touching the UVA.
     /// </summary>
     public static bool BeruehrtKeineKennzahl(IEnumerable<string> steuerschluessel, int jahr)
     {
@@ -129,17 +127,11 @@ public sealed class BuchungPerioden
     }
 
     /// <summary>
-    /// The Stichtag of a Buchung as it counts or will count: for a stored Buchung its own (<see cref="Stichtag(Buchung)"/>);
-    /// for a Vorschlag the one confirming it now would give, with the open period an Ausgabe of a reported period catches
-    /// its Vorsteuer up in (<see cref="Einordnen"/>). So the Eingang, the form and the UVA say what confirming will do.
+    /// The Stichtag of a Buchung as it counts or will count once confirmed. Since nothing is caught up any more
+    /// (docs/AENDERN-STATT-STORNO.md), a Vorschlag counts where its own dates say, like every Buchung: this is
+    /// <see cref="Stichtag(Buchung)"/>. Kept as the one question the Eingang, the form and the UVA ask.
     /// </summary>
-    public BuchungStichtag StichtagWieBestaetigt(Buchung buchung)
-    {
-        var stichtag = Stichtag(buchung);
-        return buchung.Status == BuchungStatus.Vorschlag && Einordnen(stichtag, [.. buchung.Positionen.Select(position => position.ToData())]).NachholenIn is { } zeitraum
-            ? stichtag with { NachgeholtAb = zeitraum.Von }
-            : stichtag;
-    }
+    public BuchungStichtag StichtagWieBestaetigt(Buchung buchung) => Stichtag(buchung);
 
     /// <summary>
     /// The first day the books of the Mandant cover in the UVA: the start of the first reported period, or the day the
@@ -170,7 +162,7 @@ public sealed class BuchungPerioden
     /// <summary>
     /// The first report of the period the Buchung counts in (<see cref="BuchungStichtag.PeriodenTag"/>), or null while that
     /// period is open, the Buchung belongs to no period yet, or it touches no Kennzahl (<see cref="BeruehrtKeineKennzahl"/>).
-    /// A reported period locks what lies in it.
+    /// Information only: a reported period locks nothing; a change in it shows as a difference to the report.
     /// </summary>
     public UvaMeldung? GemeldetIn(BuchungStichtag stichtag)
     {
@@ -178,26 +170,43 @@ public sealed class BuchungPerioden
         return stichtag.Vorlaeufig || stichtag.OhneUva ? null : ErstmeldungAm(stichtag.PeriodenTag);
     }
 
+    /// <summary>
+    /// What of a Buchung a UVA reads, as a short fingerprint: the period it counts in, its Art, and per position the
+    /// Steuerschlüssel, the amounts and the private share. Stored when a report contains the Buchung
+    /// (<see cref="Buchung.GemeldetStand"/>); a different fingerprint now means the Buchung differs from what was reported.
+    /// A change of text, partner, Beleg or – under Sollbesteuerung – the day of payment leaves it as it is.
+    /// </summary>
+    public string Stand(Buchung buchung)
+    {
+        var stichtag = Stichtag(buchung);
+        var zeitraum = stichtag.Vorlaeufig ? "-" : ZeitraumOf(stichtag.PeriodenTag)?.Kennung ?? "-";
+        var text = new System.Text.StringBuilder();
+        text.Append(zeitraum).Append('|').Append(buchung.Art);
+        foreach (var position in buchung.Positionen)
+        {
+            text.Append('|').Append(position.Steuerschluessel)
+                .Append(';').Append(position.Netto.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture))
+                .Append(';').Append(position.Umsatzsteuer.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture))
+                .Append(';').Append((position.PrivatanteilProzent ?? 0m).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text.ToString())));
+    }
+
     /// <summary>The Voranmeldungszeitraum of the Mandant a day falls into; null for a day without UVA.</summary>
     public Voranmeldungszeitraum? ZeitraumOf(DateOnly day) => ZeitraeumeOf(day.Year).FirstOrDefault(zeitraum => zeitraum.Contains(day));
 
     /// <summary>
-    /// Where a Buchung with this Stichtag (its own dates, nothing caught up yet) goes in the UVA.
-    /// <list type="bullet">
-    /// <item>Its period is open, or it belongs to none yet: there, nothing to say.</item>
-    /// <item>It feeds no Kennzahl at all (<see cref="BuchungStichtag.OhneUva"/>): no report contains it, nothing to say.</item>
-    /// <item>Its period is reported and its positions feed only Vorsteuer, in total at least zero
-    /// (<see cref="Jahresregelwerk.KannVorsteuerNachholen"/> – decided by what the positions feed, not by the Art): its
-    /// Vorsteuer is caught up („nachgeholt“) in the first unreported period of the same calendar year after its own
-    /// (<see cref="Einordnung.NachholenIn"/>). A period already chosen (<paramref name="bisherNachgeholtAb"/>) stays while it
-    /// is still open, so a change of the Buchung does not move it. The choice does not depend on today.</item>
-    /// <item>Otherwise – an Einnahme, a credit note that reduces the Vorsteuer, an innergemeinschaftlicher Erwerb (it creates
-    /// tax), or a year without an unreported period after it: it goes into the reported period only as a Nachtrag with a
-    /// Berichtigung (<see cref="Einordnung.NurNachtrag"/>).</item>
-    /// </list>
-    /// Assumption for the Steuerberater: a Vorsteuer whose invoice and payment lie in a reported period may be claimed in a
-    /// later period of the same year instead of correcting the report (as far as known accepted practice, § 12 UStG
-    /// together with the annual declaration settling the year); an Umsatzsteuer may not be shifted that way.
+    /// Where a Buchung with this Stichtag (its own dates) goes in the UVA: always into the period its dates say
+    /// (docs/AENDERN-STATT-STORNO.md). <see cref="Einordnung.Gemeldet"/> says, for information, that this period is reported
+    /// already – the Buchung then shows as a difference to that report until a Berichtigung contains it.
+    /// <para>
+    /// Nothing new is caught up („nachgeholt“) in a later period any more. Only an Ausgabe that was caught up under the earlier
+    /// rules (<paramref name="bisherNachgeholtAb"/>, passed by the caller only while the change leaves its own period as it
+    /// is) keeps counting there, as long as its positions still feed only Vorsteuer, in total at least zero
+    /// (<see cref="Jahresregelwerk.KannVorsteuerNachholen"/>), and that period still lies after its own in the same year –
+    /// so its figures and those of the reports that contain it stay as they are.
+    /// </para>
     /// </summary>
     public Einordnung Einordnen(BuchungStichtag stichtag, IReadOnlyList<BuchungPositionData?> positionen, DateOnly? bisherNachgeholtAb = null)
     {
@@ -208,21 +217,18 @@ public sealed class BuchungPerioden
             return new Einordnung(null, null);
         }
 
-        // While no position has a key yet (the form while typing), what the positions feed is not known: nothing decided.
-        var uvaPositionen = UvaPositionen(positionen);
-        if (uvaPositionen.Count == 0)
-        {
-            return new Einordnung(gemeldet, null, Offen: true);
-        }
-
-        if (!Regelwerke.Exists(stichtag.Tag.Year) || !Regelwerke.ForJahr(stichtag.Tag.Year).KannVorsteuerNachholen(uvaPositionen))
+        if (bisherNachgeholtAb is not { } bisher || bisher <= stichtag.Tag || bisher.Year != stichtag.Tag.Year)
         {
             return new Einordnung(gemeldet, null);
         }
 
-        var offen = ZeitraeumeOf(stichtag.Tag.Year).Where(zeitraum => zeitraum.Von > stichtag.Tag && KetteOf(zeitraum).Count == 0).ToList();
-        var nachholen = offen.FirstOrDefault(zeitraum => zeitraum.Von == bisherNachgeholtAb) ?? offen.FirstOrDefault();
-        return new Einordnung(gemeldet, nachholen);
+        var uvaPositionen = UvaPositionen(positionen);
+        if (uvaPositionen.Count == 0 || !Regelwerke.Exists(stichtag.Tag.Year) || !Regelwerke.ForJahr(stichtag.Tag.Year).KannVorsteuerNachholen(uvaPositionen))
+        {
+            return new Einordnung(gemeldet, null);
+        }
+
+        return new Einordnung(gemeldet, ZeitraeumeOf(stichtag.Tag.Year).FirstOrDefault(zeitraum => zeitraum.Von == bisher));
     }
 
     /// <summary>The positions as the UVA reads them; incomplete ones (while typing) count with zero.</summary>
@@ -287,11 +293,6 @@ public sealed class BuchungPerioden
 
 /// <summary>
 /// Where a Buchung goes in the UVA by its own dates: <see cref="Gemeldet"/> is the report of its own period when that is
-/// reported; <see cref="NachholenIn"/> the open period its Vorsteuer is caught up in instead. <see cref="Offen"/>: no position
-/// has a Steuerschlüssel yet, so whether it can be caught up is not decided.
+/// reported (information); <see cref="NachholenIn"/> the period an Ausgabe caught up under the earlier rules keeps counting in.
 /// </summary>
-public sealed record Einordnung(UvaMeldung? Gemeldet, Voranmeldungszeitraum? NachholenIn, bool Offen = false)
-{
-    /// <summary>Its period is reported and nothing can be caught up: it goes there only as a Nachtrag.</summary>
-    public bool NurNachtrag => Gemeldet is not null && NachholenIn is null && !Offen;
-}
+public sealed record Einordnung(UvaMeldung? Gemeldet, Voranmeldungszeitraum? NachholenIn);

@@ -342,7 +342,10 @@ public enum BankFailure
     /// <summary>The parts of a Teilzahlung fall into different periods: the Buchung has to be split first.</summary>
     Uneinheitlich,
 
-    /// <summary>A reported or festgeschrieben payment hangs on the step: it stays.</summary>
+    /// <summary>
+    /// A festgeschriebene payment hangs on the step: it stays. The name is kept so the values stay stable; a reported payment
+    /// alone no longer stops a step (docs/AENDERN-STATT-STORNO.md).
+    /// </summary>
     Gemeldet,
 
     /// <summary>

@@ -961,8 +961,8 @@ internal sealed class BankService(
     }
 
     /// <summary>
-    /// Takes back what cleared a line: each payment an assignment recorded, through the books (refused while reported or
-    /// festgeschrieben), a Vorschlag still waiting in the Eingang. Assignments and the line's state are left to the caller.
+    /// Takes back what cleared a line: each payment an assignment recorded, through the books (refused once festgeschrieben or
+    /// in a closed year, also for a reported Buchung only then), a Vorschlag still waiting in the Eingang. Assignments and the line's state are left to the caller.
     /// Refused when a later line completed the payment of one of its Buchungen: that one goes back first.
     /// </summary>
     private async Task<BankResult<BankbewegungView>?> ZuruecknehmenInnenAsync(Bankbewegung zeile, BankDaten daten, CancellationToken cancellationToken)
@@ -975,7 +975,7 @@ internal sealed class BankService(
             {
                 return daten.Ruecknahme(zeile).Zuruecknehmbar
                     ? null
-                    : BankResult<BankbewegungView>.Failed(daten.Buchungen.GetValueOrDefault(vorschlagId)?.Status is BuchungStatus.Gemeldet or BuchungStatus.Festgeschrieben ? BankFailure.Gemeldet : BankFailure.Bestaetigt);
+                    : BankResult<BankbewegungView>.Failed(daten.Buchungen.GetValueOrDefault(vorschlagId)?.Status is BuchungStatus.Festgeschrieben ? BankFailure.Gemeldet : BankFailure.Bestaetigt);
             }
 
             if (stand == BankbewegungStand.ImEingang && daten.Buchungen.TryGetValue(vorschlagId, out var vorschlag))
@@ -1006,8 +1006,9 @@ internal sealed class BankService(
 
         foreach (var zuordnung in eigene.Where(entry => entry.ZahlungGesetzt))
         {
+            // A reported Buchung gets its payment back like any other; only a festgeschriebene stays (a closed year the books refuse).
             var buchung = daten.Buchungen[zuordnung.BuchungId];
-            if (buchung.Status is BuchungStatus.Gemeldet or BuchungStatus.Festgeschrieben)
+            if (buchung.Status == BuchungStatus.Festgeschrieben)
             {
                 return BankResult<BankbewegungView>.Failed(BankFailure.Gemeldet);
             }

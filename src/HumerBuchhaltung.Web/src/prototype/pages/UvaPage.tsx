@@ -6,6 +6,7 @@ import { uvaJahrQuery, uvaQuery, type UvaAuswertung, type UvaErgebnis, type UvaK
 import { useJahr, useMandantId } from '../../app/mandantContext.ts'
 import { JahrAbgeschlossenHinweis } from '../../jahresabschluss/JahrAbgeschlossenHinweis.tsx'
 import { Button } from '../../ui/Button.tsx'
+import { Disclosure } from '../../ui/Disclosure.tsx'
 import { EmptyState, Loading, Notice } from '../../ui/Feedback.tsx'
 import { Stat } from '../../ui/Figures.tsx'
 import { formatDate, formatEuro } from '../../ui/format.ts'
@@ -15,20 +16,26 @@ import { useFokusDanach } from '../buchung/useFokusDanach.ts'
 import { EinzelpostenDialog } from '../components/EinzelpostenDialog.tsx'
 import { StatusBadge } from '../components/StatusBadge.tsx'
 import { prototypRoutes } from '../routes.ts'
-import { Abweichung, BerichtigungMelden, Verlauf } from './uva/Berichtigung.tsx'
+import { BerichtigungMelden, Verlauf } from './uva/Berichtigung.tsx'
+import { JahrUeberblick } from './uva/Jahr.tsx'
 import { KennzahlListe, type Abhaken, type KennzahlTeil } from './uva/KennzahlListe.tsx'
 import { Melden } from './uva/Melden.tsx'
-import { Nachtrag } from './uva/Nachtrag.tsx'
 import { NochOffen } from './uva/NochOffen.tsx'
+import { UnterschiedBuchungen, VergleichTabelle, VergleichZahlen } from './uva/Vergleich.tsx'
 import { usePruefungZeile } from '../../pruefung/PruefungStand.tsx'
 import { alsEinzelposten, ergebnisText, faelligkeit, kurzLabel, langLabel, standardZeitraum, zeitraumWort } from './uva/uva.ts'
+
+/** The heading of the chosen period; choosing a period in the overview of the year moves the focus there. */
+const zeitraumHeadingId = 'uva-zeitraum'
 
 /**
  * The UVA of a quarter or month as an aid for filling in form U 30 in FinanzOnline: nothing is
  * sent from here. From top to bottom: the period, the result, what does not count yet, the
  * figures to type off in the order of the form, and at the end marking the period as reported.
- * A reported period shows what was reported; where today's data differ, the difference, the
- * figures for the Berichtigung and marking it. Every figure comes from the server.
+ * A reported period shows what was reported against the books now (docs/AENDERN-STATT-STORNO.md):
+ * Buchungen stay changeable until the year is closed, so a difference is no error; it shows per
+ * Kennzahl with the Buchungen behind it, the figures for a Berichtigung and marking it. Below the
+ * period, the overview of the year. Every figure comes from the server.
  */
 export function UvaPage() {
   const mandantId = useMandantId()
@@ -79,12 +86,22 @@ export function UvaPage() {
                   <span className="sm:hidden">{kurzLabel(zeitraum)}</span>
                   <span className="max-sm:hidden">{langLabel(zeitraum)}</span>
                   {zeitraum.status !== 'Offen' ? <Check aria-hidden="true" className="size-4 text-ink-muted" /> : null}
-                  <span className="sr-only">{zeitraum.status !== 'Offen' ? ', gemeldet' : ', offen'}</span>
+                  <span className="sr-only">{zeitraum.status !== 'Offen' ? ', gemeldet' : ', nicht gemeldet'}</span>
                 </>
               ),
             }))}
           />
           <Zeitraum zeitraum={gewaehlt} heute={jahrDaten.data.heute} />
+          <div className="max-w-3xl">
+            <JahrUeberblick
+              daten={jahrDaten.data}
+              onWaehlen={(kennung) => {
+                void navigate({ to: '/m/$mandantId/uva', params: { mandantId }, search: { zeitraum: kennung }, replace: true })
+                // The heading of the period takes the focus, which also brings it into view.
+                requestAnimationFrame(() => document.getElementById(zeitraumHeadingId)?.focus())
+              }}
+            />
+          </div>
         </>
       )}
     </>
@@ -138,7 +155,7 @@ function Zeitraum({ zeitraum: ausListe, heute }: { zeitraum: UvaZeitraum; heute:
   return (
     <div className="max-w-3xl">
       <div className="mt-6">
-        <h2 ref={headingRef} tabIndex={-1}>
+        <h2 ref={headingRef} id={zeitraumHeadingId} tabIndex={-1}>
           {zeitraum.bezeichnung}
         </h2>
         <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-ink-muted">
@@ -181,7 +198,6 @@ function Zeitraum({ zeitraum: ausListe, heute }: { zeitraum: UvaZeitraum; heute:
       ) : gemeldet && uva.data.zeitraum.gemeldet ? (
         <GemeldeterZeitraum
           auswertung={uva.data}
-          ergebnis={uva.data.ergebnis}
           letzte={uva.data.zeitraum.gemeldet}
           heute={heute}
           onOpen={zeigeKennzahl}
@@ -355,7 +371,6 @@ function OffenerZeitraum({
 
 function GemeldeterZeitraum({
   auswertung,
-  ergebnis: heuteErgebnis,
   letzte,
   heute,
   onOpen,
@@ -365,8 +380,6 @@ function GemeldeterZeitraum({
   onGeaendert,
 }: {
   auswertung: UvaAuswertung
-  /** Today's result, which a Berichtigung would report. */
-  ergebnis: UvaErgebnis
   /** The report that counts now: the last of the chain. */
   letzte: UvaMeldung
   heute: string
@@ -376,50 +389,84 @@ function GemeldeterZeitraum({
   berichtigungRef: RefObject<HTMLButtonElement | null>
   onGeaendert: () => void
 }) {
-  const { zeitraum, kennzahlen, gemeldet } = auswertung
-  const kz095 = gemeldet.find((kennzahl) => kennzahl.nummer === '095')
+  const [gemeldeteOffen, setGemeldeteOffen] = useState(false)
+  const { zeitraum, kennzahlen, gemeldet, vergleich } = auswertung
+  const abweichende = auswertung.abweichende ?? []
+  // The comparison of the server decides; older answers without it say only whether there is a difference.
+  const unterschied = vergleich ? vergleich.hatUnterschied : zeitraum.abweichung
+  const gemeldet095 = gemeldet.find((kennzahl) => kennzahl.nummer === '095')
+  const lautBuechern095 = kennzahlen.find((kennzahl) => kennzahl.nummer === '095')
   const bedeutung =
     letzte.ergebnis.betrag === 0
       ? 'Gemeldet: nichts zu zahlen.'
       : letzte.ergebnis.art === 'Guthaben'
         ? 'Gemeldet als Guthaben am Abgabenkonto.'
         : `Gemeldet; war bis ${formatDate(zeitraum.faelligAm)} an das Finanzamt zu zahlen.`
-  const abweichend = zeitraum.abweichung ? ` Mit den Buchungen von heute ergibt sich ${ergebnisText(heuteErgebnis)}.` : ''
 
   return (
     <>
-      <Stat
-        className="mt-6"
-        size="lg"
-        label={letzte.ergebnis.betrag === 0 ? 'Ergebnis' : letzte.ergebnis.art}
-        amount={letzte.ergebnis.betrag}
-        tone="neutral"
-        sub={`${bedeutung}${abweichend}`}
-        onOpen={kz095 ? () => onOpen(kz095, 'betrag', ', gemeldet') : undefined}
-        openHint="Zusammensetzung anzeigen"
-      />
+      {unterschied && vergleich ? (
+        <>
+          <VergleichZahlen
+            className="mt-6"
+            ergebnis={vergleich.ergebnis}
+            onOpenGemeldet={gemeldet095 ? () => onOpen(gemeldet095, 'betrag', ', gemeldet') : undefined}
+            onOpenLautBuechern={lautBuechern095 ? () => onOpen(lautBuechern095, 'betrag', ', laut Büchern') : undefined}
+          />
+          <Notice className="mt-4">
+            Seit der Meldung hat sich etwas geändert. Das ist kein Fehler: Buchungen bleiben änderbar, bis das Jahr abgeschlossen ist. Der Unterschied wird mit einer
+            berichtigten UVA gemeldet oder mit der Jahreserklärung ausgeglichen – was für Sie gilt, klärt die Steuerberatung.
+          </Notice>
+        </>
+      ) : (
+        <Stat
+          className="mt-6"
+          size="lg"
+          label={letzte.ergebnis.betrag === 0 ? 'Ergebnis' : letzte.ergebnis.art}
+          amount={letzte.ergebnis.betrag}
+          tone="neutral"
+          sub={`${bedeutung} ${unterschied ? `Laut Büchern ergibt sich heute ${auswertung.ergebnis ? ergebnisText(auswertung.ergebnis) : 'etwas anderes'}.` : 'Die Bücher stimmen mit der Meldung überein.'}`}
+          onOpen={gemeldet095 ? () => onOpen(gemeldet095, 'betrag', ', gemeldet') : undefined}
+          openHint="Zusammensetzung anzeigen"
+        />
+      )}
 
-      <Abweichung
-        auswertung={auswertung}
-        onOpen={(abweichung) =>
-          onPosten({
-            title: `Unterschied KZ ${abweichung.nummer}, ${zeitraum.bezeichnung}`,
-            description: `Gemeldet ${formatEuro(abweichung.gemeldet)}, heute ${formatEuro(abweichung.heute)}. Diese Buchungen sind in keiner Meldung enthalten; sie machen den Unterschied aus. Ein Posten öffnet seine Buchung.`,
-            posten: abweichung.posten,
-          })
-        }
-      />
-
-      {zeitraum.abweichung ? (
+      {unterschied && vergleich ? (
         <Section
-          title="Für die Berichtigung eintragen"
-          lead="In FinanzOnline wird die ganze UVA noch einmal abgegeben, mit allen Werten von heute – nicht nur dem Unterschied. Von oben nach unten, in der Reihenfolge des Formulars U 30."
+          title="Je Kennzahl"
+          lead="In der Reihenfolge des Formulars U 30: wie gemeldet, wie es heute in den Büchern steht, und der Unterschied. Eine Zeile zeigt die Posten laut Büchern."
         >
-          <KennzahlListe kennzahlen={kennzahlen} abhaken={abhaken} onOpen={(kennzahl, teil) => onOpen(kennzahl, teil, ', heute')} />
+          <VergleichTabelle
+            kennzahlen={vergleich.kennzahlen}
+            caption={`Gemeldet und laut Büchern je Kennzahl, ${zeitraum.bezeichnung}`}
+            onOpen={(zeile) => {
+              const kennzahl = kennzahlen.find((entry) => entry.nummer === zeile.nummer)
+              if (kennzahl) onOpen(kennzahl, 'betrag', ', laut Büchern')
+            }}
+          />
         </Section>
       ) : null}
 
-      <BerichtigungMelden auswertung={auswertung} heute={heute} buttonRef={berichtigungRef} onBerichtigt={onGeaendert} />
+      {unterschied ? (
+        <Section title="Was den Unterschied ausmacht">
+          <UnterschiedBuchungen abweichende={abweichende} caption={`Buchungen mit Unterschied zur Meldung, ${zeitraum.bezeichnung}`} />
+          <p className={abweichende.length > 0 ? 'mt-2 text-sm text-ink-muted' : 'text-ink-muted'}>
+            {abweichende.length > 0 ? 'Eine Zeile öffnet ihre Buchung. ' : 'Keine einzelne Buchung ist seit der Meldung dazugekommen, geändert oder verschoben. '}
+            Eine gelöschte Buchung zeigt sich nur in den Zahlen; im Änderungsprotokoll bleibt sie nachvollziehbar.
+          </p>
+        </Section>
+      ) : null}
+
+      {unterschied ? (
+        <Section
+          title="Für eine Berichtigung eintragen"
+          lead="Wird der Unterschied mit einer Berichtigung gemeldet, gibt man in FinanzOnline die ganze UVA noch einmal ab, mit allen Werten laut Büchern – nicht nur den Unterschied. Von oben nach unten, in der Reihenfolge des Formulars U 30."
+        >
+          <KennzahlListe kennzahlen={kennzahlen} abhaken={abhaken} onOpen={(kennzahl, teil) => onOpen(kennzahl, teil, ', laut Büchern')} />
+        </Section>
+      ) : null}
+
+      <BerichtigungMelden auswertung={auswertung} unterschied={unterschied} heute={heute} buttonRef={berichtigungRef} onBerichtigt={onGeaendert} />
 
       <NochOffenFuer auswertung={auswertung} gemeldet onPosten={onPosten} />
 
@@ -427,13 +474,23 @@ function GemeldeterZeitraum({
         title={zeitraum.status === 'Berichtigt' ? 'Gemeldete Werte (zuletzt berichtigt)' : 'Gemeldete Werte'}
         lead="So wurden sie gemeldet, in der Reihenfolge des Formulars U 30. Jeder Betrag zeigt die gemeldeten Posten dahinter."
       >
-        <KennzahlListe kennzahlen={gemeldet} onOpen={(kennzahl, teil) => onOpen(kennzahl, teil, ', gemeldet')} />
+        {unterschied ? (
+          // With a difference the comparison above leads; the reported list stays at hand without lengthening the page.
+          <Disclosure
+            label="Gemeldete Werte anzeigen"
+            summary="Die Tabelle „Je Kennzahl“ oben zeigt sie neben den Werten laut Büchern."
+            open={gemeldeteOffen}
+            onOpenChange={setGemeldeteOffen}
+          >
+            <KennzahlListe kennzahlen={gemeldet} onOpen={(kennzahl, teil) => onOpen(kennzahl, teil, ', gemeldet')} />
+          </Disclosure>
+        ) : (
+          <KennzahlListe kennzahlen={gemeldet} onOpen={(kennzahl, teil) => onOpen(kennzahl, teil, ', gemeldet')} />
+        )}
         <Buchungsliste zeitraum={zeitraum} />
       </Section>
 
       <Verlauf meldungen={auswertung.meldungen} />
-
-      <Nachtrag auswertung={auswertung} heute={heute} onGespeichert={onGeaendert} />
     </>
   )
 }

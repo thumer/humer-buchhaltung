@@ -158,8 +158,9 @@ export interface RechnungView {
 }
 
 /**
- * Moeglich: its period is open. BisZurBerichtigung: recorded as a Nachtrag of a reported period, possible until the
- * Berichtigung is reported. Gemeldet: part of a reported period, it stays. Festgeschrieben: the year is closed.
+ * Moeglich: its year is open – also when its period is reported (the UVA then shows the difference to the report).
+ * Festgeschrieben: the year is closed. BisZurBerichtigung and Gemeldet are no longer sent (docs/AENDERN-STATT-STORNO.md);
+ * kept so older screens keep compiling. @deprecated values BisZurBerichtigung, Gemeldet
  */
 export type ZahlungRuecknahme = 'Moeglich' | 'BisZurBerichtigung' | 'Gemeldet' | 'Festgeschrieben'
 

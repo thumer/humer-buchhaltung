@@ -227,7 +227,7 @@ public sealed class BelegeController(IBelegService belege, IDoppelteService dopp
         BelegFailure.BeimEigenverbrauch => Refusal("Der Beleg ist beim Eigenverbrauch als Nachweis einer Stromrechnung eingetragen und bleibt deshalb. Gehört er nicht dazu, ihn dort zuerst aus der Rechnungszeile nehmen; danach lässt er sich löschen."),
         BelegFailure.VorschlagInVerwendung => Refusal("Zum Vorschlag dieses Belegs gehört schon ein Storno oder ein Wirtschaftsgut. Deshalb lässt er sich nicht ablehnen und der Beleg nicht löschen; bitte das zuerst im Eingang lösen."),
         BelegFailure.BelegtBuchung => Refusal("Der Beleg belegt eine bestätigte Buchung und bleibt aufbewahrt. Gehört er nicht dazu, ihn zuerst von der Buchung lösen, solange sie nicht gemeldet ist."),
-        BelegFailure.BelegteGemeldeteBuchung => Refusal("Der Beleg hat eine Buchung belegt, die inzwischen gemeldet oder festgeschrieben ist. Er bleibt aufbewahrt; verwerfen geht."),
+        BelegFailure.BelegteGemeldeteBuchung => Refusal("Der Beleg hat eine Buchung belegt, die gemeldet ist oder war oder festgeschrieben ist. Er bleibt aufbewahrt, weil die Meldung auf ihm beruht; verwerfen geht."),
         BelegFailure.GehoertZuVorschlag => Refusal("Der Beleg gehört zu einem Vorschlag im Eingang. Bitte den Vorschlag zuerst ablehnen; danach lässt sich der Beleg endgültig löschen."),
         BelegFailure.ErkennungLaeuft => Refusal("Gerade wird ein Beleg dieses Mandanten gelesen. Bitte einen Moment warten und es dann noch einmal versuchen."),
         BelegFailure.BelegEinerRechnung => Refusal("Dieser Beleg ist das PDF einer ausgestellten Rechnung und bleibt bei ihrer Buchung. Korrigiert wird eine Rechnung mit einer Stornorechnung auf der Seite „Rechnungen“."),

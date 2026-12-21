@@ -98,7 +98,7 @@ public sealed class BuchungPeriodenTests
     }
 
     [TestMethod]
-    public void Einordnen_WhileNoPositionHasAKey_DecidesNothing_ThenSaysWhereItGoes()
+    public void Einordnen_InAReportedPeriod_NamesTheReport_AndCatchesNothingUp()
     {
         // Arrange: Q3 reported; an Ausgabe of September is being typed.
         var perioden = new BuchungPerioden([Profil(new DateOnly(2012, 1, 1), UvaZeitraum.Quartal, Versteuerungsart.Istbesteuerung)], [Meldung(MeldezeitraumArt.Quartal, 3, new DateOnly(2026, 11, 10))]);
@@ -109,11 +109,29 @@ public sealed class BuchungPeriodenTests
         var mitVorsteuer = perioden.Einordnen(stichtag, [new BuchungPositionData(null, null, "VSt20", 100.00m, 20.00m, null, null)]);
         var gutschrift = perioden.Einordnen(stichtag, [new BuchungPositionData(null, null, "VSt20", -100.00m, -20.00m, null, null)]);
 
+        // Assert: it counts in Q3 by its dates (a difference to the report), whatever it feeds.
+        Assert.IsNotNull(ohneSchluessel.Gemeldet);
+        Assert.IsNull(ohneSchluessel.NachholenIn);
+        Assert.IsNull(mitVorsteuer.NachholenIn, "No new catching-up: the Vorsteuer counts in its own, reported quarter.");
+        Assert.IsNotNull(mitVorsteuer.Gemeldet);
+        Assert.IsNull(gutschrift.NachholenIn);
+    }
+
+    [TestMethod]
+    public void Einordnen_OfAnAusgabeCaughtUpUnderTheEarlierRule_KeepsItsPeriod_WhileStillOnlyVorsteuer()
+    {
+        // Arrange: Q3 reported; an Ausgabe of September stored with its Vorsteuer caught up in Q4.
+        var perioden = new BuchungPerioden([Profil(new DateOnly(2012, 1, 1), UvaZeitraum.Quartal, Versteuerungsart.Istbesteuerung)], [Meldung(MeldezeitraumArt.Quartal, 3, new DateOnly(2026, 11, 10))]);
+        var stichtag = perioden.Stichtag(BuchungArt.Ausgabe, new DateOnly(2026, 9, 10), null, new DateOnly(2026, 9, 12));
+        var bisher = new DateOnly(2026, 10, 1);
+
+        // Act
+        var vorsteuer = perioden.Einordnen(stichtag, [new BuchungPositionData(null, null, "VSt20", 100.00m, 20.00m, null, null)], bisher);
+        var gutschrift = perioden.Einordnen(stichtag, [new BuchungPositionData(null, null, "VSt20", -100.00m, -20.00m, null, null)], bisher);
+
         // Assert
-        Assert.IsTrue(ohneSchluessel.Offen);
-        Assert.IsFalse(ohneSchluessel.NurNachtrag, "Not „only as a Nachtrag“ before anything says what the position feeds.");
-        Assert.AreEqual("2026-Q4", mitVorsteuer.NachholenIn?.Kennung);
-        Assert.IsTrue(gutschrift.NurNachtrag);
+        Assert.AreEqual("2026-Q4", vorsteuer.NachholenIn?.Kennung, "Existing data keep counting where they count today.");
+        Assert.IsNull(gutschrift.NachholenIn, "Changed into a credit it counts in its own period.");
     }
 
     [TestMethod]

@@ -129,7 +129,10 @@ public enum BelegFailure
     /// <summary>The Beleg proves a confirmed Buchung; it documents the books and is kept.</summary>
     BelegtBuchung,
 
-    /// <summary>The Beleg once proved a Buchung that is reported or festgeschrieben now; it is kept, though laid off since.</summary>
+    /// <summary>
+    /// The Beleg once proved a Buchung that is reported or festgeschrieben now, or was reported once (changed or deleted
+    /// since); it is kept, though laid off since.
+    /// </summary>
     BelegteGemeldeteBuchung,
 
     /// <summary>The Beleg goes with a Vorschlag that is not one of the recognition; that Vorschlag has to be rejected first.</summary>

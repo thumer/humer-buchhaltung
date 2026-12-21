@@ -161,7 +161,7 @@ export function FahrtenPage() {
               </TextButton>
             </>
           ) : (
-            ruecknahmeSatz(daten.uebernahme.ruecknahme, daten.uebernahme.belegnummer, null)
+            ruecknahmeSatz(daten.uebernahme.ruecknahme)
           )}
         </Notice>
       ) : (

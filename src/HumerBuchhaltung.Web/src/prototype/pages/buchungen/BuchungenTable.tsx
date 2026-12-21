@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { ArrowDownLeft, ArrowUpRight, Landmark, Undo2 } from 'lucide-react'
+import { ArrowDownLeft, ArrowUpRight, GitCompareArrows, Landmark, Undo2 } from 'lucide-react'
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import { useMandantId } from '../../../app/mandantContext.ts'
 import { cx } from '../../../ui/cx.ts'
@@ -229,13 +229,33 @@ function DoppeltMark({ row, hinweis }: { row: BuchungRow; hinweis: DoppeltHinwei
   )
 }
 
-/** Everything a row says beyond its amounts; only what needs attention or explains something. */
-function Marks({ row, ohneUva, doppelt }: { row: BuchungRow; ohneUva?: boolean; doppelt: DoppeltHinweis | undefined }) {
-  const { status } = row.buchung
+/**
+ * Where the row stands against the UVA and the closing of its year, as the server says it: „Gemeldet“ is information, not a
+ * lock; a mark says when the books differ from the report (changed since, or added after it). A closed year is the one lock.
+ */
+function StandMarks({ row, ohneUva }: { row: BuchungRow; ohneUva?: boolean }) {
+  const { status, abgeschlossenIn, uva } = row.buchung
+  const abweichung = !ohneUva && uva?.weichtAb ? (status === 'Gemeldet' ? 'seit Meldung geändert' : 'nach Meldung dazugekommen') : null
   return (
     <>
-      {/* A confirmed Buchung that can still be changed is the normal case and gets no mark. */}
+      {/* A confirmed Buchung that is not reported is the normal case and gets no mark. */}
       {status === 'Geprueft' ? null : <StatusBadge status={status} />}
+      {abgeschlossenIn !== undefined && status !== 'Festgeschrieben' ? <Badge>Jahr {abgeschlossenIn} abgeschlossen</Badge> : null}
+      {abweichung ? (
+        <span className="inline-flex items-center gap-1 text-sm font-medium text-ink" title="Die UVA zeigt den Unterschied zur Meldung.">
+          <GitCompareArrows aria-hidden="true" className="size-3.5 shrink-0" />
+          {abweichung}
+        </span>
+      ) : null}
+    </>
+  )
+}
+
+/** Everything a row says beyond its amounts; only what needs attention or explains something. */
+function Marks({ row, ohneUva, doppelt }: { row: BuchungRow; ohneUva?: boolean; doppelt: DoppeltHinweis | undefined }) {
+  return (
+    <>
+      <StandMarks row={row} ohneUva={ohneUva} />
       <ZahlungMark row={row} ohneUva={ohneUva} />
       {fehltBeleg(row.buchung) ? <KeinBeleg row={row} /> : null}
       {doppelt ? <DoppeltMark row={row} hinweis={doppelt} /> : null}
@@ -243,7 +263,10 @@ function Marks({ row, ohneUva, doppelt }: { row: BuchungRow; ohneUva?: boolean; 
   )
 }
 
-/** The day that decides the period; while unpaid the Belegdatum, which the mark „unbezahlt“ says. */
+/**
+ * The day that decides the period; while unpaid the Belegdatum, which the mark „unbezahlt“ says. An Ausgabe caught up under
+ * the earlier rule names the period it counts in (only older data; new Buchungen count in the period of their dates).
+ */
 function Tag({ row }: { row: BuchungRow }) {
   const { stichtag, nachgeholtIn, nachgeholtAus } = row.buchung
   return (

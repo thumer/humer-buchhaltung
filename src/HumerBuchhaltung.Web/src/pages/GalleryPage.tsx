@@ -690,7 +690,7 @@ export function GalleryPage() {
           />
           <FilePicker label="Beleg fotografieren" capture="environment" accept="image/*" acceptText="Bild" onFiles={() => undefined} />
           <FilePicker label="Bescheid" error="Bitte den Bescheid als PDF anhängen." accept="application/pdf" acceptText="PDF" onFiles={() => undefined} />
-          <FilePicker label="Gesperrt" disabled onFiles={() => undefined} hint="Nach der Meldung lassen sich keine Belege mehr anhängen." />
+          <FilePicker label="Gesperrt" disabled onFiles={() => undefined} hint="Im abgeschlossenen Jahr lassen sich keine Belege mehr anhängen." />
         </Card>
       </Section>
 

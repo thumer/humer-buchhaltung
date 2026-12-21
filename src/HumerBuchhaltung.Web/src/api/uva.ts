@@ -34,7 +34,8 @@ export interface UvaMeldung {
 
 /**
  * A period. `ergebnis` comes from today's data (null for a year without rule set). For a
- * reported one, `gemeldet` is the report that counts now and `abweichung` whether today's data differ.
+ * reported one, `gemeldet` is the report that counts now and `abweichung` whether today's data differ – no error:
+ * Buchungen stay changeable until the year is closed; a Berichtigung or the annual declaration settles it.
  */
 export interface UvaZeitraum {
   kennung: string
@@ -53,6 +54,50 @@ export interface UvaZeitraum {
   meldbarAb: string
   /** A period of a past year before the books of the application begin: filed outside, never due here. */
   vorDerAnwendung: boolean
+  /** Reported: Kennzahl 095 by the books minus as reported, signed (positive: more to pay or less credit); else null. */
+  differenz?: number | null
+}
+
+/** One Kennzahl as reported (the stored report), by the books now and the difference (by the books minus reported). */
+export interface UvaVergleichKennzahl {
+  nummer: string
+  label: string
+  gemeldet: number
+  lautBuechern: number
+  differenz: number
+  /** Only where the form has the tax column. */
+  gemeldetSteuer: number | null
+  lautBuechernSteuer: number | null
+  steuerDifferenz: number | null
+}
+
+/** Kennzahl 095 as reported, by the books and the difference, signed (positive Zahllast, negative Guthaben), and said in words. */
+export interface UvaVergleichErgebnis {
+  gemeldet: number
+  lautBuechern: number
+  differenz: number
+  gemeldetView: UvaErgebnis
+  lautBuechernView: UvaErgebnis
+}
+
+/** Reported against the books for a period or a year: every Kennzahl in the order of the form, and 095. */
+export interface UvaVergleich {
+  kennzahlen: UvaVergleichKennzahl[]
+  ergebnis: UvaVergleichErgebnis
+  hatUnterschied: boolean
+}
+
+/** Why a Buchung makes the books differ from the report: added after it, changed since, or now in another period. */
+export type UvaAbweichungsgrund = 'NichtGemeldet' | 'Geaendert' | 'Verschoben'
+
+/** A Buchung behind a difference to the report; `jetztIn` names the period it counts in now when moved. */
+export interface UvaBuchungAbweichung {
+  buchungId: string
+  belegnummer: string
+  partnerName: string
+  datum: string
+  grund: UvaAbweichungsgrund
+  jetztIn: string | null
 }
 
 export interface UvaJahr {
@@ -62,6 +107,10 @@ export interface UvaJahr {
   /** Whether the year has a rule set; without one nothing can be calculated. */
   regelwerk: boolean
   zeitraeume: UvaZeitraum[]
+  /** The reported periods of the year added up, as reported against the books; null while none is reported. */
+  vergleich?: UvaVergleich | null
+  /** Kennungen of the periods of the year without a report (not before the application), so a total is not taken for complete. */
+  nichtGemeldet?: string[]
 }
 
 /** One item behind a figure: a position of a Buchung with what it adds to that figure. */
@@ -135,6 +184,10 @@ export interface UvaAuswertung {
   vorlaeufig?: string[] | null
   /** How a negative figure of the period is reported, or that it needs to be clarified; sentences to show. */
   hinweise?: string[] | null
+  /** Reported: gemeldet, laut Büchern and Differenz for every Kennzahl and 095; null while not reported. */
+  vergleich?: UvaVergleich | null
+  /** Reported: the Buchungen behind a difference; a deleted one shows only in the figures. */
+  abweichende?: UvaBuchungAbweichung[]
 }
 
 const base = (mandantId: string) => `/mandanten/${mandantId}/uva`
