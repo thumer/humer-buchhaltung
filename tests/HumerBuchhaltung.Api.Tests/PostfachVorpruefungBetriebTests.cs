@@ -33,21 +33,30 @@ public sealed class PostfachVorpruefungBetriebTests
         var assistent = $"/api/mandanten/{mandantId}/assistent";
         var vorher = (await demo.GetFromJsonAsync<JsonElement>(assistent)).GetProperty("verbrauch");
 
+        var andere = new PostfachFirma(Guid.NewGuid(), "Bernd Beispiel Vermittlung", "Einzelunternehmen", ["Bernd Beispiel Vermittlung"]);
         PostfachVorpruefungErgebnis agb, rechnung;
+        PostfachBeurteilung zugeordnet;
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             scope.ServiceProvider.GetRequiredService<MandantScope>().Open(mandantId);
             var pruefung = scope.ServiceProvider.GetRequiredService<PostfachVorpruefung>();
             using var agbDatei = new MemoryStream(Pdf("Allgemeine Geschäftsbedingungen der Musterhandel Beispiel GmbH (erfunden)", "1. Geltungsbereich"));
             using var rechnungDatei = new MemoryStream(Pdf("Musterhandel Beispiel GmbH (erfunden)", "Rechnung Nr. 2026-0042", "Summe brutto 120,00 EUR"));
+            using var zugeordneteDatei = new MemoryStream(Pdf("Musterhandel Beispiel GmbH (erfunden)", "Rechnung Nr. 2026-0043", "an Sonnenstrom Muster GesbR", "Summe brutto 80,00 EUR"));
             agb = await pruefung.PruefenAsync(new PostfachVorpruefungDatei("Rechnung und AGB", "rechnung@beispiel.example", "agb.pdf", "application/pdf", agbDatei), CancellationToken.None);
             rechnung = await pruefung.PruefenAsync(new PostfachVorpruefungDatei("Rechnung und AGB", "rechnung@beispiel.example", "rechnung.pdf", "application/pdf", rechnungDatei), CancellationToken.None);
+            zugeordnet = await pruefung.BeurteilenAsync(
+                new PostfachVorpruefungDatei("Rechnung", "rechnung@beispiel.example", "rechnung.pdf", "application/pdf", zugeordneteDatei),
+                [new PostfachFirma(mandantId, "Sonnenstrom Muster GesbR", "PV-Anlage", ["Sonnenstrom Muster GesbR"]), andere],
+                ohneTextFragen: true,
+                CancellationToken.None);
         }
 
         var nachher = (await demo.GetFromJsonAsync<JsonElement>(assistent)).GetProperty("verbrauch");
 
         Assert.AreEqual(new PostfachVorpruefungErgebnis(true, PostfachBelegArt.Agb), agb, "The demo answer holds the terms and conditions back.");
         Assert.AreEqual(new PostfachVorpruefungErgebnis(false, PostfachBelegArt.Rechnung), rechnung);
+        Assert.AreEqual(new PostfachBeurteilung(true, PostfachBelegUrteil.Ja, PostfachBelegArt.Rechnung, mandantId, true), zugeordnet, "Named by the stand-in, confirmed by the text.");
         Assert.IsGreaterThan(vorher.GetProperty("guenstigTokens").GetInt64(), nachher.GetProperty("guenstigTokens").GetInt64(), "Counted in the cheap tier …");
         Assert.AreEqual(vorher.GetProperty("tokens").GetInt64(), nachher.GetProperty("tokens").GetInt64(), "… not in the chat.");
         Assert.AreEqual(500_000L, nachher.GetProperty("guenstigLimit").GetInt64());
@@ -56,7 +65,7 @@ public sealed class PostfachVorpruefungBetriebTests
         var zeilen = await daten.Set<AssistentVerbrauch>().IgnoreQueryFilters()
             .Where(zeile => zeile.MandantId == mandantId && zeile.Zweck == PostfachVorpruefungRegeln.SchemaName)
             .ToListAsync();
-        Assert.IsGreaterThanOrEqualTo(2, zeilen.Count);
+        Assert.IsGreaterThanOrEqualTo(3, zeilen.Count);
         Assert.IsTrue(zeilen.All(zeile => zeile.Stufe == ModellStufe.Guenstig));
     }
 }
