@@ -377,6 +377,33 @@ public sealed class PostfachTests
     }
 
     [TestMethod]
+    public async Task Hintergrundlauf_FetchesTheFoldersOfTheMandanten_AndNothingTwice()
+    {
+        var fakes = new PostfachFakes();
+        await using var factory = new ApiFactory(("Postfach:AbholenAlleMinuten", "0"))
+        {
+            ConfigureTestServices = Register(fakes, new FakePostfachErkennung()),
+        };
+        await factory.InitializeAsync();
+        var lauf = factory.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>().OfType<PostfachAbholung>().Single();
+
+        // No mailbox connected yet: the run has nothing to look at.
+        await lauf.AlleAsync(CancellationToken.None);
+
+        using var work = await NewWorkspaceAsync(factory, fakes);
+        var marker = PostfachSamples.Neu();
+        fakes.Microsoft.Legen(work.OrdnerKennung, PostfachSamples.Mail($"mail-{marker}", PostfachSamples.Pdf($"rechnung-{marker}")));
+
+        await lauf.AlleAsync(CancellationToken.None);
+        await lauf.AlleAsync(CancellationToken.None);
+
+        var beleg = (await BelegeAsync(work)).Single();
+        Assert.AreEqual(("Email", PostfachSamples.Betreff), (beleg.Herkunft, beleg.Postfach!.Betreff));
+        Assert.IsNull(beleg.BuchungId, "The run in the background books nothing.");
+        Assert.HasCount(1, (await UebersichtAsync(work)).ZuletztAbgeholt, "A mail fetched once is not fetched again.");
+    }
+
+    [TestMethod]
     public async Task Erkennung_StopsAtTheMonthlyLimit_AndTheRestWaits()
     {
         var erkennung = new FakePostfachErkennung();

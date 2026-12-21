@@ -92,12 +92,21 @@ internal sealed partial class PostfachAbholung(
     }
 
     /// <summary>Every Mandant in turn: the list of Mandanten belongs to none of them and is read without one open.</summary>
-    private async Task AlleAsync(CancellationToken cancellationToken)
+    /// <remarks>
+    /// While no mailbox was ever connected, no Mandant can have a folder or a Beleg waiting for its recognition: the run
+    /// then costs one query and opens no Mandant.
+    /// </remarks>
+    internal async Task AlleAsync(CancellationToken cancellationToken)
     {
         List<Guid> mandanten;
         try
         {
             await using var scope = scopes.CreateAsyncScope();
+            if (!await scope.ServiceProvider.GetRequiredService<AppDbContext>().Set<PostfachVerbindung>().AnyAsync(cancellationToken))
+            {
+                return;
+            }
+
             mandanten = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Mandanten.AsNoTracking()
                 .OrderBy(mandant => mandant.Id)
                 .Select(mandant => mandant.Id)

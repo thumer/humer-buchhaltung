@@ -146,6 +146,10 @@ internal sealed class ApiFactory(params (string Key, string Value)[] settings) :
         builder.UseSetting("ConnectionStrings:Database", _connectionString);
         builder.UseSetting("App:AuthRequestsPerMinute", "100000");
         builder.UseSetting("Storage:LocalPath", DocumentFolder);
+
+        // The timed run of the Postfachimport stays off unless a test asks for it: a minute after the start it would fetch
+        // into the very data a test asserts on (in demo mode the invoice that waits for „Jetzt abholen“), in every host at once.
+        builder.UseSetting("Postfach:AbholenAlleMinuten", "0");
         foreach (var (key, value) in settings)
         {
             builder.UseSetting(key, value);
