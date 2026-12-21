@@ -6,6 +6,7 @@ using HumerBuchhaltung.Application.Backup;
 using HumerBuchhaltung.Backup;
 using HumerBuchhaltung.BackupTool;
 using HumerBuchhaltung.Domain.Buchhaltung;
+using HumerBuchhaltung.Domain.Postfach;
 using HumerBuchhaltung.Domain.Uebernahmen;
 using HumerBuchhaltung.Infrastructure.Persistence;
 using HumerBuchhaltung.Testing;
@@ -89,6 +90,18 @@ public sealed class BackupRestoreTests
             // The Arbeitnehmerveranlagung: a Lohnzettel with its PDF (a Beleg it points to) and one without, the settings of a
             // year, an Einreichung and a correction of it that was taken back.
             await VeranlagungSamples.AddAsync(books, mandantId);
+
+            // The Postfachimport: an invented mailbox, a folder of the Mandant, a fetched mail and an attachment held back.
+            var jetzt = new DateTimeOffset(2026, 12, 15, 8, 0, 0, TimeSpan.Zero);
+            var verbindung = PostfachVerbindung.Create(Guid.CreateVersion7(), PostfachAnbieter.Microsoft, "t10-konto", "belege@example.invalid", jetzt, BuchhaltungSamples.ByTester.UserId);
+            var ordner = PostfachOrdner.Create(Guid.CreateVersion7(), mandantId, verbindung.Id, "t10-ordner", "Posteingang/Belege Muster", new DateOnly(2026, 12, 1), jetzt, BuchhaltungSamples.ByTester.UserId);
+            var nachricht = PostfachNachricht.Create(Guid.CreateVersion7(), mandantId, ordner.Id, "t10-nachricht", jetzt, "rechnung@lieferant.example.invalid", "Ihre Rechnung Dezember", jetzt);
+            books.AddRange(
+                verbindung,
+                ordner,
+                nachricht,
+                PostfachAnhang.Create(Guid.CreateVersion7(), mandantId, nachricht.Id, 1, "t10-anhang", "agb.pdf", 4096, PostfachAnhangErgebnis.KeinBeleg, PostfachBelegArt.Agb, null));
+            await books.SaveChangesAsync();
         }
 
         var documents = s_factory.Services.GetRequiredService<IDocumentStore>();
@@ -212,10 +225,15 @@ public sealed class BackupRestoreTests
                          // The Lohnzettel of the Arbeitnehmerveranlagung, one with its PDF; the settings of a year, and an
                          // Einreichung with a correction taken back.
                          "Lohnzettel", "VeranlagungJahre", "VeranlagungEinreichungen",
+
+                         // The Postfachimport: a folder of the Mandant, a fetched mail and an attachment held back.
+                         "PostfachOrdner", "PostfachNachrichten", "PostfachAnhaenge",
                      })
             {
                 Assert.IsNotEmpty(before[$"[core].[{table}]"], $"The rehearsal must cover the table {table}.");
             }
+
+            Assert.IsNotEmpty(before["[ops].[PostfachVerbindungen]"], "The rehearsal must cover the connections to the mailboxes.");
             Assert.AreEqual(before.Sum(entry => (long)entry.Value.Length) - 1, restored.Rows);
 
             // The fixed-length checksums of the takeover come back exactly, without padding or trimming.
