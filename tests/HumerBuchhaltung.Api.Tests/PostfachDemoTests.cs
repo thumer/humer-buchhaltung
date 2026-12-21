@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using HumerBuchhaltung.Application.Postfach;
 using HumerBuchhaltung.Domain.Buchhaltung;
 using HumerBuchhaltung.Domain.Postfach;
 using HumerBuchhaltung.Infrastructure.Persistence;
@@ -58,6 +59,14 @@ public sealed class PostfachDemoTests
         CollectionAssert.AreEqual(new[] { "Posteingang/Sonnenstrom" }, ordner["Sonnenstrom Muster GesbR"]);
         CollectionAssert.AreEqual(new[] { "Posteingang/Vermittlung" }, ordner["Bernd Beispiel Vermittlung"]);
         Assert.IsEmpty(ordner["Anna Muster privat"]);
+        var gemeinsam = uebersicht.GetProperty("sammelordner").EnumerateArray().Single();
+        Assert.AreEqual("Posteingang", gemeinsam.GetProperty("pfad").GetString());
+        CollectionAssert.AreEqual(
+            new[] { "Sonnenstrom Muster GesbR", "Bernd Beispiel Vermittlung" },
+            gemeinsam.GetProperty("mandanten").EnumerateArray().Select(mandant => mandant.GetProperty("name").GetString()).ToList(),
+            "Both firms, the PV firm first.");
+        Assert.IsTrue(uebersicht.GetProperty("sammelordnerMoeglich").GetBoolean());
+        Assert.AreEqual(2, gemeinsam.GetProperty("wartend").GetInt32(), "The photo of a receipt and the invoice to a customer.");
     }
 
     [TestMethod]
@@ -136,6 +145,179 @@ public sealed class PostfachDemoTests
         Assert.AreEqual(0, ergebnis.GetProperty("nichtUebernommen").GetInt32());
         Assert.AreEqual(0, (await nochmals.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("nachrichten").GetInt32(), "Nothing new after that.");
         CollectionAssert.Contains(belege, DemoPostfachDokumente.Mobilfunk);
+    }
+
+    [TestMethod]
+    public async Task SharedFolder_AnInvoiceThatNamesItsFirm_LiesThere_AssignedByTheModel()
+    {
+        using var client = s_factory.CreateWebClient();
+        var sonnenstrom = await MandantAsync(client, "Sonnenstrom Muster GesbR");
+        var vermittlung = await MandantAsync(client, "Bernd Beispiel Vermittlung");
+
+        var baumarkt = await PostfachDesBelegsAsync(client, sonnenstrom, DemoPostfachDokumente.Baumarkt);
+        var buerobedarf = await PostfachDesBelegsAsync(client, vermittlung, DemoPostfachDokumente.Buerobedarf);
+
+        foreach (var postfach in new[] { baumarkt, buerobedarf })
+        {
+            Assert.AreEqual(nameof(PostfachZuordnungsart.Modell), postfach.GetProperty("zuordnung").GetString());
+            Assert.AreEqual(JsonValueKind.Null, postfach.GetProperty("hinweisMandantId").ValueKind);
+        }
+
+        CollectionAssert.DoesNotContain(await PerEmailAsync(vermittlung), DemoPostfachDokumente.Baumarkt, "Only with the firm it names.");
+        CollectionAssert.DoesNotContain(await PerEmailAsync(sonnenstrom), DemoPostfachDokumente.Buerobedarf);
+
+        // The office supplies have no partner in the Stammdaten of the sole proprietorship, so the recognition makes no
+        // Vorschlag: the Beleg waits in the Belegprüfung and asks for a look at its firm.
+        Assert.IsNull(await StatusDerBuchungAsync(vermittlung, DemoPostfachDokumente.Buerobedarf));
+        Assert.AreEqual(PostfachTexte.VomModellZugeordnet, buerobedarf.GetProperty("hinweis").GetString());
+
+        // The invoice of the hardware store lies at a Vorschlag of the recognition, like every fetched Beleg it can read.
+        Assert.AreEqual(BuchungStatus.Vorschlag, await StatusDerBuchungAsync(sonnenstrom, DemoPostfachDokumente.Baumarkt));
+    }
+
+    private static async Task<BuchungStatus?> StatusDerBuchungAsync(Guid mandantId, string dateiname)
+    {
+        await using var daten = StandaloneAppDbContext.Create(s_factory.ConnectionString);
+        return await daten.Set<Beleg>().IgnoreQueryFilters()
+            .Where(beleg => beleg.MandantId == mandantId && beleg.FileName == dateiname)
+            .Join(daten.Set<Buchung>().IgnoreQueryFilters(), beleg => beleg.BuchungId, buchung => (Guid?)buchung.Id, (_, buchung) => (BuchungStatus?)buchung.Status)
+            .SingleOrDefaultAsync();
+    }
+
+    [TestMethod]
+    public async Task OwnFolder_AnInvoiceOfTheOtherFirm_StaysHere_WithAHintThatNamesIt()
+    {
+        using var client = s_factory.CreateWebClient();
+        var sonnenstrom = await MandantAsync(client, "Sonnenstrom Muster GesbR");
+        var vermittlung = await MandantAsync(client, "Bernd Beispiel Vermittlung");
+
+        var druckerei = await PostfachDesBelegsAsync(client, sonnenstrom, DemoPostfachDokumente.Druckerei);
+        var modulreinigung = await PostfachDesBelegsAsync(client, sonnenstrom, DemoPostfachDokumente.Modulreinigung);
+
+        Assert.AreEqual(nameof(PostfachZuordnungsart.Ordner), druckerei.GetProperty("zuordnung").GetString());
+        Assert.AreEqual(PostfachTexte.AndereFirma("Bernd Beispiel Vermittlung"), druckerei.GetProperty("hinweis").GetString());
+        Assert.AreEqual(vermittlung, druckerei.GetProperty("hinweisMandantId").GetGuid(), "The demo user works there too, so moving can be offered.");
+        Assert.AreEqual(JsonValueKind.Null, modulreinigung.GetProperty("hinweis").ValueKind, "Its own invoice needs no hint.");
+    }
+
+    [TestMethod]
+    public async Task SharedFolder_WhatNamesNoFirm_WaitsUnderZuordnen_ForSomeoneInBothFirms()
+    {
+        using var client = s_factory.CreateWebClient();
+        var sonnenstrom = await MandantAsync(client, "Sonnenstrom Muster GesbR");
+        var vermittlung = await MandantAsync(client, "Bernd Beispiel Vermittlung");
+
+        var ueberSonnenstrom = await client.GetFromJsonAsync<JsonElement>($"/api/mandanten/{sonnenstrom}/postfach");
+        var ueberVermittlung = await client.GetFromJsonAsync<JsonElement>($"/api/mandanten/{vermittlung}/postfach");
+
+        foreach (var uebersicht in new[] { ueberSonnenstrom, ueberVermittlung })
+        {
+            var zuordnen = uebersicht.GetProperty("zuordnen").EnumerateArray().ToList();
+            CollectionAssert.AreEquivalent(
+                new[] { DemoPostfachDokumente.Kassenbon, DemoPostfachDokumente.Elektrohandel },
+                zuordnen.Select(zeile => zeile.GetProperty("dateiname").GetString()).ToList());
+            Assert.AreEqual(0, uebersicht.GetProperty("zuordnenVerborgen").GetInt32());
+            foreach (var zeile in zuordnen)
+            {
+                CollectionAssert.AreEqual(new[] { sonnenstrom, vermittlung }, zeile.GetProperty("mandanten").EnumerateArray().Select(mandant => mandant.GetProperty("mandantId").GetGuid()).ToList());
+                Assert.IsFalse(string.IsNullOrWhiteSpace(zeile.GetProperty("text").GetString()));
+            }
+
+            Assert.IsTrue(uebersicht.GetProperty("ordner").EnumerateArray().Any(ordner => ordner.GetProperty("gemeinsam").GetBoolean() && ordner.GetProperty("pfad").GetString() == "Posteingang"));
+        }
+
+        foreach (var mandantId in new[] { sonnenstrom, vermittlung })
+        {
+            var perEmail = await PerEmailAsync(mandantId);
+            CollectionAssert.DoesNotContain(perEmail, DemoPostfachDokumente.Kassenbon, "Not stored before a person decides.");
+            CollectionAssert.DoesNotContain(perEmail, DemoPostfachDokumente.Elektrohandel);
+        }
+    }
+
+    [TestMethod]
+    public async Task SharedFolder_PrivateMailAndMailWithoutAttachment_LeaveOnlyTheLineThatTheyWereSeen()
+    {
+        using var client = s_factory.CreateWebClient();
+        var sonnenstrom = await MandantAsync(client, "Sonnenstrom Muster GesbR");
+        string[] nichts = ["demo-nachricht-posteingang-5", "demo-nachricht-posteingang-6", "demo-nachricht-posteingang-7"];
+
+        await using var daten = StandaloneAppDbContext.Create(s_factory.ConnectionString);
+        var gesichtet = await daten.Set<PostfachSichtung>()
+            .Where(sichtung => nichts.Contains(sichtung.NachrichtKennung))
+            .ToDictionaryAsync(sichtung => sichtung.NachrichtKennung, sichtung => sichtung.Ergebnis);
+        var zuordnungen = await daten.Set<PostfachZuordnung>().IgnoreQueryFilters().Where(zuordnung => nichts.Contains(zuordnung.NachrichtKennung)).CountAsync();
+        var nachrichten = await daten.Set<PostfachNachricht>().IgnoreQueryFilters().Where(nachricht => nichts.Contains(nachricht.NachrichtKennung)).CountAsync();
+        var belege = await daten.Set<Beleg>().IgnoreQueryFilters()
+            .Where(beleg => beleg.FileName == DemoPostfachDokumente.Arztbrief || beleg.FileName == DemoPostfachDokumente.Gruss)
+            .CountAsync();
+        var uebersicht = await client.GetFromJsonAsync<JsonElement>($"/api/mandanten/{sonnenstrom}/postfach");
+
+        Assert.AreEqual(PostfachSichtungErgebnis.KeinBeleg, gesichtet["demo-nachricht-posteingang-5"], "The doctor's letter is no Beleg.");
+        Assert.AreEqual(PostfachSichtungErgebnis.OhneAnhang, gesichtet["demo-nachricht-posteingang-6"], "The newsletter has no attachment.");
+        Assert.AreEqual(PostfachSichtungErgebnis.OhneAnhang, gesichtet["demo-nachricht-posteingang-7"], "A picture in the text is no attachment.");
+        Assert.AreEqual(0, zuordnungen);
+        Assert.AreEqual(0, nachrichten, "Nothing under „Nicht übernommen“ either.");
+        Assert.AreEqual(0, belege);
+        var betreffe = uebersicht.GetProperty("zuKlaeren").EnumerateArray().Concat(uebersicht.GetProperty("zuletztAbgeholt").EnumerateArray())
+            .Select(nachricht => nachricht.GetProperty("betreff").GetString()).ToList();
+        CollectionAssert.DoesNotContain(betreffe, "Ihr Befund");
+        CollectionAssert.DoesNotContain(betreffe, "Frohe Weihnachten");
+    }
+
+    [TestMethod]
+    public async Task SharedFolder_Zuordnen_StoresTheBelegInTheChosenFirm_AndVerwerfen_StoresNothing()
+    {
+        // On a demo of its own: this test decides what the others expect to wait.
+        await using var factory = new ApiFactory(("App:Mode", "Demo"), ("Postfach:AbholenAlleMinuten", "0"));
+        await factory.InitializeAsync();
+        using var client = factory.CreateWebClient();
+        var sonnenstrom = await MandantAsync(client, "Sonnenstrom Muster GesbR");
+        var vermittlung = await MandantAsync(client, "Bernd Beispiel Vermittlung");
+        var wartend = (await client.GetFromJsonAsync<JsonElement>($"/api/mandanten/{sonnenstrom}/postfach")).GetProperty("zuordnen").EnumerateArray()
+            .ToDictionary(zeile => zeile.GetProperty("dateiname").GetString()!, zeile => zeile.GetProperty("id").GetGuid());
+
+        using var zuordnen = await client.PostAsJsonAsync(
+            $"/api/mandanten/{vermittlung}/postfach/zuordnungen/{wartend[DemoPostfachDokumente.Kassenbon]}/zuordnen", new { mandantId = sonnenstrom });
+        var zugeordnet = await zuordnen.Content.ReadFromJsonAsync<JsonElement>();
+        using var verwerfen = await client.PostAsync($"/api/mandanten/{sonnenstrom}/postfach/zuordnungen/{wartend[DemoPostfachDokumente.Elektrohandel]}/verwerfen", null);
+        using var nochmals = await client.PostAsync($"/api/mandanten/{sonnenstrom}/postfach/zuordnungen/{wartend[DemoPostfachDokumente.Elektrohandel]}/verwerfen", null);
+        var danach = await client.GetFromJsonAsync<JsonElement>($"/api/mandanten/{vermittlung}/postfach");
+        using var beleg = await client.GetAsync($"/api/mandanten/{sonnenstrom}/belege/{zugeordnet.GetProperty("belegId").GetGuid()}");
+        var belegInfo = await beleg.Content.ReadFromJsonAsync<JsonElement>();
+
+        Assert.AreEqual(HttpStatusCode.OK, zuordnen.StatusCode, zugeordnet.ToString());
+        Assert.AreEqual(sonnenstrom, zugeordnet.GetProperty("mandantId").GetGuid(), "Asked through one firm, stored in the one chosen.");
+        Assert.AreEqual(HttpStatusCode.NoContent, verwerfen.StatusCode);
+        Assert.AreNotEqual(HttpStatusCode.NoContent, nochmals.StatusCode, "Decided once.");
+        Assert.IsEmpty(danach.GetProperty("zuordnen").EnumerateArray().ToList());
+        Assert.AreEqual(HttpStatusCode.OK, beleg.StatusCode);
+        Assert.AreEqual(DemoPostfachDokumente.Kassenbon, belegInfo.GetProperty("fileName").GetString());
+        Assert.AreEqual(nameof(Herkunft.Email), belegInfo.GetProperty("herkunft").GetString());
+        Assert.AreEqual(nameof(PostfachZuordnungsart.Person), belegInfo.GetProperty("postfach").GetProperty("zuordnung").GetString());
+        Assert.IsEmpty(await PerEmailAsync(factory, vermittlung, DemoPostfachDokumente.Kassenbon));
+        Assert.IsEmpty(await PerEmailAsync(factory, sonnenstrom, DemoPostfachDokumente.Elektrohandel));
+        Assert.IsEmpty(await PerEmailAsync(factory, vermittlung, DemoPostfachDokumente.Elektrohandel));
+    }
+
+    /// <summary>What a Beleg of the Mandant that came per E-Mail says about its mail, read as the page reads it.</summary>
+    private static async Task<JsonElement> PostfachDesBelegsAsync(HttpClient client, Guid mandantId, string dateiname)
+    {
+        await using var daten = StandaloneAppDbContext.Create(s_factory.ConnectionString);
+        var belegId = await daten.Set<Beleg>().IgnoreQueryFilters()
+            .Where(beleg => beleg.MandantId == mandantId && beleg.Herkunft == Herkunft.Email && beleg.FileName == dateiname)
+            .Select(beleg => beleg.Id)
+            .SingleAsync();
+        var info = await client.GetFromJsonAsync<JsonElement>($"/api/mandanten/{mandantId}/belege/{belegId}");
+        return info.GetProperty("postfach");
+    }
+
+    private static async Task<List<string?>> PerEmailAsync(ApiFactory factory, Guid mandantId, string dateiname)
+    {
+        await using var daten = StandaloneAppDbContext.Create(factory.ConnectionString);
+        return await daten.Set<Beleg>().IgnoreQueryFilters()
+            .Where(beleg => beleg.MandantId == mandantId && beleg.FileName == dateiname)
+            .Select(beleg => beleg.FileName)
+            .ToListAsync();
     }
 
     /// <summary>The file names of the Belege of one Mandant that came per E-Mail.</summary>
