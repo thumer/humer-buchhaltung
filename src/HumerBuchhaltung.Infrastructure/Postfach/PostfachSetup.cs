@@ -19,6 +19,8 @@ internal static class PostfachSetup
 
         services.AddPostfachAnbindungen(configuration);
         services.AddScoped<PostfachVorpruefung>();
+        services.AddPostfachVerwaltung();
+        services.AddPostfachImport();
         return services;
     }
 }
