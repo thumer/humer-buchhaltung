@@ -69,7 +69,7 @@ public sealed class AzureOpenAiAssistentModellTests
         Assert.IsFalse(root.GetProperty("store").GetBoolean(), "Nothing of the conversation is kept at the service.");
         Assert.AreEqual("reasoning.encrypted_content", root.GetProperty("include")[0].GetString());
         Assert.AreEqual(8000, root.GetProperty("max_output_tokens").GetInt32(), "Never more than the setting allows.");
-        Assert.AreEqual("low", root.GetProperty("reasoning").GetProperty("effort").GetString());
+        Assert.AreEqual("medium", root.GetProperty("reasoning").GetProperty("effort").GetString());
         Assert.IsFalse(root.TryGetProperty("temperature", out _), "A reasoning model takes no temperature.");
         var tool = root.GetProperty("tools")[0];
         Assert.AreEqual(("function", "buchungen_suchen"), (tool.GetProperty("type").GetString(), tool.GetProperty("name").GetString()));
@@ -162,9 +162,9 @@ public sealed class AzureOpenAiAssistentModellTests
     }
 
     [TestMethod]
-    [DataRow(ModellStufe.Standard, "gpt-6-luna", "gpt-6.1-sol", "low", DisplayName = "Standard tier with a cheap deployment set")]
+    [DataRow(ModellStufe.Standard, "gpt-6-luna", "gpt-6.1-sol", "medium", DisplayName = "Standard tier with a cheap deployment set")]
     [DataRow(ModellStufe.Guenstig, "gpt-6-luna", "gpt-6-luna", "none", DisplayName = "Cheap tier with its own deployment")]
-    [DataRow(ModellStufe.Guenstig, "", "gpt-6.1-sol", "low", DisplayName = "Cheap tier without a deployment of its own")]
+    [DataRow(ModellStufe.Guenstig, "", "gpt-6.1-sol", "medium", DisplayName = "Cheap tier without a deployment of its own")]
     public async Task Strukturiert_GoesToTheDeploymentOfItsTier_WithItsReasoningEffort(ModellStufe stufe, string guenstigesDeployment, string model, string effort)
     {
         var service = new FakeService(_ => Json("""{ "status": "completed", "output": [ { "type": "message", "role": "assistant", "content": [ { "type": "output_text", "text": "{\"ok\":true}" } ] } ], "usage": { "input_tokens": 5, "output_tokens": 3 } }"""));
@@ -198,7 +198,7 @@ public sealed class AzureOpenAiAssistentModellTests
         await modell.AntwortenAsync(Anfrage([new ModellText(ModellRolle.Person, "Frage")]), CancellationToken.None);
 
         using var body = JsonDocument.Parse(service.Requests.Single().Body);
-        Assert.AreEqual(("gpt-6.1-sol", "low"), (body.RootElement.GetProperty("model").GetString(), body.RootElement.GetProperty("reasoning").GetProperty("effort").GetString()));
+        Assert.AreEqual(("gpt-6.1-sol", "medium"), (body.RootElement.GetProperty("model").GetString(), body.RootElement.GetProperty("reasoning").GetProperty("effort").GetString()));
     }
 
     private static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };

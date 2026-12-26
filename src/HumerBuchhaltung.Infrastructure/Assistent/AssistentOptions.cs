@@ -67,17 +67,20 @@ public sealed class AssistentOptions
     /// <summary>The scope of the Entra token. The REST reference of the v1 API names this one; the Foundry pages name <c>https://ai.azure.com/.default</c>.</summary>
     public string Scope { get; set; } = "https://cognitiveservices.azure.com/.default";
 
-    /// <summary>How much the model reasons before it answers: <c>low</c>, <c>medium</c>, <c>high</c> (gpt-6.1-sol refuses <c>none</c>).</summary>
-    public string ReasoningEffort { get; set; } = "low";
+    /// <summary>
+    /// How much the model reasons before it answers: <c>low</c>, <c>medium</c>, <c>high</c> (gpt-6.1-sol refuses <c>none</c>).
+    /// <c>medium</c>, because tax advice weighs several results against each other.
+    /// </summary>
+    public string ReasoningEffort { get; set; } = "medium";
 
     /// <summary>The most tokens one call may write, its reasoning included.</summary>
     public int MaxAusgabeTokens { get; set; } = 16_000;
 
     /// <summary>How long one call may take.</summary>
-    public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(90);
+    public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(120);
 
-    /// <summary>How long one answer may take in all, every round of tools included.</summary>
-    public TimeSpan Gesamtzeit { get; set; } = TimeSpan.FromSeconds(180);
+    /// <summary>How long one answer may take in all, every round of tools included; advice takes several rounds.</summary>
+    public TimeSpan Gesamtzeit { get; set; } = TimeSpan.FromSeconds(300);
 
     /// <summary>The most rounds of tool calls one answer may take; the last round must answer in text.</summary>
     public int MaxRunden { get; set; } = 6;

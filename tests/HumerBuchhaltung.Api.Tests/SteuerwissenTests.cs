@@ -213,8 +213,8 @@ public sealed class SteuerwissenTests
         var verweis = mitZitat.Verweise.Single();
         Assert.AreEqual(("EigeneUnterlage", 2026), (verweis.Art, verweis.Jahr));
         StringAssert.Contains(verweis.Bezeichnung, "2026", "Source and year are visible in the citation.");
-        Assert.DoesNotContain(AssistentRegeln.NichtBelegt, mitZitat.Text);
-        StringAssert.EndsWith(ohneZitat.Text, AssistentRegeln.NichtBelegt, "Whatever the model wrote: without a citation the answer is marked.");
+        Assert.DoesNotContain(AssistentRegeln.AusAllgemeinemWissen, mitZitat.Text);
+        StringAssert.EndsWith(ohneZitat.Text, AssistentRegeln.AusAllgemeinemWissen, "Whatever the model wrote: without a citation the answer is marked.");
         Assert.IsFalse(s_log.Lines.Any(line => line.Contains(wort, StringComparison.Ordinal)), "No text of a Unterlage in the log.");
     }
 

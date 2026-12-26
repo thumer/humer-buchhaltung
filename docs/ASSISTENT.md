@@ -1,8 +1,8 @@
 # Assistent (Chat)
 
-Stand 02.12.2026 · gebaut und im Demo-Modus vorführbar, gegen Azure nicht erprobt.
+Stand 26.12.2026 · gebaut und im Demo-Modus vorführbar. Neu: Er berät steuerlich und sieht Auffälligkeiten an (Abschnitt 14); das ist mit dem echten Modell noch nicht erprobt.
 
-Der Assistent beantwortet Fragen zu den **Daten des geöffneten Mandanten**. Er liest sie über Werkzeuge, die nur die bestehenden Services aufrufen, und nennt die Vorgänge, auf die er sich stützt, als anklickbare Verweise. Er bucht und ändert nichts: Vorschläge stehen als **Karte** unter der Antwort, und erst ein Mensch übernimmt sie. Steuerbeträge rechnet er nicht; jede Zahl kommt aus einem Werkzeugergebnis, das der Fachkern gerechnet hat. Allgemeine Steuerfragen beantwortet er nur aus hinterlegten Unterlagen und nennt dabei Quelle und Jahr; was sie nicht abdecken, kennzeichnet der Server als „nicht belegt“ (Abschnitt 13). Er ist keine Steuerberatung; die Seite sagt das ruhig, einmal.
+Der Assistent beantwortet Fragen zu den **Daten des geöffneten Mandanten**. Er liest sie über Werkzeuge, die nur die bestehenden Services aufrufen, und nennt die Vorgänge, auf die er sich stützt, als anklickbare Verweise. Er bucht und ändert nichts: Vorschläge stehen als **Karte** unter der Antwort, und erst ein Mensch übernimmt sie. Er berät auch steuerlich: Er sucht Steuervorteile, Wahlrechte, Fristen und Auffälligkeiten und gibt eine Einschätzung mit Empfehlung (Abschnitt 14). Zahlen des Mandanten kommen aus Werkzeugergebnissen, die der Fachkern gerechnet hat; Beträge für Meldungen und Erklärungen rechnet er nicht. Hinterlegte Unterlagen haben Vorrang und werden mit Quelle und Jahr zitiert; was sie nicht abdecken, darf aus dem allgemeinen Wissen des Sprachmodells kommen und ist zu kennzeichnen (Abschnitt 13). Er berät, er entscheidet nicht; die Seite sagt das ruhig, einmal.
 
 Anforderungen: I-01 (Threads mit Verlauf je Mandant), I-07 (gemeinsame Threads), I-02 (Werkzeuge und Zitate), I-03 (Vorschläge erst nach Bestätigung), I-08 (Kosten und Monatslimit). I-06 und I-09 (Steuerwissen aus hinterlegten Unterlagen je Veranlagungsjahr) als Werkzeug `steuerwissen_suchen`, Abschnitt 13.
 
@@ -53,13 +53,16 @@ Alle lesen nur, nur den geöffneten Mandanten und nur über die bestehenden Serv
 | `offene_punkte` | `IOffenePunkteService` | „Was ist zu tun?“ |
 | `rechnungen_lesen`, `vermittlungsfaelle_lesen` | `IRechnungService`, `IVermittlungsfallService` | für Mandanten, die welche haben |
 | `fahrten_und_eigenverbrauch` | `IFahrtenService`, `IEigenverbrauchService` | Summen des Jahres |
+| `steuerprofil_lesen` | `IStammdatenService`, `IRechnungService`, `IGsvgAusnahmeService`, `RegelwerkAuskunft` | wie der Mandant besteuert wird: Art, Steuerprofile samt dem geltenden, Beteiligte (nur Name und Anteil), Kleinunternehmer-Zähler, Ausnahme nach dem GSVG und die Werte des Regelwerks dieses Jahres, die für Beratung zählen. Nie Steuernummer, UID, Sozialversicherungsnummer, Geburtsdatum, IBAN, Adresse oder E-Mail (Test); auch die freie Notiz am Steuerprofil bleibt weg |
+| `pruefhinweise_lesen` | `IPruefungService.AnsehenAsync` | die Hinweise des Prüflaufs für ein Jahr oder einen Zeitraum, offene nach Schwere mit ihren Vorgängen, entschiedene als Anzahl; höchstens 40, der Rest als Zahl. Zeichnet keinen Lauf auf und ruft kein Sprachmodell (Test) |
+| `veranlagung_lesen` | `IVeranlagungService.GetAsync` | die Ausfüllhilfe der Arbeitnehmerveranlagung eines Jahres: Zeilen mit Kennzahl, Summen, Hinweise, was ohne Zeile oder nicht bezahlt ist, Vorjahr, Stand der Einreichung. Für einen Mandanten ohne Veranlagung ein Satz, warum es sie nicht gibt |
 | `buchung_vorschlagen` | `IStammdatenService`, `IBelegService`, `Betragsvorschlag` | **keine Daten, eine Karte** „Buchung anlegen“ |
 | `kategorie_aendern_vorschlagen` | `IBuchungService`, `IStammdatenService` | **eine Karte** „Kategorie ändern“ |
 | `steuerwissen_suchen` | `ISteuerwissenService.SuchenAsync` | die passenden Abschnitte der hinterlegten Unterlagen eines Jahres – allgemeine und die des Mandanten – mit Titel, Herausgeber, Jahr, Stand und Seite; setzt die Belegpflicht (Abschnitt 13) |
 
 Ein Ergebnis über 16.000 Zeichen wird gekürzt, mit dem Hinweis, enger zu suchen. Höchstens acht Aufrufe je Runde; mehr bekommen „nicht ausgeführt“.
 
-**Zitate:** Das Modell schreibt Marken wie `[V3]`. Beim Speichern bleibt nur, was ein Werkzeug *dieser* Antwort geliefert hat; jede andere Marke (erfunden, aus einer früheren Antwort) fällt weg. Die Seite macht aus einer Marke einen Link auf die Seite des Vorgangs (Buchung, Vorschlag im Eingang, Beleg in der Belegprüfung, UVA-Zeitraum, Wirtschaftsgut, Rechnung, Einnahmen-Ausgaben-Rechnung, Fahrten, Eigenverbrauch, Stammdaten, Stelle einer Unterlage), mit `?jahr=` des Vorgangs. Text des Modells wird nur als Text gezeigt, nie als HTML oder Markdown; ein Link entsteht nur aus einem geprüften Verweis.
+**Zitate:** Das Modell schreibt Marken wie `[V3]`. Beim Speichern bleibt nur, was ein Werkzeug *dieser* Antwort geliefert hat; jede andere Marke (erfunden, aus einer früheren Antwort) fällt weg. Die Seite macht aus einer Marke einen Link auf die Seite des Vorgangs (Buchung, Vorschlag im Eingang, Beleg in der Belegprüfung, UVA-Zeitraum, Wirtschaftsgut, Rechnung, Einnahmen-Ausgaben-Rechnung, Fahrten, Eigenverbrauch, Stammdaten, Arbeitnehmerveranlagung, Prüfung, Stelle einer Unterlage), mit `?jahr=` des Vorgangs. Text des Modells wird nur als Text gezeigt, nie als HTML oder Markdown; ein Link entsteht nur aus einem geprüften Verweis.
 
 ## 4. Karten
 
@@ -78,7 +81,7 @@ Texte aus Buchungen, Belegen, Partnern und erkannten Feldern können alles entha
 - Werkzeuge lesen nur den geöffneten Mandanten über die Services mit ihrer Mandantentrennung; eine fremde oder erfundene Kennung ergibt „gibt es nicht“ (Test).
 - Eine Karte ändert erst etwas, wenn ein Mensch sie übernimmt, und dann über dieselben Prüfungen wie von Hand (Test: das Modell kann auf keinem Weg eine Buchung erzeugen oder ändern).
 - Links entstehen nur aus Verweisen, die ein Werkzeug geliefert hat.
-- Grenzen für Runden, Aufrufe, Ergebnisgröße, Verlauf, Antwortlänge (12.000 Zeichen) und Zeit (90 s je Aufruf, 180 s je Antwort).
+- Grenzen für Runden, Aufrufe, Ergebnisgröße, Verlauf, Antwortlänge (12.000 Zeichen) und Zeit (120 s je Aufruf, 300 s je Antwort).
 
 ## 6. Was an den Dienst geht und was im Protokoll steht
 
@@ -102,8 +105,8 @@ Jeder Aufruf des Modells – Chat wie strukturierte Antwort eines anderen Teils 
 | `Assistent__Endpoint` | `https://ai-humer-buchhaltung.openai.azure.com/` (in Azure aus der Subdomain der Ressource gebildet) |
 | `Assistent__Deployment` | Vorgabe `gpt-6.1-sol` (dieselbe Bereitstellung wie die Belegerkennung) |
 | `Assistent__Scope` | Vorgabe `https://cognitiveservices.azure.com/.default` |
-| `Assistent__ReasoningEffort` | Vorgabe `low` |
-| `Assistent__MaxAusgabeTokens`, `__Timeout`, `__Gesamtzeit`, `__MaxRunden`, `__MaxAufrufeJeRunde`, `__MaxErgebnisZeichen`, `__MaxVerlaufNachrichten`, `__MaxVerlaufZeichen` | 16.000, 90 s, 180 s, 6, 8, 16.000, 20, 24.000 |
+| `Assistent__ReasoningEffort` | Vorgabe `medium` (Beratung braucht mehr Überlegung als Nachschlagen; gilt auch für strukturierte Antworten der Standard-Bereitstellung, etwa die KI-Durchsicht des Prüflaufs, und kostet entsprechend mehr Tokens) |
+| `Assistent__MaxAusgabeTokens`, `__Timeout`, `__Gesamtzeit`, `__MaxRunden`, `__MaxAufrufeJeRunde`, `__MaxErgebnisZeichen`, `__MaxVerlaufNachrichten`, `__MaxVerlaufZeichen` | 16.000, 120 s, 300 s, 6, 8, 16.000, 20, 24.000 |
 | `Assistent__MonatslimitTokens`, `__FragenJeMinute` | 2.000.000, 10 |
 | `Assistent__EmbeddingDeployment`, `__EmbeddingDimensionen`, `__MonatslimitTokensAllgemein` | `text-embedding-3-large`, 1.024, 5.000.000 (Steuerwissen, Abschnitt 13) |
 | `Assistent__MonatslimitTokensSteuerwissen`, `__UnterlagenJeZehnMinuten`, `__Preise__EinbettungJeMillion` | 3.000.000 je Mandant, 10 je Person, 0,12 € (Listenpreis prüfen) |
@@ -142,7 +145,7 @@ Alles ist nach der Dokumentation gebaut und nur gegen einen nachgespielten Diens
 
 1. **Adresse:** Antwortet `https://ai-humer-buchhaltung.openai.azure.com/openai/v1/responses`? Der Host ist aus der Subdomain der Ressource gebildet; 404 hieße falscher Host oder Pfad.
 2. **Anmeldung:** 401 mit dem Bereich `cognitiveservices.azure.com` → `Assistent__Scope=https://ai.azure.com/.default` setzen. 403 → Rolle prüfen (dann „Cognitive Services OpenAI User“ über Bicep ergänzen; Entscheidung beim Benutzer).
-3. **Parameter:** 400 mit `param` im Protokoll: Nimmt die Bereitstellung `reasoning.effort: low`, `include`, `store: false`, `parallel_tool_calls` an?
+3. **Parameter:** 400 mit `param` im Protokoll: Nimmt die Bereitstellung `reasoning.effort: medium`, `include`, `store: false`, `parallel_tool_calls` an?
 4. **Zurückgegebene Einträge:** Bei `store: false` werden Reasoning- und Aufruf-Einträge samt ihren `id` unverändert zurückgeschickt. Meldet der Dienst „Item … not found“, die `id` beim Zurückgeben weglassen.
 5. **Länge:** Kommt `incomplete` mit `max_output_tokens`, `Assistent__MaxAusgabeTokens` erhöhen (Microsoft rät beim Einstellen zu großzügigem Spielraum).
 6. **Werkzeuge:** Ruft das Modell die Werkzeuge mit sinnvollen Argumenten, setzt es die Marken `[V…]`? Fehlende Marken sind kein Fehler, nur weniger Links.
@@ -150,9 +153,9 @@ Alles ist nach der Dokumentation gebaut und nur gegen einen nachgespielten Diens
 
 ## 11. Demo und Tests
 
-Im Demo-Modus antwortet ein **Stand-in ohne Verbindung nach außen** (`DemoAssistentModell`): Er erkennt einige Fragen („Wie viel Vorsteuer im 3. Quartal?“, „Welche Buchungen haben keinen Beleg?“, „Was ist zu tun?“, „Wie hoch ist der Gewinn?“, „Was liegt im Eingang?“, „Buche die Rechnung … von … über … € als …“, „Ändere die Kategorie von … auf …“), ruft dieselben Werkzeuge wie ein Modell und formuliert aus ihren Ergebnissen; allgemeine Steuerfragen („Wie hoch ist …“, „Was gilt …“) schickt er an `steuerwissen_suchen` und antwortet mit dem besten Abschnitt samt Zitat, oder er sagt, dass er es nicht belegen kann. Der Seed legt drei Threads von zwei Personen an: mit einer offenen Karte „Kategorie ändern“ und mit einer Frage zur erfundenen „Musterpauschale“, beantwortet mit Zitat, neben einer, die die Unterlagen nicht abdecken. Für strukturierte Antworten gibt der Stand-in die Antwort zurück, die ein Paket für den Namen seiner Anfrage als `IDemoStrukturierteAntwort` registriert hat (deterministisch, ohne Netz); ohne eine solche meldet er „nicht eingerichtet“. Die Inhalte liefern Prüflauf und Bank in der zweiten Welle.
+Im Demo-Modus antwortet ein **Stand-in ohne Verbindung nach außen** (`DemoAssistentModell`): Er erkennt einige Fragen („Wie viel Vorsteuer im 3. Quartal?“, „Welche Buchungen haben keinen Beleg?“, „Was ist zu tun?“, „Wie hoch ist der Gewinn?“, „Was liegt im Eingang?“, „Buche die Rechnung … von … über … € als …“, „Ändere die Kategorie von … auf …“, „Wo kann ich heuer noch Steuern sparen?“, „Was fällt dir in den Buchungen auf?“), ruft dieselben Werkzeuge wie ein Modell und formuliert aus ihren Ergebnissen; allgemeine Steuerfragen („Wie hoch ist …“, „Was gilt …“) schickt er an `steuerwissen_suchen` und antwortet mit dem besten Abschnitt samt Zitat, oder er sagt, dass dazu nichts hinterlegt ist. Eigenes Wissen hat der Stand-in keines: Bei einer Beratung reiht er auf, was in Steuerprofil, Auswertungen und Unterlagen steht, und sagt das dazu; Steuersätze und Grenzen stehen nicht in seinem Code. Der Seed legt vier Threads von zwei Personen an: mit einer offenen Karte „Kategorie ändern“, mit einer Beratung („Wo kann ich 2026 noch Steuern sparen?“) und mit einer Frage zur erfundenen „Musterpauschale“, beantwortet mit Zitat, neben einer, die die Unterlagen nicht abdecken. Für strukturierte Antworten gibt der Stand-in die Antwort zurück, die ein Paket für den Namen seiner Anfrage als `IDemoStrukturierteAntwort` registriert hat (deterministisch, ohne Netz); ohne eine solche meldet er „nicht eingerichtet“. Die Inhalte liefern Prüflauf und Bank in der zweiten Welle.
 
-Tests: API mit frei steuerbarem Modell (`AssistentTests`, `AssistentBetriebTests`: gemeinsame Threads, Zitate, kein Weg zur Buchung ohne Mensch, fremde und erfundene Kennungen, veraltete Karte, eine Antwort je Thread, Dienstfehler, Protokoll ohne Inhalte, fremder Zugang 404 auf jeder Route, Monatslimit, Rate-Limit, nicht eingerichtet, Demo), Azure-Anbindung gegen nachgespieltes HTTP, Regeln.
+Tests: die drei Werkzeuge der Beratung (`AssistentBeratungTests`: Felder, Mandantentrennung, nur lesend, nichts Identifizierendes), die Anweisungen (`AssistentAnweisungenTests`), API mit frei steuerbarem Modell (`AssistentTests`, `AssistentBetriebTests`: gemeinsame Threads, Zitate, kein Weg zur Buchung ohne Mensch, fremde und erfundene Kennungen, veraltete Karte, eine Antwort je Thread, Dienstfehler, Protokoll ohne Inhalte, fremder Zugang 404 auf jeder Route, Monatslimit, Rate-Limit, nicht eingerichtet, Demo), Azure-Anbindung gegen nachgespieltes HTTP, Regeln.
 
 ## 12. Thread zu einem Prüfhinweis
 
@@ -160,7 +163,7 @@ Tests: API mit frei steuerbarem Modell (`AssistentTests`, `AssistentBetriebTests
 
 ## 13. Steuerwissen aus hinterlegten Unterlagen
 
-Allgemeine Steuerfragen („Wie hoch ist …“, „Was gilt …“) beantwortet der Assistent **nur aus Unterlagen, die jemand hinterlegt hat**, je Veranlagungsjahr (I-06, I-09). Jede Aussage nennt die Stelle mit Titel, Seite, Jahr und Stand; ein Klick öffnet den Abschnitt wörtlich, mit Weg zum Original. Was die Unterlagen nicht abdecken, kann er nicht belegen und sagt das. Er ist keine Steuerberatung.
+Allgemeine Steuerfragen („Wie hoch ist …“, „Was gilt …“) beantwortet der Assistent **zuerst aus Unterlagen, die jemand hinterlegt hat**, je Veranlagungsjahr (I-06, I-09). Was daraus stammt, nennt die Stelle mit Titel, Seite, Jahr und Stand; ein Klick öffnet den Abschnitt wörtlich, mit Weg zum Original. Was die Unterlagen nicht abdecken, darf er aus dem allgemeinen Wissen des Sprachmodells beantworten, gekennzeichnet (Abschnitte 13.4 und 14).
 
 ### 13.1 Zwei Arten von Unterlagen
 
@@ -212,8 +215,8 @@ Eine Fassung hat Titel, Art, Veranlagungsjahr oder Jahre von–bis, Herausgeber,
 
 ### 13.4 Belegpflicht
 
-- Die Anweisungen sagen: allgemeine Steuerfragen immer mit `steuerwissen_suchen`, nur aus den gelieferten Abschnitten, jede Aussage mit Marke; ohne Treffer ausdrücklich „nicht belegt“, nichts aus eigenem Wissen.
-- Darauf allein verlässt sich nichts: Hat eine Antwort `steuerwissen_suchen` gerufen und bleibt nach der Prüfung der Zitate **keine Stelle einer Unterlage** stehen, hängt der Server den festen Satz an: „Nicht belegt: Diese Antwort stützt sich auf keine Stelle der hinterlegten Unterlagen. Bitte nicht als Auskunft verwenden; im Zweifel die Steuerberatung fragen.“ (`AssistentRegeln.MitBelegpflicht`, Test). Erfundene Stellen fallen wie jedes Zitat weg.
+- Die Anweisungen und das Werkzeugergebnis sagen: bei jeder steuerlichen Aussage zuerst `steuerwissen_suchen`; was die Abschnitte tragen, mit Marke zitieren; alles Weitere ausdrücklich als allgemeines Wissen kennzeichnen.
+- Darauf allein verlässt sich nichts: Hat eine Antwort `steuerwissen_suchen` gerufen und bleibt nach der Prüfung der Zitate **keine Stelle einer Unterlage** stehen, hängt der Server den festen Satz an: „Hinweis: Diese Antwort stützt sich auf keine Stelle der hinterlegten Unterlagen, sondern auf das allgemeine Wissen des Sprachmodells. Beträge, Grenzen und Fristen können sich geändert haben; bitte vor einer Entscheidung prüfen, im Zweifel mit der Steuerberatung.“ (`AssistentRegeln.MitBelegpflicht`, Test). Erfundene Stellen fallen wie jedes Zitat weg.
 - Das Werkzeugergebnis nennt die Jahre, für die es Unterlagen gibt; die Antwort kann so sagen „für 2027 ist nichts hinterlegt, für 2026 schon“.
 - **Grenzen der Prüfung:** Sie greift nur, wenn in der Antwort `steuerwissen_suchen` gerufen wurde. Beantwortet das Modell eine allgemeine Steuerfrage ohne das Werkzeug, hängt der Server nichts an; dagegen stehen nur die Anweisungen. Und sie prüft je Antwort, nicht je Satz: Ist eine Stelle einer Unterlage zitiert, gilt die ganze Antwort als belegt, auch Sätze ohne Marke.
 
@@ -246,7 +249,7 @@ Die Bereitstellung `text-embedding-3-large` gibt es schon (`infra/modules/belege
 
 ### 13.7 Demo und Tests
 
-Der Demo-Modus legt eine **erfundene** „Beispiel-Anleitung zur Musterpauschale“ für 2026 und eine erfundene Notiz bei „Sonnenstrom Muster GesbR“ an und bereitet sie mit dem Stand-in vor (deterministische Vektoren ohne Netz, `DemoAssistentModell.EinbettenAsync`). Tests (`SteuerwissenTests`, `SteuerwissenRegelnTests`, `UnterlagenTextTests`): ein erzeugtes mehrseitiges PDF mit umbrochenem Fließtext, Überschriften, Trennstrich und Seitenwechsel mitten im Absatz enthält jedes Wort genau einmal in der richtigen Reihenfolge; zu lange Abschnitte werden abgelehnt, nicht gekürzt; das `LIKE`-Muster deckt jede Schreibweise der Wortsuche; PDF mit Text wird geschnitten und zitiert, Scan und Nicht-PDF abgelehnt; Neustart bereitet Wartendes und Vektoren falscher Länge vor; Steuerwissen zählt getrennt und sein Limit sperrt den Chat nicht; Hochladen je Person begrenzt; gleichzeitiges Ersetzen gibt 409; nur die Verwaltung schreibt allgemeine Unterlagen, jede angemeldete Person liest sie; Unterlagen eines Mandanten sieht weder ein fremder Zugang noch ein Administrator ohne Zuordnung; Antwort mit Zitat, Antwort ohne Zitat wird „nicht belegt“; die Suche findet nie die Unterlage eines anderen Mandanten, keine ersetzte, ausgeschaltete oder für ein anderes Jahr; Dienst nicht erreichbar → „fehlgeschlagen“ und Suche nach Wörtern; Vorbereitung wiederholbar; Wortsuche ohne Füllwörter, mit und ohne Umlaute; Vektoren als Bytes hin und zurück.
+Der Demo-Modus legt eine **erfundene** „Beispiel-Anleitung zur Musterpauschale“ für 2026 und eine erfundene Notiz bei „Sonnenstrom Muster GesbR“ an und bereitet sie mit dem Stand-in vor (deterministische Vektoren ohne Netz, `DemoAssistentModell.EinbettenAsync`). Tests (`SteuerwissenTests`, `SteuerwissenRegelnTests`, `UnterlagenTextTests`): ein erzeugtes mehrseitiges PDF mit umbrochenem Fließtext, Überschriften, Trennstrich und Seitenwechsel mitten im Absatz enthält jedes Wort genau einmal in der richtigen Reihenfolge; zu lange Abschnitte werden abgelehnt, nicht gekürzt; das `LIKE`-Muster deckt jede Schreibweise der Wortsuche; PDF mit Text wird geschnitten und zitiert, Scan und Nicht-PDF abgelehnt; Neustart bereitet Wartendes und Vektoren falscher Länge vor; Steuerwissen zählt getrennt und sein Limit sperrt den Chat nicht; Hochladen je Person begrenzt; gleichzeitiges Ersetzen gibt 409; nur die Verwaltung schreibt allgemeine Unterlagen, jede angemeldete Person liest sie; Unterlagen eines Mandanten sieht weder ein fremder Zugang noch ein Administrator ohne Zuordnung; Antwort mit Zitat, Antwort ohne Zitat bekommt den Hinweis auf das allgemeine Wissen; die Suche findet nie die Unterlage eines anderen Mandanten, keine ersetzte, ausgeschaltete oder für ein anderes Jahr; Dienst nicht erreichbar → „fehlgeschlagen“ und Suche nach Wörtern; Vorbereitung wiederholbar; Wortsuche ohne Füllwörter, mit und ohne Umlaute; Vektoren als Bytes hin und zurück.
 
 Dazu für Scans (Abschnitt 13.8): Der Demo-Modus legt die allgemeine Unterlage **„Gescannte Musteranleitung (erfunden)“** an – ein erzeugtes PDF aus zwei leeren Seiten –, deren Text der Stand-in `DemoTexterkennung` liefert (zwei erfundene Seiten Markdown, nach drei Sekunden, ohne Netz). Wer im Demo-Modus selbst einen Scan hochlädt, sieht „Text wird erkannt“, dann „Wird vorbereitet“ und „Bereit“. Tests: `ErkannterTextTests` (Schwelle, gemischte PDFs, Seiten nach Spannen und nach Seitenwechseln, Bereinigung des Markdowns, Schnitt je Seite), `ContentUnderstandingTexterkennungTests` (Form der Anfrage, Deutung der Ablehnungen, Wiederholung bei 429, Zeitgrenze, fremder Host, zu viele Seiten, kein PDF; Dienst nachgespielt), `UnterlagenTexterkennungTests` (der ganze Weg über die Datenbank mit erzeugten PDFs: erkannt, geschnitten, zitierbar und markiert; Fehlschlag und „Neu vorbereiten“; berechnete Seiten auch ohne Text; Limits beim Hochladen und im Hintergrund; gemischtes PDF behält seine Textschicht; zu viele Seiten; Ersetzen durch einen Scan; allgemeine Seiten zählen getrennt; während des Lesens gelöscht; Neustart reiht Wartendes ein), T10 (neue Spalten kommen aus der Sicherung zurück).
 
@@ -311,3 +314,26 @@ Ein PDF ohne brauchbare Textschicht – ein Bescheid aus dem Scanner, eine kopie
 - Texterkennung gescannter Unterlagen (Abschnitt 13.8) **gegen Azure nicht erprobt**. Ungeprüft: `prebuilt-layout` ohne `modelDeployments` und ohne Standardwerte; `stringEncoding=utf16` und `processingLocation=dataZone` in der Abfrage; Form von `pages[].spans` und `usage.documentPages…` im echten Ergebnis; die Fehlercodes für Seitengrenze, beschädigte Datei und Zeitüberschreitung (heute nach Wortteilen gedeutet, ein unbekannter Code wird „abgelehnt“); der Bericht über leeres Markdown. Die Schwelle für Scans (20 Zeichen je Seite, ein Viertel der Seiten) und die Bereinigung des Markdowns an echten Scans nachstellen. Ein gemischtes PDF, dessen Texterkennung abgelehnt wird, speichert still nur seine lesbaren Seiten – ob die Seite das sagen soll, ist eine Frage an den Benutzer.
 - Vorschlag eines Belegs mit mehreren Belegen, Anlage oder Privatanteil auf der Karte (heute: ein Beleg, keine Anlage, kein Privatanteil – im Eingang ergänzbar).
 - Die Preise sind ein Stand vom 01.12.2026; bei Änderung `Assistent:Preise` anpassen.
+
+## 14. Steuerliche Beratung
+
+Auf Wunsch des Eigentümers hat der Assistent zusätzlich die Rolle einer Steuerberatung: Er sucht von sich aus Steuervorteile, Wahlrechte, Fristen, Risiken und Auffälligkeiten und gibt eine Einschätzung mit Empfehlung. Er lehnt eine Steuerfrage nicht mehr ab. Eine befugte Steuerberatung ersetzt er nicht; zu ihr oder zum Finanzamt rät er gezielt, wo es um viel Geld, eine bindende Wahl oder eine unklare Rechtslage geht, und nennt die Frage, die dort zu stellen ist.
+
+**Drei Quellen, im Text getrennt:**
+
+| Quelle | woher | woran erkennbar |
+|---|---|---|
+| Daten des Mandanten | Werkzeuge, gerechnet vom Fachkern | Marke `[V…]`, ein Link auf den Vorgang; das Steuerprofil hat keine eigene Marke („laut Steuerprofil“) |
+| Hinterlegte Unterlagen | `steuerwissen_suchen` für das Jahr | Marke mit Quelle, Jahr und Stand |
+| Allgemeines Wissen des Sprachmodells | das Modell selbst, wo die Unterlagen nichts hergeben | Absatz „Allgemeines Wissen (nicht aus den hinterlegten Unterlagen):“, Werte mit Jahr und der Bitte, sie zu prüfen |
+
+Werte des Jahres aus dem Regelwerk der Anwendung (`steuerprofil_lesen`, `RegelwerkAuskunft.BeratungswerteFuer`) haben Vorrang vor dem Wissen des Modells. Was das Regelwerk nicht enthält – Einkommensteuertarif, investitionsbedingter Gewinnfreibetrag, Basispauschalierung, Beitragssätze der Sozialversicherung –, sagt das Werkzeug ausdrücklich dazu.
+
+**Schätzung statt Rechnung:** Die Wirkung einer Empfehlung darf er als gerundete „grobe Schätzung“ mit dem Rechenweg in einem Halbsatz nennen, nie als Betrag für eine Meldung oder Erklärung. Die rechnet nur der Fachkern.
+
+**Ablauf:** Beratung: Steuerprofil, dann die Auswertungen des Betriebs oder die Arbeitnehmerveranlagung, dann die Unterlagen. Auffälligkeiten: zuerst die Prüfhinweise, dann bei Bedarf die Buchungen selbst.
+
+**Was erzwungen ist und was nicht:**
+
+- Vom Server erzwungen: Es gibt kein Werkzeug, das schreibt; Zitate gibt es nur aus Werkzeugergebnissen dieser Antwort; wurde `steuerwissen_suchen` gerufen und keine Stelle zitiert, hängt der Server den Hinweis auf das allgemeine Wissen an (Abschnitt 13.4); Steuernummer und andere Kennungen gibt `steuerprofil_lesen` nicht heraus.
+- Nur in den Anweisungen: die Kennzeichnung im Text, „grobe Schätzung“, kein eigenes Rechnen, keine erfundenen Fundstellen, das Rufen von `steuerwissen_suchen`. Ein Sprachmodell kann davon abweichen; ruft es das Werkzeug nicht, fehlt auch der Hinweis des Servers. Deshalb gilt: vor einer Entscheidung prüfen.

@@ -182,7 +182,12 @@ internal sealed class AnlagenWerkzeug(IAnlagenverzeichnisService anlagen) : IAss
                 zahlen = eintrag.Zeile,
             }).ToList(),
             summen = verzeichnis.Summen,
-            endetBald = verzeichnis.EndetBald.Select(eintrag => new { eintrag.Bezeichnung, eintrag.LetztesJahr }).ToList(),
+            endetBald = verzeichnis.EndetBald.Select(eintrag => new
+            {
+                verweis = kontext.Verweis(VerweisArt.Wirtschaftsgut, eintrag.Id.ToString(), eintrag.Bezeichnung, jahr),
+                eintrag.Bezeichnung,
+                eintrag.LetztesJahr,
+            }).ToList(),
         });
     }
 }

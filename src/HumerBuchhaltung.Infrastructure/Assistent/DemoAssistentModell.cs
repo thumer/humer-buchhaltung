@@ -149,6 +149,19 @@ internal sealed partial class DemoAssistentModell(IEnumerable<IDemoStrukturierte
             return KategorieAendern(frage, klein, ergebnisse);
         }
 
+        if (Auffaelligkeiten().IsMatch(klein))
+        {
+            var quartal = Quartal(klein);
+            return ergebnisse.TryGetValue("pruefhinweise_lesen", out var hinweise)
+                ? Schritt.Antwort(FaelltAuf(hinweise))
+                : Schritt.Rufe(("pruefhinweise_lesen", quartal is { } q ? new { jahr, zeitraum = $"{jahr}-Q{q}" } : new { jahr }));
+        }
+
+        if (Beratungsfrage().IsMatch(klein))
+        {
+            return Beraten(ergebnisse, jahr, werkzeugeAngeboten);
+        }
+
         if (klein.Contains("zu tun", StringComparison.Ordinal) || klein.Contains("offen", StringComparison.Ordinal) || klein.Contains("frist", StringComparison.Ordinal) && klein.Contains("uva", StringComparison.Ordinal))
         {
             return ergebnisse.TryGetValue("offene_punkte", out var punkte)
@@ -180,19 +193,25 @@ internal sealed partial class DemoAssistentModell(IEnumerable<IDemoStrukturierte
         return Schritt.Antwort(Hilfe);
     }
 
-    /// <summary>The first sentences of the best section, with its citation; or the plain statement that it is not supported.</summary>
+    /// <summary>
+    /// The first sentences of the best section, with its citation; or the plain statement that nothing is there. A real model
+    /// may go on from its general knowledge, marked as such; the stand-in has none and says so.
+    /// </summary>
     private static string AusUnterlagen(JsonElement wissen, int jahr)
     {
         var treffer = Liste(wissen, "treffer").FirstOrDefault();
         if (treffer.ValueKind != JsonValueKind.Object)
         {
-            return $"Dazu steht in den hinterlegten Unterlagen für {jahr} nichts. Ich kann es deshalb nicht belegen und beantworte es nicht aus eigenem Wissen; bitte die Steuerberatung fragen.";
+            return $"Dazu steht in den hinterlegten Unterlagen für {jahr} nichts. {OhneEigenesWissen}";
         }
 
         var text = Text(treffer, "text") ?? string.Empty;
         var saetze = Saetze().Matches(text).Select(satz => satz.Value.Trim()).Take(2);
-        return $"Laut [{Text(treffer, "verweis")}]: {string.Join(" ", saetze)} Das steht so in der hinterlegten Unterlage; es ist keine Steuerberatung.";
+        return $"Laut [{Text(treffer, "verweis")}]: {string.Join(" ", saetze)} Das steht so in der hinterlegten Unterlage.";
     }
+
+    private const string OhneEigenesWissen =
+        "Ein Sprachmodell würde hier gekennzeichnet aus allgemeinem Wissen antworten; der Stand-in der Demo hat keines und nennt nur, was in Daten und Unterlagen steht.";
 
     [GeneratedRegex(@"[^.!?]+[.!?]")]
     private static partial Regex Saetze();
@@ -201,7 +220,8 @@ internal sealed partial class DemoAssistentModell(IEnumerable<IDemoStrukturierte
         "Im Demo-Modus antwortet ein Stand-in ohne Sprachmodell auf einige Beispielfragen: „Wie viel Vorsteuer im 3. Quartal?“, " +
         "„Welche Buchungen haben keinen Beleg?“, „Was ist zu tun?“, „Wie hoch ist der Gewinn?“, „Was liegt im Eingang?“, " +
         "„Buche die Rechnung RE-2026-0301 von Elektro Probe über 240 € als Wartung und Reinigung“ oder " +
-        "„Ändere die Kategorie von RE-2026-0262 auf Wartung und Reinigung“, und aus den hinterlegten Beispiel-Unterlagen " +
+        "„Ändere die Kategorie von RE-2026-0262 auf Wartung und Reinigung“, „Wo kann ich heuer noch Steuern sparen?“, " +
+        "„Was fällt dir in den Buchungen auf?“, und aus den hinterlegten Beispiel-Unterlagen " +
         "„Wie hoch ist die Musterpauschale 2026?“.";
 
     // --- Answers from tool results -------------------------------------------------------------------
@@ -335,6 +355,189 @@ internal sealed partial class DemoAssistentModell(IEnumerable<IDemoStrukturierte
         return $"Im Eingang warten {anzahl} Vorschläge: {string.Join("; ", liste)}.";
     }
 
+    // --- Advice and findings --------------------------------------------------------------------------
+
+    /// <summary>What the stand-in looks for in the Unterlagen for an advice: the topic of the invented instruction of the demo.</summary>
+    private const string UnterlagenFrage = "Höhe der Musterpauschale";
+
+    /// <summary>
+    /// Advice the way the instructions ask for it: the Steuerprofil first, then the evaluations that fit the kind of Mandant and
+    /// the Unterlagen (<see cref="UnterlagenFrage"/>), then numbered points from their results. No rate, limit or rule stands here; what the tools do not say is
+    /// not said.
+    /// </summary>
+    private static Schritt Beraten(IReadOnlyDictionary<string, JsonElement> ergebnisse, int jahr, bool werkzeugeAngeboten)
+    {
+        if (!ergebnisse.TryGetValue("steuerprofil_lesen", out var profil))
+        {
+            return Schritt.Rufe(("steuerprofil_lesen", new { jahr }));
+        }
+
+        if (Fehler(profil) is { } fehler)
+        {
+            return Schritt.Antwort($"Das ließ sich nicht lesen: {fehler}");
+        }
+
+        var privat = Text(profil, "art") == "Privatperson";
+        if (werkzeugeAngeboten && !ergebnisse.ContainsKey("steuerwissen_suchen"))
+        {
+            return privat
+                ? Schritt.Rufe(("veranlagung_lesen", new { jahr }), ("steuerwissen_suchen", new { frage = UnterlagenFrage, jahr }))
+                : Schritt.Rufe(
+                    ("einnahmen_ausgaben", new { jahr }), ("anlagen_lesen", new { jahr }), ("fahrten_und_eigenverbrauch", new { jahr }), ("steuerwissen_suchen", new { frage = UnterlagenFrage, jahr }));
+        }
+
+        var punkte = new List<string>();
+        var genutzt = new List<string>();
+        var angesehen = privat
+            ? BeratenPrivat(Ergebnis(ergebnisse, "veranlagung_lesen"), jahr, punkte, genutzt)
+            : BeratenBetrieb(Ergebnis(ergebnisse, "einnahmen_ausgaben"), Ergebnis(ergebnisse, "anlagen_lesen"), Ergebnis(ergebnisse, "fahrten_und_eigenverbrauch"), punkte, genutzt);
+        if (Objekt(profil, "kleinunternehmer") is { } zaehler && Betrag(zaehler, "bisZurGrenze") is > 0m and { } frei)
+        {
+            punkte.Add($"Kleinunternehmergrenze: Der Umsatz {jahr} liegt laut Steuerprofil bei {Euro(Betrag(zaehler, "umsatz") ?? 0m)}, bis zur Grenze von {Euro(Betrag(zaehler, "umsatzgrenze") ?? 0m)} fehlen {Euro(frei)}.");
+        }
+
+        var text = new StringBuilder($"Angesehen habe ich für {jahr} das Steuerprofil{angesehen}.");
+        text.Append(punkte.Count == 0 ? "\n\nDarin steht gerade nichts, das offen wäre." : "\n\n" + string.Join("\n", punkte.Select((punkt, index) => $"{index + 1}. {punkt}")));
+        if (genutzt.Count > 0)
+        {
+            text.Append("\n\nSchon berücksichtigt: ").Append(string.Join(" ", genutzt));
+        }
+
+        if (Liste(Ergebnis(ergebnisse, "steuerwissen_suchen"), "treffer").FirstOrDefault() is { ValueKind: JsonValueKind.Object } treffer)
+        {
+            var saetze = Saetze().Matches(Text(treffer, "text") ?? string.Empty).Select(satz => satz.Value.Trim()).Take(2);
+            text.Append($"\n\nDazu aus den Unterlagen [{Text(treffer, "verweis")}]: {string.Join(" ", saetze)}");
+        }
+
+        return Schritt.Antwort(text.Append("\n\n").Append(OhneEigenesWissen).ToString());
+    }
+
+    private static string BeratenBetrieb(JsonElement rechnung, JsonElement anlagen, JsonElement fahrtenUndStrom, List<string> punkte, List<string> genutzt)
+    {
+        if (Objekt(fahrtenUndStrom, "fahrten") is { } fahrten && fahrten.TryGetProperty("summen", out var summen) && Betrag(summen, "betrag") is > 0m and { } kilometergeld)
+        {
+            var satz = $"{Euro(kilometergeld)} für {Ganzzahl(summen, "anzahl")} Fahrten [{Text(fahrten, "verweis")}]";
+            if (fahrten.TryGetProperty("uebernommen", out _))
+            {
+                genutzt.Add($"Kilometergeld {satz}.");
+            }
+            else
+            {
+                punkte.Add($"Kilometergeld: Die Fahrtenliste ergibt {satz}, ist aber noch nicht in die Buchhaltung übernommen. Bis dahin zählt es nicht als Ausgabe.");
+            }
+        }
+
+        var beleg = Text(rechnung, "verweis");
+        if (Ganzzahl(rechnung, "nichtZugeordnet") is > 0 and var ohneZeile)
+        {
+            punkte.Add($"{ohneZeile} Posten haben keine Zeile in der Einnahmen-Ausgaben-Rechnung und zählen deshalb nicht im Ergebnis [{beleg}]. Bitte zuordnen.");
+        }
+
+        if (Ganzzahl(rechnung, "nichtBezahlt") is > 0 and var unbezahlt)
+        {
+            punkte.Add($"{unbezahlt} Buchungen sind nicht als bezahlt eingetragen und zählen noch nicht im Ergebnis [{beleg}]. Bitte den Zahlungstag prüfen und nachtragen.");
+        }
+
+        if (Ganzzahl(rechnung, "vorschlaegeImEingang") is > 0 and var wartend)
+        {
+            punkte.Add($"{wartend} Vorschläge warten im Eingang und zählen erst, wenn sie bestätigt sind [{beleg}].");
+        }
+
+        if (Objekt(fahrtenUndStrom, "eigenverbrauch") is { } strom && strom.TryGetProperty("uebernommen", out var uebernommen) && uebernommen.ValueKind == JsonValueKind.False)
+        {
+            punkte.Add($"Der Eigenverbrauch ist berechnet, aber noch nicht in die Buchhaltung übernommen [{Text(strom, "verweis")}].");
+        }
+
+        foreach (var anlage in Liste(anlagen, "endetBald").Take(3))
+        {
+            punkte.Add($"Die Abschreibung von [{Text(anlage, "verweis")}] endet mit {Text(anlage, "letztesJahr")}; danach fällt diese Ausgabe weg.");
+        }
+
+        if (Betrag(rechnung, "grundfreibetrag") is > 0m and { } grundfreibetrag)
+        {
+            genutzt.Add($"Grundfreibetrag {Euro(grundfreibetrag)} laut Fachkern [{beleg}].");
+        }
+
+        return $", die Einnahmen-Ausgaben-Rechnung{(beleg is null ? string.Empty : $" [{beleg}]")}, das Anlagenverzeichnis, Fahrten und Eigenverbrauch";
+    }
+
+    private static string BeratenPrivat(JsonElement veranlagung, int jahr, List<string> punkte, List<string> genutzt)
+    {
+        if (Fehler(veranlagung) is { } fehler)
+        {
+            punkte.Add($"Die Arbeitnehmerveranlagung ließ sich nicht lesen: {fehler}");
+            return string.Empty;
+        }
+
+        var beleg = Text(veranlagung, "verweis");
+        foreach (var hinweis in Liste(veranlagung, "hinweise").Take(5))
+        {
+            punkte.Add($"{Text(hinweis, "text")} [{Text(hinweis, "verweis") ?? beleg}]");
+        }
+
+        if (veranlagung.TryGetProperty("nichtBezahlt", out var offen) && Ganzzahl(offen, "anzahl") is > 0 and var unbezahlt)
+        {
+            punkte.Add($"{unbezahlt} Buchungen sind nicht als bezahlt eingetragen und zählen noch nicht [{beleg}].");
+        }
+
+        if (veranlagung.TryGetProperty("buchungenOhneZeile", out var ohne) && Ganzzahl(ohne, "anzahl") is > 0 and var ohneZeile)
+        {
+            punkte.Add($"{ohneZeile} Buchungen haben eine Kategorie ohne Zeile der Veranlagung und zählen nicht ({Euro(Betrag(ohne, "summe") ?? 0m)}) [{beleg}].");
+        }
+
+        var leer = Liste(veranlagung, "zeilenOhneBetrag").Select(zeile => zeile.GetString()).OfType<string>().Take(6).ToList();
+        if (leer.Count > 0)
+        {
+            punkte.Add($"Ohne Betrag sind bisher unter anderem: {string.Join(", ", leer)} [{beleg}]. Gibt es dazu Belege für {jahr}?");
+        }
+
+        foreach (var gruppe in Liste(veranlagung, "gruppen").Where(gruppe => Betrag(gruppe, "betrag") is > 0m && Text(gruppe, "gruppe") != "Einkuenfte"))
+        {
+            genutzt.Add($"{GruppenName(Text(gruppe, "gruppe"))} {Euro(Betrag(gruppe, "betrag") ?? 0m)} [{beleg}].");
+        }
+
+        return $" und die Arbeitnehmerveranlagung [{beleg}]";
+    }
+
+    private static string GruppenName(string? gruppe) => gruppe switch
+    {
+        "AussergewoehnlicheBelastungen" => "Außergewöhnliche Belastungen",
+        _ => gruppe ?? "?",
+    };
+
+    /// <summary>The most urgent hints of the Prüfung with their Vorgänge; the rest as a number.</summary>
+    private static string FaelltAuf(JsonElement pruefung)
+    {
+        if (Fehler(pruefung) is { } fehler)
+        {
+            return $"Das ließ sich nicht lesen: {fehler}";
+        }
+
+        var beleg = Text(pruefung, "verweis");
+        var offen = Ganzzahl(pruefung.GetProperty("anzahl"), "offen");
+        if (offen == 0)
+        {
+            return $"Die Prüfung findet nichts Offenes [{beleg}].";
+        }
+
+        var gezeigt = Liste(pruefung, "hinweise").Take(6).ToList();
+        var zeilen = gezeigt.Select((hinweis, index) =>
+        {
+            var marken = Liste(hinweis, "vorgaenge").Select(vorgang => Text(vorgang, "verweis")).OfType<string>().Take(3).Select(marke => $"[{marke}]");
+            return $"{index + 1}. {SchwereText(Text(hinweis, "schwere"))} – {Text(hinweis, "titel")}: {Text(hinweis, "text")} {string.Join(" ", marken)}".TrimEnd();
+        });
+        return $"Die Prüfung hat {(offen == 1 ? "einen offenen Hinweis" : $"{offen} offene Hinweise")} [{beleg}]"
+            + (offen > gezeigt.Count ? $"; die {gezeigt.Count} wichtigsten:" : ":")
+            + "\n\n" + string.Join("\n", zeilen);
+    }
+
+    private static string SchwereText(string? schwere) => schwere switch
+    {
+        "Fehler" => "Fehler",
+        "BitteAnsehen" => "Bitte ansehen",
+        _ => "Hinweis",
+    };
+
     // --- Proposals -----------------------------------------------------------------------------------
 
     private static Schritt Buchen(string frage, string klein, IReadOnlyDictionary<string, JsonElement> ergebnisse, DateOnly heute)
@@ -457,7 +660,8 @@ internal sealed partial class DemoAssistentModell(IEnumerable<IDemoStrukturierte
         _ => 0,
     };
 
-    private static DateOnly Heute(string anweisungen) =>
+    /// <summary>Today as the instructions say it (<see cref="AssistentLauf.Anweisungen"/>); a test keeps the two together.</summary>
+    internal static DateOnly Heute(string anweisungen) =>
         HeuteIst().Match(anweisungen) is { Success: true } match
         && DateOnly.TryParseExact(match.Groups["datum"].Value, "dd.MM.yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var datum)
             ? datum
@@ -476,6 +680,9 @@ internal sealed partial class DemoAssistentModell(IEnumerable<IDemoStrukturierte
 
     // --- Small readers ------------------------------------------------------------------------------
 
+    /// <summary>What a tool returned, or an element without a value when it was not called.</summary>
+    private static JsonElement Ergebnis(IReadOnlyDictionary<string, JsonElement> ergebnisse, string werkzeug) => ergebnisse.GetValueOrDefault(werkzeug);
+
     private static string? Fehler(JsonElement ergebnis) => Text(ergebnis, "fehler");
 
     private static string? Text(JsonElement element, string name) =>
@@ -491,6 +698,9 @@ internal sealed partial class DemoAssistentModell(IEnumerable<IDemoStrukturierte
 
     private static IEnumerable<JsonElement> Liste(JsonElement element, string name) =>
         element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Array ? value.EnumerateArray() : [];
+
+    private static JsonElement? Objekt(JsonElement element, string name) =>
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Object ? value : null;
 
     private static string Euro(decimal betrag) => betrag.ToString("N2", Zahlen) + " €";
 
@@ -527,6 +737,12 @@ internal sealed partial class DemoAssistentModell(IEnumerable<IDemoStrukturierte
     [GeneratedRegex(@"\b[A-Z]{1,5}-[A-Z0-9][A-Z0-9/-]*\d\b")]
     private static partial Regex Belegnummer();
 
-    [GeneratedRegex(@"wie hoch ist die|grenze|darf ich|absetzen|steuersatz|was gilt|ab wann|kleinunternehmer|pauschal")]
+    [GeneratedRegex(@"wie hoch ist die|grenze|darf ich|steuersatz|was gilt|ab wann|kleinunternehmer|pauschal")]
     private static partial Regex AllgemeineSteuerfrage();
+
+    [GeneratedRegex(@"steuer[^.?!]*spar|spar[^.?!]*steuer|steuervorteil|steuerlich[^.?!]*(?:vorteil|besser)|absetzen|optimier")]
+    private static partial Regex Beratungsfrage();
+
+    [GeneratedRegex(@"auffällig|auffaellig|f(?:ä|ae)llt[^.?!]*\bauf\b|anomalie|plausib|\bprüfung\b|prüfhinweis")]
+    private static partial Regex Auffaelligkeiten();
 }

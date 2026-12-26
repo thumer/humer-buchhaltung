@@ -57,7 +57,7 @@ public sealed class SteuerwissenRegelnTests
         var buchung = new AssistentVerweis("V2", VerweisArt.Buchung, "y", "RE-1", 2026);
 
         Assert.AreEqual("Text", AssistentRegeln.MitBelegpflicht("Text", [unterlage], belegpflicht: true));
-        Assert.EndsWith(AssistentRegeln.NichtBelegt, AssistentRegeln.MitBelegpflicht("Text", [buchung], belegpflicht: true));
+        Assert.EndsWith(AssistentRegeln.AusAllgemeinemWissen, AssistentRegeln.MitBelegpflicht("Text", [buchung], belegpflicht: true));
         Assert.AreEqual("Text", AssistentRegeln.MitBelegpflicht("Text", [], belegpflicht: false));
     }
 
