@@ -128,6 +128,12 @@ public interface IPruefungService
     /// <summary>Runs the Prüfung of the scope and records the run (when, who, what it found).</summary>
     Task<PruefungResult<PruefungView>> LaufAsync(int? jahr, string? zeitraum, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The same hints as <see cref="LaufAsync"/> without a run: records nothing and asks no language model (the conjectures its
+    /// last review stored are among the hints). For looking on, as the Assistent does.
+    /// </summary>
+    Task<PruefungResult<PruefungView>> AnsehenAsync(int? jahr, string? zeitraum, CancellationToken cancellationToken);
+
     /// <summary>The figures of the scope, calculated now, and its last recorded run; records nothing.</summary>
     Task<PruefungResult<PruefStandView>> StandAsync(int? jahr, string? zeitraum, CancellationToken cancellationToken);
 

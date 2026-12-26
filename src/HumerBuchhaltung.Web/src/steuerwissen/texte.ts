@@ -90,4 +90,4 @@ export const hinweisDateiname = 'Der Dateiname wird mit der Unterlage gespeicher
 
 /** The note for whoever deposits Unterlagen: what belongs here, and whose texts they are. */
 export const hinweisAblage =
-  'Der Assistent beantwortet allgemeine Steuerfragen nur aus diesen Unterlagen und nennt dabei Quelle und Jahr; was sie nicht abdecken, kann er nicht belegen. Bitte nur Unterlagen hinterlegen, die frei verfügbar sind oder für die eine Nutzung erlaubt ist, und immer angeben, von wem sie stammen.'
+  'Bei Steuerfragen stützt sich der Assistent zuerst auf diese Unterlagen und nennt Quelle und Jahr. Findet er keine passende Stelle, antwortet er aus allgemeinem Wissen und kennzeichnet das. Bitte nur Unterlagen hinterlegen, die frei verfügbar sind oder für die eine Nutzung erlaubt ist, und immer angeben, von wem sie stammen.'

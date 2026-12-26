@@ -66,6 +66,9 @@ internal static class AssistentSetup
         services.AddScoped<IAssistentWerkzeug, RechnungenWerkzeug>();
         services.AddScoped<IAssistentWerkzeug, VermittlungsfaelleWerkzeug>();
         services.AddScoped<IAssistentWerkzeug, FahrtenEigenverbrauchWerkzeug>();
+        services.AddScoped<IAssistentWerkzeug, SteuerprofilWerkzeug>();
+        services.AddScoped<IAssistentWerkzeug, PruefhinweiseWerkzeug>();
+        services.AddScoped<IAssistentWerkzeug, VeranlagungWerkzeug>();
 
         // These two only draft a card; a person takes it over or not.
         services.AddScoped<IAssistentWerkzeug, BuchungVorschlagenWerkzeug>();

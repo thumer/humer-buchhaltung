@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import type { AssistentNachricht, AssistentVerweis } from '../api/assistent.ts'
+import { validatePruefungSuche } from '../pruefung/suche.ts'
 import { ChatBubble, chipLook } from '../ui/Chat.tsx'
 import { formatDateTime } from '../ui/format.ts'
 import { KarteAnsicht } from './Karte.tsx'
@@ -119,6 +120,19 @@ export function VerweisLink({ mandantId, verweis }: { mandantId: string; verweis
     case 'Eigenverbrauch':
       return (
         <Link to="/m/$mandantId/eigenverbrauch" params={{ mandantId }} search={{ jahr }} {...props}>
+          {inhalt}
+        </Link>
+      )
+    case 'Veranlagung':
+      return (
+        <Link to="/m/$mandantId/veranlagung" params={{ mandantId }} search={{ jahr }} {...props}>
+          {inhalt}
+        </Link>
+      )
+    case 'Pruefung':
+      // The Kennung is the year or a period („2026-Q3“); the address keeps only a period.
+      return (
+        <Link to="/m/$mandantId/pruefung" params={{ mandantId }} search={{ jahr, ...validatePruefungSuche({ zeitraum: verweis.kennung }) }} {...props}>
           {inhalt}
         </Link>
       )

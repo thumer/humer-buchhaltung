@@ -65,6 +65,12 @@ public enum VerweisArt
 
     /// <summary>A section of a Unterlage or note of the Mandant; the Kennung is „Unterlage:Abschnitt“.</summary>
     EigeneUnterlage,
+
+    /// <summary>The Arbeitnehmerveranlagung of a year; the Kennung is the year.</summary>
+    Veranlagung,
+
+    /// <summary>The Prüfung of a year or a Voranmeldungszeitraum; the Kennung is the year or the period („2026-Q3“).</summary>
+    Pruefung,
 }
 
 /// <summary>
@@ -131,8 +137,8 @@ public sealed class AssistentLaufKontext(DateOnly heute)
     public DateOnly Heute { get; } = heute;
 
     /// <summary>
-    /// Set by a tool that answers general tax questions: the answer must cite one of its sections, otherwise the server marks
-    /// it as not supported – whatever the model wrote.
+    /// Set by the tool that searches the Unterlagen: an answer that then cites none of their sections gets the sentence that it
+    /// rests on the general knowledge of the model (<see cref="AssistentRegeln.AusAllgemeinemWissen"/>) – whatever the model wrote.
     /// </summary>
     public bool Belegpflicht { get; set; }
 

@@ -10,11 +10,13 @@ export const beispielFragen = [
   'Welche Buchungen haben keinen Beleg?',
   'Was ist gerade zu tun?',
   'Wie hoch ist der Gewinn laut Einnahmen-Ausgaben-Rechnung?',
+  'Wo kann ich heuer noch Steuern sparen?',
+  'Was fällt dir in den Buchungen auf?',
 ] as const
 
-/** The one calm explanation of what the Assistent is and where the data go. */
+/** The one calm explanation of what the Assistent is, which source an answer rests on, and where the data go. */
 export const hinweisDaten =
-  'Der Assistent beantwortet Fragen zu den Daten dieses Mandanten; allgemeine Steuerfragen nur aus den hinterlegten Unterlagen, mit Quelle und Jahr. Deine Frage und die Daten, die er dafür liest, gehen an ein Sprachmodell in Microsoft Azure in der EU. Er ändert nichts selbst: Vorschläge stehen als Karte da, die jemand übernimmt oder verwirft.'
+  'Der Assistent beantwortet Fragen zu den Daten dieses Mandanten und sucht Steuervorteile und Auffälligkeiten. Was aus hinterlegten Unterlagen stammt, nennt Quelle und Jahr; was aus dem allgemeinen Wissen des Sprachmodells stammt, ist so gekennzeichnet – bitte vor einer Entscheidung prüfen. Frage und gelesene Daten gehen an ein Sprachmodell in Microsoft Azure in der EU. Er ändert nichts selbst: Vorschläge stehen als Karte da, die jemand übernimmt oder verwirft.'
 
 export const verweisArten: Record<VerweisArt, string> = {
   Buchung: 'Buchung',
@@ -31,6 +33,8 @@ export const verweisArten: Record<VerweisArt, string> = {
   Kategorie: 'Kategorie',
   Unterlage: 'Stelle einer Unterlage',
   EigeneUnterlage: 'Stelle einer eigenen Unterlage',
+  Veranlagung: 'Arbeitnehmerveranlagung',
+  Pruefung: 'Prüfung',
 }
 
 export const zahlungswege: Record<Zahlungsweg, string> = {

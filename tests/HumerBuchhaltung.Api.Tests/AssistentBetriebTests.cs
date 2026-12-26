@@ -279,13 +279,16 @@ public sealed class AssistentBetriebTests
         using var vorsteuer = await SendAsync(demo, assistent, thread.Kopf.Id, "Wie viel Vorsteuer im 3. Quartal 2026?");
         using var buchen = await SendAsync(demo, assistent, thread.Kopf.Id, "Buche die Rechnung RE-2026-0301 von Elektro Probe über 240 € als Wartung und Reinigung");
 
-        Assert.HasCount(3, geseedet, "The demo seeds three invented threads.");
+        Assert.HasCount(4, geseedet, "The demo seeds four invented threads.");
+        var beratung = (await demo.GetFromJsonAsync<ThreadBody>($"{assistent}/threads/{geseedet.Single(kopf => kopf.Titel == "Steuern sparen 2026").Id}"))!.Nachrichten.Last();
+        Assert.AreEqual("Antwort", beratung.Art, beratung.Text);
+        Assert.Contains("1. ", beratung.Text, "Advice from the demo data: " + beratung.Text);
         var gesaet = (await demo.GetFromJsonAsync<ThreadBody>($"{assistent}/threads/{geseedet.Single(kopf => kopf.Titel == "Kategorie der Elektro-Rechnung").Id}"))!;
         Assert.AreEqual("KategorieAendern", gesaet.Nachrichten.Last().Karten.SingleOrDefault()?.Art, string.Join(" | ", gesaet.Nachrichten.Select(nachricht => nachricht.Text)));
         var wissen = (await demo.GetFromJsonAsync<ThreadBody>($"{assistent}/threads/{geseedet.Single(kopf => kopf.Titel == "Musterpauschale").Id}"))!;
         var antworten = wissen.Nachrichten.Where(nachricht => nachricht.Rolle != "Person").ToArray();
         Assert.IsTrue(antworten[0].Verweise.Any(verweis => verweis.Art == "Unterlage"), "The question covered by the invented instruction is answered with its citation: " + antworten[0].Text);
-        StringAssert.Contains(antworten[1].Text, "Nicht belegt", "The question that the Unterlagen do not cover is marked as not supported.");
+        StringAssert.EndsWith(antworten[1].Text, AssistentRegeln.AusAllgemeinemWissen, "The question that the Unterlagen do not cover is marked by the server.");
         Assert.AreEqual(HttpStatusCode.OK, vorsteuer.StatusCode, await vorsteuer.Content.ReadAsStringAsync());
         var antwort = (await vorsteuer.Content.ReadFromJsonAsync<ThreadBody>())!.Nachrichten.Last();
         StringAssert.Contains(antwort.Text, "Kennzahl 060");
@@ -293,5 +296,44 @@ public sealed class AssistentBetriebTests
         var karte = (await buchen.Content.ReadFromJsonAsync<ThreadBody>())!.Nachrichten.Last().Karten.Single();
         Assert.AreEqual("BuchungAnlegen", karte.Art);
         Assert.AreEqual((200.00m, 40.00m), (karte.Inhalt.Positionen.Single().Netto, karte.Inhalt.Positionen.Single().Umsatzsteuer));
+    }
+
+    /// <summary>The stand-in advises and points out findings for a business and a Privatperson from the tools alone, with citations.</summary>
+    [TestMethod]
+    public async Task DemoMode_AdviceAndFindings_AnswerWithCitations_ForABusinessAndAPrivatperson()
+    {
+        await using var factory = ApiFactory.Demo();
+        await factory.InitializeAsync();
+        using var demo = factory.CreateWebClient();
+        var mandanten = (await demo.GetFromJsonAsync<JsonElement[]>("/api/mandanten"))!;
+
+        async Task<NachrichtBody> FrageAsync(string art, string frage)
+        {
+            var mandant = mandanten.First(entry => entry.GetProperty("type").GetString() == art).GetProperty("id").GetGuid();
+            var assistent = $"/api/mandanten/{mandant}/assistent";
+            using var neu = await demo.PostAsJsonAsync($"{assistent}/threads", new { });
+            var thread = (await neu.Content.ReadFromJsonAsync<ThreadBody>())!;
+            using var antwort = await SendAsync(demo, assistent, thread.Kopf.Id, frage);
+            Assert.AreEqual(HttpStatusCode.OK, antwort.StatusCode, await antwort.Content.ReadAsStringAsync());
+            return (await antwort.Content.ReadFromJsonAsync<ThreadBody>())!.Nachrichten.Last();
+        }
+
+        var betrieb = await FrageAsync("Personengemeinschaft", "Wo kann ich heuer noch Steuern sparen?");
+        var privat = await FrageAsync("Privatperson", "Was kann ich für 2025 noch absetzen?");
+        var auffaellig = await FrageAsync("Personengemeinschaft", "Was fällt dir in den Buchungen auf?");
+
+        foreach (var antwort in new[] { betrieb, privat, auffaellig })
+        {
+            Console.WriteLine(antwort.Text + "\n---");
+            Assert.AreEqual("Antwort", antwort.Art, antwort.Text);
+            Assert.IsNotEmpty(antwort.Verweise, antwort.Text);
+            Assert.DoesNotContain("ließ sich nicht lesen", antwort.Text);
+        }
+
+        CollectionAssert.IsSubsetOf(new[] { "sieht das Steuerprofil an", "liest die Einnahmen-Ausgaben-Rechnung", "sucht in den Unterlagen" }, betrieb.Schritte);
+        CollectionAssert.IsSubsetOf(new[] { "sieht das Steuerprofil an", "liest die Arbeitnehmerveranlagung", "sucht in den Unterlagen" }, privat.Schritte);
+        Assert.IsTrue(privat.Verweise.Any(verweis => (verweis.Art, verweis.Kennung) == ("Veranlagung", "2025")));
+        CollectionAssert.AreEqual(new[] { "sieht die Prüfhinweise an" }, auffaellig.Schritte);
+        Assert.IsTrue(auffaellig.Verweise.Any(verweis => verweis.Art == "Pruefung"));
     }
 }

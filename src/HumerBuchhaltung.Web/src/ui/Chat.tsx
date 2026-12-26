@@ -20,12 +20,13 @@ export function ChatBubble({
   /** What belongs below the bubble: cards, a quiet line. */
   danach?: ReactNode
 }) {
+  // One column that cannot grow past the thread: a long cited name is cut inside the bubble instead of widening the page.
   return (
-    <li className={cx('grid gap-2', seite === 'rechts' ? 'justify-items-end' : 'justify-items-start')}>
+    <li className={cx('grid grid-cols-[minmax(0,1fr)] gap-2', seite === 'rechts' ? 'justify-items-end' : 'justify-items-start')}>
       <p className="text-xs text-ink-muted">{kopf}</p>
       <div
         className={cx(
-          'max-w-[42rem] rounded-card px-4 py-3 whitespace-pre-wrap [overflow-wrap:anywhere]',
+          'max-w-[min(42rem,100%)] rounded-card px-4 py-3 whitespace-pre-wrap [overflow-wrap:anywhere]',
           seite === 'rechts' ? 'bg-accent-soft text-ink' : 'border border-line bg-surface',
           leise && 'text-ink-muted',
         )}

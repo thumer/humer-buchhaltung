@@ -12,10 +12,10 @@ using Microsoft.Extensions.Options;
 namespace HumerBuchhaltung.Infrastructure.Assistent;
 
 /// <summary>
-/// Demo mode only: three invented threads of „Sonnenstrom Muster GesbR“, asked by two people, answered by the demo stand-in
+/// Demo mode only: four invented threads of „Sonnenstrom Muster GesbR“, asked by two people, answered by the demo stand-in
 /// with the real tools on the demo data – the Vorsteuer of a quarter, the Buchungen without Beleg, a card that proposes
 /// another Kategorie and waits to be taken over, and a general question answered from an invented Unterlage with its
-/// citation next to one that the Unterlagen do not cover. Runs once per demo database: once the change log names a thread of the
+/// citation next to one that the Unterlagen do not cover, and advice on saving taxes from the demo data. Runs once per demo database: once the change log names a thread of the
 /// Mandant, it is left alone.
 /// </summary>
 internal static class DemoAssistentSeeder
@@ -80,6 +80,11 @@ internal static class DemoAssistentSeeder
         await FrageUndAntwort(wissen, DemoUser.Id, jetzt.AddHours(-5).AddMinutes(3), "Und wie hoch ist die Kleinunternehmergrenze 2026?", neu);
 
         context.ChangeTracker.Clear();
+        // Advice: the Steuerprofil, the evaluations of the business and the Unterlagen, asked for in rounds as a model would.
+        var beratung = AssistentThread.Create(Guid.CreateVersion7(), id, "Steuern sparen 2026", DemoUser.Id, jetzt.AddHours(-2));
+        neu.Add(beratung);
+        await FrageUndAntwort(beratung, DemoUser.Id, jetzt.AddHours(-2), "Wo kann ich 2026 noch Steuern sparen?", neu);
+
         foreach (var eintrag in neu)
         {
             context.Add(eintrag);
@@ -89,6 +94,7 @@ internal static class DemoAssistentSeeder
         vorsteuer.Beenden(jetzt.AddDays(-3).AddMinutes(12).AddSeconds(4));
         kategorie.Beenden(jetzt.AddDays(-1).AddSeconds(4));
         wissen.Beenden(jetzt.AddHours(-5).AddMinutes(3).AddSeconds(4));
+        beratung.Beenden(jetzt.AddHours(-2).AddSeconds(4));
         await context.SaveChangesAsync(cancellationToken);
     }
 }
