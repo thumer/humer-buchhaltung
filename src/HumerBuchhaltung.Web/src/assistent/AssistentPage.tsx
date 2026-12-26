@@ -16,7 +16,7 @@ import { ThreadAnsicht } from './ThreadAnsicht.tsx'
 
 // The Assistent of a Mandant: the shared threads on the left, the open thread on the right. On a phone the list and the
 // thread are views of their own (…/assistent and …/assistent/<Thread>), with a way back. Calm by design: one note that it
-// is no tax advice and where the data go, the use of the month in small print.
+// advises and does not decide, and where the data go, the use of the month in small print.
 
 const threadRoute = getRouteApi('/m/$mandantId/assistent/$threadId')
 
@@ -65,7 +65,7 @@ function Rahmen({ children }: { children: ReactNode }) {
         title="Assistent"
         lead={
           <>
-            <strong className="font-semibold text-ink">Keine Steuerberatung.</strong> {hinweisDaten}
+            <strong className="font-semibold text-ink">Berät, entscheidet nicht.</strong> {hinweisDaten}
           </>
         }
         actions={

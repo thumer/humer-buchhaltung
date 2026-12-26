@@ -47,7 +47,7 @@ export function MandantUnterlagenPage() {
         title="Unterlagen"
         lead={
           <>
-            <strong className="font-semibold text-ink">Keine Steuerberatung.</strong> {hinweisAblage}
+            <strong className="font-semibold text-ink">Unterlagen haben Vorrang.</strong> {hinweisAblage}
           </>
         }
         actions={

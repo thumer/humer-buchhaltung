@@ -80,6 +80,8 @@ export type VerweisArt =
   | 'Unterlage'
   /** A section of a Unterlage or note of the Mandant; `kennung` as above. */
   | 'EigeneUnterlage'
+  | 'Veranlagung'
+  | 'Pruefung'
 
 /** A Vorgang an answer cites: its mark in the text („V3“), where it leads, and what it is called. */
 export interface AssistentVerweis {
