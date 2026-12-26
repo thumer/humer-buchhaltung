@@ -42,7 +42,62 @@ public sealed record RegelwerkInfo(
     IReadOnlyList<KostenartInfo> NichtAnsetzbareKostenarten,
     IReadOnlyList<VorlaeufigInfo> Vorlaeufig);
 
-/// <summary>Answers from the rule sets for the forms, so that the web app keeps no copy of its own.</summary>
+/// <summary>The Kilometergeld of a year: euro per kilometre and per passenger and kilometre, and the most kilometres a year.</summary>
+public sealed record KilometergeldWerte(decimal EuroJeKm, decimal EuroJeMitfahrerUndKm, int HoechstensKmJeJahr);
+
+/// <summary>The Grundfreibetrag of the Gewinnfreibetrag: its share of the profit, the highest base and the highest amount.</summary>
+public sealed record GrundfreibetragWerte(decimal ProzentVomGewinn, decimal HoechsteBemessungsgrundlage, decimal Hoechstbetrag);
+
+/// <summary>The Kleinunternehmer limit of the Umsatzsteuer, gross, and the limit with the tolerance (exceeded: the exemption ends at once).</summary>
+public sealed record KleinunternehmerWerte(decimal UmsatzgrenzeBrutto, decimal ToleranzgrenzeBrutto);
+
+/// <summary>The limits of the exemption from the GSVG pension and health insurance: income and turnover of the year.</summary>
+public sealed record GsvgWerte(decimal Einkuenfte, decimal Umsatz);
+
+/// <summary>The Telearbeitspauschale of a year, named as the law of the year names it.</summary>
+public sealed record TelearbeitWerte(string Bezeichnung, decimal EuroJeTag, int HoechstensTage, decimal Hoechstbetrag);
+
+/// <summary>Ergonomic furniture: the yearly maximum and what it depends on.</summary>
+public sealed record MobiliarWerte(decimal HoechstbetragJeJahr, int? MindestTelearbeitstage, bool VereinbarungErforderlich);
+
+/// <summary>A line of the Veranlagung with a yearly maximum, or with a Selbstbehalt the tax office deducts.</summary>
+public sealed record VeranlagungZeileGrenze(string? Kennzahl, string Name, decimal? Hoechstbetrag, bool MitSelbstbehalt);
+
+/// <summary>The values and deadlines of the Arbeitnehmerveranlagung of a year.</summary>
+/// <param name="Telearbeit">Null in a year without Telearbeitspauschale.</param>
+/// <param name="NebeneinkuenfteFreibetrag">Other income up to this amount stays free (Veranlagungsfreibetrag).</param>
+/// <param name="NebeneinkuenfteFreibetragEndetBei">From this income on nothing of the allowance is left.</param>
+public sealed record VeranlagungWerte(
+    decimal Werbungskostenpauschale,
+    TelearbeitWerte? Telearbeit,
+    MobiliarWerte ErgonomischesMobiliar,
+    decimal NebeneinkuenfteFreibetrag,
+    decimal NebeneinkuenfteFreibetragEndetBei,
+    decimal ErklaerungspflichtAbEinkommenUeber,
+    DateOnly PflichterklaerungPapierBis,
+    DateOnly PflichterklaerungElektronischBis,
+    DateOnly AntragBis,
+    IReadOnlyList<VeranlagungZeileGrenze> ZeilenMitGrenze);
+
+/// <summary>
+/// The values of the rule set of a year that matter for advice, exactly as the Fachkern calculates with them – nothing the
+/// rule set does not have is made up here (<see cref="NichtEnthalten"/> says so). <see cref="Kleinunternehmer"/>,
+/// <see cref="GsvgAusnahme"/> and <see cref="Veranlagung"/> are null where the rule set of the year has none.
+/// </summary>
+public sealed record Beratungswerte(
+    int Jahr,
+    KilometergeldWerte Kilometergeld,
+    decimal GeringwertigeWirtschaftsgueterBis,
+    int HalbeAbschreibungBeiNutzungBisMonate,
+    GrundfreibetragWerte Grundfreibetrag,
+    KleinunternehmerWerte? Kleinunternehmer,
+    GsvgWerte? GsvgAusnahme,
+    VeranlagungWerte? Veranlagung,
+    IReadOnlyList<KostenartInfo> NichtAnsetzbareKostenarten,
+    IReadOnlyList<VorlaeufigInfo> Vorlaeufig,
+    string NichtEnthalten);
+
+/// <summary>Answers from the rule sets for the forms and the Assistent, so that neither keeps a copy of its own.</summary>
 public static class RegelwerkAuskunft
 {
     /// <summary>The years that have a rule set, ascending.</summary>
@@ -75,6 +130,46 @@ public static class RegelwerkAuskunft
         Regelwerke.Exists(jahr)
             ? [.. Regelwerke.ForJahr(jahr).Vorlaeufig.Where(punkt => bereich is null || punkt.Bereich == bereich).Select(punkt => new VorlaeufigInfo(punkt.Bereich, punkt.Text))]
             : [];
+
+    /// <summary>The values of the year that matter for advice; null for a year without rule set.</summary>
+    public static Beratungswerte? BeratungswerteFuer(int jahr)
+    {
+        if (!Regelwerke.Exists(jahr))
+        {
+            return null;
+        }
+
+        var regelwerk = Regelwerke.ForJahr(jahr);
+        return new Beratungswerte(
+            jahr,
+            new KilometergeldWerte(regelwerk.Kilometergeld.RatePerKm, regelwerk.Kilometergeld.MitfahrerSurchargePerKm, regelwerk.Kilometergeld.MaxKmPerJahr),
+            regelwerk.GeringwertigeWirtschaftsgueter.Grenze,
+            regelwerk.Abschreibung.Halbjahresregel.Monate,
+            new GrundfreibetragWerte(regelwerk.Grundfreibetrag.Prozent, regelwerk.Grundfreibetrag.HoechstBemessungsgrundlage, regelwerk.Grundfreibetrag.Hoechstbetrag),
+            regelwerk.Rechnungen.Kleinunternehmer is { } klein ? new KleinunternehmerWerte(klein.Umsatzgrenze, klein.Toleranzgrenze) : null,
+            regelwerk.GsvgAusnahme is { } gsvg ? new GsvgWerte(gsvg.Einkuenfte, gsvg.Umsatz) : null,
+            regelwerk.Veranlagung is { } veranlagung ? Werte(veranlagung, jahr) : null,
+            [.. regelwerk.NichtAnsetzbareKostenarten.Select(kostenart => new KostenartInfo(kostenart.Code, kostenart.Label, kostenart.Hint))],
+            Vorlaeufig(jahr),
+            "Nicht im Regelwerk der Anwendung: Einkommensteuertarif und Absetzbeträge, investitionsbedingter Gewinnfreibetrag, Basispauschalierung, Beitragssätze der Sozialversicherung.");
+    }
+
+    private static VeranlagungWerte Werte(Veranlagungsregeln regeln, int jahr) =>
+        new(
+            regeln.Werbungskostenpauschale,
+            regeln.Telearbeit is { } telearbeit ? new TelearbeitWerte(telearbeit.Begriffe.Pauschale, telearbeit.BetragJeTag, telearbeit.HoechstTage, telearbeit.Hoechstbetrag) : null,
+            new MobiliarWerte(regeln.Mobiliar.Hoechstbetrag, regeln.Mobiliar.MindestTelearbeitstage, regeln.Mobiliar.VereinbarungErforderlich),
+            regeln.Freibetrag.Betrag,
+            regeln.Freibetrag.Grenze,
+            regeln.Erklaerungsgrenze,
+            regeln.Fristen.AbgabePapier(jahr),
+            regeln.Fristen.AbgabeElektronisch(jahr),
+            regeln.Fristen.AntragBis(jahr),
+            [
+                .. regeln.Zeilen
+                    .Where(zeile => zeile.Hoechstbetrag is not null || zeile.MitSelbstbehalt)
+                    .Select(zeile => new VeranlagungZeileGrenze(zeile.Kennzahl, zeile.Name, zeile.Hoechstbetrag, zeile.MitSelbstbehalt)),
+            ]);
 
     private static BuchungArt Art(KategorieKind kind) => kind == KategorieKind.Einnahme ? BuchungArt.Einnahme : BuchungArt.Ausgabe;
 }

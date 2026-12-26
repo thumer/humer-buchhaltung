@@ -119,6 +119,13 @@ internal sealed class StammdatenService(AppDbContext context, MandantScope scope
         return StammdatenResult<TData>.Ok(id, data);
     }
 
+    public Task<MandantType> GetMandantTypeAsync(CancellationToken cancellationToken)
+    {
+        // The Mandanten themselves carry no query filter: the open one is named here.
+        var id = MandantId;
+        return context.Mandanten.AsNoTracking().Where(mandant => mandant.Id == id).Select(mandant => mandant.Type).SingleAsync(cancellationToken);
+    }
+
     public async Task<MandantStammdatenData> GetMandantStammdatenAsync(CancellationToken cancellationToken)
     {
         var id = MandantId;

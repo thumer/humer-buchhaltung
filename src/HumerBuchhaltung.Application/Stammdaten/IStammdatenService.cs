@@ -1,3 +1,4 @@
+using HumerBuchhaltung.Domain.Mandanten;
 using HumerBuchhaltung.Domain.Stammdaten;
 
 namespace HumerBuchhaltung.Application.Stammdaten;
@@ -54,6 +55,9 @@ public interface IStammdatenService
 
     Task<StammdatenResult<TData>> DeleteAsync<TEntity, TData>(Guid id, CancellationToken cancellationToken)
         where TEntity : class, IStammdaten<TEntity, TData>;
+
+    /// <summary>What kind of unit the open Mandant is; it decides which declarations matter to it.</summary>
+    Task<MandantType> GetMandantTypeAsync(CancellationToken cancellationToken);
 
     /// <summary>The one record with name, address and tax numbers of the Mandant; empty until first saved.</summary>
     Task<MandantStammdatenData> GetMandantStammdatenAsync(CancellationToken cancellationToken);

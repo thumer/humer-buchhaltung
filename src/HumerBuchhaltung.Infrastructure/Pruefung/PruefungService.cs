@@ -39,16 +39,32 @@ internal sealed class PruefungService(
             return PruefungResult<PruefungView>.Invalid(fehler!);
         }
 
+        // The view first: it shows the run before this one.
+        var view = await AnsehenAsync(anfrage, cancellationToken);
+        await LaufErfassenAsync(anfrage.Umfang, view.Zahlen, cancellationToken);
+        return PruefungResult<PruefungView>.Ok(view);
+    }
+
+    public async Task<PruefungResult<PruefungView>> AnsehenAsync(int? jahr, string? zeitraum, CancellationToken cancellationToken)
+    {
+        _ = MandantId;
+        var (anfrage, fehler) = await lader.AnfrageAsync(jahr, zeitraum, cancellationToken);
+        return anfrage is null
+            ? PruefungResult<PruefungView>.Invalid(fehler!)
+            : PruefungResult<PruefungView>.Ok(await AnsehenAsync(anfrage, cancellationToken));
+    }
+
+    /// <summary>The hints of the scope beside the decisions, the last run and the last review as stored; only reads.</summary>
+    private async Task<PruefungView> AnsehenAsync(PruefAnfrage anfrage, CancellationToken cancellationToken)
+    {
         var (grundlagen, bewertet) = await BewertenAsync(anfrage.Umfang, cancellationToken);
         var zahlen = PruefBewertung.Zaehlen(bewertet);
         var vorher = await LaufLesenAsync(anfrage.Umfang, cancellationToken);
         var durchsicht = await context.Set<PruefDurchsicht>().AsNoTracking().SingleOrDefaultAsync(entry => entry.Umfang == anfrage.Umfang.Kennung, cancellationToken);
         var namen = await NamenAsync([.. bewertet.Select(entry => entry.Entscheidung?.EntschiedenVon), vorher?.GelaufenVon, durchsicht?.DurchgesehenVon], cancellationToken);
         var vorherigerLauf = vorher is null ? null : new PruefLaufView(vorher.GelaufenAm, Name(namen, vorher.GelaufenVon), vorher.Zahlen);
-        await LaufErfassenAsync(anfrage.Umfang, zahlen, cancellationToken);
-
         var umfang = anfrage.Umfang;
-        return PruefungResult<PruefungView>.Ok(new PruefungView(
+        return new PruefungView(
             umfang.Jahr,
             umfang.Zeitraum,
             umfang.Bezeichnung,
@@ -73,7 +89,7 @@ internal sealed class PruefungService(
                         durchsicht.Gesamt,
                         durchsicht.Anzahl,
                         durchsicht.DatenStand != PruefDurchsichtRegeln.DatenStand(grundlagen))),
-            [.. bewertet.Where(entry => entry.Zustand == PruefhinweisZustand.GeaendertSeitDurchsicht).Select(entry => View(entry, namen))]));
+            [.. bewertet.Where(entry => entry.Zustand == PruefhinweisZustand.GeaendertSeitDurchsicht).Select(entry => View(entry, namen))]);
     }
 
     public async Task<PruefungResult<PruefStandView>> StandAsync(int? jahr, string? zeitraum, CancellationToken cancellationToken)
