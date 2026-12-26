@@ -102,22 +102,42 @@ public sealed class AssistentBeratungTests
         using var betrieb = await NewMandantAsync("Personengemeinschaft");
         await SaveAsync(betrieb.Client, HttpMethod.Put, $"{betrieb.Path}/stammdaten", new
         {
-            officialName = "Beispielbetrieb GesbR", street = "Geheimweg 17", postalCode = "4999", city = "Verborgenau", steuernummer = "00 111/2222", uid = "ATU11223344",
+            officialName = "Beispielbetrieb GesbR",
+            street = "Geheimweg 17",
+            postalCode = "4999",
+            city = "Verborgenau",
+            steuernummer = "00 111/2222",
+            uid = "ATU11223344",
         });
         await SaveAsync(betrieb.Client, HttpMethod.Post, $"{betrieb.Path}/bankkonten", new { label = "Firmenkonto", iban = "AT61 1904 3002 3457 3201", isActive = true });
         var clara = (await SaveAsync(betrieb.Client, HttpMethod.Post, $"{betrieb.Path}/personen", new
         {
-            firstName = "Clara", lastName = "Erfunden", birthDate = "1980-01-31", steuernummer = "00 333/4444", street = "Privatgasse 5", postalCode = "4998", city = "Stillhausen", email = "clara@example.invalid",
+            firstName = "Clara",
+            lastName = "Erfunden",
+            birthDate = "1980-01-31",
+            steuernummer = "00 333/4444",
+            street = "Privatgasse 5",
+            postalCode = "4998",
+            city = "Stillhausen",
+            email = "clara@example.invalid",
         })).GetProperty("id").GetGuid();
         var david = (await SaveAsync(betrieb.Client, HttpMethod.Post, $"{betrieb.Path}/personen", new { firstName = "David", lastName = "Ausgedacht" })).GetProperty("id").GetGuid();
         await SaveAsync(betrieb.Client, HttpMethod.Put, $"{betrieb.Path}/beteiligungen", new { validFrom = "2020-01-01", anteile = new[] { new { personId = clara, sharePercent = 60 }, new { personId = david, sharePercent = 40 } } });
         await SaveAsync(betrieb.Client, HttpMethod.Post, $"{betrieb.Path}/steuerprofile", new
         {
-            validFrom = "2020-01-01", gewinnermittlung = "EinnahmenAusgabenRechnung", umsatzsteuer = "Kleinunternehmer", uvaZeitraum = "Keiner", note = "Steuernummer 00 111/2222 laut Bescheid",
+            validFrom = "2020-01-01",
+            gewinnermittlung = "EinnahmenAusgabenRechnung",
+            umsatzsteuer = "Kleinunternehmer",
+            uvaZeitraum = "Keiner",
+            note = "Steuernummer 00 111/2222 laut Bescheid",
         });
         await SaveAsync(betrieb.Client, HttpMethod.Post, $"{betrieb.Path}/steuerprofile", new
         {
-            validFrom = "2024-01-01", gewinnermittlung = "EinnahmenAusgabenRechnung", umsatzsteuer = "Regelbesteuerung", verzichtAufKleinunternehmerbefreiung = true, uvaZeitraum = "Quartal",
+            validFrom = "2024-01-01",
+            gewinnermittlung = "EinnahmenAusgabenRechnung",
+            umsatzsteuer = "Regelbesteuerung",
+            verzichtAufKleinunternehmerbefreiung = true,
+            uvaZeitraum = "Quartal",
         });
 
         var (roh, ergebnis, nachricht) = await RufeAsync(betrieb.Client, betrieb.Path, "steuerprofil_lesen", """{ "jahr": 2025 }""", "Regelbesteuerung laut Steuerprofil.");
