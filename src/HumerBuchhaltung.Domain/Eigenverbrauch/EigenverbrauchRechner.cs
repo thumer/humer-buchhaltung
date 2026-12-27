@@ -1,5 +1,6 @@
 using System.Globalization;
 using HumerBuchhaltung.Domain.Money;
+using HumerBuchhaltung.Domain.Stammdaten;
 
 namespace HumerBuchhaltung.Domain.Eigenverbrauch;
 
@@ -197,7 +198,7 @@ public static class EigenverbrauchRechner
             }
         }
 
-        var (leistung, ertrag) = Erzeugung(grundlagen, erzeugung, befunde);
+        var (leistung, ertrag) = Erzeugung(grundlagen, erzeugung, eigenverbrauch, befunde);
         Anteilbefund(grundlagen, eigenverbrauch, erzeugung, anteil, befunde);
         if (grundlagen.Methode == Bewertungsmethode.Durchschnittspreis)
         {
@@ -439,21 +440,41 @@ public static class EigenverbrauchRechner
             (pruefen ? $" Mehr als {QuellenToleranzProzent.ToString("0", Deutsch)} %: bitte prüfen, welche Zahl gilt." : string.Empty));
     }
 
-    /// <summary>Production per kWp of the site's PV plants, and whether it belongs to all plants instead.</summary>
-    private static (decimal? Leistung, decimal? Ertrag) Erzeugung(EigenverbrauchGrundlagen grundlagen, decimal? erzeugung, List<EigenverbrauchBefund> befunde)
+    /// <summary>
+    /// Production per kWp of the site's PV plants that can give Eigenverbrauch, and whether the figure belongs to more plants
+    /// instead. A plant with Volleinspeisung has its own pair of meters and gives nothing to the Eigenverbrauch, so its power
+    /// does not count; a plant without a statement of its Einspeisung counts. A site with nothing but Volleinspeisung is
+    /// checked against those plants, because the figure can only be theirs.
+    /// </summary>
+    private static (decimal? Leistung, decimal? Ertrag) Erzeugung(EigenverbrauchGrundlagen grundlagen, decimal? erzeugung, decimal? eigenverbrauch, List<EigenverbrauchBefund> befunde)
     {
         var jahresbeginn = new DateOnly(grundlagen.Jahr, 1, 1);
         var jahresende = new DateOnly(grundlagen.Jahr, 12, 31);
-        var pv = grundlagen.Anlagen.Where(anlage => !anlage.IstSpeicher && anlage.PowerKwp is > 0 && !(anlage.InBetriebSeit > jahresende)).ToList();
-        var amStandort = pv.Where(anlage => anlage.AmStandort).ToList();
-        if (amStandort.Count == 0)
+        bool GanzesJahr(EigenverbrauchAnlage anlage) => !(anlage.InBetriebSeit > jahresbeginn);
+        var inBetrieb = grundlagen.Anlagen.Where(anlage => !anlage.IstSpeicher && !(anlage.InBetriebSeit > jahresende)).ToList();
+        var pv = inBetrieb.Where(anlage => anlage.PowerKwp is > 0).ToList();
+        var volleinspeiser = pv.Where(anlage => anlage.AmStandort && anlage.IstVolleinspeisung).ToList();
+        var mitEigenverbrauch = pv.Where(anlage => anlage.AmStandort && !anlage.IstVolleinspeisung).ToList();
+        var ueberschussOhneLeistung = inBetrieb.Any(anlage => anlage is { AmStandort: true, Einspeisung: Einspeisung.Ueberschuss, PowerKwp: not > 0 });
+        if (mitEigenverbrauch.Count == 0 && (volleinspeiser.Count == 0 || ueberschussOhneLeistung))
         {
             befunde.Add(new(EigenverbrauchBefundCode.KeineLeistung, EigenverbrauchBefundStufe.Pruefen, EigenverbrauchBereich.Erzeugung,
-                "Für diesen Standort ist keine Photovoltaikanlage mit Leistung (kWp) in den Stammdaten eingetragen; die Erzeugung lässt sich daher nicht je kWp prüfen."));
+                volleinspeiser.Count == 0
+                    ? "Für diesen Standort ist keine Photovoltaikanlage mit Leistung (kWp) in den Stammdaten eingetragen; die Erzeugung lässt sich daher nicht je kWp prüfen."
+                    : $"Für die Überschussanlage dieses Standorts ist in den Stammdaten keine Leistung (kWp) eingetragen; die Erzeugung lässt sich daher nicht je kWp prüfen. {ZaehltNichtMit(volleinspeiser)}"));
             return (null, null);
         }
 
-        var unterjaehrig = amStandort.Where(anlage => anlage.InBetriebSeit > jahresbeginn).ToList();
+        var nurVolleinspeisung = mitEigenverbrauch.Count == 0;
+        if (nurVolleinspeisung && eigenverbrauch is > 0m and { } rest)
+        {
+            befunde.Add(new(EigenverbrauchBefundCode.NurVolleinspeisung, EigenverbrauchBefundStufe.Pruefen, EigenverbrauchBereich.Erzeugung,
+                $"An diesem Standort gibt es laut Stammdaten nur Volleinspeisung ({MitLeistung(volleinspeiser)}); dort bleibt nichts für den Eigenverbrauch. " +
+                $"Erzeugung − Verkauf ergibt aber {Kwh(rest)}. Bitte beide Zahlen und die Einspeisung der Anlage in den Stammdaten prüfen."));
+        }
+
+        var zaehlend = nurVolleinspeisung ? volleinspeiser : mitEigenverbrauch;
+        var unterjaehrig = zaehlend.Where(anlage => !GanzesJahr(anlage)).ToList();
         if (unterjaehrig.Count > 0)
         {
             befunde.AddRange(unterjaehrig.Select(anlage => new EigenverbrauchBefund(EigenverbrauchBefundCode.AnlageUnterjaehrig, EigenverbrauchBefundStufe.Information, EigenverbrauchBereich.Erzeugung,
@@ -461,40 +482,66 @@ public static class EigenverbrauchRechner
             return (null, null);
         }
 
-        var leistung = amStandort.Sum(anlage => anlage.PowerKwp!.Value);
+        var leistung = Leistung(zaehlend);
         if (erzeugung is not { } kwh)
         {
             return (leistung, null);
         }
 
-        var ertrag = Math.Round(kwh / leistung, 0, MidpointRounding.AwayFromZero);
-        var basis = $"Erzeugung {Kwh(kwh)} bei {Kwp(leistung)} am Standort: {ertrag.ToString("#,##0", Deutsch)} kWh je kWp";
+        // Plants with Volleinspeisung beside those that count: every sentence says that they are left out.
+        var danebenVolleinspeisung = !nurVolleinspeisung && volleinspeiser.Count > 0;
+        var ertrag = JeKwp(kwh, leistung);
+        var welche = nurVolleinspeisung ? " (nur Volleinspeisung)" : danebenVolleinspeisung ? " (ohne Volleinspeisung)" : string.Empty;
+        var basis = $"Erzeugung {Kwh(kwh)} bei {Kwp(leistung)} am Standort{welche}: {ertrag.ToString("#,##0", Deutsch)} kWh je kWp";
         var band = $"{ErtragJeKwpMin.ToString("#,##0", Deutsch)} bis {ErtragJeKwpMax.ToString("#,##0", Deutsch)} kWh je kWp";
+        var zusatz = danebenVolleinspeisung ? $" {ZaehltNichtMit(volleinspeiser)}" : string.Empty;
         if (ertrag < ErtragJeKwpMin)
         {
             befunde.Add(new(EigenverbrauchBefundCode.ErtragJeKwpNiedrig, EigenverbrauchBefundStufe.Pruefen, EigenverbrauchBereich.Erzeugung,
-                $"{basis} – wenig; üblich sind in Österreich {band}. Fehlt ein Teil des Jahres, oder gehört die Zahl zu einem anderen Zeitraum?"));
+                $"{basis} – wenig; üblich sind in Österreich {band}. Fehlt ein Teil des Jahres, oder gehört die Zahl zu einem anderen Zeitraum?{zusatz}"));
         }
         else if (ertrag > ErtragJeKwpMax)
         {
+            var zusammen = Leistung([.. mitEigenverbrauch, .. volleinspeiser.Where(GanzesJahr)]);
+            if (zusammen > leistung && ImBand(JeKwp(kwh, zusammen)))
+            {
+                befunde.Add(new(EigenverbrauchBefundCode.ErtragPasstNurMitVolleinspeisung, EigenverbrauchBefundStufe.Pruefen, EigenverbrauchBereich.Erzeugung,
+                    $"{basis} – sehr viel; üblich sind in Österreich {band}. Die Zahl passt nur zusammen mit der Volleinspeisung " +
+                    $"({Kwp(zusammen)}, {JeKwp(kwh, zusammen).ToString("#,##0", Deutsch)} kWh je kWp). Enthält die Erzeugung auch den Strom von {Aufzaehlung([.. volleinspeiser.Where(GanzesJahr).Select(anlage => anlage.Name)])}, " +
+                    "der Verkauf aber nicht, dann ist der Eigenverbrauch zu hoch. Bitte Erzeugung und Verkauf nur für die Anlagen ohne Volleinspeisung eintragen."));
+                return (leistung, ertrag);
+            }
+
             befunde.Add(new(EigenverbrauchBefundCode.ErtragJeKwpHoch, EigenverbrauchBefundStufe.Pruefen, EigenverbrauchBereich.Erzeugung,
-                $"{basis} – sehr viel; üblich sind in Österreich {band}. Gehört die Zahl vielleicht zu mehr Anlagen als denen dieses Standorts?"));
-            var alle = pv.Where(anlage => !(anlage.InBetriebSeit > jahresbeginn)).Sum(anlage => anlage.PowerKwp!.Value);
-            var ertragAlle = alle > leistung ? Math.Round(kwh / alle, 0, MidpointRounding.AwayFromZero) : 0m;
-            if (ertragAlle is >= ErtragJeKwpMin and <= ErtragJeKwpMax)
+                $"{basis} – sehr viel; üblich sind in Österreich {band}. Gehört die Zahl vielleicht zu mehr Anlagen als {(danebenVolleinspeisung ? "diesen" : "denen dieses Standorts")}?{zusatz}"));
+            var alle = Leistung(pv.Where(GanzesJahr));
+            if (alle > leistung && ImBand(JeKwp(kwh, alle)))
             {
                 befunde.Add(new(EigenverbrauchBefundCode.ErtragPasstZuAllenAnlagen, EigenverbrauchBefundStufe.Pruefen, EigenverbrauchBereich.Erzeugung,
-                    $"Die Erzeugung passt zu allen Photovoltaikanlagen zusammen ({Kwp(alle)}, {ertragAlle.ToString("#,##0", Deutsch)} kWh je kWp). Für den Eigenverbrauch zählt nur die Erzeugung der Anlagen am Standort des Hauszählers."));
+                    $"Die Erzeugung passt zu allen Photovoltaikanlagen zusammen ({Kwp(alle)}, {JeKwp(kwh, alle).ToString("#,##0", Deutsch)} kWh je kWp). Für den Eigenverbrauch zählt nur die Erzeugung der Anlagen am Standort des Hauszählers."));
             }
         }
         else
         {
             befunde.Add(new(EigenverbrauchBefundCode.ErtragJeKwp, EigenverbrauchBefundStufe.Information, EigenverbrauchBereich.Erzeugung,
-                $"{basis}, im üblichen Bereich von {band}."));
+                $"{basis}, im üblichen Bereich von {band}.{zusatz}"));
         }
 
         return (leistung, ertrag);
     }
+
+    private static decimal Leistung(IEnumerable<EigenverbrauchAnlage> anlagen) => anlagen.Sum(anlage => anlage.PowerKwp!.Value);
+
+    private static decimal JeKwp(decimal kwh, decimal leistung) => Math.Round(kwh / leistung, 0, MidpointRounding.AwayFromZero);
+
+    private static bool ImBand(decimal ertrag) => ertrag is >= ErtragJeKwpMin and <= ErtragJeKwpMax;
+
+    /// <summary>„PV Carport, 12 kWp; PV Stadl, 9,9 kWp“.</summary>
+    private static string MitLeistung(IEnumerable<EigenverbrauchAnlage> anlagen) =>
+        string.Join("; ", anlagen.Select(anlage => $"{anlage.Name}, {Kwp(anlage.PowerKwp!.Value)}"));
+
+    private static string ZaehltNichtMit(IEnumerable<EigenverbrauchAnlage> volleinspeiser) =>
+        $"Volleinspeisung zählt hier nicht mit ({MitLeistung(volleinspeiser)}), weil sie nichts zum Eigenverbrauch beiträgt.";
 
     private static void Anteilbefund(EigenverbrauchGrundlagen grundlagen, decimal? eigenverbrauch, decimal? erzeugung, decimal? anteil, List<EigenverbrauchBefund> befunde)
     {

@@ -268,6 +268,18 @@ public sealed class EigenverbrauchTests
     }
 
     [TestMethod]
+    public async Task VolleinspeisungAtTheSameSite_DoesNotCountForTheProductionPerKwp()
+    {
+        using var books = await NewBooksAsync();
+        await CreateAsync(books.Client, $"/api/mandanten/{books.MandantId}/anlagen", new { standortId = books.Haus, name = "PV Carport", kind = "Photovoltaik", powerKwp = 10m, einspeisung = "Volleinspeisung", inOperationSince = "2020-03-02" });
+
+        var berechnung = (await WorkedYearAsync(books)).GetProperty("berechnung");
+
+        Assert.AreEqual((6.6m, 1_050m), (berechnung.GetProperty("leistungKwp").GetDecimal(), berechnung.GetProperty("ertragJeKwp").GetDecimal()));
+        Assert.Contains("(PV Carport, 10 kWp)", berechnung.GetProperty("befunde").EnumerateArray().Single(befund => befund.GetProperty("code").GetString() == "ErtragJeKwp").GetProperty("text").GetString()!);
+    }
+
+    [TestMethod]
     public async Task SourcesAndInvoices_GiveTheResult_AndAPersonChoosesBetweenDifferingSources()
     {
         using var books = await NewBooksAsync();
