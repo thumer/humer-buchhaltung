@@ -1,5 +1,6 @@
 using HumerBuchhaltung.Domain.Buchhaltung;
 using HumerBuchhaltung.Domain.Eigenverbrauch;
+using HumerBuchhaltung.Domain.Stammdaten;
 
 namespace HumerBuchhaltung.Domain.Tests.Eigenverbrauch;
 
@@ -17,6 +18,19 @@ public sealed class EigenverbrauchRechnerTests
     private static readonly EigenverbrauchAnlage Dach = new("PV Dach", AmStandort: true, IstSpeicher: false, 6.6m, new DateOnly(2024, 9, 16));
     private static readonly EigenverbrauchAnlage Speicher = new("Speicher", AmStandort: true, IstSpeicher: true, null, new DateOnly(2024, 8, 12));
     private static readonly EigenverbrauchAnlage Tracker = new("PV Tracker", AmStandort: false, IstSpeicher: false, 18.4m, new DateOnly(2013, 5, 14));
+
+    /// <summary>A plant of 10 kWp at the house itself that feeds in everything through its own meters.</summary>
+    private static readonly EigenverbrauchAnlage Carport = new("PV Carport", AmStandort: true, IstSpeicher: false, 10m, new DateOnly(2020, 3, 2), Einspeisung.Volleinspeisung);
+
+    private static EigenverbrauchQuelleSnapshot[] Mengen(decimal erzeugung, decimal verkauf) =>
+    [
+        Quelle(EigenverbrauchMenge.Zukauf, EigenverbrauchQuellenArt.Zaehlerstand, 2_815m),
+        Quelle(EigenverbrauchMenge.Erzeugung, EigenverbrauchQuellenArt.Wechselrichterportal, erzeugung),
+        Quelle(EigenverbrauchMenge.Verkauf, EigenverbrauchQuellenArt.Netzbetreiber, verkauf),
+    ];
+
+    private static EigenverbrauchBefund[] ErzeugungPruefen(EigenverbrauchBerechnung berechnung) =>
+        [.. berechnung.Befunde.Where(befund => befund is { Bereich: EigenverbrauchBereich.Erzeugung, Stufe: EigenverbrauchBefundStufe.Pruefen })];
 
     private static EigenverbrauchQuelleSnapshot Quelle(EigenverbrauchMenge menge, EigenverbrauchQuellenArt art, decimal kwh, bool gewaehlt = true) =>
         new(Guid.CreateVersion7(), menge, art, kwh, null, null, null, null, gewaehlt, null);
@@ -219,6 +233,102 @@ public sealed class EigenverbrauchRechnerTests
         Assert.IsNull(neu.ErtragJeKwp);
         Assert.AreEqual(EigenverbrauchBefundStufe.Pruefen, Befunde(ohne, EigenverbrauchBefundCode.KeineLeistung).Single().Stufe);
         Assert.IsNull(ohne.LeistungKwp);
+    }
+
+    [TestMethod]
+    [DataRow(Einspeisung.Ueberschuss)]
+    [DataRow(Einspeisung.Keine)]
+    [DataRow(null)]
+    public void ProductionPerKwp_LeavesOutVolleinspeisungBesideOtherPlants(Einspeisung? einspeisung)
+    {
+        // 6.930 kWh are 1.050 per kWp of the roof; with the carport's 10 kWp they would be 417 and look too little.
+        var dach = Dach with { Einspeisung = einspeisung };
+
+        var berechnung = EigenverbrauchRechner.Berechnen(Haus(anlagen: [dach, Carport, Speicher, Tracker]));
+
+        Assert.IsEmpty(ErzeugungPruefen(berechnung));
+        Assert.AreEqual((6.6m, 1_050m), (berechnung.LeistungKwp!.Value, berechnung.ErtragJeKwp!.Value));
+        var befund = Befunde(berechnung, EigenverbrauchBefundCode.ErtragJeKwp).Single();
+        Assert.AreEqual(EigenverbrauchBefundStufe.Information, befund.Stufe);
+        Assert.Contains("bei 6,6 kWp am Standort (ohne Volleinspeisung): 1.050 kWh je kWp, im üblichen Bereich", befund.Text);
+        Assert.Contains("Volleinspeisung zählt hier nicht mit (PV Carport, 10 kWp)", befund.Text);
+    }
+
+    [TestMethod]
+    public void ProductionThatFitsOnlyWithVolleinspeisung_SaysTheEigenverbrauchMayBeTooHigh()
+    {
+        // 17.430 kWh: 2.641 per kWp of the roof, 1.050 per kWp of roof and carport together.
+        var berechnung = EigenverbrauchRechner.Berechnen(Haus(quellen: Mengen(17_430m, 3_560m), anlagen: [Dach with { Einspeisung = Einspeisung.Ueberschuss }, Carport, Speicher, Tracker]));
+
+        var befund = ErzeugungPruefen(berechnung).Single();
+        Assert.AreEqual(EigenverbrauchBefundCode.ErtragPasstNurMitVolleinspeisung, befund.Code);
+        Assert.Contains("passt nur zusammen mit der Volleinspeisung (16,6 kWp, 1.050 kWh je kWp)", befund.Text);
+        Assert.Contains("den Strom von PV Carport, der Verkauf aber nicht", befund.Text);
+        Assert.Contains("ist der Eigenverbrauch zu hoch", befund.Text);
+        Assert.AreEqual((6.6m, 2_641m), (berechnung.LeistungKwp!.Value, berechnung.ErtragJeKwp!.Value));
+        Assert.IsNotNull(berechnung.Ergebnis, "A finding never refuses.");
+    }
+
+    [TestMethod]
+    [DataRow(3_000, 1_200, EigenverbrauchBefundCode.ErtragJeKwpNiedrig)]
+    [DataRow(60_000, 56_000, EigenverbrauchBefundCode.ErtragJeKwpHoch)]
+    [DataRow(10_000, 6_000, EigenverbrauchBefundCode.ErtragJeKwpHoch, DisplayName = "Too much for the roof, too little for both")]
+    public void ProductionThatFitsNeither_IsStillFlagged_AndNamesWhatIsLeftOut(int erzeugung, int verkauf, EigenverbrauchBefundCode code)
+    {
+        var berechnung = EigenverbrauchRechner.Berechnen(Haus(quellen: Mengen(erzeugung, verkauf), anlagen: [Dach, Carport, Speicher]));
+
+        var befund = ErzeugungPruefen(berechnung).Single();
+        Assert.AreEqual(code, befund.Code);
+        Assert.Contains("Volleinspeisung zählt hier nicht mit (PV Carport, 10 kWp)", befund.Text);
+    }
+
+    [TestMethod]
+    public void VolleinspeisungStartedDuringTheYear_DoesNotStopTheCheckOfTheOthers()
+    {
+        var neu = Carport with { InBetriebSeit = new DateOnly(2026, 5, 4) };
+
+        var berechnung = EigenverbrauchRechner.Berechnen(Haus(anlagen: [Dach, neu, Speicher]));
+
+        Assert.IsEmpty(Befunde(berechnung, EigenverbrauchBefundCode.AnlageUnterjaehrig));
+        Assert.AreEqual(1_050m, berechnung.ErtragJeKwp);
+    }
+
+    [TestMethod]
+    public void SiteWithNothingButVolleinspeisung_IsCheckedAgainstIt_AndHasNoEigenverbrauch()
+    {
+        var alles = EigenverbrauchRechner.Berechnen(Haus(quellen: Mengen(10_400m, 10_400m), anlagen: [Carport, Tracker]));
+        var rest = EigenverbrauchRechner.Berechnen(Haus(quellen: Mengen(10_400m, 9_000m), anlagen: [Carport, Tracker]));
+
+        Assert.AreEqual((10m, 1_040m), (alles.LeistungKwp!.Value, alles.ErtragJeKwp!.Value));
+        Assert.IsEmpty(ErzeugungPruefen(alles));
+        Assert.Contains("bei 10 kWp am Standort (nur Volleinspeisung): 1.040 kWh je kWp", Befunde(alles, EigenverbrauchBefundCode.ErtragJeKwp).Single().Text);
+        var befund = ErzeugungPruefen(rest).Single();
+        Assert.AreEqual(EigenverbrauchBefundCode.NurVolleinspeisung, befund.Code);
+        Assert.Contains("Erzeugung − Verkauf ergibt aber 1.400 kWh", befund.Text);
+    }
+
+    [TestMethod]
+    public void UeberschussWithoutPower_BesideVolleinspeisung_CannotBeChecked()
+    {
+        var ohneLeistung = Dach with { PowerKwp = null, Einspeisung = Einspeisung.Ueberschuss };
+
+        var berechnung = EigenverbrauchRechner.Berechnen(Haus(anlagen: [ohneLeistung, Carport]));
+
+        var befund = ErzeugungPruefen(berechnung).Single();
+        Assert.AreEqual(EigenverbrauchBefundCode.KeineLeistung, befund.Code);
+        Assert.Contains("Für die Überschussanlage dieses Standorts", befund.Text);
+        Assert.IsNull(berechnung.ErtragJeKwp, "Never measured against the plant that does not count.");
+    }
+
+    [TestMethod]
+    public void Einspeisung_ChangesNoQuantityPriceOrAmount()
+    {
+        var ohne = EigenverbrauchRechner.Berechnen(Haus(anlagen: [Dach, Speicher]));
+        var mit = EigenverbrauchRechner.Berechnen(Haus(anlagen: [Dach with { Einspeisung = Einspeisung.Ueberschuss }, Carport, Speicher]));
+
+        Assert.AreEqual(ohne.Ergebnis, mit.Ergebnis);
+        Assert.AreEqual(ohne.Preis, mit.Preis);
+        Assert.AreEqual((ohne.EigenverbrauchKwh, ohne.StandortverbrauchKwh, ohne.EigenverbrauchsanteilProzent), (mit.EigenverbrauchKwh, mit.StandortverbrauchKwh, mit.EigenverbrauchsanteilProzent));
     }
 
     [TestMethod]

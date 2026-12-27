@@ -1,10 +1,17 @@
+using HumerBuchhaltung.Domain.Stammdaten;
+
 namespace HumerBuchhaltung.Domain.Eigenverbrauch;
 
 /// <summary>
 /// A technische Anlage of the Mandant as the plausibility checks see it: whether it stands at the site
-/// of the calculation, whether it is a storage, its power and since when it runs.
+/// of the calculation, whether it is a storage, its power, since when it runs and how it feeds in.
 /// </summary>
-public sealed record EigenverbrauchAnlage(string Name, bool AmStandort, bool IstSpeicher, decimal? PowerKwp, DateOnly? InBetriebSeit);
+/// <param name="Einspeisung">Null when it is not stated; such a plant counts like one with own consumption.</param>
+public sealed record EigenverbrauchAnlage(string Name, bool AmStandort, bool IstSpeicher, decimal? PowerKwp, DateOnly? InBetriebSeit, Einspeisung? Einspeisung = null)
+{
+    /// <summary>Everything it produces is sold through its own meters; nothing of it can be Eigenverbrauch.</summary>
+    public bool IstVolleinspeisung => Einspeisung == Stammdaten.Einspeisung.Volleinspeisung;
+}
 
 /// <summary>
 /// Last year's figures of the same site, for the comparison: the chosen quantities and the price per kWh it was valued
@@ -219,6 +226,12 @@ public enum EigenverbrauchBefundCode
 
     /// <summary>With an own value: what the purchase price of the entered invoices would give instead.</summary>
     Bewertungsvergleich,
+
+    /// <summary>The production fits the plants of the site only together with those with Volleinspeisung: the Eigenverbrauch may be too high.</summary>
+    ErtragPasstNurMitVolleinspeisung,
+
+    /// <summary>The site has nothing but Volleinspeisung, yet Erzeugung − Verkauf leaves an Eigenverbrauch.</summary>
+    NurVolleinspeisung,
 }
 
 /// <summary>
@@ -234,7 +247,7 @@ public sealed record EigenverbrauchBefund(EigenverbrauchBefundCode Code, Eigenve
 /// <param name="StandortverbrauchKwh">Zukauf + Erzeugung − Verkauf, null while one of them has no chosen source.</param>
 /// <param name="EigenverbrauchKwh">Erzeugung − Verkauf, null while one of them has no chosen source.</param>
 /// <param name="EigenverbrauchsanteilProzent">Eigenverbrauch ÷ Erzeugung in percent, one decimal.</param>
-/// <param name="LeistungKwp">The kWp of the PV plants of the site running all year; null when unknown.</param>
+/// <param name="LeistungKwp">The kWp the production is checked against: the PV plants of the site running all year, without those with Volleinspeisung (unless there are no others); null when unknown.</param>
 /// <param name="ErtragJeKwp">Erzeugung ÷ <paramref name="LeistungKwp"/>, whole kWh.</param>
 /// <param name="Ergebnis">The result, null while something is missing (<paramref name="Fehlt"/>).</param>
 /// <param name="Preis">The purchase price of the invoice lines: the price of the valuation by the purchase price, otherwise for comparison.</param>

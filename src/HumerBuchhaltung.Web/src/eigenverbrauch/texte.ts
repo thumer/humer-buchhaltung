@@ -53,11 +53,11 @@ export const mengeText: Record<Menge, { titel: string; erklaerung: string }> = {
   },
   Erzeugung: {
     titel: 'Erzeugung',
-    erklaerung: 'Strom, den die Photovoltaikanlagen am Standort erzeugt haben.',
+    erklaerung: 'Strom, den die Photovoltaikanlagen am Standort erzeugt haben, ohne Anlagen mit Volleinspeisung.',
   },
   Verkauf: {
     titel: 'Verkauf (Einspeisung)',
-    erklaerung: 'Strom, der ins Netz eingespeist und verkauft wurde.',
+    erklaerung: 'Strom, der ins Netz eingespeist und verkauft wurde, ohne Anlagen mit Volleinspeisung.',
   },
 }
 
