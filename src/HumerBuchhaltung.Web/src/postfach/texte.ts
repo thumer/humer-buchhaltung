@@ -13,6 +13,14 @@ export function zuletztAbgeholt(zeitpunkt: string | null): string {
   return zeitpunkt ? `zuletzt abgeholt am ${formatDateTime(zeitpunkt)}` : 'noch nie abgeholt'
 }
 
+/** When nothing waits and nothing was taken over lately: nothing fetched yet, or looked at without a Beleg waiting. */
+export function nichtsWartet(ordner: readonly { gemeinsam: boolean; letzterAbrufAm: string | null }[]): string {
+  if (!ordner.some((eintrag) => eintrag.letzterAbrufAm)) return 'Noch keine E-Mail abgeholt.'
+  return ordner.some((eintrag) => eintrag.gemeinsam)
+    ? 'Zurzeit wartet hier nichts. Sicher erkannte Belege liegen gleich oben bei den Belegen; was kein Beleg ist, wird aus dem gemeinsamen Ordner nicht gezeigt.'
+    : 'Zurzeit wartet hier nichts.'
+}
+
 /** For a shared folder, where the application looks at every mail: „zuletzt angesehen am 21.12.2026, 10:15“, or „noch nie angesehen“. */
 export function zuletztAngesehen(zeitpunkt: string | null): string {
   return zeitpunkt ? `zuletzt angesehen am ${formatDateTime(zeitpunkt)}` : 'noch nie angesehen'

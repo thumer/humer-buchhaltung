@@ -19,7 +19,18 @@ public sealed record PostfachFirma(Guid MandantId, string Name, string Art, IRea
 /// True only when the text of the document itself carries a mark of that Mandant and of no other given one. The
 /// application checks this, not the model: only then is a Mandant taken as certain.
 /// </param>
-public sealed record PostfachBeurteilung(bool Beurteilt, PostfachBelegUrteil Urteil, Domain.Postfach.PostfachBelegArt? Art, Guid? MandantId, bool MandantBestaetigt)
+/// <param name="OhneBezug">
+/// True when it is probably no Beleg and has nothing to do with any of the given Mandanten: the model is unsure, names no kind
+/// of Beleg and none of the Mandanten, and the text carries no mark of any of them. A shared folder drops it like a „no“; a
+/// folder of one Mandant, sorted by a person, takes it over all the same.
+/// </param>
+public sealed record PostfachBeurteilung(
+    bool Beurteilt,
+    PostfachBelegUrteil Urteil,
+    Domain.Postfach.PostfachBelegArt? Art,
+    Guid? MandantId,
+    bool MandantBestaetigt,
+    bool OhneBezug = false)
 {
     /// <summary>
     /// No judgement for now: the model was not asked or did not answer (not set up, not reachable, monthly limit). Asking

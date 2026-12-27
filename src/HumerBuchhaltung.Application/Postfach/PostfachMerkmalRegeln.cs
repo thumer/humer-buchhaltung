@@ -41,6 +41,30 @@ public static class PostfachMerkmalRegeln
             return null;
         }
 
+        var fundstellen = Fundstellen(text, firmen);
+
+        // A place counts only where no mark of another Mandant is found at the same place or around it.
+        var zaehlen = fundstellen
+            .Where(fund => !fundstellen.Any(andere => andere.Firma != fund.Firma && andere.Von <= fund.Von && fund.Bis <= andere.Bis))
+            .Select(fund => fund.Firma)
+            .Distinct()
+            .ToList();
+        return zaehlen.Count == 1 ? firmen[zaehlen[0]] : null;
+    }
+
+    /// <summary>
+    /// Whether the text carries any mark of any of <paramref name="firmen"/>, also one they share or marks of several: then it
+    /// has to do with one of them, even where it is not clear with which.
+    /// </summary>
+    public static bool NenntEineFirma(string? text, IReadOnlyList<PostfachFirma> firmen)
+    {
+        ArgumentNullException.ThrowIfNull(firmen);
+        return !string.IsNullOrWhiteSpace(text) && Fundstellen(text, firmen).Count > 0;
+    }
+
+    /// <summary>Every place in the normal form of the text where a mark of one of the Mandanten stands as whole words.</summary>
+    private static List<(int Firma, int Von, int Bis)> Fundstellen(string text, IReadOnlyList<PostfachFirma> firmen)
+    {
         var (kompakt, grenzen) = Normalform(text);
         var fundstellen = new List<(int Firma, int Von, int Bis)>();
         for (var firma = 0; firma < firmen.Count; firma++)
@@ -63,13 +87,7 @@ public static class PostfachMerkmalRegeln
             }
         }
 
-        // A place counts only where no mark of another Mandant is found at the same place or around it.
-        var zaehlen = fundstellen
-            .Where(fund => !fundstellen.Any(andere => andere.Firma != fund.Firma && andere.Von <= fund.Von && fund.Bis <= andere.Bis))
-            .Select(fund => fund.Firma)
-            .Distinct()
-            .ToList();
-        return zaehlen.Count == 1 ? firmen[zaehlen[0]] : null;
+        return fundstellen;
     }
 
     /// <summary>Whether the text confirms the Mandant <paramref name="mandantId"/> (see <see cref="BestaetigteFirma"/>).</summary>

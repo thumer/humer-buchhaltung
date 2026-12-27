@@ -30,9 +30,9 @@ public enum PostfachBelegUrteil
 /// <summary>
 /// The answer of the language model, read and checked: its judgement, the kind of document, and the position (from 1) of
 /// the firm it named in the list it was sent – null for „none of them“, „unclear“, a position outside the list, or when no
-/// list was sent.
+/// list was sent. <see cref="KeineFirma"/>: it said „none of them“, which is more than not knowing.
 /// </summary>
-public sealed record PostfachVorpruefungAntwort(PostfachBelegUrteil Beleg, PostfachBelegArt Art, int? Firma = null);
+public sealed record PostfachVorpruefungAntwort(PostfachBelegUrteil Beleg, PostfachBelegArt Art, int? Firma = null, bool KeineFirma = false);
 
 /// <summary>
 /// What the pre-check sends about one attachment: what the mail says (subject, sender), the file (name, media type, pages)
@@ -133,7 +133,9 @@ public static class PostfachVorpruefungRegeln
         - "unsicher": Lieferschein und Angebot, außer sie sind eindeutig kein Buchhaltungsbeleg; und alles, worüber du im Zweifel
           bist.
         - "nein": nur, was eindeutig kein Beleg ist: Allgemeine Geschäftsbedingungen, Werbung, Newsletter, Prospekte, Bilder oder
-          Texte aus einer E-Mail-Signatur, und private Unterlagen (Arzt, Schule, private Versicherung, Grüße).
+          Texte aus einer E-Mail-Signatur, private Unterlagen (Arzt, Schule, private Versicherung, Grüße), und was keinen Betrag
+          belegt, der zu zahlen oder bezahlt ist: Bedienungsanleitungen, Berichte, Protokolle, Präsentationen, Einladungen,
+          Veranstaltungsprogramme, leere Formulare.
         Im Zweifel "unsicher": Ein verlorener Beleg wiegt schwerer als ein übernommenes Blatt Werbung.
         Ist "textVorhanden" false (ein Foto, ein Scan), kennst du nur Absender, Betreff und Dateiname: dann "nein" nur, wenn diese
         eindeutig keinen Beleg zeigen, sonst "unsicher".
@@ -279,8 +281,9 @@ public static class PostfachVorpruefungRegeln
                 return null;
             }
 
-            int? firma = Text(root, "firma") is { } nummer && Nummern(anzahlFirmen).ToList().IndexOf(nummer) is >= 0 and var index ? index + 1 : null;
-            return new PostfachVorpruefungAntwort(urteil, art, firma);
+            var genannt = Text(root, "firma");
+            int? firma = genannt is { } nummer && Nummern(anzahlFirmen).ToList().IndexOf(nummer) is >= 0 and var index ? index + 1 : null;
+            return new PostfachVorpruefungAntwort(urteil, art, firma, anzahlFirmen > 0 && genannt == KeineFirma);
         }
         catch (JsonException)
         {
@@ -293,6 +296,8 @@ public static class PostfachVorpruefungRegeln
     /// Beleg“) contradicts itself and counts as „unsicher“. The Mandant is the one the model named among
     /// <paramref name="firmen"/>; it is confirmed only when <see cref="PostfachMerkmalRegeln"/> finds it in
     /// <paramref name="text"/> (the text of the document, null without one) – never by the model's word alone.
+    /// <see cref="PostfachBeurteilung.OhneBezug"/> needs all of it: the model is unsure whether it is a Beleg, names no kind of
+    /// Beleg, says that it belongs to none of the firms, and the text, which there must be, carries no mark of any of them.
     /// </summary>
     public static PostfachBeurteilung Beurteilen(PostfachVorpruefungAntwort? antwort, IReadOnlyList<PostfachFirma> firmen, string? text)
     {
@@ -305,7 +310,12 @@ public static class PostfachVorpruefungRegeln
         var urteil = antwort.Beleg == PostfachBelegUrteil.Nein && Belegarten.Contains(antwort.Art) ? PostfachBelegUrteil.Unsicher : antwort.Beleg;
         var firma = antwort.Firma is { } nummer && nummer >= 1 && nummer <= firmen.Count ? firmen[nummer - 1] : null;
         var bestaetigt = firma is not null && PostfachMerkmalRegeln.Bestaetigt(text, firmen, firma.MandantId);
-        return new PostfachBeurteilung(true, urteil, antwort.Art, firma?.MandantId, bestaetigt);
+        var ohneBezug = urteil == PostfachBelegUrteil.Unsicher
+            && antwort.KeineFirma
+            && !Belegarten.Contains(antwort.Art)
+            && !string.IsNullOrWhiteSpace(text)
+            && !PostfachMerkmalRegeln.NenntEineFirma(text, firmen);
+        return new PostfachBeurteilung(true, urteil, antwort.Art, firma?.MandantId, bestaetigt, ohneBezug);
     }
 
     /// <summary>

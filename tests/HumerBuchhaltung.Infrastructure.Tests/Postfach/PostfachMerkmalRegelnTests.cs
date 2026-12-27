@@ -77,6 +77,17 @@ public sealed class PostfachMerkmalRegelnTests
     }
 
     [TestMethod]
+    [DataRow("Rechnung an Sonnenstrom Muster GesbR", true)]
+    [DataRow("Sonnenstrom Muster GesbR an Bernd Beispiel Vermittlung", true, DisplayName = "Marks of two do not tell which, but name one")]
+    [DataRow("Jahresbericht des Vereins Beispielhausen", false)]
+    [DataRow("", false)]
+    [DataRow(null, false)]
+    public void NenntEineFirma_ForAnyMarkOfAnyMandant(string? text, bool erwartet)
+    {
+        Assert.AreEqual(erwartet, PostfachMerkmalRegeln.NenntEineFirma(text, Alle));
+    }
+
+    [TestMethod]
     public void ShortMarks_AreIgnored()
     {
         var firma = new PostfachFirma(Guid.NewGuid(), "A&B OG", "OG", ["A&B", "OG", " B.O.G ", ""]);
