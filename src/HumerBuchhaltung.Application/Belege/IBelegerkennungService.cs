@@ -44,6 +44,7 @@ public sealed record BelegErkennungVorbereitung(
 /// <summary>
 /// The last recognition of a Beleg as the Belegprüfung shows it. <see cref="VorschlagId"/> names the
 /// Vorschlag handed in to the Eingang; <see cref="VorschlagOffen"/> says whether it still waits there.
+/// <see cref="PartnerNachlesen"/>: the result was kept before address and IBAN of a new partner were; reading again gets them.
 /// </summary>
 public sealed record BelegErkennungView(
     Guid BelegId,
@@ -57,7 +58,8 @@ public sealed record BelegErkennungView(
     IReadOnlyList<NichtGefundenesFeld> NichtGefunden,
     IReadOnlyList<string> Hinweise,
     IReadOnlyList<string> FehltFuerVorschlag,
-    PartnerVorschlag? NeuerPartner = null);
+    PartnerVorschlag? NeuerPartner = null,
+    bool PartnerNachlesen = false);
 
 public enum BelegErkennungFehler
 {

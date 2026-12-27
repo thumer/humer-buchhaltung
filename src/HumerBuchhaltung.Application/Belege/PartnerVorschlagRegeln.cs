@@ -115,6 +115,22 @@ public static partial class PartnerVorschlagRegeln
     }
 
     /// <summary>
+    /// The proposal from what a result kept before 27.12.2026 still says of the partner („Muster GmbH, UID DE…“): name and UID
+    /// and with it the country, never an address. Null without a name.
+    /// </summary>
+    public static PartnerVorschlag? AusGelesen(string? gelesen)
+    {
+        const string VorUid = "UID ";
+        if (string.IsNullOrWhiteSpace(gelesen) || gelesen.StartsWith(VorUid, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var trennung = gelesen.LastIndexOf(", " + VorUid, StringComparison.Ordinal);
+        return trennung < 0 ? Aus(gelesen, null, null, null) : Aus(gelesen[..trennung], gelesen[(trennung + 2 + VorUid.Length)..], null, null);
+    }
+
+    /// <summary>
     /// „Beispielstraße 5, 01067 Musterstadt, Deutschland“ in its parts. Without a postal code nothing tells street and town
     /// apart: then only the country is taken.
     /// </summary>

@@ -113,6 +113,8 @@ interface Bearbeiten extends Gemeinsam {
   sicherheit?: FeldSicherheit
   /** What the recognition read of a partner that does not exist yet: offered below the partner field, to be created in one click. */
   neuerPartner?: PartnerVorschlag | null
+  /** Given when `neuerPartner` comes from an older result without the address: reads the Beleg again (charged, fills the form anew). */
+  onPartnerNachlesen?: () => void
   /**
    * The reported period the page explains already („2. Quartal 2026“, an opened reported Buchung): the hint while typing
    * says nothing more about it, only about another reported period the dates would move the Buchung into.
@@ -174,6 +176,7 @@ function Formular({
   cancelLabel = 'Abbrechen',
   sicherheit,
   neuerPartner,
+  onPartnerNachlesen,
   bekannterMeldezeitraum,
   bekannteZaehlauskunft,
   nurWennGeaendert,
@@ -188,7 +191,12 @@ function Formular({
   const schluessel = stammdaten.steuerschluessel
   const schema = useMemo(() => buchungSchema(stammdaten.partner, stammdaten.steuerschluessel), [stammdaten.partner, stammdaten.steuerschluessel])
   // A stored Buchung (changed only when something changed) keeps its private shares; a new one may take the Kategorie's usual one.
-  const [startwerte] = useState(() => entwurf?.werte ?? zuWerte(initial, stammdaten, betraegeLautBeleg, nurWennGeaendert === true))
+  const [startwerte] = useState(() => {
+    if (entwurf) return entwurf.werte
+    const werte = zuWerte(initial, stammdaten, betraegeLautBeleg, nurWennGeaendert === true)
+    // The name read stands in the field from the start, also while the partner has still to be created.
+    return werte.partnerName === '' && neuerPartner ? { ...werte, partnerName: neuerPartner.name } : werte
+  })
   // The focus goes to the first error on the page (fokusAufErstenFehler), not in the order fields registered.
   const form = useForm<BuchungWerte>({ defaultValues: startwerte, resolver: zodResolver(schema), shouldFocusError: false })
   const formular = useRef<HTMLFormElement>(null)
@@ -598,6 +606,7 @@ function Formular({
             art={art}
             text={partnerName}
             vorschlag={neuerPartner}
+            onNachlesen={onPartnerNachlesen}
             stammdaten={stammdaten}
             positionen={alleWerte}
             abgelehnt={errors.partnerName !== undefined}
