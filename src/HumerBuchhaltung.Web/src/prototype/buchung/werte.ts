@@ -149,6 +149,11 @@ export function betragsEingaben(positionen: readonly PositionWerte[], betragsart
   }))
 }
 
+/** The first position still without a Steuerschlüssel (the recognition leaves it open where a person has to choose), or -1. */
+export function ohneSchluessel(positionen: readonly Pick<PositionWerte, 'steuerschluessel'>[]): number {
+  return positionen.findIndex((position) => position.steuerschluessel === '')
+}
+
 /** Whether the tax typed from the Beleg differs from the one the rate gives. */
 export function ustWeichtAb(position: Pick<PositionWerte, 'ustManuell'>, betraege: PositionsBetraege | null | undefined): boolean {
   return Boolean(betraege && position.ustManuell && betraege.umsatzsteuer !== betraege.berechneteUmsatzsteuer)
@@ -289,8 +294,8 @@ export function zuEingabe(werte: BuchungWerte, basis: BuchungEingabe, stammdaten
       return {
         bezeichnung: position.bezeichnung.trim() || (kategorieVon(stammdaten.kategorien, position.kategorieId)?.name ?? ''),
         kategorieId: position.kategorieId,
-        // The schema guarantees a key; '' never reaches here.
-        steuerschluessel: (position.steuerschluessel || standardSchluessel(werte.art, stammdaten.steuerschluessel)) as SteuerschluesselKey,
+        // The schema guarantees a key. No other one takes its place: without a key the server refuses the Buchung.
+        steuerschluessel: position.steuerschluessel as SteuerschluesselKey,
         ...amounts,
         privatanteilProzent: privat,
       }
@@ -346,11 +351,11 @@ export function buchungSchema(partner: readonly Partner[], schluessel: readonly 
   return z.object({
     art: z.enum(['Einnahme', 'Ausgabe']),
     partnerName: z.string().superRefine((name, context) => {
-      if (name.trim() === '') context.addIssue({ code: 'custom', message: 'Bitte den Geschäftspartner eintippen und aus der Liste wählen.' })
+      if (name.trim() === '') context.addIssue({ code: 'custom', message: 'Bitte den Geschäftspartner eintippen und aus der Liste wählen oder neu anlegen.' })
       else if (!findePartner(partner, name))
         context.addIssue({
           code: 'custom',
-          message: `„${name.trim()}“ ist kein bekannter Partner. Bitte einen aus der Liste wählen (Pfeil nach unten); neue Partner kommen in den Stammdaten unter „Geschäftspartner“ dazu.`,
+          message: `„${name.trim()}“ ist noch kein Geschäftspartner. Bitte einen aus der Liste wählen (Pfeil nach unten) oder gleich hier neu anlegen.`,
         })
     }),
     belegnummer: z.string().trim().min(1, 'Bitte die Belegnummer eintragen, wie sie auf dem Beleg steht.'),

@@ -53,6 +53,20 @@ export interface ErkannteBuchung {
   }[]
 }
 
+/**
+ * What was read of a Geschäftspartner the Mandant does not have yet, named as the fields of the Stammdaten. `country` is
+ * null when the Beleg does not say it: a person has to.
+ */
+export interface PartnerVorschlag {
+  name: string
+  uid: string | null
+  street: string | null
+  postalCode: string | null
+  city: string | null
+  country: string | null
+  ibans: string[]
+}
+
 /** The kept result of the last recognition of a Beleg. With `vorschlagId` a Vorschlag went to the Eingang. */
 export interface BelegErkennung {
   belegId: string
@@ -66,6 +80,8 @@ export interface BelegErkennung {
   nichtGefunden: NichtGefunden[]
   hinweise: string[]
   fehltFuerVorschlag: string[]
+  /** Only when no known partner fits; null also in results kept before this was read. */
+  neuerPartner?: PartnerVorschlag | null
 }
 
 const base = (mandantId: string) => `/mandanten/${mandantId}/belege`

@@ -341,9 +341,9 @@ Mehrere Zeilen der Tabelle tragen den Stand „gegen Azure nicht erprobt“ (Bel
 
 ### 10.3 Kleine Verbesserungen aus der ersten Nutzung von M3
 
-Beim Erfassen von drei Jahren aufgefallen, nicht begonnen und nicht entschieden. Jede ist eine eigene kleine Änderung mit eigenem Pull Request.
+Beim Erfassen von drei Jahren aufgefallen; was nicht als erledigt dasteht, ist nicht begonnen und nicht entschieden. Jede ist eine eigene kleine Änderung mit eigenem Pull Request.
 
-1. **Geschäftspartner beim Buchen anlegen:** Ein neuer Partner lässt sich nur unter Stammdaten anlegen; wer dafür das Buchungsformular verlässt, verliert die begonnene Eingabe. Im Entwurf einer Rechnung gibt es das Anlegen im selben Formular schon (`src/rechnungen`).
+1. **Geschäftspartner beim Buchen anlegen: erledigt am 27.12.2026.** Unter dem Feld steht, was der Beleg über einen neuen Partner sagt, und ein Klick legt ihn an; ohne gelesenen Beleg genügt der eingetippte Name (`src/prototype/buchung/NeuerPartner.tsx`, `docs/BELEGERKENNUNG.md`). Im selben Schritt: „Buchen“ ist gesperrt und die Summe zeigt „–“, solange ein Steuerschlüssel fehlt; im gemeinsamen Postfachordner wird weniger gefragt (`docs/POSTFACH.md`, Abschnitt 4).
 2. **Steuerschlüssel für eine Privatperson:** Die Auswahl heißt auch dort „20 % Vorsteuer“, „10 % Vorsteuer“, „Ohne Vorsteuer“, obwohl es keine Vorsteuer gibt. Gehört zu „eigener Steuerschlüssel für Einnahmen einer Privatperson“ (S4-3).
 3. **Arbeitsmittel und sein Kauf:** Im Formular eines Arbeitsmittels lässt sich keine Kaufbuchung wählen (`buchungId` wird nur weitergereicht). Ohne Kaufbuchung hat ein Arbeitsmittel keinen Beleg, und eine eigens angelegte Kaufbuchung lässt sich nicht als seine Anschaffung verknüpfen. Die zwei 2026 erfassten Arbeitsmittel von M3 haben deshalb weder Kaufbuchung noch Beleg. Gehört zu „Zugang aus einer Eingangsrechnung“ (S1-5).
 4. **Abschreibung nach einer Übernahme:** Text des Hinweises, Summenzeile und ein „bewusst so“ (Zeile „Befund: Abschreibung …“). Der Text und die Summenzeile lassen sich ohne die Antwort der Steuerberatung berichtigen.

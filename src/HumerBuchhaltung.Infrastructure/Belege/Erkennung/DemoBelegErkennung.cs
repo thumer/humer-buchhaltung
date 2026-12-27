@@ -331,6 +331,7 @@ internal sealed class DemoBelegErkennung : IBelegErkennung
             Seiten = 1,
             Belegart = E(ErkannteBelegart.Rechnung, 0.96),
             AusstellerName = E("Bürobedarf Muster GmbH", 0.97),
+            AusstellerUid = E("ATU55554444", 0.95),
             AusstellerAnschrift = E("Papierweg 2, 4020 Linz", 0.9),
             EmpfaengerName = E(Vermittlung, 0.95),
             Belegnummer = E("BM-2026-0457", 0.96),

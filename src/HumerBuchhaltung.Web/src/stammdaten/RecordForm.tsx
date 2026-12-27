@@ -206,6 +206,7 @@ export function RecordForm({
   mandantId,
   fields,
   data,
+  start,
   submitLabel,
   onSubmit,
   onCancel,
@@ -215,6 +216,8 @@ export function RecordForm({
   fields: FieldDef[]
   /** The record to change, or null for a new one. */
   data: RecordData | null
+  /** What a new record starts with, as far as it is known; fields left out are empty. */
+  start?: RecordData
   submitLabel: string
   onSubmit: (data: RecordData) => Promise<unknown>
   onCancel?: () => void
@@ -227,7 +230,7 @@ export function RecordForm({
     handleSubmit,
     setError,
     formState: { errors, isSubmitting, isDirty },
-  } = useForm<FormValues>({ defaultValues: toFormValues(fields, data), resolver: zodResolver(schema) as never })
+  } = useForm<FormValues>({ defaultValues: toFormValues(fields, data ?? start ?? null), resolver: zodResolver(schema) as never })
   // What the other fields hold decides what some fields offer and whether they show.
   const values = useWatch({ control }) as FormSnapshot
   const { veranlagung, betrieb } = useBereiche(mandantId, useJahr())
