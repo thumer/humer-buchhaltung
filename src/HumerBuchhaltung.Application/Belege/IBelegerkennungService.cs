@@ -28,13 +28,15 @@ public sealed record NichtGefundenesFeld(string Feld, string Label, string? Gele
 /// What the mapping rules made of a recognition: the Buchung as far as it is known (unknown parts
 /// empty), the fields that were read with their confidence, what was not found, hints for the person,
 /// and what is still missing for a Vorschlag in the Eingang (empty: one was handed in).
+/// <see cref="NeuerPartner"/>: the Stammdaten read of a partner the Mandant does not have yet, for a person to create.
 /// </summary>
 public sealed record BelegErkennungVorbereitung(
     BuchungData Buchung,
     IReadOnlyList<ErkanntesBuchungsfeld> Felder,
     IReadOnlyList<NichtGefundenesFeld> NichtGefunden,
     IReadOnlyList<string> Hinweise,
-    IReadOnlyList<string> FehltFuerVorschlag)
+    IReadOnlyList<string> FehltFuerVorschlag,
+    PartnerVorschlag? NeuerPartner = null)
 {
     public bool Vollstaendig => FehltFuerVorschlag.Count == 0;
 }
@@ -54,7 +56,8 @@ public sealed record BelegErkennungView(
     IReadOnlyList<ErkanntesBuchungsfeld> Felder,
     IReadOnlyList<NichtGefundenesFeld> NichtGefunden,
     IReadOnlyList<string> Hinweise,
-    IReadOnlyList<string> FehltFuerVorschlag);
+    IReadOnlyList<string> FehltFuerVorschlag,
+    PartnerVorschlag? NeuerPartner = null);
 
 public enum BelegErkennungFehler
 {

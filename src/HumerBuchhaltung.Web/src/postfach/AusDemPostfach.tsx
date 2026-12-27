@@ -17,7 +17,7 @@ import { Disclosure } from '../ui/Disclosure.tsx'
 import { Notice } from '../ui/Feedback.tsx'
 import { formatBytes, formatDateTime } from '../ui/format.ts'
 import { useToast } from '../ui/Toast.tsx'
-import { mitHinweis, zuletztAbgeholt } from './texte.ts'
+import { mitHinweis, nichtsWartet, zuletztAbgeholt } from './texte.ts'
 import { Zuordnen } from './Zuordnen.tsx'
 
 /**
@@ -100,8 +100,8 @@ export function AusDemPostfach({ mandantId }: { mandantId: string }) {
             ))}
           </ul>
         </Disclosure>
-      ) : daten.zuKlaeren.length === 0 && daten.zuordnen.length === 0 ? (
-        <p className="text-ink-muted">Noch keine E-Mail abgeholt.</p>
+      ) : daten.zuKlaeren.length === 0 && daten.zuordnen.length === 0 && daten.zuordnenVerborgen === 0 ? (
+        <p className="max-w-prose text-ink-muted">{nichtsWartet(daten.ordner)}</p>
       ) : null}
     </section>
   )

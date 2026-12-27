@@ -231,7 +231,7 @@ public sealed class PostfachVorpruefungRegelnTests
     {
         var antwort = PostfachVorpruefungRegeln.Lesen($$"""{"beleg":"ja","art":"Rechnung","firma":"{{firma}}"}""", 3);
 
-        Assert.AreEqual(new PostfachVorpruefungAntwort(PostfachBelegUrteil.Ja, PostfachBelegArt.Rechnung, erwartet), antwort);
+        Assert.AreEqual(new PostfachVorpruefungAntwort(PostfachBelegUrteil.Ja, PostfachBelegArt.Rechnung, erwartet, KeineFirma: firma == "keine"), antwort);
     }
 
     [TestMethod]
@@ -289,6 +289,23 @@ public sealed class PostfachVorpruefungRegelnTests
         Assert.AreEqual(new PostfachBeurteilung(true, PostfachBelegUrteil.Ja, PostfachBelegArt.Rechnung, Pv.MandantId, false), PostfachVorpruefungRegeln.Beurteilen(antwort, Drei, "Rechnung an Erika Muster"), "Named, but not found: the model's guess.");
         Assert.AreEqual(new PostfachBeurteilung(true, PostfachBelegUrteil.Ja, PostfachBelegArt.Rechnung, Pv.MandantId, false), PostfachVorpruefungRegeln.Beurteilen(antwort, Drei, null), "Without text nothing is confirmed.");
         Assert.AreEqual(new PostfachBeurteilung(true, PostfachBelegUrteil.Ja, PostfachBelegArt.Rechnung, Pv.MandantId, false), PostfachVorpruefungRegeln.Beurteilen(antwort, Drei, "Rechnung an Bernd Beispiel Vermittlung"), "The text says another Mandant.");
+    }
+
+    [TestMethod]
+    [DataRow(PostfachBelegUrteil.Unsicher, PostfachBelegArt.Sonstiges, true, "Programm des Vereinsabends", true, DisplayName = "Unsure, no kind of Beleg, no firm")]
+    [DataRow(PostfachBelegUrteil.Unsicher, PostfachBelegArt.Angebot, true, "Angebot an Familie Fremd", true, DisplayName = "An offer to someone else")]
+    [DataRow(PostfachBelegUrteil.Ja, PostfachBelegArt.Sonstiges, true, "Programm des Vereinsabends", false, DisplayName = "A Beleg after all: a person is asked")]
+    [DataRow(PostfachBelegUrteil.Unsicher, PostfachBelegArt.Rechnung, true, "Rechnung an Familie Fremd", false, DisplayName = "An invoice: a person is asked")]
+    [DataRow(PostfachBelegUrteil.Nein, PostfachBelegArt.Mahnung, true, "Mahnung an Familie Fremd", false, DisplayName = "A no that contradicts itself: a person is asked")]
+    [DataRow(PostfachBelegUrteil.Unsicher, PostfachBelegArt.Sonstiges, false, "Programm des Vereinsabends", false, DisplayName = "Which firm is unclear")]
+    [DataRow(PostfachBelegUrteil.Unsicher, PostfachBelegArt.Sonstiges, true, null, false, DisplayName = "A photo without text")]
+    [DataRow(PostfachBelegUrteil.Unsicher, PostfachBelegArt.Sonstiges, true, "Vertrag mit Sonnenstrom Muster GesbR", false, DisplayName = "A firm is named in the text")]
+    public void Beurteilen_WithoutAnyRelation_OnlyWhenEverythingSaysSo(PostfachBelegUrteil beleg, PostfachBelegArt art, bool keineFirma, string? text, bool erwartet)
+    {
+        var beurteilung = PostfachVorpruefungRegeln.Beurteilen(new PostfachVorpruefungAntwort(beleg, art, null, keineFirma), Drei, text);
+
+        Assert.AreEqual(erwartet, beurteilung.OhneBezug);
+        Assert.IsFalse(PostfachVorpruefungRegeln.Ergebnis(beurteilung).Zurueckhalten, "The folder of one Mandant holds back only a clear no.");
     }
 
     [TestMethod]

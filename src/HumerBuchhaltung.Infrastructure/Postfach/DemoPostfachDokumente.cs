@@ -145,7 +145,7 @@ internal static class DemoPostfachDokumente
             "141,84"),
         [Buerobedarf] = DemoBelegeSeeder.Invoice(
             "Bürobedarf Muster GmbH",
-            "Papierweg 2, 4020 Linz",
+            "Papierweg 2, 4020 Linz, UID ATU55554444",
             "Rechnung BM-2026-0457",
             "Rechnungsdatum 14.12.2026 · Lieferung 14.12.2026",
             [("Druckerpatronen schwarz 2 Stück", "39,90")],

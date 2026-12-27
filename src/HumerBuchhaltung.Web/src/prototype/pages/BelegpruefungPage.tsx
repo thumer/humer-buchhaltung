@@ -684,6 +684,7 @@ function Angaben({
             key={daten?.erkanntAm ?? 'ohne-erkennung'}
             initial={daten ? eingabeAusErkennung(daten, beleg) : startVon(beleg)}
             sicherheit={daten ? sicherheitAusErkennung(daten) : undefined}
+            neuerPartner={daten?.neuerPartner}
             stammdaten={stammdaten}
             regelwerkJahr={regelwerkJahr}
             hotkeys={aktiv && !erkennen.isPending}

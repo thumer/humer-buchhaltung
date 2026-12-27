@@ -102,6 +102,83 @@ public sealed class BelegerkennungRegelnTests
         Assert.IsTrue(result.Felder.Any(feld => feld.Feld == "iban"), "Payment details are shown beside the result.");
     }
 
+    private static ErkannterBeleg VonUnbekannt(ErkannteBelegart art = ErkannteBelegart.Rechnung) => new()
+    {
+        Quelle = "Test",
+        Belegart = E(art),
+        AusstellerName = E("Muster Handel SE"),
+        AusstellerUid = E("DE 987 654 321"),
+        AusstellerAnschrift = E("Musterweg 5, 01067 Musterstadt"),
+        Belegnummer = E("RE-1"),
+        Belegdatum = E(Day(12, 23)),
+        SummeNetto = E(50m),
+        SummeUmsatzsteuer = E(0m),
+        SummeBrutto = E(50m),
+        Iban = E("DE02 1203 0000 0000 2020 51"),
+    };
+
+    [TestMethod]
+    public void UnknownPartner_IsProposedWithWhatTheBelegSays_NeverCreated()
+    {
+        var result = BelegerkennungRegeln.Vorbereiten(VonUnbekannt(), Kontext);
+
+        Assert.IsNull(result.Buchung.GeschaeftspartnerId);
+        var neu = result.NeuerPartner!;
+        Assert.AreEqual(
+            ("Muster Handel SE", "DE987654321", "Musterweg 5", "01067", "Musterstadt", "DE"),
+            (neu.Name, neu.Uid, neu.Street, neu.PostalCode, neu.City, neu.Country));
+        CollectionAssert.AreEqual(new[] { "DE02120300000000202051" }, neu.Ibans.ToArray());
+    }
+
+    [TestMethod]
+    public void KnownPartner_IsNotProposed()
+    {
+        Assert.IsNull(BelegerkennungRegeln.Vorbereiten(Gutschrift(), Kontext).NeuerPartner);
+    }
+
+    [TestMethod]
+    public void SeveralPartnersThatFit_AreChosenFrom_NotAddedTo()
+    {
+        var doppelt = Kontext with
+        {
+            Partner = [new ErkennungsPartner(Guid.NewGuid(), "Muster Handel SE", null, null, null), new ErkennungsPartner(Guid.NewGuid(), "Muster Handel", null, null, null)],
+        };
+        var gleicheUid = Kontext with
+        {
+            Partner = [new ErkennungsPartner(Guid.NewGuid(), "Eins", "DE987654321", null, null), new ErkennungsPartner(Guid.NewGuid(), "Zwei", "DE987654321", null, null)],
+        };
+
+        Assert.IsNull(BelegerkennungRegeln.Vorbereiten(VonUnbekannt(), doppelt).NeuerPartner);
+        Assert.IsNull(BelegerkennungRegeln.Vorbereiten(VonUnbekannt(), gleicheUid).NeuerPartner);
+    }
+
+    [TestMethod]
+    [DataRow(ErkannteBelegart.Gutschrift)]
+    [DataRow(ErkannteBelegart.Lieferantengutschrift)]
+    public void IbanOfACredit_IsTheMandantsOwn_AndNotProposed(ErkannteBelegart art)
+    {
+        var neu = BelegerkennungRegeln.Vorbereiten(VonUnbekannt(art), Kontext).NeuerPartner!;
+
+        Assert.AreEqual("Muster Handel SE", neu.Name);
+        Assert.IsEmpty(neu.Ibans);
+    }
+
+    [TestMethod]
+    public void CustomerOfAnOwnInvoice_IsProposedWithoutTheAddressAndIbanOfTheMandant()
+    {
+        var eigene = VonUnbekannt() with
+        {
+            AusstellerName = E("Muster Anna u Bernd"),
+            AusstellerUid = E("ATU12345678"),
+            EmpfaengerName = E("Neukunde Beispiel GmbH"),
+        };
+
+        var neu = BelegerkennungRegeln.Vorbereiten(eigene, Kontext).NeuerPartner!;
+
+        Assert.AreEqual(("Neukunde Beispiel GmbH", null, null, null), (neu.Name, neu.Street, neu.City, neu.Country));
+        Assert.IsEmpty(neu.Ibans);
+    }
+
     [TestMethod]
     public void Rechnung_With20And10Percent_BecomesOnePositionPerRate_KeyByTheAmounts()
     {

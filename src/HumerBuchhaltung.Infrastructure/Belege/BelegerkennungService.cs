@@ -270,7 +270,8 @@ internal sealed partial class BelegerkennungService(
             vorbereitung.Felder,
             vorbereitung.NichtGefunden,
             vorbereitung.Hinweise,
-            vorbereitung.FehltFuerVorschlag);
+            vorbereitung.FehltFuerVorschlag,
+            vorbereitung.NeuerPartner);
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Beleg {BelegId} recognised: {Fields} fields, {Missing} not found, Vorschlag {Proposed}, {ElapsedMs} ms.")]

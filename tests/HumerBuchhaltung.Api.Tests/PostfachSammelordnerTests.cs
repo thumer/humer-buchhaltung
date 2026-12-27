@@ -387,14 +387,18 @@ public sealed class PostfachSammelordnerTests
     }
 
     [TestMethod]
-    public async Task Sammelordner_NoBeleg_LeavesOnlyTheLook_AndIsNotReadAgain()
+    [DataRow(false, DisplayName = "A clear no")]
+    [DataRow(true, DisplayName = "Unsure, but without any relation to a firm")]
+    public async Task Sammelordner_NoBeleg_LeavesOnlyTheLook_AndIsNotReadAgain(bool ohneBezug)
     {
         using var familie = await FamilieAsync();
         var marker = PostfachSamples.Neu();
         var betreff = $"Befund-{marker}";
         var absender = $"praxis-{marker}@example.invalid";
         var dateiname = $"Arztbrief-{marker}.pdf";
-        s_urteil.Antworten[dateiname] = FakeVorpruefung.Nein(PostfachBelegArt.Sonstiges);
+        s_urteil.Antworten[dateiname] = ohneBezug
+            ? new PostfachBeurteilung(true, PostfachBelegUrteil.Unsicher, PostfachBelegArt.Sonstiges, null, false, OhneBezug: true)
+            : FakeVorpruefung.Nein(PostfachBelegArt.Sonstiges);
         s_fakes.Microsoft.Legen(familie.OrdnerKennung, new FakeNachricht($"mail-{marker}", PostfachSamples.Empfangen, absender, betreff, [PostfachSamples.Pdf($"brief-{marker}", dateiname)]));
 
         var ergebnis = await AbholenAsync(familie.Beide, familie.PostfachA);

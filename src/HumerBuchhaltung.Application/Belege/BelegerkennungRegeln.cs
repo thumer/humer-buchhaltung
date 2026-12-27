@@ -33,7 +33,8 @@ public sealed record ErkennungsAnlage(Guid Id, string Name, Guid StandortId, str
 /// <item><b>Art and partner:</b> a Gutschrift of a customer is an Einnahme from its issuer; a document
 /// issued by the Mandant itself is an Einnahme from its recipient; everything else is an Ausgabe to its
 /// issuer. The partner is matched within the Mandant by UID, then by normalised name, and only when
-/// exactly one fits. A partner is never created.</item>
+/// exactly one fits. A partner is never created; where none fits, what was read of it is handed on as a proposal
+/// (<see cref="PartnerVorschlagRegeln"/>).</item>
 /// <item><b>Kategorie</b> is the partner's usual one, if it fits the Art.</item>
 /// <item><b>Amounts:</b> one Position per tax rate, from the tax summary of the document, else from its
 /// lines, else from its totals. Netto + Umsatzsteuer = Brutto to the cent; where the document does not
@@ -158,11 +159,14 @@ public static class BelegerkennungRegeln
         /// <summary>A credit of a supplier: the amounts are booked negative.</summary>
         private bool _negativ;
 
+        /// <summary>What was read of a partner the Mandant does not have yet.</summary>
+        private PartnerVorschlag? _neuerPartner;
+
         public BelegErkennungVorbereitung Run()
         {
             var (art, partnerName, partnerUid, mandantSeiteUid) = ArtUndSeite();
             Pruefe(mandantSeiteUid);
-            var partner = Partner(partnerName, partnerUid);
+            var partner = Partner(art, partnerName, partnerUid);
 
             var belegnummer = Belegnummer();
             var belegdatum = Feld("belegdatum", "Belegdatum", beleg.Belegdatum, Datum, required: true);
@@ -217,7 +221,7 @@ public static class BelegerkennungRegeln
             Sicherheiten();
 
             var buchung = new BuchungData(art, partner?.Id, belegnummer, belegdatum, leistungsdatum, zahlungsdatum, zahlungsweg, anlage, null, positionen);
-            return new BelegErkennungVorbereitung(buchung, [.. _felder], [.. _nichtGefunden], [.. _hinweise.Distinct()], [.. _fehlt.Distinct()]);
+            return new BelegErkennungVorbereitung(buchung, [.. _felder], [.. _nichtGefunden], [.. _hinweise.Distinct()], [.. _fehlt.Distinct()], _neuerPartner);
         }
 
         // --- Art, partner, Mandant ------------------------------------------------------------------
@@ -310,12 +314,13 @@ public static class BelegerkennungRegeln
             return byName.Count == 1 ? (byName[0], name) : (null, null);
         }
 
-        private ErkennungsPartner? Partner(Erkannt<string>? name, Erkannt<string>? uid)
+        private ErkennungsPartner? Partner(BuchungArt art, Erkannt<string>? name, Erkannt<string>? uid)
         {
             var gelesenUid = KompakteUid(uid?.Wert);
             var gelesenName = NormalisierterName(name?.Wert);
             var (found, quelle) = FindePartner(name, uid);
-            if (found is null && gelesenName is not null && kontext.Partner.Count(partner => NormalisierterName(partner.Name) == gelesenName) > 1)
+            var mehrereMitNamen = found is null && gelesenName is not null && kontext.Partner.Count(partner => NormalisierterName(partner.Name) == gelesenName) > 1;
+            if (mehrereMitNamen)
             {
                 _hinweise.Add($"Mehrere Geschäftspartner heißen wie „{name!.Wert.Trim()}“; bitte den richtigen wählen.");
             }
@@ -337,7 +342,20 @@ public static class BelegerkennungRegeln
             _fehlt.Add("Geschäftspartner");
             if (gelesen.Length > 0)
             {
-                _hinweise.Add($"Kein Geschäftspartner passt zu „{gelesen}“. Bitte einen wählen oder unter Stammdaten anlegen; angelegt wird hier nichts von selbst.");
+                _hinweise.Add($"Kein Geschäftspartner passt zu „{gelesen}“. Bitte einen wählen oder ihn beim Feld „Geschäftspartner“ neu anlegen; von selbst wird keiner angelegt.");
+            }
+
+            // Several fit: one of them is to be chosen, not another one created.
+            if (!mehrereMitNamen && !(gelesenUid is not null && kontext.Partner.Any(partner => KompakteUid(partner.Uid) == gelesenUid)))
+            {
+                // Address and IBAN are read of the issuer only. The IBAN is that of the partner only where the Mandant pays:
+                // on a credit it is the Mandant's own.
+                var vomAussteller = ReferenceEquals(name, beleg.AusstellerName);
+                _neuerPartner = PartnerVorschlagRegeln.Aus(
+                    name?.Wert,
+                    uid?.Wert,
+                    vomAussteller ? beleg.AusstellerAnschrift?.Wert : null,
+                    vomAussteller && art == BuchungArt.Ausgabe && !_negativ ? beleg.Iban?.Wert : null);
             }
 
             return null;

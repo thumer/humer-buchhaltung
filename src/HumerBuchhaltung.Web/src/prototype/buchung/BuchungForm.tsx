@@ -5,10 +5,12 @@ import { Plus } from 'lucide-react'
 import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Controller, FormProvider, useFieldArray, useForm, useWatch, type FieldErrors, type FieldPath } from 'react-hook-form'
 import { duplicateHintsQuery } from '../../api/belege.ts'
+import type { PartnerVorschlag } from '../../api/belegerkennung.ts'
 import { doppelteAusFehler, einordnungQuery, istDoppelterBeleg, type BuchungEinordnung, type GeschaeftsfallTreffer, type Zaehlauskunft } from '../../api/buchungen.ts'
 import { ApiError } from '../../api/client.ts'
 import { errorText } from '../../api/queries.ts'
 import { betraegeQuery } from '../../api/regelwerke.ts'
+import type { RecordData } from '../../api/stammdaten.ts'
 import { useBereiche } from '../../app/bereiche.ts'
 import { useMandantId } from '../../app/mandantContext.ts'
 import { Button, TextButton } from '../../ui/Button.tsx'
@@ -19,10 +21,11 @@ import { formatDate, formatEuro } from '../../ui/format.ts'
 import { Kbd, keyShortcuts, useHotkey } from '../../ui/Keyboard.tsx'
 import { Segmented } from '../../ui/Segmented.tsx'
 import { useToast } from '../../ui/Toast.tsx'
-import type { BuchungArt, BuchungEingabe, PrototypStammdaten, Sicherheit, Zahlungsweg } from '../model.ts'
+import type { BuchungArt, BuchungEingabe, Partner, PrototypStammdaten, Sicherheit, Zahlungsweg } from '../model.ts'
 import { BuchungAnsicht } from './BuchungAnsicht.tsx'
 import { DublettenListe, stopptBeimSpeichern } from './DublettenListe.tsx'
 import { SchonGebucht, stopTitel, useFokusNachEntscheidung, zurBestehendenBuchung, type NeuEingegeben, type Zusammenlegen } from './SchonGebucht.tsx'
+import { NeuerPartner, NeuerPartnerDialog } from './NeuerPartner.tsx'
 import { PositionFelder } from './PositionFelder.tsx'
 import { Summen, mitMarke } from './Teile.tsx'
 import { useFokusDanach } from './useFokusDanach.ts'
@@ -37,6 +40,7 @@ import {
   formFeldVon,
   kategorieVon,
   leerePosition,
+  ohneSchluessel,
   passenderSchluessel,
   schluesselVon,
   zahlungswege,
@@ -107,6 +111,8 @@ interface Bearbeiten extends Gemeinsam {
   cancelLabel?: string
   /** Marks for values a recognition was unsure about (see `sicherheitAusErkannt`); a mark goes once the field is changed. */
   sicherheit?: FeldSicherheit
+  /** What the recognition read of a partner that does not exist yet: offered below the partner field, to be created in one click. */
+  neuerPartner?: PartnerVorschlag | null
   /**
    * The reported period the page explains already („2. Quartal 2026“, an opened reported Buchung): the hint while typing
    * says nothing more about it, only about another reported period the dates would move the Buchung into.
@@ -167,6 +173,7 @@ function Formular({
   onCancel,
   cancelLabel = 'Abbrechen',
   sicherheit,
+  neuerPartner,
   bekannterMeldezeitraum,
   bekannteZaehlauskunft,
   nurWennGeaendert,
@@ -185,7 +192,7 @@ function Formular({
   // The focus goes to the first error on the page (fokusAufErstenFehler), not in the order fields registered.
   const form = useForm<BuchungWerte>({ defaultValues: startwerte, resolver: zodResolver(schema), shouldFocusError: false })
   const formular = useRef<HTMLFormElement>(null)
-  const { control, register, handleSubmit, setValue, getValues, setError, setFocus, reset, formState } = form
+  const { control, register, handleSubmit, setValue, getValues, setError, clearErrors, setFocus, reset, formState } = form
   const { isSubmitting, isDirty, errors } = formState
   const positionen = useFieldArray({ control, name: 'positionen' })
   const toast = useToast()
@@ -205,6 +212,8 @@ function Formular({
   const [begruendungFokus, setBegruendungFokus] = useState(false)
   const [bearbeitet, setBearbeitet] = useState<ReadonlySet<string>>(() => new Set(entwurf?.bearbeitet))
   const [uebernommen, setUebernommen] = useState<string | null>(null)
+  // The short form of a new partner, with what it starts with.
+  const [partnerAnlegen, setPartnerAnlegen] = useState<RecordData | null>(null)
   // The server stopped because the same business case seems booked already: the decision is shown for these values; „Ist
   // etwas anderes – trotzdem buchen“ saves them anyway.
   const [dublette, setDublette] = useState<{
@@ -255,6 +264,9 @@ function Formular({
   // Per position only while the answer is for as many positions as there are now.
   const jePosition = betraege.data?.positionen.length === alleWerte.length ? betraege.data.positionen : undefined
   const summen = betraege.data ? alsBetraege(betraege.data.summe) : { netto: 0, ust: 0, brutto: 0 }
+  // Without a Steuerschlüssel nothing is calculated and nothing can be booked: the form waits for the choice and says so.
+  const schluesselFehltBei = ohneSchluessel(alleWerte)
+  const schluesselFehlt = schluesselFehltBei >= 0
 
   // Hints at Buchungen that may be the same business case, asked once typing pauses – with what the Buchung brings along
   // (Beleg, bank line, payment), which the rule weighs as saving does.
@@ -336,8 +348,7 @@ function Formular({
   }, [stammdaten, art])
 
   /** A known partner proposes his usual Kategorie and Steuerschlüssel for the first position, unless the person chose them already. */
-  function vorbelegen(partnerId: string) {
-    const partner = stammdaten.partner.find((entry) => entry.id === partnerId)
+  function vorbelegen(partner: Pick<Partner, 'standardKategorieId' | 'standardSteuerschluessel'> | undefined) {
     const kategorie = kategorieVon(stammdaten.kategorien, partner?.standardKategorieId)
     if (!partner || !kategorie || kategorie.art !== getValues('art')) return
     const erste = getValues('positionen.0')
@@ -356,6 +367,16 @@ function Formular({
     vorbelegung.current = { kategorieId: kategorie.id, steuerschluessel: key }
     const label = schluesselVon(schluessel, key)?.label
     setUebernommen(`${kategorie.name}${label ? ` und ${label}` : ''}`)
+  }
+
+  /** Puts a partner into the field that was just created there, or that the Beleg names. */
+  function nimmPartner(name: string, neu: boolean) {
+    setValue('partnerName', name, { shouldDirty: true })
+    clearErrors('partnerName')
+    bearbeiteKopf('partnerId')
+    if (neu) toast({ text: `Geschäftspartner „${name}“ angelegt.` })
+    // The button that had the focus is gone.
+    fokusDanach(() => setFocus('partnerName'))
   }
 
   // --- Art and amounts ---
@@ -498,9 +519,10 @@ function Formular({
   }
 
   // From anywhere on the page, also from the fields and buttons of the form; not while the decision is open.
-  useHotkey('Mod+Enter', () => senden('speichern'), { enabled: hotkeys && !entscheiden })
-  useHotkey('Mod+Shift+Enter', () => senden('weiter'), { enabled: hotkeys && !entscheiden && weiterLabel !== undefined })
-  useHotkey('Alt+n', neuePosition, { enabled: hotkeys && !entscheiden })
+  const tastenAn = hotkeys && !entscheiden && partnerAnlegen === null
+  useHotkey('Mod+Enter', () => senden('speichern'), { enabled: tastenAn })
+  useHotkey('Mod+Shift+Enter', () => senden('weiter'), { enabled: tastenAn && weiterLabel !== undefined })
+  useHotkey('Alt+n', neuePosition, { enabled: tastenAn })
 
   /** Enter alone in a field does not send the form: saving half a Buchung by accident costs more than pressing Mod+Enter. */
   function tasten(event: KeyboardEvent<HTMLFormElement>) {
@@ -557,7 +579,7 @@ function Formular({
                   setUebernommen(null)
                   bearbeiteKopf('partnerId')
                 }}
-                onPick={(suggestion) => vorbelegen(suggestion.id)}
+                onPick={(suggestion) => vorbelegen(stammdaten.partner.find((entry) => entry.id === suggestion.id))}
                 suggestions={partnerVorschlaege}
                 onBlur={field.onBlur}
                 ref={field.ref}
@@ -570,6 +592,20 @@ function Formular({
                 )}
               />
             )}
+          />
+          <NeuerPartner
+            mandantId={mandantId}
+            art={art}
+            text={partnerName}
+            vorschlag={neuerPartner}
+            stammdaten={stammdaten}
+            positionen={alleWerte}
+            abgelehnt={errors.partnerName !== undefined}
+            onGewaehlt={(name, neu) => {
+              nimmPartner(name, neu)
+              vorbelegen(findePartner(stammdaten.partner, name))
+            }}
+            onBearbeiten={setPartnerAnlegen}
           />
 
           <div className="grid items-start gap-5 sm:grid-cols-2">
@@ -760,7 +796,7 @@ function Formular({
           {betraege.isError ? (
             <Notice kind="error">{errorText(betraege.error, 'Die Beträge lassen sich gerade nicht berechnen. Bitte die Verbindung prüfen; gespeichert wird erst mit berechneten Beträgen.')}</Notice>
           ) : null}
-          <Summen betraege={summen} />
+          <Summen betraege={summen} fehlt={schluesselFehlt ? 'Die Summe steht hier, sobald jede Position einen Steuerschlüssel hat.' : undefined} />
         </section>
 
         <Disclosure
@@ -785,15 +821,34 @@ function Formular({
 
         <div className="grid gap-4 border-t border-line pt-6">
           {fehlschlag ? <Notice kind="error">{fehlschlag}</Notice> : null}
+          {schluesselFehlt ? (
+            <p id={`${id}-fehlt`} className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:justify-end">
+              <span>
+                Es fehlt noch der Steuerschlüssel{alleWerte.length > 1 ? ` der Position ${schluesselFehltBei + 1}` : ''}.
+              </span>
+              <TextButton onClick={() => setFocus(`positionen.${schluesselFehltBei}.steuerschluessel`)}>Steuerschlüssel wählen</TextButton>
+            </p>
+          ) : null}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>{onCancel ? <TextButton onClick={onCancel}>{cancelLabel}</TextButton> : null}</div>
             <div className="flex flex-wrap justify-end gap-2 max-sm:w-full max-sm:[&>button]:flex-1">
               {weiterLabel ? (
-                <Button onClick={() => senden('weiter')} disabled={isSubmitting} aria-keyshortcuts={keyShortcuts('Mod+Shift+Enter')}>
+                <Button
+                  onClick={() => senden('weiter')}
+                  disabled={isSubmitting || schluesselFehlt}
+                  aria-describedby={schluesselFehlt ? `${id}-fehlt` : undefined}
+                  aria-keyshortcuts={keyShortcuts('Mod+Shift+Enter')}
+                >
                   {weiterLabel}
                 </Button>
               ) : null}
-              <Button type="submit" variant="primary" disabled={isSubmitting || (nurWennGeaendert && !isDirty)} aria-keyshortcuts={keyShortcuts('Mod+Enter')}>
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={isSubmitting || schluesselFehlt || (nurWennGeaendert && !isDirty)}
+                aria-describedby={schluesselFehlt ? `${id}-fehlt` : undefined}
+                aria-keyshortcuts={keyShortcuts('Mod+Enter')}
+              >
                 {isSubmitting ? 'Wird gespeichert …' : submitLabel}
                 <Kbd combo="Mod+Enter" />
               </Button>
@@ -814,6 +869,20 @@ function Formular({
           </p>
         </div>
       </form>
+      {/* Outside the form of the Buchung: it is a form of its own, and sending it must not book. */}
+      {partnerAnlegen ? (
+        <NeuerPartnerDialog
+          mandantId={mandantId}
+          art={art}
+          start={partnerAnlegen}
+          onClose={() => setPartnerAnlegen(null)}
+          onAngelegt={(partner) => {
+            setPartnerAnlegen(null)
+            nimmPartner(partner.name, true)
+            vorbelegen(partner)
+          }}
+        />
+      ) : null}
     </FormProvider>
   )
 }

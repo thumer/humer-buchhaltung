@@ -248,6 +248,45 @@ public sealed class BelegerkennungTests
         await ErkennenOkAsync(work, belegId, ersetzen: true);
     }
 
+    [TestMethod]
+    public async Task UnknownPartner_CreatedFromWhatWasRead_IsFoundWhenReadingAgain()
+    {
+        using var work = await NewWorkspaceAsync();
+        var belegId = await BelegAsync(
+            work,
+            beleg => beleg with { AusstellerName = E("Unbekannte Energie GmbH"), AusstellerUid = E("DE987654321"), AusstellerAnschrift = E("Musterweg 5, 01067 Musterstadt") });
+        await ErkennenOkAsync(work, belegId);
+
+        var vorschlag = (await work.Client.GetFromJsonAsync<JsonElement>($"{work.Path}/belege/{belegId}/erkennung")).GetProperty("neuerPartner");
+        Assert.AreEqual(
+            ("Unbekannte Energie GmbH", "DE987654321", "Musterweg 5", "01067", "Musterstadt", "DE"),
+            (Text("name"), Text("uid"), Text("street"), Text("postalCode"), Text("city"), Text("country")));
+        using var angelegt = await work.Client.PostAsJsonAsync(
+            $"{work.Path}/geschaeftspartner",
+            new
+            {
+                name = Text("name"),
+                uid = Text("uid"),
+                street = Text("street"),
+                postalCode = Text("postalCode"),
+                city = Text("city"),
+                country = Text("country"),
+                ibans = vorschlag.GetProperty("ibans"),
+                isCustomer = true,
+                isSupplier = false,
+            });
+        Assert.IsTrue(angelegt.IsSuccessStatusCode, await angelegt.Content.ReadAsStringAsync());
+        var partnerId = (await angelegt.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        var nochmal = await ErkennenOkAsync(work, belegId, ersetzen: true);
+
+        Assert.AreEqual(partnerId, nochmal.Buchung.GeschaeftspartnerId);
+        var danach = await work.Client.GetFromJsonAsync<JsonElement>($"{work.Path}/belege/{belegId}/erkennung");
+        Assert.AreEqual(JsonValueKind.Null, danach.GetProperty("neuerPartner").ValueKind);
+
+        string? Text(string feld) => vorschlag.GetProperty(feld).GetString();
+    }
+
     private static async Task<JsonElement> BelegInListeAsync(Workspace work, Guid belegId, string filter = "Alle") =>
         (await work.Client.GetFromJsonAsync<JsonElement[]>($"{work.Path}/belege?filter={filter}"))!.Single(beleg => beleg.GetProperty("id").GetGuid() == belegId);
 

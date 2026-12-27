@@ -854,7 +854,8 @@ internal sealed partial class PostfachImportService(
                         return (SammelAusgang.OhneUrteil, null);
                     }
 
-                    if (urteil.Urteil == PostfachBelegUrteil.Nein)
+                    // Without a trace, too: probably no Beleg, and nothing to do with any Mandant of this folder.
+                    if (urteil.Urteil == PostfachBelegUrteil.Nein || urteil.OhneBezug)
                     {
                         continue;
                     }
