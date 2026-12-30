@@ -53,6 +53,23 @@ public sealed class PartnerVorschlagRegelnTests
     }
 
     [TestMethod]
+    [DataRow("Muster Handel SE, UID DE123456789", "Muster Handel SE", "DE123456789", "DE")]
+    [DataRow("Muster, Probe & Co KG, UID ATU12345678", "Muster, Probe & Co KG", "ATU12345678", "AT")]
+    [DataRow("Muster Handel SE", "Muster Handel SE", null, null)]
+    public void Gelesen_OfAnOlderResult_GivesNameUidAndCountry(string gelesen, string name, string? uid, string? land)
+    {
+        var vorschlag = PartnerVorschlagRegeln.AusGelesen(gelesen)!;
+
+        Assert.AreEqual((name, uid, land, null), (vorschlag.Name, vorschlag.Uid, vorschlag.Country, vorschlag.Street));
+    }
+
+    [TestMethod]
+    [DataRow("UID DE123456789")]
+    [DataRow("")]
+    [DataRow(null)]
+    public void Gelesen_WithoutAName_IsNoProposal(string? gelesen) => Assert.IsNull(PartnerVorschlagRegeln.AusGelesen(gelesen));
+
+    [TestMethod]
     public void Name_IsOneLine_AndWithoutOneThereIsNoProposal()
     {
         Assert.AreEqual("Muster Handel SE", PartnerVorschlagRegeln.Aus(" Muster\n Handel  SE ", null, null, null)!.Name);

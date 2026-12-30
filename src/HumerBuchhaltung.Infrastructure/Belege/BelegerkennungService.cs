@@ -259,6 +259,7 @@ internal sealed partial class BelegerkennungService(
             ?? throw new InvalidOperationException("A stored recognition has no result.");
         var offen = gespeichert.VorschlagId is { } id
                     && await context.Set<Buchung>().IgnoreAutoIncludes().AnyAsync(buchung => buchung.Id == id && buchung.Status == BuchungStatus.Vorschlag, cancellationToken);
+        var frueherer = FruehererPartner(gespeichert.Ergebnis, vorbereitung);
         return new BelegErkennungView(
             gespeichert.BelegId,
             gespeichert.ErkanntAm,
@@ -271,7 +272,20 @@ internal sealed partial class BelegerkennungService(
             vorbereitung.NichtGefunden,
             vorbereitung.Hinweise,
             vorbereitung.FehltFuerVorschlag,
-            vorbereitung.NeuerPartner);
+            vorbereitung.NeuerPartner ?? frueherer,
+            frueherer is not null);
+    }
+
+    /// <summary>
+    /// The new partner of a result kept before one was prepared (its JSON does not know the field): the name and UID it names as
+    /// read. Null for every newer result, and where several partners fit and one of them is to be chosen.
+    /// </summary>
+    private static PartnerVorschlag? FruehererPartner(string ergebnis, BelegErkennungVorbereitung vorbereitung)
+    {
+        using var json = JsonDocument.Parse(ergebnis);
+        return json.RootElement.TryGetProperty("neuerPartner", out _) || vorbereitung.Hinweise.Any(hinweis => hinweis.StartsWith("Mehrere Geschäftspartner", StringComparison.Ordinal))
+            ? null
+            : PartnerVorschlagRegeln.AusGelesen(vorbereitung.NichtGefunden.FirstOrDefault(feld => feld.Feld == "partnerId")?.Gelesen);
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Beleg {BelegId} recognised: {Fields} fields, {Missing} not found, Vorschlag {Proposed}, {ElapsedMs} ms.")]

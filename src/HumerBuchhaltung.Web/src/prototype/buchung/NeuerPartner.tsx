@@ -71,6 +71,7 @@ export function NeuerPartner({
   art,
   text,
   vorschlag,
+  onNachlesen,
   stammdaten,
   positionen,
   abgelehnt,
@@ -82,6 +83,8 @@ export function NeuerPartner({
   /** What stands in the partner field. */
   text: string
   vorschlag: PartnerVorschlag | null | undefined
+  /** Given when the address was not kept with this older result: reads the Beleg again. */
+  onNachlesen: (() => void) | undefined
   stammdaten: PrototypStammdaten
   positionen: readonly PositionWerte[]
   /** The field shows an error: then the way to a new partner stands there even while the text fits a known one. */
@@ -111,7 +114,7 @@ export function NeuerPartner({
     const kategorie = kategorieVon(stammdaten.kategorien, String(start['defaultKategorieId'] ?? ''))
     const schluessel = kategorie ? schluesselVon(stammdaten.steuerschluessel, start['defaultSteuerschluessel'] as Partner['standardSteuerschluessel'])?.label : undefined
     const zeilen = [
-      ['Anschrift', [vorschlag.street, [vorschlag.postalCode, vorschlag.city].filter(Boolean).join(' '), vorschlag.country ? land.of(vorschlag.country) : null].filter(Boolean).join(', ')],
+      [vorschlag.street || vorschlag.city ? 'Anschrift' : 'Land', [vorschlag.street, [vorschlag.postalCode, vorschlag.city].filter(Boolean).join(' '), vorschlag.country ? land.of(vorschlag.country) : null].filter(Boolean).join(', ')],
       ['UID', vorschlag.uid ?? ''],
       ['IBAN', vorschlag.ibans.join(', ')],
       ['Üblich', [kategorie?.name, schluessel].filter(Boolean).join(' · ')],
@@ -128,10 +131,20 @@ export function NeuerPartner({
             ))}
           </dl>
         ) : null}
-        {vorschlag.country === null ? <p className="text-[0.9375rem]">Das Land steht nicht auf dem Beleg; bitte beim Anlegen angeben.</p> : null}
+        {onNachlesen ? (
+          <p className="text-[0.9375rem]">
+            Bei diesem Beleg wurde die Anschrift noch nicht gespeichert. Noch einmal lesen holt sie; das kostet wieder und füllt das Formular neu.
+          </p>
+        ) : vorschlag.country === null ? <p className="text-[0.9375rem]">Das Land steht nicht auf dem Beleg; bitte beim Anlegen angeben.</p> : null}
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          {onNachlesen ? (
+            <Button size="sm" disabled={anlegen.isPending} onClick={onNachlesen}>
+              Noch einmal lesen
+            </Button>
+          ) : null}
           <Button
             size="sm"
+            variant={onNachlesen ? 'ghost' : 'secondary'}
             disabled={anlegen.isPending}
             onClick={() =>
               // Without the country a person has to look first: it decides how Umsatzsteuer is treated.
@@ -140,7 +153,7 @@ export function NeuerPartner({
                 : anlegen.mutate(daten(start, art), { onSuccess: (angelegt) => onGewaehlt(geschaeftspartner.label(angelegt.data), true) })
             }
           >
-            {anlegen.isPending ? 'Wird angelegt …' : vorschlag.country === null ? 'Ergänzen und anlegen' : 'Partner anlegen'}
+            {anlegen.isPending ? 'Wird angelegt …' : vorschlag.country === null ? 'Ergänzen und anlegen' : onNachlesen ? 'Ohne Anschrift anlegen' : 'Partner anlegen'}
           </Button>
           {vorschlag.country === null ? null : (
             <TextButton disabled={anlegen.isPending} onClick={() => onBearbeiten(start)}>
@@ -156,7 +169,7 @@ export function NeuerPartner({
   if (getippt === '' || (!abgelehnt && partner.some((entry) => klein(entry.name).includes(getippt)))) return null
   return (
     <Kasten titel={`„${text.trim()}“ gibt es noch nicht.`}>
-      <Button size="sm" onClick={() => onBearbeiten({ name: text.trim(), country: 'AT', ...ueblich(positionen, stammdaten, art) })}>
+      <Button size="sm" onClick={() => onBearbeiten({ name: text.trim(), country: vorschlag ? vorschlag.country : 'AT', ...ueblich(positionen, stammdaten, art) })}>
         Neu anlegen
       </Button>
     </Kasten>

@@ -685,6 +685,7 @@ function Angaben({
             initial={daten ? eingabeAusErkennung(daten, beleg) : startVon(beleg)}
             sicherheit={daten ? sicherheitAusErkennung(daten) : undefined}
             neuerPartner={daten?.neuerPartner}
+            onPartnerNachlesen={daten?.partnerNachlesen && status.data?.verfuegbar && aktiv && !beschaeftigt && !erkennen.isPending ? () => void starten(true) : undefined}
             stammdaten={stammdaten}
             regelwerkJahr={regelwerkJahr}
             hotkeys={aktiv && !erkennen.isPending}

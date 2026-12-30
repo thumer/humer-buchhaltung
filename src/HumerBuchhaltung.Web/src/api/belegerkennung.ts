@@ -80,8 +80,10 @@ export interface BelegErkennung {
   nichtGefunden: NichtGefunden[]
   hinweise: string[]
   fehltFuerVorschlag: string[]
-  /** Only when no known partner fits; null also in results kept before this was read. */
+  /** Only when no known partner fits. */
   neuerPartner?: PartnerVorschlag | null
+  /** The result was kept before address and IBAN of a new partner were: reading again gets them. */
+  partnerNachlesen?: boolean
 }
 
 const base = (mandantId: string) => `/mandanten/${mandantId}/belege`
